@@ -14,7 +14,7 @@
 // only that bot's own page reads them here.
 import { KEYS, isIgnored } from "./store.js";
 import { numberOf } from "./known.js";
-import { ask, cleanAbuse, cleanShodan, switchesOf } from "./outside.js";
+import { ask, askingOf, CLEAN, switchesOf } from "./outside.js";
 
 export const ARRIVE = { perDay: 300, perMinute: 20, days: 3, switchesFor: 60000, remember: 5000 };
 const DAY = 86400;
@@ -44,7 +44,7 @@ export async function arrived(env, address, { now = Date.now() } = {}) {
     mine.onAt = now;
   }
   const key = String(env.ABUSEIPDB_API_KEY || "").trim();
-  const asking = [...(mine.on.shodan ? ["shodan"] : []), ...(mine.on.abuse && key ? ["abuse"] : [])];
+  const asking = askingOf(env, mine.on);
   if (!asking.length) return "switched off";
   const minute = Math.floor(seconds / 60);
   if (mine.minute !== minute) Object.assign(mine, { minute, inMinute: 0 });
@@ -82,8 +82,7 @@ export async function arrivedToday(env, now = Date.now()) {
 const read = (body) => {
   try {
     const had = JSON.parse(body);
-    const [shodan, abuse] = [cleanShodan(had.shodan), cleanAbuse(had.abuse)];
-    return { ...(shodan ? { shodan } : {}), ...(abuse ? { abuse } : {}) };
+    return Object.fromEntries(Object.entries(CLEAN).map(([what, clean]) => [what, clean(had[what])]).filter(([, answer]) => answer));
   } catch {
     return {};
   }

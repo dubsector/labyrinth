@@ -6,8 +6,9 @@
 //
 //   https://check.torproject.org/torbulkexitlist
 //   https://www.spamhaus.org/drop/  (c) The Spamhaus Project SLU
-import { sql, canQuery, readDocForChange, writeDoc, withoutIgnored, isIgnored, datasetOf, KEYS } from "./store.js";
+import { sql, canQuery, readDoc, readDocForChange, writeDoc, withoutIgnored, isIgnored, datasetOf, KEYS } from "./store.js";
 import { numberOf } from "./known.js";
+import { switchesOf } from "./outside.js";
 
 const DAY = 86400;
 export const BADGE_LIMITS = { marks: 3000, days: 90, first: 30, again: 2, one: 100 };
@@ -87,26 +88,42 @@ export function within(ip, { four, six }) {
   return false;
 }
 
-// Both lists, as a question: the marks an address gets from them.
-async function bothLists() {
+// Which marks are wanted: a switch of the owner's for each list.
+async function wanted(env) {
+  const on = switchesOf(await readDoc(env, KEYS.outside), env);
+  return (on.tor ? 1 : 0) | (on.drop ? 2 : 0);
+}
+const only = (ips, want) => Object.fromEntries(Object.entries(ips).map(([ip, [marks, at]]) => [ip, [marks & want, at]]).filter(([, [marks]]) => marks));
+
+// After a list was switched on or off: what it said goes, and the next hourly
+// run compares everybody anew.
+export async function relist(env) {
+  const doc = normalizeBadges(await readDocForChange(env, KEYS.badges));
+  await writeDoc(env, KEYS.badges, { v: 1, at: 0, since: 0, ips: only(doc.ips, await wanted(env)), one: {} });
+}
+
+// The lists, as a question: the marks an address gets from them.
+async function theLists(want) {
   const [tor, ...drop] = await Promise.all([
-    download(TOR).then((text) => new Set(text.match(/^[0-9a-f.:]{3,45}$/gim) || [])),
-    ...DROP.map((url) => download(url).then(rangesOf)),
+    want & 1 ? download(TOR).then((text) => new Set(text.match(/^[0-9a-f.:]{3,45}$/gim) || [])) : null,
+    ...(want & 2 ? DROP.map((url) => download(url).then(rangesOf)) : []),
   ]);
-  const ranges = { four: drop[0].four, six: drop[1].six };
+  const ranges = want & 2 ? { four: drop[0].four, six: drop[1].six } : null;
   // A list that is all but empty is a mistake, not good news.
-  if (tor.size < 50 || ranges.four.length < 50 || !ranges.six.length) throw new Error("a list came back almost empty");
-  return (ip) => (tor.has(ip) ? 1 : 0) | (within(ip, ranges) ? 2 : 0);
+  if ((tor && tor.size < 50) || (ranges && (ranges.four.length < 50 || !ranges.six.length))) throw new Error("a list came back almost empty");
+  return (ip) => (tor && tor.has(ip) ? 1 : 0) | (ranges && within(ip, ranges) ? 2 : 0);
 }
 
 // One address, when the owner asks: compared like the rest, and still sent
 // nowhere.
 export async function badgeOne(env, ip, { now = Date.now() } = {}) {
-  if (!env.LABYRINTH_KV || env.LABYRINTH_LISTS_OFF || !ADDRESS.test(ip) || !numberOf(ip) || isIgnored(env, ip)) return "skipped";
+  if (!env.LABYRINTH_KV || !ADDRESS.test(ip) || !numberOf(ip) || isIgnored(env, ip)) return "skipped";
+  const want = await wanted(env);
+  if (!want) return "skipped";
   const seconds = Math.floor(now / 1000);
   const doc = normalizeBadges(await readDocForChange(env, KEYS.badges));
   if (seconds - count(doc.one[ip]) < 3600) return "fresh";
-  const marks = (await bothLists())(ip);
+  const marks = (await theLists(want))(ip);
   if (marks) doc.ips = { [ip]: [marks | (doc.ips[ip] ? doc.ips[ip][0] : 0), seconds], ...Object.fromEntries(Object.entries(doc.ips).filter(([other]) => other !== ip)) };
   doc.one = Object.fromEntries([[ip, seconds], ...Object.entries(doc.one).filter(([other, at]) => other !== ip && seconds - at < 7 * DAY)].slice(0, BADGE_LIMITS.one));
   await writeDoc(env, KEYS.badges, doc);
@@ -114,7 +131,9 @@ export async function badgeOne(env, ip, { now = Date.now() } = {}) {
 }
 
 export async function noteBadges(env, { now = Date.now() } = {}) {
-  if (!env.LABYRINTH_KV || !canQuery(env) || env.LABYRINTH_LISTS_OFF) return "skipped";
+  if (!env.LABYRINTH_KV || !canQuery(env)) return "skipped";
+  const want = await wanted(env);
+  if (!want) return "skipped";
   const before = normalizeBadges(await readDocForChange(env, KEYS.badges));
   if (before.at && new Date(now).getUTCHours() % 6 !== 1) return "not due";
   const seconds = Math.floor(now / 1000);
@@ -123,10 +142,10 @@ export async function noteBadges(env, { now = Date.now() } = {}) {
   const days = before.at && seconds - before.at < BADGE_LIMITS.again * DAY ? BADGE_LIMITS.again : BADGE_LIMITS.first;
   const [rows, lists] = await Promise.all([
     sql(env, `SELECT index1 AS ip, max(toUnixTimestamp(timestamp)) AS last FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${days}' DAY${withoutIgnored(env)} GROUP BY ip ORDER BY last DESC LIMIT 3000`),
-    bothLists(),
+    theLists(want),
   ]);
   const ips = {};
-  for (const [ip, had] of Object.entries(before.ips)) if (seconds - had[1] < BADGE_LIMITS.days * DAY) ips[ip] = had;
+  for (const [ip, had] of Object.entries(only(before.ips, want))) if (seconds - had[1] < BADGE_LIMITS.days * DAY) ips[ip] = had;
   for (const row of rows) {
     const ip = String(row.ip).toLowerCase();
     if (!ADDRESS.test(ip)) continue;

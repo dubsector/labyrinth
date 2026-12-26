@@ -7,7 +7,7 @@
 import { card, note, fmt, when, REPORT_CSS } from "./report.js";
 import { esc, page, htmlResponse, secure, heading, freshNonce, TIME_JS } from "./shell.js";
 import { canQuery, readDoc, KEYS } from "./store.js";
-import { OUTSIDE_LIMITS, askedToday, botsWaiting, hasKey, lookUp, setSwitch, switchesOf } from "./outside.js";
+import { OUTSIDE_LIMITS, askedToday, askingOf, botsWaiting, hasKey, lookUp, setSwitch, switchesOf } from "./outside.js";
 import { FONTS, THEMES, feedKey, normalizeOptions, setOption } from "./options.js";
 import { ALERTS, TEST, normalizeAlerts, sendAlert } from "./alerts.js";
 import { FEED, FORMATS } from "./feed.js";
@@ -67,7 +67,7 @@ export async function settings(request, env, ctx) {
           return Response.json({ looked, waiting, left, failed, down, asking, error }, { headers: JSON_HEADERS });
         }
         const on = switchesOf(await readDoc(env, KEYS.outside));
-        const [{ looked, failed, error = "" }, named] = [on.shodan || on.abuse ? await lookUp(env) : { looked: 0, failed: [] }, on.names && env.LABYRINTH_CLAUDE_KEY ? await lookUpNames(env) : {}];
+        const [{ looked, failed, error = "" }, named] = [askingOf(env, on).length ? await lookUp(env) : { looked: 0, failed: [] }, on.names && env.LABYRINTH_CLAUDE_KEY ? await lookUpNames(env) : {}];
         failure = error || named.error || (failed.length ? `Not everything was answered: ${failed.join(", ")}. Try again later.` : "");
         done = looked || named.asked ? "looked" : "none";
       } else failure = "There is no such setting.";
@@ -80,7 +80,7 @@ export async function settings(request, env, ctx) {
   const [optionsDoc, switches, alertsDoc, feedDoc, sharesDoc, asked, active] = await Promise.all([readDoc(env, KEYS.settings), readDoc(env, KEYS.outside), readDoc(env, KEYS.alerts), readDoc(env, KEYS.feed), readDoc(env, KEYS.shares), askedToday(env), activity(env)]);
   const [bots, names] = await Promise.all([botsWaiting(env).catch(() => 0), namesWaiting(env).catch(() => ({ today: 0, waiting: 0 }))]);
   const state = setupState(env, { email: ctx.session.email, host: ctx.url.host, active, switches });
-  const view = { options: normalizeOptions(optionsDoc), on: switchesOf(switches), alerts: normalizeAlerts(alertsDoc), read: Number(feedDoc && feedDoc.at) || 0, asked, state, bots, names, shares: normalizeShares(sharesDoc), origin: ctx.url.origin };
+  const view = { options: normalizeOptions(optionsDoc), on: switchesOf(switches, env), alerts: normalizeAlerts(alertsDoc), read: Number(feedDoc && feedDoc.at) || 0, asked, state, bots, names, shares: normalizeShares(sharesDoc), origin: ctx.url.origin };
   const body = heading({ ...ctx.session, font: view.options.font, theme: view.options.theme }, ctx.base, "settings") + flashOf(failure, ctx.url.searchParams.get("done")) + drawSettings(env, view, { here, token: ctx.token, pages: ctx.pages, newer: ctx.session.newer });
   const nonce = freshNonce();
   return htmlResponse(page("Labyrinth: settings", body, { css: REPORT_CSS + SETTINGS_CSS, script: TIME_JS + LOOK_JS + COPY_JS, nonce }), failure ? 400 : 200, [secure(nonce, true)]);
@@ -112,7 +112,7 @@ export function drawSettings(env, { options, on, alerts, read, asked, state, bot
   const canRead = Boolean(feedKey(env));
   // Asks all of them that are on.
   const claude = Boolean(env.LABYRINTH_CLAUDE_KEY);
-  const kinds = [...(on.shodan || (on.abuse && keyed) ? ["bots"] : []), ...(on.names && claude ? ["names"] : [])];
+  const kinds = [...(askingOf(env, on).length ? ["bots"] : []), ...(on.names && claude ? ["names"] : [])];
   const waiting = [bots ? `${fmt(bots)} ${bots === 1 ? "bot" : "bots"}` : "", names.waiting ? `${fmt(names.waiting)} ${names.waiting === 1 ? "name" : "names"}` : ""].filter(Boolean).join(" and ");
   const look = kinds.length ? `<form method="post" action="${here}" class="looker" data-look="${kinds.join(" ")}">${hidden({ do: "look" })}<span class="result" role="status"></span><button type="submit">Look up those waiting</button></form>` : "";
   const address = `<form method="post" action="${here}" class="where">${hidden({ do: "server" })}<label>Server <input name="server" value="${esc(server)}" placeholder="https://ntfy.example.com" maxlength="200" required></label><label>Topic <input name="topic" value="${esc(topic)}" placeholder="labyrinth-alerts" maxlength="64" required></label><button type="submit">Save</button></form>`;
@@ -120,6 +120,8 @@ export function drawSettings(env, { options, on, alerts, read, asked, state, bot
   // done with it. more goes under the row.
   const row = (name, about, does, more = "") => `<div class="raw"><div class="what"><b>${name}</b><span>${about}</span></div><div class="does">${does}</div>${more ? `<div class="under">${more}</div>` : ""}</div>`;
   const failed = alerts.failed && options.ntfy.on;
+  // The two that LABYRINTH_LISTS_OFF switches off as well.
+  const list = (name, what, about) => row(name, env.LABYRINTH_LISTS_OFF ? `${about} Off through <code>LABYRINTH_LISTS_OFF</code>.` : about, env.LABYRINTH_LISTS_OFF ? "" : onOff({ do: "outside", what }, on[what], name));
 
   return (
     `<div class="grid boxes">` +
@@ -140,6 +142,10 @@ export function drawSettings(env, { options, on, alerts, read, asked, state, bot
           keyed ? `Who else reported the bot. Your own key, ${fmt(asked)} of ${OUTSIDE_LIMITS.perDay} lookups used today.` : "Who else reported the bot. Needs your own free key, in the secret <code>ABUSEIPDB_API_KEY</code>. Free for non-commercial use.",
           keyed || on.abuse ? onOff({ do: "outside", what: "abuse" }, on.abuse, "AbuseIPDB") : out(workerPage(env), "Open the Worker's settings")
         ) +
+        row("SANS", "Attacks that volunteers around the world recorded. Free, no key.", onOff({ do: "outside", what: "sans" }, on.sans, "SANS")) +
+        row("IPsum", "Addresses on 3 or more public block lists. The list is downloaded, so nothing is sent.", onOff({ do: "outside", what: "ipsum" }, on.ipsum, "IPsum")) +
+        list("Spamhaus", "drop", "Networks run by criminals, for the Criminal network badge. Downloaded too.") +
+        list("Tor", "tor", "Who hides behind Tor, for the Tor exit badge. Downloaded too.") +
         row(
           "Unknown names",
           claude ? `When a bot goes by a name Labyrinth does not know, Claude looks up what it is, within the hour. ${names.today} of ${NAME_LIMITS.perDay} used today.` : "Claude looks up what it is when a bot goes by a name Labyrinth does not know. Needs your own key, in the secret <code>LABYRINTH_CLAUDE_KEY</code>.",
