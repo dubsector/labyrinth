@@ -33,6 +33,9 @@ export const isLeftover = (pathname) => {
   return (REGISTRY.test(lower) && !lower.startsWith("/v2/api-docs")) || SETTINGS.test(lower) || FOLDER_INDEX.test(lower) || NAMED.test(lower);
 };
 
+// The server that a word in its use speaks of, or the first one.
+const serverFor = (use) => (world.servers.find(([, about]) => use.test(about)) || world.servers[0])[0];
+const DATABASE = /database/i;
 // A key for the API, marked with the place it lies in, or "" where there are none.
 const keyFrom = (planting, place) => (planting && planting.lures.password(null, planting.who, place)) || "";
 const planted = (key, place) => (key ? { lure: { shown: ["P1"], note: "", place } } : {});
@@ -85,7 +88,7 @@ function imageAt(secret, host, image, tag, key) {
     config: {
       User: "app",
       WorkingDir: "/srv/app",
-      Env: ["PATH=/usr/local/bin:/usr/bin:/bin", `APP_NAME=${world.app}`, `APP_VERSION=${image.tags[at]}`, `DB_HOST=${world.servers[0][0]}`, "API_URL=/api/v1", ...(key ? [`API_KEY=${key}`] : []), `SOURCE=https://${host}${repositoryPath()}`],
+      Env: ["PATH=/usr/local/bin:/usr/bin:/bin", `APP_NAME=${world.app}`, `APP_VERSION=${image.tags[at]}`, `DB_HOST=${serverFor(DATABASE)}`, "API_URL=/api/v1", ...(key ? [`API_KEY=${key}`] : []), `SOURCE=https://${host}${repositoryPath()}`],
       Cmd: ["start", start],
       Labels: { source: `https://${host}${repositoryPath()}`, version: image.tags[at] },
     },
@@ -133,14 +136,14 @@ const SWITCHES = [["enabled", (n) => n.one(["true", "true", "false"])], ["timeou
 const HIDDEN = "******";
 
 function settingsPage(n, host, key) {
-  const [db, , web] = world.servers.map(([name]) => name);
+  const [db, web] = [serverFor(DATABASE), serverFor(/web|applic|order/i)];
   const values = (rows) => Object.fromEntries(rows.map(([name, value]) => [name, { value }]));
   const its = FEATURES.flatMap((f) => SWITCHES.map(([name, make]) => [`${world.app}.${f}.${name}`, make(n)]));
   return {
     activeProfiles: ["production"],
     propertySources: [
       { name: "server.ports", properties: values([["local.server.port", "8080"]]) },
-      { name: "environment", properties: values([["HOSTNAME", web || db], ["LANG", "en_US.UTF-8"], ["TZ", "UTC"], ["HOME", "/srv/app"], ["DB_PASSWORD", HIDDEN], ["MAIL_PASSWORD", HIDDEN], ["SESSION_SECRET", HIDDEN], ["STAFF_LOGIN_URL", `https://${host}/login`], ...(key ? [["API_CLIENT", key]] : [])]) },
+      { name: "environment", properties: values([["HOSTNAME", web], ["LANG", "en_US.UTF-8"], ["TZ", "UTC"], ["HOME", "/srv/app"], ["DB_PASSWORD", HIDDEN], ["MAIL_PASSWORD", HIDDEN], ["SESSION_SECRET", HIDDEN], ["STAFF_LOGIN_URL", `https://${host}/login`], ...(key ? [["API_CLIENT", key]] : [])]) },
       { name: "application settings", properties: values([["database.host", `${db}.internal`], ["database.port", "3306"], ["database.name", world.app], ["database.username", world.app], ["database.password", HIDDEN], ["database.pool.max", String(n.between(8, 40))], ...n.some(its, n.between(46, 72)).sort(([a], [b]) => (a < b ? -1 : 1))]) },
     ],
   };

@@ -63,7 +63,7 @@ test("going where a page pointed is noted once, and only soon after", () => {
 });
 
 test("no sentence speaks to whoever reads it", () => {
-  for (const { say, at } of Object.values(ROOMS)) assert.doesNotMatch(say(at(mail)), /\b(you|your|please|must|should|click|visit|try|run|ignore)\b/i);
+  for (const { say, at } of Object.values(ROOMS)) assert.doesNotMatch(say(at(mail, { backup: "b.example.com", ci: "c.example.com" })), /\b(you|your|please|must|should|click|visit|try|run|ignore)\b/i);
 });
 
 test("where it has been is kept with the rest, also when that comes late", async () => {

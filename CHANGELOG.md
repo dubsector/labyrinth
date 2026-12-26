@@ -7,6 +7,18 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Maze 0.20.0 (trap-v0.20.0)
+
+- Five more parts for a made-up company, each an ordinary thing left readable: the list of its container
+  images, the settings page of its application, folder index files, its backups on `backup.` and its
+  builds on `ci.`. The last two answer only where the owner adds the name.
+- The keys in them say where they lay, like all the others, and the parts lead to one another.
+- A shared folder answers without its closing slash.
+
+## Dashboard 0.42.0 (dashboard-v0.42.0)
+
+- `backup` and `ci` are among the names a company can have, and the new decoys have names of their own.
+
 ## Dashboard 0.41.0 (dashboard-v0.41.0)
 
 - Kits: one program that strangers run, told by how it connects and what it asks for. A kit has a

@@ -86,6 +86,7 @@ import { apiDecoy, isSettings } from "./api.js";
 import { trailDecoy } from "./trail.js";
 import { isSignin, signinDecoy, isEnvCopy, envLines } from "./signin.js";
 import { isInside, insideDecoy } from "./inside.js";
+import { isStore, storeDecoy } from "./stores.js";
 import { isFolder, isLeftover, isNamed, leftoverDecoy } from "./leftovers.js";
 import { isRepository, repositoryDecoy } from "./repository.js";
 import { placeNumber, tagOf } from "./planted.js";
@@ -586,6 +587,10 @@ export function labyrinth(request, options = {}) {
       const made = insideDecoy(request, url, { secret, host: home, now: options.now || Date.now(), tag });
       return made && serve(request, url, withTests(made, its), options, { planting });
     }
+    if (world.story && (pathname === "/" || isStore(pathname))) {
+      const made = storeDecoy(request, pathname, { part: options.part, names: options.names || {}, secret, host: home, now: options.now || Date.now(), tag, ip: request.headers.get("cf-connecting-ip") || "" });
+      if (made) return serve(request, url, made, options, { planting });
+    }
     if (world.story && isNamed(pathname, secret, home)) {
       // A folder that the index file names is bait here, whatever the list says.
       const others = custom;
@@ -644,7 +649,7 @@ export function labyrinth(request, options = {}) {
 // take its time.
 // Past what one network may see of a made-up company in a day (budget.js).
 const FULL = { status: 429, type: "text/plain; charset=utf-8", body: "Too many requests\n", quick: true, action: "past its limit for the day", headers: { "retry-after": "3600" } };
-const isDeep = (decoy) => decoy.kind === "rest" || decoy.kind === "trail" || decoy.family === "signin" || decoy.family === "exchange" || decoy.family === "inside" || decoy.family === "registry";
+const isDeep = (decoy) => decoy.kind === "rest" || decoy.kind === "trail" || decoy.family === "signin" || decoy.family === "exchange" || decoy.family === "inside" || decoy.family === "registry" || decoy.family === "builds";
 export function serve(request, url, made, options = {}, { steps = 0, via = null, planting = null, unknown = false } = {}) {
   const { onHit, pace, allow } = options;
   const { method } = request;

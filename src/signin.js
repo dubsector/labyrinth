@@ -54,6 +54,8 @@ function readCode(secret, host, typed) {
 
 // ---- what other decoys say of it --------------------------------------------------------
 
+// The same login lies in a backup as well (stores.js), marked with that place.
+export const nightLogin = (secret, host, tag, place) => ({ name: LOGINS[1].name, password: `staff-${plant(secret, { ...LOGIN(host, 1), place: placeNumber(place), tag })}` });
 // For the API's list of service accounts.
 export const accounts = (secret, host, tag) => [
   { id: 1, name: LOGINS[0].name, used_for: "customer export", sign_in: "/login", password: plantedPassword(secret, host, 0, tag), second_step: "backup code", codes: "staff-backup-codes.txt, in the backup folder" },

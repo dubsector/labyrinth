@@ -66,6 +66,8 @@ export const TRAPS = {
   registry: "Fake image registry",
   health: "Fake settings page",
   folder: "Fake folder index file",
+  store: "Fake backups",
+  builds: "Fake build server",
   graphql: "Fake GraphQL server",
   exploit: "Break-in attempt, held",
   php: "Fake PHP config",

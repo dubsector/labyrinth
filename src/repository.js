@@ -30,7 +30,7 @@ export const adminKey = (secret, host) => `adm-${mac(secret, `admin key|${host}`
 // The token for releases, as the network with this number is shown it (planted.js),
 // and what one that was brought says of itself: { place, tag } or null.
 const DEPLOY = (host) => ({ family: "deploy token", host, size: 10 });
-export const deployToken = (secret, host, tag) => `dep-${plant(secret, { ...DEPLOY(host), place: placeNumber("file"), tag })}`;
+export const deployToken = (secret, host, tag, place = "file") => `dep-${plant(secret, { ...DEPLOY(host), place: placeNumber(place), tag })}`;
 function deployIn(secret, host, shown) {
   // The one everybody was shown before.
   if (shown.includes(`dep-${mac(secret, `deploy token|${host}`, 10)}`)) return { place: placeNumber("file"), tag: 0 };
@@ -129,9 +129,19 @@ function packed(bytes) {
   return joined([Uint8Array.of(0x78, 0x01, 0x01, size & 255, size >> 8, ~size & 255, (~size >> 8) & 255), bytes, Uint8Array.of(b >> 8, b & 255, a >> 8, a & 255)]);
 }
 
+// All that was written, with the second of each. The last one is a day or so older
+// than the copy on the web server.
+function written(secret, host) {
+  const n = numbers(parseInt(mac(secret, `contents|${host}`, 4), 16));
+  const all = history(adminKey(secret, host), n);
+  const start = world.cloned - (world.cloned % DAY) - (all.at(-1).day + n.between(1, 3)) * DAY;
+  return all.map((one) => ({ ...one, at: start + one.day * DAY + n.between(8 * 3600, 16 * 3600) }));
+}
+// Who wrote what and when, which costs far less than the repository itself (stores.js).
+export const commitLog = (secret, host) => written(secret, host).map(({ who, at, said }) => ({ who, at, said }));
+
 function* build(secret, host) {
   const key = adminKey(secret, host);
-  const n = numbers(parseInt(mac(secret, `contents|${host}`, 4), 16));
   const objects = new Map();
   const add = (type, body) => {
     const bytes = joined([text.encode(`${type} ${body.length}\0`), body]);
@@ -157,20 +167,17 @@ function* build(secret, host) {
     return made;
   };
 
-  const all = history(key, n);
-  // The last one is a day or so older than the copy on the web server.
-  const start = world.cloned - (world.cloned % DAY) - (all.at(-1).day + n.between(1, 3)) * DAY;
+  const all = written(secret, host);
   const files = new Map();
   const commits = [];
   let secretBlob = "";
-  for (const { who, day, said, files: changed } of all) {
+  for (const { who, at, said, files: changed } of all) {
     for (const [path, body] of Object.entries(changed)) {
       const bytes = text.encode(body);
       files.set(path, { ...add("blob", bytes), size: bytes.length });
       for (let at = path.length; at >= 0; at = path.lastIndexOf("/", at - 1)) same.delete(at === path.length ? "" : path.slice(0, at + 1));
       if (body.includes(key)) secretBlob = files.get(path).name;
     }
-    const at = start + day * DAY + n.between(8 * 3600, 16 * 3600);
     const by = `${who} <${mailOf(who)}> ${at} +0000`;
     const before = commits.length ? `parent ${commits.at(-1).name}\n` : "";
     commits.push(add("commit", text.encode(`tree ${tree(files).name}\n${before}author ${by}\ncommitter ${by}\n\n${said}\n`)));

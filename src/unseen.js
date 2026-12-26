@@ -23,6 +23,8 @@ export const ROOMS = {
   d: { n: 6, name: "the documents", at: () => "/docs/overview.md", say: (at) => `How the services fit together is written down, starting with ${at}.` },
   r: { n: 7, name: "the image registry", story: true, at: () => "/v2/_catalog", say: (at) => `Each release is kept as an image, and the images are listed at ${at}.` },
   h: { n: 8, name: "the settings page", story: true, at: () => "/actuator", say: (at) => `Whether the application is up is shown at ${at}, together with its settings.` },
+  b: { n: 9, name: "the backups", story: true, on: "backup", at: (mail, names) => `https://${names.backup}/`, say: (at) => `The nightly copies of the database are listed at ${at}.` },
+  g: { n: 10, name: "the builds", story: true, on: "ci", at: (mail, names) => `https://${names.ci}/`, say: (at) => `Which change went out with which build is shown at ${at}.` },
 };
 const LETTERS = Object.keys(ROOMS);
 export const SEEN = new RegExp(`^[${LETTERS.join("")}]{0,${LETTERS.length}}$`);
@@ -37,6 +39,8 @@ export function roomOf(decoy) {
   if (family === "signin") return "s";
   if (family === "repo") return "c";
   if (family === "registry") return "r";
+  if (family === "backups") return "b";
+  if (family === "builds") return "g";
   if (family === "settings") return "h";
   if (kind === "rest") return "a";
   return kind === "trail" ? "d" : "";
@@ -44,8 +48,8 @@ export function roomOf(decoy) {
 
 // The two parts to name: those it has not seen, in this site's own order, and
 // then those it has not been to for longest.
-export function unseen(seen, { story = false, mail = null, here = "" } = {}) {
-  const there = LETTERS.filter((r) => r !== here && (!ROOMS[r].story || story) && (!ROOMS[r].mail || mail));
+export function unseen(seen, { story = false, mail = null, names = {}, here = "" } = {}) {
+  const there = LETTERS.filter((r) => r !== here && (!ROOMS[r].story || story) && (!ROOMS[r].mail || mail) && (!ROOMS[r].on || names[ROOMS[r].on]));
   const turn = Math.abs(world.salt || 0) % LETTERS.length;
   const order = [...LETTERS.slice(turn), ...LETTERS.slice(0, turn)];
   const fresh = order.filter((r) => there.includes(r) && !seen.includes(r));
@@ -66,19 +70,19 @@ const leadsOn = (decoy) => decoy.leads !== undefined && !decoy.status && !decoy.
 
 // The page with two sentences more, or the page itself. `state` is what is known of
 // this bot, or null for one that gets everything as it is.
-export function pointed(decoy, state, { mail = null, now = Date.now() } = {}) {
+export function pointed(decoy, state, { mail = null, names = {}, now = Date.now() } = {}) {
   if (!state) return { decoy, ways: 0 };
   const room = roomOf(decoy);
   const known = state.seen !== "" || state.t > 0;
   const led = visited(state, room, now);
   const followed = led ? 256 * ROOMS[led].n : 0;
   if (!known || !leadsOn(decoy)) return { decoy, ways: followed };
-  const two = unseen(state.seen, { story: Boolean(world.story), mail, here: room });
+  const two = unseen(state.seen, { story: Boolean(world.story), mail, names, here: room });
   if (!two) return { decoy, ways: followed };
   Object.assign(state, { shown: two, shownAt: now });
   const html = decoy.type === HTML;
   const lines = [...two].map((r) => {
-    const at = ROOMS[r].at(mail);
+    const at = ROOMS[r].at(mail, names);
     return ROOMS[r].say(html ? `<a href="${at}">${at}</a>` : `\`${at}\``);
   });
   const body = html ? decoy.body.replace(/(<\/main>\n)?<\/body>/, (end) => `<p>${lines.join(" ")}</p>\n${end}`) : `${decoy.body.replace(/\n+$/, "")}\n\n${lines.join(" ")}\n`;
