@@ -8,16 +8,15 @@
 # as the real one, and a cookie secret anyone can read lets anyone sign a
 # session for themselves.
 
-# The login. The dashboard stays locked, and serves nothing, until all four of
-# these are set. The client's callback address at the provider is
-# https://<the Worker's host>/callback, with PKCE on.
-OIDC_ISSUER=
-OIDC_CLIENT_ID=
-OIDC_CLIENT_SECRET=
+# The login is set up after the first deploy, because it needs the Worker's
+# address: with Cloudflare Access, or with a login server of your own. Until
+# then the dashboard stays locked and serves nothing. How:
+# https://github.com/dubsector/labyrinth/wiki/The-dashboard#the-login
+# This one signs the session cookie, for either way.
 LABYRINTH_COOKIE_SECRET=
 
 # Who may sign in: e-mail addresses, separated by commas. Without it, anyone
-# the provider lets into this client gets in.
+# the login lets through gets in.
 LABYRINTH_ALLOWED_EMAILS=
 
 # To read back what the trap recorded: the Cloudflare account id, and an API

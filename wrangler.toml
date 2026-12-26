@@ -29,6 +29,11 @@ LABYRINTH_ROLE = "dashboard"
 LABYRINTH_DASHBOARD_HOST = "lab.example.com"
 LABYRINTH_DASHBOARD_PATH = "/"
 # Where the sign-in happens. Change this with care: it is who the login trusts.
+# Either Cloudflare Access: the team name and the application's AUD tag,
+# LABYRINTH_ACCESS_TEAM = "your-team"
+# LABYRINTH_ACCESS_AUD = "the 64 letters and digits of the AUD tag"
+# or a login server of your own, with OIDC_CLIENT_ID and OIDC_CLIENT_SECRET as
+# secrets. If both are here, Access is used.
 OIDC_ISSUER = "https://auth.example.com"
 # The raw copy in R2 leaves the scanners' addresses out. This line keeps them;
 # the owner's own (LABYRINTH_IGNORE_IPS) are never copied.

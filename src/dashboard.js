@@ -3,12 +3,13 @@
 // dashboard(request, env) answers the /lab pages and returns null for any
 // other path so the caller can carry on.
 //
-// The login is a standard OpenID Connect authorization-code flow with PKCE,
-// done here in the Worker against a Pocket ID instance (no Cloudflare Access
-// or other gateway in front):
+// There are two ways to sign in. Cloudflare Access, which needs no server of
+// one's own, is in access.js. The other is a standard OpenID Connect
+// authorization-code flow with PKCE, done here in the Worker against any
+// provider, such as Pocket ID:
 // (shown here at /lab; LABYRINTH_DASHBOARD_PATH moves it, and "/" puts it at
 // the root of a host of its own)
-//   GET  /lab            no session -> redirect to Pocket ID to sign in;
+//   GET  /lab            no session -> redirect to the provider to sign in;
 //                        signed in -> the activity page (report.js)
 //   GET  /lab/callback   exchange the code, verify the id_token, set a signed
 //                        session cookie, bounce back to /lab
@@ -22,7 +23,7 @@
 // Safety, by construction:
 //   - Fail-closed: with login not configured it returns 403 and never touches
 //     the data, so it cannot be left accidentally public.
-//   - The id_token's signature (against Pocket ID's JWKS), issuer, audience,
+//   - The id_token's signature (against the provider's JWKS), issuer, audience,
 //     expiry and nonce are all checked before a session is issued.
 //   - LABYRINTH_ALLOWED_EMAILS, if set, restricts who may sign in.
 //   - A POST needs the session cookie (SameSite=Lax, so another site cannot
@@ -31,8 +32,9 @@
 //     it is HTML-escaped, and a Content-Security-Policy backs that up.
 //
 // Config (see the README):
+//   LABYRINTH_ACCESS_TEAM and LABYRINTH_ACCESS_AUD, for Cloudflare Access, or:
 //   OIDC_ISSUER             e.g. https://auth.example.com
-//   OIDC_CLIENT_ID          the client registered in Pocket ID
+//   OIDC_CLIENT_ID          the client registered at that provider
 //   OIDC_CLIENT_SECRET      that client's secret             (Worker secret)
 //   LABYRINTH_COOKIE_SECRET  random string, signs the session cookie (secret)
 //   LABYRINTH_ALLOWED_EMAILS optional comma-separated allow-list
@@ -44,6 +46,8 @@ import { sql, canQuery, readDoc, withoutIgnored, datasetOf, dashboardBase, dashb
 import { normalizeRules } from "./rules.js";
 import { withDecisions } from "./decide.js";
 import { newerVersion } from "./update.js";
+import { b64urlToBytes, b64urlJson, signedBy } from "./jwt.js";
+import { accessOf, accessEmail, accessLogout, cameFromAccess } from "./access.js";
 
 
 const SESSION_TTL = 8 * 3600; // seconds
@@ -52,7 +56,6 @@ const LOGIN_TTL = 600; // seconds the login round-trip cookie lives
 // ---- encoding / crypto helpers ------------------------------------------
 
 const te = new TextEncoder();
-const td = new TextDecoder();
 
 function bytesToB64url(bytes) {
   let s = "";
@@ -60,15 +63,6 @@ function bytesToB64url(bytes) {
   for (let i = 0; i < a.length; i++) s += String.fromCharCode(a[i]);
   return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
-function b64urlToBytes(s) {
-  s = s.replace(/-/g, "+").replace(/_/g, "/");
-  while (s.length % 4) s += "=";
-  const bin = atob(s);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
-const b64urlJson = (s) => JSON.parse(td.decode(b64urlToBytes(s)));
 const jsonToB64url = (obj) => bytesToB64url(te.encode(JSON.stringify(obj)));
 const randB64url = (n = 32) => bytesToB64url(crypto.getRandomValues(new Uint8Array(n)));
 const sha256B64url = async (str) => bytesToB64url(await crypto.subtle.digest("SHA-256", te.encode(str)));
@@ -154,13 +148,12 @@ async function verifyIdToken(idToken, doc, clientId, nonce) {
   const keys = await jwks(doc.jwks_uri);
   const jwk = keys.find((k) => k.kid === header.kid) || keys[0];
   if (!jwk) return null;
-  const key = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
-  const ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, b64urlToBytes(parts[2]), te.encode(`${parts[0]}.${parts[1]}`));
-  return ok ? payload : null;
+  return (await signedBy(jwk, parts)) ? payload : null;
 }
 
 // ---- the handler ---------------------------------------------------------
 
+const HELP = "https://github.com/dubsector/labyrinth/wiki/The-dashboard#the-login";
 const locked = (message) => htmlResponse(plain(message), 403);
 
 // Who may sign in: LABYRINTH_ALLOWED_EMAILS, or everybody the login lets
@@ -201,15 +194,44 @@ export async function dashboard(request, env) {
     cookieSecret: env.LABYRINTH_COOKIE_SECRET,
   };
   // Fail closed: no login configured, no data served.
-  if (!cfg.issuer || !cfg.clientId || !cfg.clientSecret || !cfg.cookieSecret) {
-    return locked("Dashboard locked: Pocket ID login is not configured yet.");
+  const access = accessOf(env);
+  if (access && access.problem) return locked(`Dashboard locked: ${access.problem}`);
+  if (!cfg.cookieSecret || (!access && (!cfg.issuer || !cfg.clientId || !cfg.clientSecret))) {
+    return htmlResponse(plain("Dashboard locked: no login is set up yet. ", `<a href="${HELP}" rel="noopener noreferrer">How to set it up</a>.`), 403);
   }
   const redirectUri = `${url.origin}${pages.callback}`;
 
   if (path === pages.logout) {
-    return htmlResponse(plain("Signed out. ", `<a href="${HOME}">Sign in again</a>.`), 200, [
+    // Access remembers who signed in, so signing out there is a step of its own.
+    const there = access ? ` To be asked who you are next time, <a href="${accessLogout(access)}" rel="noopener noreferrer">sign out of Cloudflare Access</a> too.` : "";
+    return htmlResponse(plain("Signed out. ", `<a href="${HOME}">Sign in again</a>.${there}`), 200, [
       ["set-cookie", setCookie("labyrinth_session", "", 0, BASE)],
     ]);
+  }
+
+  // Signed in: a session of the dashboard's own, and on to where it began.
+  const enter = async (email, next) => {
+    const to = backTo(next);
+    return htmlResponse(`<!DOCTYPE html><meta http-equiv="refresh" content="0;url=${to}">`, 302, [
+      ["location", to],
+      ["set-cookie", setCookie("labyrinth_session", await seal(cfg.cookieSecret, { email, exp: Math.floor(Date.now() / 1000) + SESSION_TTL }), SESSION_TTL, BASE)],
+      ["set-cookie", setCookie("labyrinth_oidc", "", 0, BASE)],
+    ]);
+  };
+
+  if (path === pages.callback && access) {
+    let email;
+    try {
+      email = await accessEmail(request, access);
+    } catch (err) {
+      return htmlResponse(plain(`Sign-in failed: ${err.message}. `, `<a href="${HOME}">Try again</a>.`), 502);
+    }
+    if (!email) {
+      return locked(cameFromAccess(request) ? "Cloudflare Access sent a sign-in that is not for this dashboard. Check LABYRINTH_ACCESS_TEAM and LABYRINTH_ACCESS_AUD." : `Cloudflare Access does not guard this address yet. In its application, set the address to ${url.host}${pages.callback}`);
+    }
+    if (!allowed(env, email)) return locked(`Signed in as ${email}, but that account is not allowed here.`);
+    const stash = await unseal(cfg.cookieSecret, readCookie(request, "labyrinth_oidc"));
+    return enter(email, stash && stash.next);
   }
 
   if (path === pages.callback) {
@@ -248,16 +270,7 @@ export async function dashboard(request, env) {
           [["set-cookie", setCookie("labyrinth_oidc", "", 0, BASE)]]
         );
       }
-      const session = await seal(cfg.cookieSecret, { email, exp: Math.floor(Date.now() / 1000) + SESSION_TTL });
-      return htmlResponse(
-        `<!DOCTYPE html><meta http-equiv="refresh" content="0;url=${backTo(stash.next)}">`,
-        302,
-        [
-          ["location", backTo(stash.next)],
-          ["set-cookie", setCookie("labyrinth_session", session, SESSION_TTL, BASE)],
-          ["set-cookie", setCookie("labyrinth_oidc", "", 0, BASE)],
-        ]
-      );
+      return await enter(email, stash.next);
     } catch (err) {
       return htmlResponse(plain(`Sign-in failed: ${err.message}. `, `<a href="${HOME}">Try again</a>.`), 502);
     }
@@ -272,6 +285,17 @@ export async function dashboard(request, env) {
     // so is a request for a page that says so: a download, or a script's
     // fetch, has no use for a sign-in page.
     if (posting || entry.refuse) return htmlResponse(plain("Your session has ended. ", `<a href="${backTo(path)}">Sign in again</a>.`), 403);
+    const signIn = async (to, stash) =>
+      new Response(null, {
+        status: 302,
+        headers: new Headers([
+          ["location", to],
+          ["set-cookie", setCookie("labyrinth_oidc", await seal(cfg.cookieSecret, { ...stash, next: backTo(path) }), LOGIN_TTL, BASE)],
+          ["cache-control", "no-store"],
+          ["x-robots-tag", "noindex"],
+        ]),
+      });
+    if (access) return signIn(pages.callback, {});
     try {
       const doc = await discover(cfg.issuer);
       const state = randB64url(16);
@@ -288,15 +312,7 @@ export async function dashboard(request, env) {
         code_challenge: await sha256B64url(verifier),
         code_challenge_method: "S256",
       }).toString();
-      return new Response(null, {
-        status: 302,
-        headers: new Headers([
-          ["location", auth.toString()],
-          ["set-cookie", setCookie("labyrinth_oidc", await seal(cfg.cookieSecret, { state, nonce, verifier, next: backTo(path) }), LOGIN_TTL, BASE)],
-          ["cache-control", "no-store"],
-          ["x-robots-tag", "noindex"],
-        ]),
-      });
+      return await signIn(auth.toString(), { state, nonce, verifier });
     } catch (err) {
       return locked(`Login unavailable: ${err.message}`);
     }

@@ -7,6 +7,16 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## dashboard-v0.10.0
+
+- Sign in with Cloudflare Access: no login server needed, two settings
+  (`LABYRINTH_ACCESS_TEAM` and `LABYRINTH_ACCESS_AUD`), free for up to 50
+  people. Access guards only the dashboard's sign-in address, so your sites'
+  visitors and the traps never meet it. A login server of your own works as before.
+- The Deploy button asks for four settings instead of seven.
+
+**Sites:** nothing to do.
+
 ## dashboard-v0.9.2
 
 - `wrangler.toml` is a neutral example now. Your own settings go in
