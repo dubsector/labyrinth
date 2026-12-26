@@ -53,6 +53,7 @@ const TRAPS = {
   login: "Fake login",
   locked: "Zip that never opens",
   company: "Fake company",
+  rest: "Fake company API",
   graphql: "Fake GraphQL server",
   exploit: "Break-in attempt, held",
   php: "Fake PHP config",

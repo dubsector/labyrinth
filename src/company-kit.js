@@ -164,6 +164,8 @@ export function makeStory(seed, host, { name, kind, draw = {} }) {
     look: { layout: l.between(1, LAYOUTS), palette: l.next(PALETTES.length), font: l.next(FONTS.length), words: l.next(1e9) },
   };
 }
+// The part of it that the traps tell (readStory in world.js).
+export const toldOf = ({ name, app, people, servers, products, numbers: n }) => ({ name, app, people, servers, products: products.map((p) => p.name), numbers: n });
 export const lookOf = ({ look }) => `Layout ${look.layout} of ${LAYOUTS}, ${PALETTES[look.palette][0]}`;
 
 // ---- the six pages ------------------------------------------------------------------

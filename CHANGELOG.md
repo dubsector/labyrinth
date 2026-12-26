@@ -7,6 +7,25 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Dashboard 0.29.0 (dashboard-v0.29.0)
+
+- New on the Sites page: a **Fake API** switch for each site in Minotaur mode. It
+  is off until you turn it on. Leave it off for a site that has an API of its own.
+- A Daedalus mode company that is put online from now on has it on from the
+  start. One that is online already keeps it off until you turn it on.
+
+**Sites:** needs Maze 0.10.0 on a site before the switch does anything there.
+
+## Maze 0.10.0 (trap-v0.10.0)
+
+- New: the made-up company can have an API, with documentation and records that
+  agree with each other and with the rest of the company. Every record is made
+  up, and nothing that is sent to it is kept.
+- The company's story may give its products and the numbers of its first order
+  and invoice, so that the API matches the site's own pages.
+
+**Sites:** update to get it. Nothing changes until the switch is turned on.
+
 ## Dashboard 0.28.0 (dashboard-v0.28.0)
 
 - New: **Daedalus mode**. It turns a spare domain with nothing on it into a

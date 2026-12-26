@@ -82,6 +82,7 @@ import { graphqlReply, GRAPHQL_PATHS } from "./graphql.js";
 import { presented } from "./sent.js";
 import { bigPart } from "./download.js";
 import { HTML, turnWorld, shutFolder, fileDecoy, gitDecoy, wordpressDecoy, serverDecoy, isServerPath, isAssistantFile, listing } from "./decoys.js";
+import { apiDecoy, isSettings } from "./api.js";
 import { companyDecoy, isCompany } from "./company.js";
 import { baitName, madeUpPath } from "./made-up.js";
 
@@ -397,6 +398,7 @@ function timeStay(signal, totalMs) {
 // A folder called .git, or ending in it as a bare repository's does.
 const GIT = /\.git(?:\/|$)/;
 const ENCODER = new TextEncoder();
+const QUICK_MS = 1200;
 
 // What to answer a bait path with: { kind, type, body } and a status when it
 // is not 200, or null when there is nothing a real server would have there.
@@ -501,6 +503,14 @@ export function labyrinth(request, options = {}) {
   if (!via && !ownPage && GRAPHQL_PATHS.test(pathname.toLowerCase()) && url.searchParams.get("query")) {
     return serve(request, url, { ...graphqlReply({ json: undefined, text: url.searchParams.get("query") }), family: "graphql" }, options, { planting });
   }
+  // The made-up company's API, where the owner switched it on. Such a site has
+  // no API of its own, so one of its own pages asking changes nothing here.
+  const secret = options.wild === true && typeof options.api === "string" ? options.api : "";
+  if (!via && secret) {
+    const made = apiDecoy(request, url, { secret, now: options.now || Date.now(), planting });
+    if (made) return serve(request, url, made.decoy, options, { via: made.via, planting });
+    if (isSettings(pathname)) return serve(request, url, fileDecoy("/api/config.json", planting && dresser(planting, null)), options, { planting });
+  }
   // The made-up company, on a site with Minotaur mode on.
   const host = url.hostname;
   const lowerPath = pathname.toLowerCase();
@@ -565,7 +575,7 @@ export function serve(request, url, decoy, options = {}, { steps = 0, via = null
   };
   // A decoy that is a page may never run or load anything, whatever a path
   // managed to put into it.
-  if (decoy.type === HTML) headers["content-security-policy"] = "default-src 'none'; sandbox";
+  if (decoy.type === HTML) headers["content-security-policy"] = `default-src 'none'; ${decoy.styled ? "style-src 'unsafe-inline'; " : ""}sandbox`;
   const bytes = big ? big.bytes : typeof decoy.body === "string" ? ENCODER.encode(decoy.body) : decoy.body;
 
   // A HEAD is answered at once: what the GET would say about itself, and the
@@ -589,6 +599,12 @@ export function serve(request, url, decoy, options = {}, { steps = 0, via = null
     } catch {
       // A broken pacer must not stop the trap; the flat delay stands.
     }
+  }
+
+  // A closed door is not worth a wait: no server takes a minute to say no.
+  if (decoy.quick) {
+    delayMs = Math.min(delayMs, QUICK_MS);
+    if (paced) paced = { ...paced, tag: "" };
   }
 
   const plan = big ? big.plan : schedule(bytes, delayMs, kind === "git" ? GIT_GAP_MS : 0, Math.random, decoy.first || 0);
