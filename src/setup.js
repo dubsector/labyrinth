@@ -8,6 +8,7 @@
 //   site      a site besides the dashboard's own address has sent something
 import { accessOf } from "./access.js";
 import { switchesOf } from "./outside.js";
+import { sql, canQuery, readDoc, writeDoc, datasetOf, KEYS } from "./store.js";
 
 const has = (value) => Boolean(String(value || "").trim());
 
@@ -53,4 +54,34 @@ export function setupState(env, { email = "", host = "", active = { rows: [] }, 
       outside: on.shodan || (on.abuse && has(env.ABUSEIPDB_API_KEY)),
     },
   };
+}
+
+// Whether Cloudflare still takes the key, looked at every hour so that every
+// page can say so without asking. Written down only when that changes.
+export async function noteKey(env, { now = Date.now(), refused = null } = {}) {
+  if (!env.LABYRINTH_KV || !canQuery(env)) return "skipped";
+  let bad = refused;
+  if (bad === null) {
+    try {
+      await sql(env, `SELECT count() AS n FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '1' DAY`);
+      bad = false;
+    } catch (err) {
+      // Only a plain no counts: Cloudflare being away says nothing about the key.
+      if (!/^SQL 40[13]\b/.test(String(err && err.message))) return "Cloudflare did not answer";
+      bad = true;
+    }
+  }
+  const since = refusedSince(await readDoc(env, KEYS.key));
+  if (bad !== Boolean(since)) await writeDoc(env, KEYS.key, { v: 1, refused: bad ? Math.floor(now / 1000) : 0 });
+  return bad ? "refused" : "works";
+}
+export const refusedSince = (doc) => Math.max(0, Math.round(Number(doc && doc.refused) || 0));
+
+// How many steps are left, for the pages' top. Once none were, nobody asks again.
+export async function setupLeft(env, options, facts) {
+  if (options.ready) return 0;
+  const [{ activity }, { setOption }] = await Promise.all([import("./sites.js"), import("./options.js")]);
+  const { left } = setupState(env, { ...facts, active: await activity(env) });
+  if (!left && env.LABYRINTH_KV) await setOption(env, "ready", true).catch(() => {});
+  return left;
 }

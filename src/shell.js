@@ -60,7 +60,7 @@ const BASE_CSS =
   `.tabs a:hover{color:var(--text)}.tabs a[aria-current]{color:var(--green);border-bottom-color:var(--green)}` +
   `.count{color:var(--bg);background:var(--warn);border-radius:999px;padding:0 .5em;margin-left:.5em;font-weight:700;font-size:.9em}` +
   `.who{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:0 1rem;margin:0 0 0 auto;color:var(--dim);font-size:15px;min-width:0}` +
-  `.who span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}.who a{display:inline-flex;align-items:center;min-height:40px}` +
+  `.who span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}.who a{display:inline-flex;align-items:center;min-height:40px}.who .gear{justify-content:center;min-width:40px;margin:0 -.5rem;color:var(--dim)}.who .gear:hover,.who .gear[aria-current]{color:var(--green)}` +
   `.newer{border:1px solid var(--warn);border-left-width:3px;border-radius:4px;background:var(--panel);padding:.6rem .9rem;margin:0 0 1.25rem}` +
   `.danger{border-color:var(--bad)}.danger b{color:var(--bad)}` +
   `.card{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:1.1rem 1.25rem;min-width:0}` +
@@ -167,18 +167,26 @@ const NAV = [
   ["sites", "Sites"],
 ];
 
-// The bar every signed-in page starts with. current is the page's name in
+// The way to the Settings page.
+const GEAR = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3.5"/><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/></svg>`;
+
+// The bar every signed-in page starts with. session.setup is how many steps of
+// the setup are left: its tab is there until none are, and it is the only one
+// (session.bare) while there are no numbers for the others to show. current is the page's name in
 // dashboardPages(); counts gives a tab a number to show, as in { learn: 3 }.
 export function heading(session, base, current, counts = {}) {
   const pages = dashboardPages(base);
+  const tabs = [...(session.bare ? [] : NAV), ...(session.setup ? [["setup", "Setup"]] : [])];
+  const numbers = { ...counts, setup: session.setup };
   return (
     (session.font === "inter" ? inter(pages) : "") +
     `<header class="top"><h1 class="brand">${LOGO}Labyrinth</h1><nav class="tabs" aria-label="Pages">` +
-    NAV.map(([name, label]) => {
-      const count = Number(counts[name]) > 0 ? `<span class="count">${Number(counts[name])}</span>` : "";
+    tabs.map(([name, label]) => {
+      const count = Number(numbers[name]) > 0 ? `<span class="count">${Number(numbers[name])}</span>` : "";
       return `<a href="${pages[name]}"${name === current ? ` aria-current="page"` : ""}>${label}${count}</a>`;
     }).join("") +
-    `</nav><p class="who"><span class="me"><span class="pre">Signed in as </span>${esc(session.email)}</span><a href="${pages.logout}">Sign out</a><span>dashboard ${DASHBOARD_VERSION}</span></p></header>` +
+    `</nav><p class="who"><span class="me"><span class="pre">Signed in as </span>${esc(session.email)}</span>${session.bare ? "" : `<a href="${pages.settings}" class="gear" aria-label="Settings" title="Settings"${current === "settings" ? ` aria-current="page"` : ""}>${GEAR}</a>`}<a href="${pages.logout}">Sign out</a></p></header>` +
+    (session.refused && current !== "setup" ? `<p class="newer"><b>The key stopped working.</b> Cloudflare refuses it, so there are no new numbers. Bots are still being trapped and recorded. <a href="${pages.setup}">Open the setup check</a></p>` : "") +
     (session.danger && session.danger.length ? `<p class="newer danger"><b>${session.danger.map(esc).join(", ")} ${session.danger.length === 1 ? "is" : "are"} on a list of dangerous sites.</b> Visitors may be warned away. <a href="${pages.sites}">See the Sites page</a></p>` : "") +
     (session.low
       ? `<p class="newer">${session.low >= 1 ? "<b>Today's free Cloudflare requests are used up.</b> Labyrinth catches nothing more until midnight UTC." : `<b>Over ${Math.floor(session.low * 100)}% of today's free Cloudflare requests are gone.</b> When they run out, Labyrinth stops until midnight UTC.`} <a href="${pages.sites}">See the Sites page</a></p>`
@@ -191,6 +199,14 @@ export function heading(session, base, current, counts = {}) {
 // extra is markup of our own making (a link back), never text from outside.
 export const plain = (message, extra = "") =>
   page("Labyrinth", `<main class="card plain">${LOGO}<h1>Labyrinth</h1><p>${esc(message)}${extra}</p></main>`);
+
+// Times are written in UTC, and shown in the reader's own time.
+export const TIME_JS = String.raw`
+for (const time of document.querySelectorAll("time[data-t]")) {
+  time.title = time.textContent + " UTC";
+  time.textContent = new Date(Number(time.dataset.t) * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+`;
 
 // A pressed button says that it is working, and cannot be pressed twice.
 export const BUSY_JS = String.raw`

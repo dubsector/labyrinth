@@ -65,7 +65,7 @@ test("off, or without a server, nothing is asked", async () => {
   assert.equal(await w.run(), "off");
   for (const bad of ["http://a.example", "https://user:pw@a.example", "https://localhost", "javascript:x", "", null]) assert.equal(serverOf(bad), "");
   assert.equal(serverOf(" https://ntfy.example.com/some/path?x "), "https://ntfy.example.com");
-  assert.deepEqual(normalizeOptions({ font: "constructor", ntfy: 5, feed: "on" }), { v: 1, font: "today", ntfy: { on: false, server: "", topic: "" }, feed: { on: false } });
+  assert.deepEqual(normalizeOptions({ font: "constructor", ntfy: 5, feed: "on" }), { v: 1, ready: false, font: "today", ntfy: { on: false, server: "", topic: "" }, feed: { on: false } });
 });
 
 test("a test that fails says what is wrong", async () => {

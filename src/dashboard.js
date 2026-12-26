@@ -347,7 +347,16 @@ export async function dashboard(request, env) {
   // So does the one that says a site is on a list of dangerous ones (flags.js).
   const low = entry.refuse ? 0 : await import("./usage.js").then(async ({ allowance, runningLow }) => (allowance(env) ? runningLow(await readDoc(env, KEYS.usage)) : 0));
   const danger = entry.refuse || env.LABYRINTH_FLAG_CHECK_OFF ? [] : await import("./flags.js").then(async ({ flagged }) => flagged(await readDoc(env, KEYS.flags)));
-  return entry.show(request, env, { url, session: { ...session, newer, danger, low }, token, base: BASE, home: HOME, pages, form });
+  // And the typeface, what is left of the setup, and whether the key still works.
+  let own = {};
+  if (!entry.refuse) {
+    const [{ readOptions }, { setupLeft, refusedSince }] = await Promise.all([import("./options.js"), import("./setup.js")]);
+    const [options, keyDoc] = await Promise.all([readOptions(env), readDoc(env, KEYS.key)]);
+    own = { font: options.font, refused: refusedSince(keyDoc), bare: !canQuery(env), setup: name === "setup" ? 0 : await setupLeft(env, options, { email: session.email, host: url.host }) };
+    // Nothing to show yet, so the way to get there instead.
+    if (name === "home" && own.bare) return new Response(null, { status: 302, headers: { location: pages.setup, "cache-control": "no-store", "x-robots-tag": "noindex" } });
+  }
+  return entry.show(request, env, { url, session: { ...session, newer, danger, low, ...own }, token, base: BASE, home: HOME, pages, form });
 }
 
 // The pages behind the login, by their name in dashboardPages() (store.js).
@@ -373,6 +382,8 @@ const PAGES = {
   inter: { refuse: true, show: async (request) => (await import("./fonts.js")).font(request, "inter") },
   mono: { refuse: true, show: async (request) => (await import("./fonts.js")).font(request, "mono") },
   feed: { refuse: true, show: async (request, env, context) => (await import("./feed.js")).feed(request, env, context) },
+  settings: { post: true, back: true, show: async (request, env, context) => (await import("./settings.js")).settings(request, env, context) },
+  setup: { back: true, show: async (request, env, context) => (await import("./settings.js")).setup(request, env, context) },
   export: { refuse: true, show: async (request, env, context) => (await import("./export.js")).exportPage(request, env, context) },
 };
 
@@ -394,9 +405,6 @@ async function activity(request, env, { url, session, base, home, pages }) {
   ]);
   const rules = withDecisions(normalizeRules(rulesDoc), decisions);
   const head = heading(session, base, "home", { learn: forOwner(inbox, rules, { research: Boolean(env.LABYRINTH_CLAUDE_KEY) }).total });
-  if (!canQuery(env)) {
-    return htmlResponse(page("Labyrinth", head + `<p class="sub">Analytics is not configured: set CF_ACCOUNT_ID and the LABYRINTH_AE_TOKEN secret.</p>`), 200, [secure()]);
-  }
 
   // Addresses recorded without a network are looked up at the public registry
   // as the page is drawn, and remembered, unless that has been switched off.

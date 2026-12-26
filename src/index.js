@@ -413,6 +413,12 @@ export async function labyrinthScheduled(controller, rawEnv, ctx) {
     console.log("labyrinth", "badges failed:", String(err && err.message));
   }
   try {
+    const { noteKey } = await import("./setup.js");
+    console.log("labyrinth", "the key:", await noteKey(env, { now }));
+  } catch (err) {
+    console.log("labyrinth", "the key failed:", String(err && err.message));
+  }
+  try {
     const { noteUsage } = await import("./usage.js");
     console.log("labyrinth", "allowance:", await noteUsage(env, { now }));
   } catch (err) {

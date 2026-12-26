@@ -2,9 +2,8 @@
 // them, whether each is connected, and how to connect one more. A site needs
 // no entry to work: one that has recorded anything is listed by its address.
 import { normalizeFlags, LISTS } from "./flags.js";
-import { OUTSIDE, hasKey, setSwitch, switchesOf, lookUp } from "./outside.js";
 import { allowance, usedToday, LOW } from "./usage.js";
-import { LOGO, esc, page, htmlResponse, secure, heading, freshNonce } from "./shell.js";
+import { LOGO, esc, page, htmlResponse, secure, heading, freshNonce, TIME_JS } from "./shell.js";
 import { sql, readDoc, readDocForChange, writeDoc, canQuery, withoutIgnored, datasetOf, missesOf, CHECK_IP, KEYS } from "./store.js";
 import { table, card, note, numCell, cell, when, fmt, REPORT_CSS } from "./report.js";
 import { EXPORT_LIB, TABLE_JS } from "./tables.js";
@@ -42,16 +41,13 @@ export async function activity(env) {
   }
 }
 
-const DONE = { remove: "removed", pause: "paused", resume: "resumed", dropkey: "dropped", minotaur: "wild", calm: "calm", outside: "outside" };
+const DONE = { remove: "removed", pause: "paused", resume: "resumed", dropkey: "dropped", minotaur: "wild", calm: "calm" };
 const MESSAGES = {
   paused: "Paused. Within a few minutes nothing from that site is trapped or saved.",
   resumed: "Switched on again. It takes a few minutes.",
   dropped: "The key is deleted. Take the Labyrinth lines out of that site's web server too.",
   wild: "Minotaur mode is on for that site. It takes up to five minutes to start.",
   calm: "Minotaur mode is off for that site. It takes up to five minutes to stop.",
-  outside: "Saved. Lookups run every hour, a few addresses at a time. Look up now does not wait for that.",
-  looked: "Looked up. The answers are on each bot's page.",
-  none: "Nothing is waiting: every address of the last day has been looked up.",
   saved: "Saved.", removed: "Removed from the list. What it recorded is kept, and add it again to have it back. The site itself is still connected: to stop that, delete its route in Cloudflare, or take the Labyrinth lines out of its web server.",
 };
 
@@ -84,32 +80,20 @@ export async function sites(request, env, ctx) {
       // only its hash is kept.
       const key = action.do === "key" ? freshKey() : "";
       if (key) action.key = await hashOf(key);
-      const outside = action.do === "outside";
-      if (action.do === "look" && canQuery(env) && env.LABYRINTH_KV) {
-        // The page's own script asks for one batch after another (LOOK_JS).
-        if (action.step) {
-          const result = await lookUp(env, { without: String(action.without || "").split(",") }).catch(() => ({ error: "The records could not be read just now. Try again in a moment." }));
-          const { looked = 0, waiting = 0, left = 0, failed = [], down = [], asking = [], error = "" } = result;
-          return Response.json({ looked, waiting, left, failed, down, asking, error }, { headers: { "cache-control": "no-store", "x-robots-tag": "noindex" } });
-        }
-        const { looked, failed, error } = await lookUp(env);
-        if (!error && !failed.length) return new Response(null, { status: 303, headers: { location: `${here}?done=${looked ? "looked" : "none"}`, "cache-control": "no-store", "x-robots-tag": "noindex" } });
-        throw { said: error || `Not everything was answered: ${failed.join(", ")}. Try again later.` };
-      }
-      const { doc, error } = outside && env.LABYRINTH_KV ? { error: await setSwitch(env, action.what, action.on === "1") } : env.LABYRINTH_KV ? applySite(await readDocForChange(env, KEYS.sites), action, Date.now()) : { error: "There is nowhere to save this: no LABYRINTH_KV namespace is bound." };
+      const { doc, error } = env.LABYRINTH_KV ? applySite(await readDocForChange(env, KEYS.sites), action, Date.now()) : { error: "There is nowhere to save this: no LABYRINTH_KV namespace is bound." };
       if (!error) {
-        if (!outside) await writeDoc(env, KEYS.sites, doc);
+        await writeDoc(env, KEYS.sites, doc);
         if (key) made = { host: cleanHost(action.host), key };
         else return new Response(null, { status: 303, headers: { location: `${here}?done=${Object.hasOwn(DONE, action.do) ? DONE[action.do] : "saved"}`, "cache-control": "no-store", "x-robots-tag": "noindex" } });
       }
       failure = error;
-    } catch (err) {
-      failure = (err && err.said) || "The saved sites could not be read just now, so nothing was changed. Try again in a moment.";
+    } catch {
+      failure = "The saved sites could not be read just now, so nothing was changed. Try again in a moment.";
     }
   }
 
   const limit = canQuery(env) ? allowance(env) : 0;
-  const [doc, active, flagsDoc, usage, switches] = await Promise.all([readDoc(env, KEYS.sites), activity(env), readDoc(env, KEYS.flags), limit ? usedToday(env).catch((err) => ({ error: String(err && err.message) })) : null, readDoc(env, KEYS.outside)]);
+  const [doc, active, flagsDoc, usage] = await Promise.all([readDoc(env, KEYS.sites), activity(env), readDoc(env, KEYS.flags), limit ? usedToday(env).catch((err) => ({ error: String(err && err.message) })) : null]);
   const flags = normalizeFlags(flagsDoc).sites;
   const checking = !env.LABYRINTH_FLAG_CHECK_OFF;
   const { sites: added, gone } = normalizeSites(doc);
@@ -166,7 +150,6 @@ export async function sites(request, env, ctx) {
       "full"
     ) +
     (usage ? card("Cloudflare allowance today", meter(usage, limit), "full") : "") +
-    card("What others know about a bot", outsideCard(switchesOf(switches), hasKey(env), here, hidden), "full") +
     card(
       "Add a site",
       `<form method="post" action="${here}">${hidden({ do: "save" })}<p><label>Address <input name="host" placeholder="example.com" maxlength="200" required></label></p>` +
@@ -195,78 +178,7 @@ export async function sites(request, env, ctx) {
   // the sites on this list.
   const [name, policy] = secure(nonce, true);
   const connect = ["'self'", ...list.map((s) => `https://${s.host}`)].join(" ");
-  return htmlResponse(page("Labyrinth: sites", body, { css: REPORT_CSS + CSS, script: EXPORT_LIB + TABLE_JS + CHECK_JS + LOOK_JS, nonce }), failure ? 400 : 200, [[name, policy.replace("connect-src 'self'", `connect-src ${connect}`)]]);
-}
-
-// Runs in the browser. One request can only look up a few addresses, so one
-// press sends as many as it takes, and says how far it is. A service that does
-// not answer twice in a row is left out of the rest, and named at the end. What
-// is shown is numbers, and sentences made by the dashboard itself.
-export const LOOK_JS = String.raw`
-for (const form of document.querySelectorAll("form[data-look]")) {
-  const button = form.querySelector("button");
-  const out = form.querySelector(".result");
-  const say = (text, cls) => { out.textContent = text; out.className = "result " + (cls || ""); };
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    if (button.disabled) return;
-    button.disabled = true;
-    say("Looking for addresses that are waiting...");
-    const strikes = {};
-    const without = [];
-    let why = [];
-    let total = 0;
-    let left = 0;
-    let stuck = 0;
-    let stopped = "";
-    try {
-      for (let batch = 0; batch < 60; batch++) {
-        const fields = new URLSearchParams(new FormData(form));
-        fields.set("step", "1");
-        fields.set("without", without.join(","));
-        const res = await fetch(form.getAttribute("action"), { method: "POST", body: fields, cache: "no-store" });
-        if (!res.ok) { stopped = "The dashboard did not answer. Reload the page and press again to go on."; break; }
-        const got = await res.json();
-        if (got.error) { stopped = got.error; break; }
-        total = Math.max(total, got.waiting);
-        stuck = got.left < got.waiting ? 0 : stuck + 1;
-        left = got.left;
-        if (!left) { if (!without.length) why = []; break; }
-        if (got.failed.length) why = [...new Set([...why, ...got.failed])];
-        for (const what of got.asking) strikes[what] = got.down.includes(what) ? (strikes[what] || 0) + 1 : 0;
-        for (const what of got.asking) if (strikes[what] > 1) without.push(what);
-        if (!got.looked || stuck > 2 || got.asking.every((what) => without.includes(what))) break;
-        say("Looked up " + (total - left) + " of " + total + "...");
-      }
-    } catch {
-      stopped = "The connection was lost. Press again to go on.";
-    }
-    const so = total ? "Looked up " + (total - left) + " of " + total + ". " : "";
-    if (stopped) say(so + stopped, "bad");
-    else if (why.length) say(so + "Some answers are missing: " + why.join(", ") + ". Try again later.", "bad");
-    else if (left) say(so + "Press again for the rest.", "bad");
-    else say(total ? "Done: " + (total === 1 ? "1 address" : "all " + total) + " looked up. The answers are on each bot's page." : "Nothing is waiting: every address of the last day has been looked up.", "good");
-    button.disabled = false;
-  });
-}
-`;
-
-// The switches for asking other services about a bot (outside.js).
-function outsideCard(on, keyed, here, hidden) {
-  const row = (what, about, ready = true) =>
-    `<div class="ask"><p><b>${OUTSIDE[what].name}</b> ${about}</p>` +
-    (ready || on[what]
-      ? `<form method="post" action="${here}">${hidden({ do: "outside", what, on: on[what] ? "0" : "1" })}<span class="${on[what] ? "is-on" : "quieter"}">${on[what] ? "On" : "Off"}</span><button type="submit"${on[what] ? ` class="quiet"` : ""}>${on[what] ? "Turn off" : "Turn on"}</button></form>`
-      : `<span class="quieter">Needs a key</span>`) +
-    `</div>`;
-  const any = on.shodan || (on.abuse && keyed);
-  return (
-    `<p>Labyrinth can ask these about the addresses that hit a trap, and show the answers on each bot's page.</p>` +
-    row("shodan", "says which ports are open on the machine. No key needed, and free for non-commercial use.") +
-    row("abuse", `says how often others have reported the address. ${keyed ? "Your key is in place." : "Needs your own free key in the secret <code>ABUSEIPDB_API_KEY</code>."}`, keyed) +
-    (any ? `<form method="post" action="${here}" class="ask" data-look><p>New addresses are looked up every hour, a few at a time. This does all of those still waiting.<span class="result" role="status"></span></p>${hidden({ do: "look" })}<button type="submit">Look up now</button></form>` : "") +
-    note("When one is on, a bot's address is sent to that service. Your own addresses never are. Answers are kept for a few days, only here: they are in no export and no archive.")
-  );
+  return htmlResponse(page("Labyrinth: sites", body, { css: REPORT_CSS + CSS, script: EXPORT_LIB + TABLE_JS + TIME_JS + CHECK_JS, nonce }), failure ? 400 : 200, [[name, policy.replace("connect-src 'self'", `connect-src ${connect}`)]]);
 }
 
 // The day's requests against what the plan allows (usage.js).
@@ -384,9 +296,8 @@ function setup({ host, key }, lab) {
 }
 
 const CSS =
-  `.ask{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.5rem 1.5rem;border-top:1px solid var(--line);padding:.6rem 0}.ask p{margin:0;flex:1 1 24rem}.ask form{display:flex;align-items:center;gap:1rem;margin:0}.is-on{color:var(--green);font-weight:700}` +
   `.allow{display:block;width:100%;height:14px;margin:.25rem 0 .75rem;appearance:none;border:1px solid var(--line);border-radius:4px;background:var(--bg);overflow:hidden}.allow::-webkit-meter-bar{background:var(--bg);border:0;border-radius:0;height:100%}.allow::-webkit-meter-optimum-value{background:var(--link)}.allow::-moz-meter-bar{background:var(--link)}.allow::-webkit-meter-suboptimum-value{background:var(--warn)}.allow::-webkit-meter-even-less-good-value{background:var(--warn)}.allow:-moz-meter-sub-optimum::-moz-meter-bar{background:var(--warn)}.allow:-moz-meter-sub-sub-optimum::-moz-meter-bar{background:var(--warn)}` +
-  `.ask .result:not(:empty){display:block}.flagged{color:var(--bad)}.quieter{color:var(--dim);font-size:14px}` +
+  `.flagged{color:var(--bad)}.quieter{color:var(--dim);font-size:14px}` +
   `pre{margin:.5rem 0;padding:.75rem .9rem;background:var(--bg);border:1px solid var(--line);border-radius:4px;overflow:auto;font-size:14px;line-height:1.45}` +
   `.line{display:flex;flex-wrap:nowrap;align-items:center;gap:.5rem}.line input{min-width:11rem}td form,td .line{margin:0}ol{margin:0;padding-left:1.3rem}li{margin:.4rem 0}` +
   `.result{margin:.4rem 0 0;max-width:26rem;white-space:normal}.result:empty{display:none}.result.good{color:var(--link)}.result.bad{color:var(--warn)}.warn{color:var(--warn)}` +
@@ -397,10 +308,6 @@ const CSS =
 // Runs in the browser. What a site answers only ever chooses between the
 // sentences below; none of it is put on the page.
 export const CHECK_JS = String.raw`
-for (const time of document.querySelectorAll("time[data-t]")) {
-  time.title = time.textContent + " UTC";
-  time.textContent = new Date(Number(time.dataset.t) * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-}
 // Saving a site loads the page again. What a check found, or that it is still
 // waiting for its test hit, is kept for this tab so that it carries on.
 const KEPT = "labyrinth-checks";

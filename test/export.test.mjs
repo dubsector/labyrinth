@@ -334,7 +334,12 @@ test("the navigation is built in one place, for both layouts", () => {
   const inSite = heading(session, "/lab", "learn", { learn: 3 });
   assert.match(inSite, /<a href="\/lab">Activity<\/a><a href="\/lab\/learn" aria-current="page">Learning<span class="count">3<\/span><\/a>/);
   assert.match(inSite, /<a href="\/lab\/logout">Sign out<\/a>/);
-  assert.match(inSite, /dashboard \d+\.\d+\.\d+/);
+  assert.match(inSite, /<a href="\/lab\/settings" class="gear" aria-label="Settings"/);
+  assert.ok(!inSite.includes("/lab/setup"));
+  const bare = heading({ ...session, bare: true, setup: 2 }, "/lab", "setup");
+  assert.match(bare, /<nav[^>]*><a href="\/lab\/setup" aria-current="page">Setup<span class="count">2<\/span><\/a><\/nav>/);
+  assert.match(heading({ ...session, setup: 1 }, "/lab", "home"), /Sites<\/a><a href="\/lab\/setup">Setup<span class="count">1</);
+  assert.match(heading({ ...session, refused: 5 }, "/lab", "home"), /The key stopped working\./);
   assert.ok(inSite.includes("owner@site.test&quot;&gt;&lt;i&gt;") && !inSite.includes("<i>"));
   const ownHost = heading(session, "", "home");
   assert.match(ownHost, /<a href="\/" aria-current="page">Activity<\/a><a href="\/learn">Learning<\/a>/);

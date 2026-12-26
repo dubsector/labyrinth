@@ -24,6 +24,8 @@ export function normalizeOptions(doc) {
   const topic = topicOf(ntfy.topic);
   return {
     v: 1,
+    // The setup was seen finished once, and is not looked at again on every page.
+    ready: had.ready === true,
     font: Object.hasOwn(FONTS, had.font || "") ? had.font : "today",
     ntfy: { on: ntfy.on === true && Boolean(server && topic), server, topic },
     feed: { on: Boolean(had.feed && had.feed.on === true) },
@@ -34,7 +36,10 @@ export const readOptions = async (env) => normalizeOptions(await readDoc(env, KE
 // Changes one thing and saves it; returns what is wrong, or "".
 export async function setOption(env, what, value) {
   const now = normalizeOptions(await readDocForChange(env, KEYS.settings));
-  if (what === "font") {
+  if (what === "ready") {
+    if (now.ready === Boolean(value)) return "";
+    now.ready = Boolean(value);
+  } else if (what === "font") {
     if (!Object.hasOwn(FONTS, value)) return "There is no such typeface.";
     now.font = value;
   } else if (what === "feed") {

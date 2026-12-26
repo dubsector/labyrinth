@@ -1,0 +1,324 @@
+// Two pages. Settings, behind the gear: what is switched on, and where the ways
+// out are (alerts, the feed, the block list). And Setup, which is only in the
+// way until it is done; after that Settings leads back to it.
+//
+// No key and no token is ever typed in here. They are secrets of the Worker, and
+// these pages only say whether one is there.
+import { card, note, fmt, when, REPORT_CSS } from "./report.js";
+import { esc, page, htmlResponse, secure, heading, freshNonce, TIME_JS } from "./shell.js";
+import { canQuery, readDoc, KEYS } from "./store.js";
+import { OUTSIDE_LIMITS, askedToday, hasKey, lookUp, setSwitch, switchesOf } from "./outside.js";
+import { FONTS, feedKey, normalizeOptions, setOption } from "./options.js";
+import { ALERTS, TEST, normalizeAlerts, sendAlert } from "./alerts.js";
+import { FEED, FORMATS } from "./feed.js";
+import { activity } from "./sites.js";
+import { setupState, noteKey } from "./setup.js";
+import { DASHBOARD_VERSION, TRAP_VERSION } from "./version.js";
+import { HOW } from "./update.js";
+
+const WIKI = "https://github.com/dubsector/labyrinth/wiki";
+const NEWS = "https://github.com/dubsector/labyrinth/releases";
+// Cloudflare's own page for making a key, with the one permission filled in.
+const KEY_PAGE = `https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=${encodeURIComponent('[{"key":"account_analytics","type":"read"}]')}&accountId=*&zoneId=all&name=Labyrinth`;
+const workerPage = (env) => `https://dash.cloudflare.com/${/^[0-9a-f]{32}$/.test(env.CF_ACCOUNT_ID || "") ? `${env.CF_ACCOUNT_ID}/workers-and-pages` : "?to=/:account/workers-and-pages"}`;
+const out = (href, label, cls = "btn") => `<a class="${cls}" href="${esc(href)}" rel="noopener noreferrer" target="_blank">${label}</a>`;
+const JSON_HEADERS = { "cache-control": "no-store", "x-robots-tag": "noindex" };
+
+const MESSAGES = {
+  saved: "Saved.",
+  tested: "Sent. The test should be on your phone now.",
+  looked: "Looked up. The answers are on each bot's page.",
+  none: "Nothing is waiting: every address of the last day has been looked up.",
+};
+const flashOf = (failure, done) => (failure ? `<p class="flash bad">${esc(failure)}</p>` : Object.hasOwn(MESSAGES, done || "") ? `<p class="flash">${MESSAGES[done]}</p>` : "");
+
+// ---- settings ------------------------------------------------------------------------
+
+export async function settings(request, env, ctx) {
+  const here = `${ctx.base}/settings`;
+  let failure = "";
+  if (ctx.form) {
+    const act = ctx.form.get("do");
+    const on = ctx.form.get("on") === "1";
+    let done = "saved";
+    try {
+      if (!env.LABYRINTH_KV) failure = "There is nowhere to save this: no LABYRINTH_KV namespace is bound.";
+      else if (act === "outside") failure = await setSwitch(env, ctx.form.get("what"), on);
+      else if (act === "font") failure = await setOption(env, "font", ctx.form.get("font"));
+      else if (act === "feed" || act === "ntfy") failure = await setOption(env, act, on);
+      else if (act === "server") failure = await setOption(env, "server", { server: ctx.form.get("server"), topic: ctx.form.get("topic") });
+      else if (act === "test") {
+        const { ntfy } = normalizeOptions(await readDoc(env, KEYS.settings));
+        failure = ntfy.server ? await sendAlert(env, ntfy, TEST) : "Fill in the server and the topic first.";
+        done = "tested";
+      } else if (act === "look" && canQuery(env)) {
+        // The page's own script asks for one batch after another (LOOK_JS).
+        if (ctx.form.get("step")) {
+          const result = await lookUp(env, { without: String(ctx.form.get("without") || "").split(",") }).catch(() => ({ error: "The records could not be read just now. Try again in a moment." }));
+          const { looked = 0, waiting = 0, left = 0, failed = [], down = [], asking = [], error = "" } = result;
+          return Response.json({ looked, waiting, left, failed, down, asking, error }, { headers: JSON_HEADERS });
+        }
+        const { looked, failed, error } = await lookUp(env);
+        failure = error || (failed.length ? `Not everything was answered: ${failed.join(", ")}. Try again later.` : "");
+        done = looked ? "looked" : "none";
+      } else failure = "There is no such setting.";
+    } catch {
+      failure = "The saved settings could not be read just now, so nothing was changed. Try again in a moment.";
+    }
+    if (!failure) return new Response(null, { status: 303, headers: { location: `${here}?done=${done}`, ...JSON_HEADERS } });
+  }
+
+  const [optionsDoc, switches, alertsDoc, feedDoc, asked, active] = await Promise.all([readDoc(env, KEYS.settings), readDoc(env, KEYS.outside), readDoc(env, KEYS.alerts), readDoc(env, KEYS.feed), askedToday(env), activity(env)]);
+  const state = setupState(env, { email: ctx.session.email, host: ctx.url.host, active, switches });
+  const view = { options: normalizeOptions(optionsDoc), on: switchesOf(switches), alerts: normalizeAlerts(alertsDoc), read: Number(feedDoc && feedDoc.at) || 0, asked, state };
+  const body = heading({ ...ctx.session, font: view.options.font }, ctx.base, "settings") + flashOf(failure, ctx.url.searchParams.get("done")) + drawSettings(env, view, { here, token: ctx.token, pages: ctx.pages, newer: ctx.session.newer });
+  const nonce = freshNonce();
+  return htmlResponse(page("Labyrinth: settings", body, { css: REPORT_CSS + SETTINGS_CSS, script: TIME_JS + LOOK_JS, nonce }), failure ? 400 : 200, [secure(nonce, true)]);
+}
+
+// A card with a word at the right of its title: On, All done.
+const titled = (title, said, inner, cls = "", tone = "good") => `<section class="card${cls ? ` ${cls}` : ""}"><h2 class="split">${title}${said ? `<span class="${tone}">${said}</span>` : ""}</h2>${inner}</section>`;
+
+function ago(at, now = Math.floor(Date.now() / 1000)) {
+  const minutes = Math.max(0, Math.round((now - at) / 60));
+  if (minutes < 2) return "just now";
+  if (minutes < 90) return `${minutes} minutes ago`;
+  return minutes < 2880 ? `${Math.round(minutes / 60)} hours ago` : `${Math.round(minutes / 1440)} days ago`;
+}
+
+export function drawSettings(env, { options, on, alerts, read, asked, state }, { here, token, pages, newer = "" }) {
+  const hidden = (fields) => Object.entries({ token, ...fields }).map(([k, v]) => `<input type="hidden" name="${k}" value="${esc(v)}">`).join("");
+  // Two buttons, of which one is pressed.
+  const pick = (fields, name, choices, now, label) =>
+    `<form method="post" action="${here}" class="seg pick" role="group" aria-label="${label}">${hidden(fields)}` +
+    choices.map(([value, text]) => `<button name="${name}" value="${value}" aria-pressed="${value === now}">${text}</button>`).join("") +
+    `</form>`;
+  const onOff = (fields, is, label) => pick(fields, "on", [["1", "On"], ["0", "Off"]], is ? "1" : "0", label);
+
+  const sites = state.steps.find((s) => s.id === "site").sites || 0;
+  const { server, topic } = options.ntfy;
+  const tokenSet = Boolean(String(env.LABYRINTH_NTFY_TOKEN || "").trim());
+  const keyed = hasKey(env);
+  const canRead = Boolean(feedKey(env));
+  const look = on.shodan || (on.abuse && keyed) ? `<form method="post" action="${here}" class="looker" data-look>${hidden({ do: "look" })}<button type="submit">Look up those waiting</button><span class="result" role="status"></span></form>` : "";
+  const facts = (list) => `<dl class="facts">${list.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>`;
+  const address = `<form method="post" action="${here}" class="where">${hidden({ do: "server" })}<label>Server <input name="server" value="${esc(server)}" placeholder="https://ntfy.example.com" maxlength="200" required></label><label>Topic <input name="topic" value="${esc(topic)}" placeholder="labyrinth-alerts" maxlength="64" required></label><button type="submit">Save</button></form>`;
+
+  return (
+    `<div class="three">` +
+    titled(
+      "Setup",
+      state.left ? `${state.steps.length - state.left} of ${state.steps.length} done` : "All done",
+      `<p class="lead">${sites ? `In front of ${sites === 1 ? "1 site" : `${sites} sites`}` : "Not in front of a site yet"}</p><p class="sub">${state.left ? "There is something left to do." : "Setup stays out of the way unless something breaks."}</p><div class="acts"><a class="btn" href="${pages.setup}">Open the setup check</a></div>`,
+      "",
+      state.left ? "wait" : "good"
+    ) +
+    card("Shodan", `<p class="lead">Looks up what a bot runs</p><p class="sub">Free, no key. Not for commercial use. A bot's address is sent to Shodan.</p><div class="acts">${onOff({ do: "outside", what: "shodan" }, on.shodan, "Shodan")}</div>${look}`) +
+    card(
+      "AbuseIPDB",
+      `<p class="lead">Asks who else reported a bot</p><p class="sub">${keyed ? `Your own key. ${fmt(asked)} of ${OUTSIDE_LIMITS.perDay} used today. A bot's address is sent to AbuseIPDB.` : "Needs your own free key, in the secret <code>ABUSEIPDB_API_KEY</code>. Free for non-commercial use."}</p>` +
+        `<div class="acts">${keyed || on.abuse ? onOff({ do: "outside", what: "abuse" }, on.abuse, "AbuseIPDB") : out(workerPage(env), "Open the Worker's settings")}</div>`
+    ) +
+    titled(
+      "Alerts to your phone (ntfy)",
+      server ? (options.ntfy.on ? "On" : "Off") : "",
+      facts([
+        ...(server ? [["Server", `<span class="m">${esc(server)}</span>`], ["Topic", `<span class="m">${esc(topic)}</span>`]] : []),
+        ["Access token", tokenSet ? "Set, as a Worker secret. It is never shown or typed in here." : "Not set. If your server wants one, put it in the secret <code>LABYRINTH_NTFY_TOKEN</code>."],
+        ["Daily cap", `${ALERTS.perDay} alerts a day. ${alerts.sent} sent today.`],
+        ["Sends for", "A marked password used, a new gang, a site flagged as dangerous. Never an IP address."],
+      ]) +
+        (alerts.failed && options.ntfy.on ? `<p class="warn">The last alert did not go out. ${esc(alerts.failed)}</p>` : "") +
+        (server
+          ? `<div class="acts"><form method="post" action="${here}">${hidden({ do: "test" })}<button type="submit" class="go">Send a test</button></form>${onOff({ do: "ntfy" }, options.ntfy.on, "Alerts")}${alerts.last ? `<span class="quieter">Last alert ${when(alerts.last)}</span>` : ""}</div><details class="change"><summary>Change the server or topic</summary>${address}</details>`
+          : address),
+      "two",
+      options.ntfy.on ? "good" : "off"
+    ) +
+    titled(
+      "Data feed",
+      canRead ? (options.feed.on ? "On" : "Off") : "",
+      `<p class="lead">${read ? `Last read ${ago(read)}` : "For Wazuh and other log tools"}</p><p class="sub">Your own machine picks up new events with a read-only key. Nothing has to be opened where it runs.${canRead ? " The key is a Worker secret." : " It needs a key first: at least 32 random characters, in the secret <code>LABYRINTH_FEED_KEY</code>."}</p>` +
+        `<div class="acts">${out(`${WIKI}/Feed-and-alerts`, "Steps for Wazuh")}${canRead ? onOff({ do: "feed" }, options.feed.on, "Data feed") : ""}</div>`,
+      "",
+      options.feed.on ? "good" : "off"
+    ) +
+    card(
+      "Block list",
+      `<p class="lead">For your firewall</p><p class="sub">Addresses that hit a trap at least ${FEED.least} times in ${FEED.days} days. Known bots and Cloudflare's own addresses are left out.</p><div class="acts">${Object.entries(FORMATS).map(([format, name]) => `<a class="btn" href="${pages.feed}?what=block&amp;format=${format}">${name}</a>`).join("")}</div>`
+    ) +
+    card("Font", `<p class="lead">How the dashboard is written</p><p class="sub">Only the letters change.</p><div class="acts">${pick({ do: "font" }, "font", Object.entries(FONTS), options.font, "Font")}</div>`) +
+    titled("Version", newer ? "Update ready" : "Up to date", `<p class="lead">Dashboard ${DASHBOARD_VERSION}<br>Maze ${TRAP_VERSION}</p><div class="acts">${out(NEWS, "What is new")}${newer ? out(HOW, "How to update") : ""}</div>`, "", newer ? "wait" : "good") +
+    `</div>`
+  );
+}
+
+// ---- setup -----------------------------------------------------------------------------
+
+export async function setup(request, env, ctx) {
+  const [switches, active] = await Promise.all([readDoc(env, KEYS.outside), activity(env)]);
+  const state = setupState(env, { email: ctx.session.email, host: ctx.url.host, active, switches });
+  const session = { ...ctx.session, setup: state.left, bare: !canQuery(env) };
+  // What was just seen goes for the other pages too.
+  if (env.LABYRINTH_KV) {
+    const numbers = state.steps.find((s) => s.id === "numbers");
+    if (numbers.why === "" || numbers.why === "refused") {
+      session.refused = numbers.why ? session.refused || Math.floor(Date.now() / 1000) : 0;
+      await noteKey(env, { refused: Boolean(numbers.why) }).catch(() => {});
+    }
+    if (!state.left) await setOption(env, "ready", true).catch(() => {});
+  }
+  const body = heading(session, ctx.base, "setup") + drawSetup(env, state, { pages: ctx.pages, host: ctx.url.host });
+  return htmlResponse(page("Labyrinth: setup", body, { css: REPORT_CSS + SETTINGS_CSS }), 200, [secure()]);
+}
+
+const code = (name) => `<code>${esc(name)}</code>`;
+const steps = (list) => `<ol>${list.map((s) => `<li>${s}</li>`).join("")}</ol>`;
+
+export function drawSetup(env, state, { pages, host }) {
+  const again = `<a class="btn" href="${pages.setup}">Check again</a>`;
+  const worker = out(workerPage(env), "Open the Worker's settings");
+  const by = Object.fromEntries(state.steps.map((s) => [s.id, s]));
+
+  const words = {
+    deployed: {
+      title: "Deployed",
+      done: `Dashboard ${DASHBOARD_VERSION} · Maze ${TRAP_VERSION}`,
+      todo: () => `<p>The Worker runs, but something it writes to is not connected.</p>${steps([`In the Worker's settings, under <b>Bindings</b>, add ${by.deployed.missing.map(code).join(" and ")}.`, "Come back and press Check again."])}<div class="acts">${worker}${out(`${WIKI}/Settings`, "What each one is")}${again}</div>`,
+    },
+    login: {
+      title: "Login",
+      done: `${by.login.how === "access" ? "Cloudflare login" : "Your login server"} · ${esc(by.login.email)}`,
+      more: by.login.open && by.login.how === "server" ? `<p>Everybody your login server lets in can see this. To limit it, list the addresses in ${code("LABYRINTH_ALLOWED_EMAILS")}.</p>` : "",
+    },
+    numbers: {
+      title: "Let the dashboard read its numbers",
+      done: "The key works",
+      time: "about 2 minutes",
+      later: "<p>Labyrinth needs a read-only key from your Cloudflare account to show what it recorded.</p>",
+      todo: () =>
+        by.numbers.why === "away"
+          ? `<p>The key is there, but Cloudflare did not answer just now. Nothing is lost. Try again in a minute.</p><div class="acts">${again}</div>`
+          : (by.numbers.why === "refused"
+              ? "<p><b>Cloudflare refuses the key.</b> It was deleted, has run out, or lacks the right permission. Bots are still being trapped and recorded. Make a new one:</p>"
+              : "<p>Labyrinth is already recording bots. To show them it needs a read-only key from your Cloudflare account. The key is kept by Cloudflare as a secret and is never typed in here.</p>") +
+            steps([
+              ...(by.numbers.missing.includes("CF_ACCOUNT_ID") || by.numbers.why === "refused" ? [`${by.numbers.why === "refused" ? "Check that" : "Add"} your Cloudflare account ID ${by.numbers.why === "refused" ? "is right in" : "to your Worker as"} the variable ${code("CF_ACCOUNT_ID")}.`] : []),
+              ...(by.numbers.missing.includes("LABYRINTH_AE_TOKEN") || by.numbers.why === "refused" ? ["Make a key with <b>Account Analytics, Read</b> and nothing else. The button below fills that in.", `Add it to your Worker as the secret ${code("LABYRINTH_AE_TOKEN")}.`] : []),
+              "Come back and press Check again.",
+            ]) +
+            `<div class="acts">${out(KEY_PAGE, "Open the key page", "btn go")}${worker}${again}</div>`,
+    },
+    site: {
+      title: "Put it in front of a site",
+      done: by.site.sites === 1 ? "1 site" : `${by.site.sites} sites`,
+      time: "about 5 minutes",
+      later: "<p>First tell the Worker its own address, then add one route in Cloudflare, set to fail open. Both get checked for you.</p>",
+      todo: () =>
+        (by.site.why === "host"
+          ? `<p>First the Worker has to know its own address. Without it, it would show this dashboard's door on your site too.</p>${steps([`Add the variable ${code("LABYRINTH_DASHBOARD_HOST")} with the value ${code(host)}.`, "Come back and press Check again."])}<div class="acts">${worker}${again}</div>`
+          : `<p>One route puts it in front of a site, and deleting that route takes it away again.</p>${steps(["In Cloudflare, open the site's domain, then <b>Workers Routes</b>, then <b>Add route</b>.", "Route: the site's address followed by <code>/*</code>. Worker: this one.", "Request limit failure mode: <b>Fail open</b>, so the site stays up whatever happens.", "Add the site here, and press <b>Check connection</b>."])}<div class="acts"><a class="btn go" href="${pages.sites}">Open the Sites page</a>${again}</div>`),
+    },
+  };
+
+  const row = (s, i) => {
+    const w = words[s.id];
+    if (s.done) return `<li class="step"><span class="tick" role="img" aria-label="Done">✓</span><div><div class="split"><h3>${w.title}</h3><span class="quieter">${w.done}</span></div>${w.more || ""}</div></li>`;
+    const next = s.id === state.next;
+    const before = state.steps.findIndex((x) => x.id === state.next) + 1;
+    return `<li class="step${next ? " next" : ""}"><span class="nr">${i + 1}</span><div><div class="split"><h3>${w.title}</h3><span class="quieter">${next ? `Next${w.time ? ` · ${w.time}` : ""}` : `After step ${before}`}</span></div>${next ? w.todo() : w.later || ""}</div></li>`;
+  };
+  const count = state.steps.length;
+  const did = count - state.left;
+  const { extras } = state;
+  const about = [[extras.history, "history"], [extras.lures, "lures"], [extras.raw, "the raw copy"], [extras.outside, "outside lookups"]];
+  const say = (list, is) => (list.length ? `${list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)}` : list[0]} ${list.length > 1 || list[0] === "lures" || list[0] === "outside lookups" ? "are" : "is"} ${is}` : "");
+  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  const sentences = [say(about.filter(([is]) => is).map(([, n]) => n), "on"), say(about.filter(([is]) => !is).map(([, n]) => n), "off")].filter(Boolean);
+  return (
+    `<div class="setup">` +
+    titled(
+      "Setup",
+      state.left ? `${did} of ${count} done` : "All done",
+      `<div class="progress" role="img" aria-label="${did} of ${count} steps done"><i style="width:${Math.round((did / count) * 100)}%"></i></div><ol class="steps">${state.steps.map(row).join("")}</ol>` +
+        `<p class="note">${state.left ? "Nothing here can break your site. Checked just now." : `Everything works. Checked just now.`}</p>${state.left ? "" : `<div class="acts">${again}<a class="btn" href="${pages.settings}">Back to Settings</a></div>`}`,
+      "",
+      state.left ? "wait" : "good"
+    ) +
+    card(
+      "Working right now",
+      `<dl class="facts"><div><dt>The Maze</dt><dd>${by.deployed.done ? `<b class="good">On.</b> ${by.site.sites ? "Trapping on your sites." : "Trapping on its own address."}` : `<b class="wait">Partly.</b> See step 1.`}</dd></div>` +
+        `<div><dt>Dashboard</dt><dd>${by.numbers.done ? `<b class="good">On.</b> The numbers can be read.` : `<b class="wait">Waiting.</b> No numbers until step 3.`}</dd></div>` +
+        `<div><dt>Your sites</dt><dd>${by.site.sites ? `<b class="good">${by.site.sites}.</b> <a href="${pages.sites}">See the Sites page</a>` : `<b>None yet.</b> That is step 4, and deleting the route undoes it.`}</dd></div></dl>` +
+        `<h2 class="extra">Extras, any time</h2><p class="sub">${sentences.map((s) => `${cap(s)}.`).join(" ")} None of them is needed. ${out(`${WIKI}/Settings`, "How to add one", "")}</p>`
+    ) +
+    `</div>`
+  );
+}
+
+export const SETTINGS_CSS =
+  `.three{display:grid;gap:1.25rem;grid-template-columns:repeat(3,minmax(0,1fr))}.three .two{grid-column:span 2}.setup{display:grid;gap:1.25rem;grid-template-columns:minmax(0,8fr) minmax(0,5fr);align-items:start}` +
+  `.split{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:.1rem 1rem}.good{color:var(--green)}.wait{color:var(--warn)}.off{color:var(--dim)}.warn{color:var(--warn)}.quieter{color:var(--dim);font-size:14px}` +
+  `.lead{font-weight:700;margin:0 0 .35rem}.three .card,.setup .card{display:flex;flex-direction:column}.three .sub{margin:0 0 1rem}.acts{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem .75rem;margin-top:auto}.acts form{margin:0}` +
+  `.seg.pick{flex:none}.pick button{border:0;background:none;color:var(--dim)}.pick button:hover{color:var(--text)}.pick button[aria-pressed=true]{background:var(--raised);color:var(--green)}` +
+  `.go,form button.go{background:var(--mark);border-color:var(--mark);color:var(--bg);font-weight:600}.go:hover,form button.go:hover{color:var(--bg)}.looker{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem;margin:.75rem 0 0}.result:empty{display:none}.result.good{color:var(--link)}.result.bad{color:var(--warn)}` +
+  `.facts{margin:0 0 1rem}.facts div{display:grid;grid-template-columns:10.5rem minmax(0,1fr);gap:.1rem 1rem;padding:.2rem 0}.setup .facts div{grid-template-columns:7.5rem minmax(0,1fr)}.facts dt{color:var(--dim)}.facts dd{margin:0;overflow-wrap:anywhere}` +
+  `.where{display:flex;flex-wrap:wrap;align-items:end;gap:.6rem .75rem}.where label{display:flex;flex-direction:column;gap:.2rem;color:var(--dim);flex:1 1 14rem;font-size:15px}.where input{color:var(--text);width:100%}.change{margin:.75rem 0 0}.change summary{cursor:pointer;color:var(--link);padding:.6rem 0;width:fit-content}` +
+  `.flash{border:1px solid var(--mark);border-left-width:3px;border-radius:4px;background:var(--panel);padding:.6rem .9rem;margin:0 0 1.25rem}.flash.bad{border-color:var(--bad)}` +
+  `.progress{flex:none;height:8px;border-radius:4px;background:var(--line);overflow:hidden}.progress i{display:block;height:100%;background:var(--green)}.steps{list-style:none;margin:.9rem 0 0;padding:0}.step{display:grid;grid-template-columns:1.6rem minmax(0,1fr);gap:0 .75rem;padding:.8rem .9rem;border-top:1px solid var(--line)}` +
+  `.step h3{margin:0;font-size:1em}.step p{margin:.35rem 0 0;color:var(--dim)}.step ol{margin:.6rem 0 1rem;padding-left:1.4rem}.step li{margin:.25rem 0}.tick,.nr{color:var(--green);font-weight:700}.nr{color:var(--dim)}.next{border:1px solid var(--warn);border-left-width:3px;border-radius:4px;background:var(--raised)}.next .nr{color:var(--warn)}.next+.step{border-top:0}.next p b{color:var(--text)}` +
+  `.setup .extra{margin-top:1rem}code{overflow-wrap:anywhere}` +
+  `@media (max-width:1100px){.three{grid-template-columns:repeat(2,minmax(0,1fr))}.setup{grid-template-columns:minmax(0,1fr)}}@media (max-width:640px){.three{grid-template-columns:minmax(0,1fr);gap:.75rem}.three .two{grid-column:auto}.facts div,.setup .facts div{grid-template-columns:minmax(0,1fr);padding:.35rem 0}.step{padding:.8rem .25rem}.next{padding:.8rem .6rem}}`;
+
+// Runs in the browser. One request can only look up a few addresses, so one
+// press sends as many as it takes, and says how far it is. A service that does
+// not answer twice in a row is left out of the rest, and named at the end. What
+// is shown is numbers, and sentences made by the dashboard itself.
+export const LOOK_JS = String.raw`
+for (const form of document.querySelectorAll("form[data-look]")) {
+  const button = form.querySelector("button");
+  const out = form.querySelector(".result");
+  const say = (text, cls) => { out.textContent = text; out.className = "result " + (cls || ""); };
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (button.disabled) return;
+    button.disabled = true;
+    say("Looking for addresses that are waiting...");
+    const strikes = {};
+    const without = [];
+    let why = [];
+    let total = 0;
+    let left = 0;
+    let stuck = 0;
+    let stopped = "";
+    try {
+      for (let batch = 0; batch < 60; batch++) {
+        const fields = new URLSearchParams(new FormData(form));
+        fields.set("step", "1");
+        fields.set("without", without.join(","));
+        const res = await fetch(form.getAttribute("action"), { method: "POST", body: fields, cache: "no-store" });
+        if (!res.ok) { stopped = "The dashboard did not answer. Reload the page and press again to go on."; break; }
+        const got = await res.json();
+        if (got.error) { stopped = got.error; break; }
+        total = Math.max(total, got.waiting);
+        stuck = got.left < got.waiting ? 0 : stuck + 1;
+        left = got.left;
+        if (!left) { if (!without.length) why = []; break; }
+        if (got.failed.length) why = [...new Set([...why, ...got.failed])];
+        for (const what of got.asking) strikes[what] = got.down.includes(what) ? (strikes[what] || 0) + 1 : 0;
+        for (const what of got.asking) if (strikes[what] > 1) without.push(what);
+        if (!got.looked || stuck > 2 || got.asking.every((what) => without.includes(what))) break;
+        say("Looked up " + (total - left) + " of " + total + "...");
+      }
+    } catch {
+      stopped = "The connection was lost. Press again to go on.";
+    }
+    const so = total ? "Looked up " + (total - left) + " of " + total + ". " : "";
+    if (stopped) say(so + stopped, "bad");
+    else if (why.length) say(so + "Some answers are missing: " + why.join(", ") + ". Try again later.", "bad");
+    else if (left) say(so + "Press again for the rest.", "bad");
+    else say(total ? "Done: " + (total === 1 ? "1 address" : "all " + total) + " looked up. The answers are on each bot's page." : "Nothing is waiting: every address of the last day has been looked up.", "good");
+    button.disabled = false;
+  });
+}
+`;
