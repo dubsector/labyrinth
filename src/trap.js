@@ -34,7 +34,7 @@
 // Options (all optional):
 //   delayMs   how long to trickle each decoy over, in ms (default 7000)
 //   pace      function that picks the delay for this one request instead. It
-//             gets { kind: "door" | "file", steps, tool, path, via } - a door
+//             gets { kind: "door" | "lead" | "file", steps, tool, path, via } - a door
 //             is a fake folder listing, steps is how many doors of the maze
 //             the request has already come through, via is the lure it came
 //             through or null - and returns { delayMs } plus anything else it
@@ -87,6 +87,7 @@ import { trailDecoy } from "./trail.js";
 import { isSignin, signinDecoy, isEnvCopy, envLines } from "./signin.js";
 import { world } from "./world.js";
 import { frontPage, LOOSE } from "./parts.js";
+import { isExchange, exchangeDecoy, VERSION_FILE } from "./exchange.js";
 import { companyDecoy, isCompany } from "./company.js";
 import { baitName, madeUpPath } from "./made-up.js";
 
@@ -499,6 +500,14 @@ export function labyrinth(request, options = {}) {
   const planting = lures && { lures, who: { host: options.home || url.hostname, ip: request.headers.get("cf-connecting-ip") || "", now: Date.now() } };
   const via = planting ? lures.read(pathname, planting.who) : null;
   if (via && via.miss) return null;
+  // The made-up company's mail server, on its own name and pointed to from the others.
+  const mail = options.wild === true && options.api ? options.mail : null;
+  if (!via && mail && (isExchange(pathname) || (mail.here && pathname === "/"))) {
+    const made = exchangeDecoy(request, url, mail, { secret: options.api, home: options.home, ip: request.headers.get("cf-connecting-ip") || "", now: options.now || Date.now() });
+    return made && serve(request, url, made, options, { planting });
+  }
+  // Nowhere else is there anything that could be the version of one.
+  if (pathname.toLowerCase() === VERSION_FILE) return null;
   // A known attack is answered as one, whatever else its address would get.
   // Not from a page of the site itself, which may only look like it.
   const ownPage = /^same-(origin|site)$/i.test(request.headers.get("sec-fetch-site") || "");
@@ -564,7 +573,7 @@ export function labyrinth(request, options = {}) {
 // take its time.
 // Past what one network may see of a made-up company in a day (budget.js).
 const FULL = { status: 429, type: "text/plain; charset=utf-8", body: "Too many requests\n", quick: true, action: "past its limit for the day", headers: { "retry-after": "3600" } };
-const isDeep = (decoy) => decoy.kind === "rest" || decoy.kind === "trail" || decoy.family === "signin";
+const isDeep = (decoy) => decoy.kind === "rest" || decoy.kind === "trail" || decoy.family === "signin" || decoy.family === "exchange";
 export function serve(request, url, asked, options = {}, { steps = 0, via = null, planting = null, unknown = false } = {}) {
   const { onHit, pace, allow } = options;
   const { method } = request;
@@ -578,9 +587,9 @@ export function serve(request, url, asked, options = {}, { steps = 0, via = null
     } catch {
       // A broken hook must not stop the trap.
     }
-    if (!allowed) return null;
+    if (!allowed) return asked.full ? new Response("Service Unavailable\n", { status: 503, headers: { "content-type": "text/plain; charset=utf-8", "retry-after": "600", "cache-control": "no-store" } }) : null;
   }
-  const decoy = isDeep(asked) && options.deep && !options.deep() ? { ...FULL, kind, family: asked.family } : asked;
+  const decoy = isDeep(asked) && options.deep && !options.deep() ? { ...FULL, ...(asked.full ? { status: 503 } : {}), kind, family: asked.family } : asked;
 
   const big = decoy.big ? bigPart(request, { when: decoy.when, mostMs: options.maxMs }) : null;
   const status = big ? big.status : decoy.status || 200;
@@ -598,6 +607,12 @@ export function serve(request, url, asked, options = {}, { steps = 0, via = null
   // managed to put into it.
   if (decoy.type === HTML && decoy.form) headers["content-security-policy"] = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; sandbox allow-forms";
   else if (decoy.type === HTML) headers["content-security-policy"] = `default-src 'none'; ${decoy.styled ? "style-src 'unsafe-inline'; " : ""}sandbox`;
+  // Ways to sign in are offered in a line each.
+  const sent = () => {
+    const all = new Headers(headers);
+    for (const offer of decoy.offers || []) all.append("www-authenticate", offer);
+    return all;
+  };
   const bytes = big ? big.bytes : typeof decoy.body === "string" ? ENCODER.encode(decoy.body) : decoy.body;
 
   // A HEAD is answered at once: what the GET would say about itself, and the
@@ -605,7 +620,7 @@ export function serve(request, url, asked, options = {}, { steps = 0, via = null
   // reported; the GET that follows is the probe.
   if (method === "HEAD") {
     headers["content-length"] = String(big ? big.promised : bytes.length);
-    return new Response(null, { status, headers });
+    return new Response(null, { status, headers: sent() });
   }
 
   const tool = toolFor(request, pathname);
@@ -613,7 +628,9 @@ export function serve(request, url, asked, options = {}, { steps = 0, via = null
   let paced = null;
   if (typeof pace === "function") {
     try {
-      const chosen = pace({ kind: kind === "index" ? "door" : "file", steps, tool, path: pathname, via, slow: Boolean(decoy.slow) });
+      // A page that leads on to others says how far in it is (a number), or
+      // that it counts from what this bot has been given (true).
+      const chosen = pace({ kind: kind === "index" ? "door" : decoy.leads === undefined ? "file" : "lead", steps: decoy.leads === undefined ? steps : decoy.leads, tool, path: pathname, via, slow: Boolean(decoy.slow) });
       if (chosen && Number(chosen.delayMs) > 0) {
         delayMs = Number(chosen.delayMs);
         paced = chosen;
@@ -665,7 +682,7 @@ export function serve(request, url, asked, options = {}, { steps = 0, via = null
     }
   }
 
-  if (!big) return new Response(trickle(bytes, plan, stay), { status, headers });
+  if (!big) return new Response(trickle(bytes, plan, stay), { status, headers: sent() });
   const breaks = bytes.length < big.promised;
   let body = trickle(bytes, plan, stay, breaks);
   // A Worker only sends a length it can vouch for. This is how one is

@@ -10,12 +10,13 @@
 // without a copy ever being made. And whatever the site answers with, other
 // than a 404, is the answer.
 
+import { exchangeReply, EXCHANGE_SENDS } from "./exchange.js";
+import { isCompanyHost } from "./world.js";
 import { exploitOf, exploitDecoy } from "./exploits.js";
 import { turnWorld } from "./decoys.js";
 import { graphqlReply, GRAPHQL_PATHS } from "./graphql.js";
 import { apiReply, API_SENDS } from "./api.js";
 import { signinReply, SIGNIN_SENDS } from "./signin.js";
-import { isCompanyHost } from "./world.js";
 import { mcpReply, modelReply, loginReply, MODEL_PATHS, LOGIN_PATHS } from "./replies.js";
 
 // What is trapped, one entry a kind of server being played:
@@ -47,6 +48,10 @@ export const FAMILIES = [
   // is all made up. No page there is anybody's own, so its form may be sent
   // with a browser too.
   { name: "signin", path: SIGNIN_SENDS, api: true, company: true, answer: signinReply },
+  // The made-up company's mail server (exchange.js). `company`: only on a host
+  // that is all made up. No page there is anybody's own, so its form may be sent
+  // with a browser too. What is typed is not read.
+  { name: "exchange", path: EXCHANGE_SENDS, api: true, company: true, blind: true, answer: exchangeReply },
 ];
 
 export const MOST_BYTES = 8192;
@@ -168,7 +173,7 @@ export function presented(request) {
 // nothing is there; null when there is none to give. `who` is the client's
 // address with the site, and only ever goes into a number.
 // `lures` (lures.js) knows a password of ours when it sees one.
-export async function sentDecoy(taken, request, url, { bait, lures = null, voice = "wordy", wild = false, site, secret = "", home = "", now = Date.now() }) {
+export async function sentDecoy(taken, request, url, { bait, lures = null, voice = "wordy", wild = false, site, secret = "", home = "", mail = null, now = Date.now() }) {
   const { family } = taken;
   const sent = await readSent(taken, request.method);
   // From here on nothing is waited for, so the site stays the one in force.
@@ -188,6 +193,7 @@ export async function sentDecoy(taken, request, url, { bait, lures = null, voice
     request,
     secret,
     host: home,
+    mail,
     attack: family.blind ? exploitOf(request, url) : "",
     sse: url.searchParams.get("alt") === "sse",
     bait,

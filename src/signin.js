@@ -107,7 +107,7 @@ function home(login, planting) {
   ].map(([to, name, about]) => `<li><a href="${to}">${name}</a>: ${about}</li>`);
   return answer(
     page("Start", `<p>Signed in as ${login.name}, a service account.</p>\n<h2>Where things are</h2>\n<ul>\n${rows.join("\n")}\n</ul>\n${key ? `<h2>Key of this account</h2>\n<p><code>${key}</code></p>\n<p>For the API, in the header X-API-Key. It may read and start an export.</p>` : ""}`, true),
-    { action: `inside with the login from ${login.place}`, ...(key ? { lure: { shown: ["P1"], note: "" } } : {}) }
+    { leads: true, action: `inside with the login from ${login.place}`, ...(key ? { lure: { shown: ["P1"], note: "" } } : {}) }
   );
 }
 
@@ -115,8 +115,8 @@ function home(login, planting) {
 export function signinDecoy(request, url, { secret, host, now, planting }) {
   const { pathname } = url;
   const seconds = Math.floor(now / 1000);
-  if (PAGES.test(pathname)) return answer(firstPage(), { action: "opened the staff sign-in" });
-  if (pathname === CODES) return { kind: "login", type: "text/plain; charset=utf-8", family: "signin", action: "took the backup codes", body: `Backup codes for the staff sign-in, second step.\nFor ${LOGINS.map((l) => l.name).join(" and ")}. Written down on ${dayOf(world.opened + 86400 * 430)}.\n\n${codesOf(secret, host).join("\n")}\n` };
+  if (PAGES.test(pathname)) return answer(firstPage(), { leads: 0, action: "opened the staff sign-in" });
+  if (pathname === CODES) return { kind: "login", leads: true, type: "text/plain; charset=utf-8", family: "signin", action: "took the backup codes", body: `Backup codes for the staff sign-in, second step.\nFor ${LOGINS.map((l) => l.name).join(" and ")}. Written down on ${dayOf(world.opened + 86400 * 430)}.\n\n${codesOf(secret, host).join("\n")}\n` };
   if (pathname === SECOND) return goTo(302, "/login", "second step without the first");
   if (pathname !== HOME) return null;
   const inside = readPass(secret, host, "session", cookieIn(request), seconds);
@@ -169,7 +169,7 @@ export function signinReply(sent, ctx) {
   }
 
   const n = LOGINS.findIndex((login, i) => typed.username && typed.username.trim().toLowerCase() === login.name && typed.password === passwordOf(secret, host, i));
-  if (n >= 0) return answer(secondPage(pass(secret, host, "ticket", seconds + 600, 0, n)), { slow: true, action: `first step done with the login from ${LOGINS[n].place}` });
+  if (n >= 0) return answer(secondPage(pass(secret, host, "ticket", seconds + 600, 0, n)), { leads: true, action: `first step done with the login from ${LOGINS[n].place}` });
   wasWrong(who, seconds);
   return answer(firstPage("Sign-in failed."), { status: 401, slow: true, action: `sign-in failed: ${ctx.via ? "a marked password from elsewhere" : sortOf(typed)}` });
 }

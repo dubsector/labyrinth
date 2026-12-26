@@ -56,6 +56,7 @@ const TRAPS = {
   rest: "Fake company API",
   trail: "Fake developer notes",
   front: "Fake front page",
+  mail: "Fake mail server",
   graphql: "Fake GraphQL server",
   exploit: "Break-in attempt, held",
   php: "Fake PHP config",
@@ -328,7 +329,7 @@ function paceCell(r) {
   const planned = Number(r.planned);
   if (!planned) return { html: "", sort: "" };
   const [door, file] = text(r.pace).split(":");
-  const how = Object.hasOwn(DOOR_WAYS, door) && Object.hasOwn(FILE_WAYS, file) ? `${DOOR_WAYS[door]}, ${FILE_WAYS[file]}` : "the flat delay";
+  const how = door === "lead" ? "quick at first, slower with every step" : Object.hasOwn(DOOR_WAYS, door) && Object.hasOwn(FILE_WAYS, file) ? `${DOOR_WAYS[door]}, ${FILE_WAYS[file]}` : "the flat delay";
   return { html: `<span title="${esc(how)}">${duration(planned)}</span>`, sort: planned };
 }
 

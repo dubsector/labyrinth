@@ -58,11 +58,12 @@ export function cleanPatience(doc) {
 // it takes to reach the same point, and one that got its answer comes back more
 // often than one that gave up. A door is never held for longer than this bot has already sat through:
 // behind one that a crawler gives up on is everything it would still have asked
-// for. It is the files that find out how much further it goes.
-export function waitFor(state, { start, maxMs, bold = false, door = false }) {
+// for. It is the files that find out how much further it goes. A page that is a
+// step on the way (`grow`) may take that much longer than the longest so far.
+export function waitFor(state, { start, maxMs, bold = false, door = false, grow = 1 }) {
   const known = state || blank();
   if (bold && !known.agreed) return maxMs;
-  if (door && !known.limit) return Math.min(maxMs, Math.max(start, known.sat));
+  if (door && !known.limit) return Math.min(maxMs, Math.max(start, Math.round(known.sat * grow)));
   return Math.min(maxMs, known.level || start);
 }
 
