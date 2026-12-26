@@ -7,6 +7,26 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Dashboard 0.30.0 (dashboard-v0.30.0)
+
+- New on the Sites page: **Subdomains** for a made-up company. Each new name is
+  published within minutes and brings new visitors. The page names the next one,
+  says what to do at Cloudflare, and shows how long each took to get its first
+  hit. All of them count as one site.
+
+**Sites:** needs Maze 0.11.0 on a site with a Worker of its own.
+
+## Maze 0.11.0 (trap-v0.11.0)
+
+- New: the made-up company has notes for its developers, a fixed set of documents
+  that is slow to read and does not agree with itself. It comes with the Fake API
+  switch.
+- New: a made-up company can have more names under its domain, each with a front
+  page of its own. A name that is not on the list gets nothing.
+- `partAt()` tells a site's own Worker which part a name shows.
+
+**Sites:** update to get it. Only sites with the Fake API switch on change.
+
 ## Dashboard 0.29.0 (dashboard-v0.29.0)
 
 - New on the Sites page: a **Fake API** switch for each site in Minotaur mode. It

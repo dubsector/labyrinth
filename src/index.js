@@ -68,7 +68,7 @@ import { spotTest, isTest } from "./selftest.js";
 import { stagesOf, limitsOf } from "./returning.js";
 import { createPatience, isHeldOut, waitFor, probeFor } from "./patience.js";
 import { companyAt, answerFor, hidden, forgetCompanies } from "./daedalus.js";
-import { wildSites, apiSites, oneSite } from "./sites-list.js";
+import { wildSites, apiSites, oneSite, homeOf, partOf, PARTS } from "./sites-list.js";
 import { worldOf, usableSeed } from "./world.js";
 import { turnWorld } from "./decoys.js";
 import { madeUpPath, testsTheTrap } from "./made-up.js";
@@ -207,12 +207,21 @@ export function luresOf(env) {
 // the code of the Worker it belongs to, in withLabyrinth(site, { story }), and
 // travels in the settings under a name that no setting can have.
 const STORY = Symbol("story");
-const isWild = (hostname) => held.wild.has(oneSite(hostname.toLowerCase()));
+// A name the owner has taken back (sites-list.js) is no site's.
+const belongs = (sites, hostname) => partOf(hostname.toLowerCase()) !== "" && sites.has(oneSite(hostname.toLowerCase()));
+const isWild = (hostname) => belongs(held.wild, hostname);
+// For a site's own Worker: which part of a made-up company a host shows
+// (parts.js), "main" for the domain itself and "" for one that is not in use.
+export async function partAt(rawEnv, hostname, ctx) {
+  const host = hostname.toLowerCase();
+  await learned(settings(rawEnv) || {}, { ctx });
+  return partOf(host) === "main" ? "main" : isWild(host) ? partOf(host) : "";
+}
 // What the made-up API is worked out with, on a site that plays one (api.js), and
 // "" on any other. It takes a seed: without one every Labyrinth would have the
 // same records.
-const apiOf = (env, hostname) => (held.api.has(oneSite(hostname.toLowerCase())) && usableSeed(env.LABYRINTH_SEED) ? env.LABYRINTH_SEED : "");
-const siteOf = (env, hostname) => worldOf(env.LABYRINTH_SEED, hostname, { story: env[STORY] || null, hosts: env.LABYRINTH_COMPANY_HOSTS, wild: isWild(hostname) });
+const apiOf = (env, hostname) => (belongs(held.api, hostname) && usableSeed(env.LABYRINTH_SEED) ? env.LABYRINTH_SEED : "");
+const siteOf = (env, hostname) => worldOf(env.LABYRINTH_SEED, homeOf(hostname.toLowerCase()), { story: env[STORY] || null, hosts: env.LABYRINTH_COMPANY_HOSTS, wild: isWild(hostname) });
 
 // A request handed over by a site that is not on Cloudflare (relay.js): the
 // same trap, for the request its visitor made. Null when there is no good
@@ -255,7 +264,9 @@ async function trap(request, env, url, ctx) {
   // Paths that browsers and crawlers ask for on their own can never be bait,
   // so the common misses (a favicon, robots.txt) cost no lookup at all.
   const builtIn = isBait(url.pathname, undefined, url.hostname);
-  if (!builtIn && neverBait(url.pathname) && !markedTool(request) && !exploitOf(request, url)) return null;
+  // The front page of a name like docs.example.com may be one of ours (parts.js).
+  const front = url.pathname === "/" && PARTS.includes(url.hostname.split(".")[0].toLowerCase());
+  if (!builtIn && !front && neverBait(url.pathname) && !markedTool(request) && !exploitOf(request, url)) return null;
 
   const { rules, policy } = await learned(env, { ctx });
   const answer = labyrinth(request, {
@@ -275,7 +286,7 @@ async function trap(request, env, url, ctx) {
 async function trapSent(request, env, url, ctx, taken) {
   await spotTest(request, env, url.hostname);
   const { rules, policy, wild } = await learned(env, { ctx });
-  if (taken.family.wild && !(wild && wild.has(oneSite(url.hostname.toLowerCase())))) {
+  if (taken.family.wild && !(wild && isWild(url.hostname))) {
     dropCopy(taken);
     return null;
   }
@@ -291,7 +302,7 @@ async function trapSent(request, env, url, ctx, taken) {
     const c = clientOf(request);
     said = voiceFor(policy, { type: clientFor(toolFor(request, url.pathname), c.userAgent, rules, c.sig, c.stack), ip: request.headers.get("cf-connecting-ip") || "" });
   }
-  const made = await sentDecoy(taken, request, url, { bait: isBait, lures: luresOf(env), voice: said.voice, wild: isWild(url.hostname), site: siteOf(env, url.hostname), secret });
+  const made = await sentDecoy(taken, request, url, { bait: isBait, lures: luresOf(env), voice: said.voice, wild: isWild(url.hostname), site: siteOf(env, url.hostname), secret, home: homeOf(url.hostname) });
   return made ? serve(request, url, made.decoy, hooks(request, env, ctx, rules, policy, said.tag), { via: made.via, planting: made.planting }) : null;
 }
 
@@ -316,6 +327,9 @@ function hooks(request, env, ctx, rules, policy, said) {
     wild: isWild(new URL(request.url).hostname),
     site: siteOf(env, new URL(request.url).hostname),
     api: apiOf(env, new URL(request.url).hostname),
+    // A name like api.example.com has the keys of its domain, and a part to show.
+    home: homeOf(new URL(request.url).hostname),
+    part: partOf(new URL(request.url).hostname),
     delayMs: bounds(env).baseMs,
     maxMs: longest,
     // Asked only once a decoy is about to go out, so a request that is not
@@ -389,7 +403,7 @@ function noteMiss(request, env, known) {
     // A path shaped like a lure's address is written down without its token,
     // and one that carries a note's token in the wrong place is marked.
     turnWorld(Date.now(), false, siteOf(env, url.hostname));
-    const lure = luresOf(env).read(url.pathname, { host: url.hostname, ip, now: Date.now() });
+    const lure = luresOf(env).read(url.pathname, { host: homeOf(url.hostname), ip, now: Date.now() });
     recordMiss(env, request, client, clientFor(null, client.userAgent, rules, client.sig, client.stack), lure ? { path: lure.path, near: Boolean(lure.near) } : testsTheTrap(url.pathname, url.hostname) ? { tested: true } : null);
   } catch {
     // Bookkeeping must never break the site's own 404.
@@ -582,8 +596,10 @@ export function withLabyrinth(site, { story = null } = {}) {
           env.LABYRINTH_COMPANY_HOSTS = `${company.host},www.${company.host}`;
         }
       }
-      if (company && company.off) return answerFor(company, request, url);
-      const site = company ? { fetch: async () => answerFor(company, request, url) } : handler;
+      // Nor has the trap a turn where the company, or that name of it, is off.
+      const part = partOf(url.hostname.toLowerCase());
+      if (company && (company.off || !part)) return answerFor(company, request, url, part);
+      const site = company ? { fetch: async () => answerFor(company, request, url, part) } : handler;
       const answer = await inFront(site, request, rawEnv, env, url, ctx);
       return company && answer ? hidden(answer) : answer;
     },

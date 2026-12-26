@@ -10,16 +10,17 @@ import { EXPORT_LIB, TABLE_JS } from "./tables.js";
 import { normalizeDrafts } from "./wizard.js";
 import { checkFor } from "./check.js";
 import { freshKey, hashOf } from "./relay.js";
-import { LIMITS, cleanHost, normalizeSites, applySite, oneSite, addressOf } from "./sites-list.js";
+import { LIMITS, cleanHost, normalizeSites, applySite, oneSite, addressOf, nextPart } from "./sites-list.js";
 
 // When each site last recorded anything, from both datasets.
 export async function activity(env) {
   if (!canQuery(env)) return { rows: [], error: "the secrets for reading the recorded probes are not set" };
+  normalizeSites(await readDoc(env, KEYS.sites));
   const mine = withoutIgnored(env);
   const last = "max(toUnixTimestamp(timestamp)) AS last";
   try {
     const [hits, misses] = await Promise.all([
-      sql(env, `SELECT blob9 AS site, sum(_sample_interval) AS n, ${last}, min(toUnixTimestamp(timestamp)) AS first FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '90' DAY${mine} GROUP BY site ORDER BY n DESC LIMIT 100`),
+      sql(env, `SELECT blob9 AS site, sum(_sample_interval) AS n, sum(_sample_interval * if(toUnixTimestamp(timestamp) > ${Math.floor(Date.now() / 1000) - 7 * 86400}, 1, 0)) AS week, ${last}, min(toUnixTimestamp(timestamp)) AS first FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '90' DAY${mine} GROUP BY site ORDER BY n DESC LIMIT 100`),
       env.LABYRINTH_MISS_AE ? sql(env, `SELECT blob8 AS site, ${last} FROM ${missesOf(env)} WHERE timestamp > NOW() - INTERVAL '90' DAY${mine} GROUP BY site ORDER BY last DESC LIMIT 100`) : [],
     ]);
     const by = new Map();
@@ -27,13 +28,14 @@ export async function activity(env) {
       const asked = cleanHost(r.site);
       const host = oneSite(asked);
       if (!host) return null;
-      if (!by.has(host)) by.set(host, { host, hits: 0, hit: 0, seen: 0, asked: [] });
+      if (!by.has(host)) by.set(host, { host, hits: 0, hit: 0, seen: 0, asked: [], at: {} });
       const s = by.get(host);
       if (!s.asked.includes(asked)) s.asked.push(asked);
       return s;
     };
     for (const r of hits) {
       const s = at(r);
+      if (s) s.at[cleanHost(r.site)] = { first: Number(r.first), week: Number(r.week) || 0 };
       if (s) Object.assign(s, { first: Math.min(s.first || Infinity, Number(r.first) || Infinity), hits: s.hits + Number(r.n), hit: Math.max(s.hit, Number(r.last)), seen: Math.max(s.seen, Number(r.last)) });
     }
     for (const r of misses) {
@@ -49,7 +51,7 @@ export async function activity(env) {
 // Where to check a site: where it has been reached before, as some have only www.
 const reachedAt = (s) => (!s.asked || !s.asked.length ? addressOf(s) : s.asked.includes(s.host) ? s.host : s.asked[0]);
 
-const DONE = { remove: "removed", pause: "paused", resume: "resumed", dropkey: "dropped", minotaur: "wild", calm: "calm", api: "api", noapi: "noapi" };
+const DONE = { remove: "removed", pause: "paused", resume: "resumed", dropkey: "dropped", minotaur: "wild", calm: "calm", api: "api", noapi: "noapi", named: "named", retire: "retired" };
 const MESSAGES = {
   paused: "Paused. Within a few minutes nothing from that site is trapped or saved.",
   resumed: "Switched on again. It takes a few minutes.",
@@ -59,6 +61,8 @@ const MESSAGES = {
   companyremoved: "Removed. Its pages and its story are deleted, and what it recorded is kept. Delete the domain's route and records at Cloudflare too.",
   api: "The fake API is on for that site. It takes up to five minutes to start.",
   noapi: "The fake API is off for that site. It takes up to five minutes to stop.",
+  named: "Added. From now on it counts as part of its site.",
+  retired: "Retired. It answers nothing within five minutes. Remove the custom domain at Cloudflare too. What it recorded is kept.",
   saved: "Saved.", removed: "Removed from the list. What it recorded is kept, and add it again to have it back. The site itself is still connected: to stop that, delete its route in Cloudflare, or take the Labyrinth lines out of its web server.",
 };
 
@@ -164,10 +168,11 @@ export async function sites(request, env, ctx) {
           ? table("sites", "sites", [{ name: "Name" }, { name: "Address" }, { name: "State" }, { name: "Last hit", key: "Last hit (UTC)", x: "t", desc: true }, { name: "Hits, 90 days", num: true, sorted: true }, { name: "Minotaur mode" }, { name: "Connection", x: "skip" }], rows) +
             (checking ? note(flagNote(flags, Boolean(env.LABYRINTH_SAFE_BROWSING_KEY))) : "") +
             `<div class="beware"><b>Minotaur mode</b> adds the traps that could get a site flagged as dangerous. Now: fake logins that seem to work, a zip that no password opens, and the intranet of a company that does not exist. Browsers and security companies look for fakes like these, and one that gets noticed can put a warning in front of the whole site. Leave it off for any site you cannot risk.</div>` +
-            (added.some((s) => s.minotaur) ? `<div class="beware"><b>Fake API</b> gives a site in Minotaur mode a made-up API with documentation, customers and orders. Only turn it on for a site that has no API of its own: an old copy of a real app could take the made-up records for real ones.</div>` : "")
+            (added.some((s) => s.minotaur) ? `<div class="beware"><b>Fake API</b> gives a site in Minotaur mode a made-up API with documentation, customers and orders, and made-up notes for its developers that lead an AI bot through 22 documents. Only turn it on for a site that has no API of its own: an old copy of a real app could take the made-up records for real ones.</div>` : "")
           : `<p class="empty">None yet. Add the first one below.</p>`),
       "full"
     ) +
+    list.filter((s) => s.minotaur && s.api).map((s) => card(`Subdomains of ${esc(s.host)}`, namesOf(s, { here, hidden, now, worker: s.daedalus ? "the Worker this dashboard runs as" : "the Worker that serves this site" }), "full")).join("") +
     (usage ? card("Cloudflare allowance today", meter(usage, limit), "full") : "") +
     card(
       "Add a site",
@@ -202,8 +207,8 @@ export async function sites(request, env, ctx) {
   // The check is the one request these pages send to another host, and only to
   // the sites on this list.
   const [name, policy] = secure(nonce, true);
-  const connect = ["'self'", ...list.map((s) => `https://${reachedAt(s)}`)].join(" ");
-  return htmlResponse(page("Labyrinth: sites", body, { css: REPORT_CSS + CSS, script: EXPORT_LIB + TABLE_JS + TIME_JS + CHECK_JS, nonce }), failure ? 400 : 200, [[name, policy.replace("connect-src 'self'", `connect-src ${connect}`)]]);
+  const connect = ["'self'", ...list.map((s) => `https://${reachedAt(s)}`), ...list.filter((s) => s.minotaur && s.api && nextPart(s)).map((s) => `https://${nextPart(s)}.${s.host}`)].join(" ");
+  return htmlResponse(page("Labyrinth: sites", body, { css: REPORT_CSS + CSS, script: EXPORT_LIB + TABLE_JS + TIME_JS + CHECK_JS + NAME_JS, nonce }), failure ? 400 : 200, [[name, policy.replace("connect-src 'self'", `connect-src ${connect}`)]]);
 }
 
 // The day's requests against what the plan allows (usage.js).
@@ -218,6 +223,42 @@ function meter({ used, workers, error }, limit) {
     `<meter class="allow" min="0" max="${limit}" high="${Math.round(limit * LOW)}" optimum="0" value="${Math.min(used, limit)}" aria-label="Requests used today">${percent}</meter>` +
     (workers.length ? `<p class="quieter">${workers.slice(0, 6).map((w) => `${esc(w.name)} ${fmt(w.n)}`).join(" · ")}${workers.length > 6 ? ` · ${workers.length - 6} more` : ""}</p>` : "") +
     note("Shared by every Worker on your account, and counted by Cloudflare, a few minutes behind. When it runs out, Labyrinth stops until midnight UTC; a route set to <b>Fail open</b> keeps the site itself up.")
+  );
+}
+
+// The other names of a made-up company (parts.js): the ones there are, and the
+// next one with what to do at Cloudflare. Labyrinth changes nothing there itself.
+const SHOWS = { api: "The fake API", staging: "A copy of the pages, with its own .env", docs: "The developer notes", dev: "Another copy of the pages", status: "A plain status page", intranet: "The fake intranet" };
+function namesOf(s, { here, hidden, now, worker }) {
+  const names = s.names || [];
+  const next = nextPart(s);
+  const newest = Math.max(0, ...names.map((n) => n.at));
+  // A day between the first three, then two a week.
+  const from = newest / 1000 + 86400 * (names.length < 3 ? 1 : 3);
+  const rows = [...names].reverse().map((n) => {
+    const seen = (s.at || {})[`${n.name}.${s.host}`];
+    const took = seen ? seen.first - Math.floor(n.at / 1000) : 0;
+    return [
+      cell(`${n.name}.${s.host}`),
+      cell(SHOWS[n.name]),
+      { html: when(Math.floor(n.at / 1000)), sort: Math.floor(n.at / 1000) },
+      { html: !seen ? "Not yet" : took < 0 ? "Before you were back here" : `After ${lasted(took)}`, sort: seen ? took : 1e12 },
+      numCell(seen ? seen.week : 0),
+      { html: n.gone ? "Retired" : `<form method="post" action="${here}">${hidden({ do: "retire", host: s.host, name: n.name })}<button type="submit" class="quiet" aria-label="Retire ${esc(`${n.name}.${s.host}`)}">Retire</button></form>`, sort: "" },
+    ];
+  });
+  const id = `names-${s.host.replace(/[^a-z0-9]/g, "-")}`;
+  const address = `${next}.${s.host}`;
+  return (
+    `<p>Every new name is published within minutes, and scanners come to look. They all count as one site.</p>` +
+    (rows.length ? table(id, "subdomains", [{ name: "Address" }, { name: "Shows" }, { name: "Added", key: "Added (UTC)", x: "t", desc: true, sorted: true }, { name: "First hit" }, { name: "Hits, 7 days", num: true }, { name: "Change", x: "skip" }], rows) : "") +
+    (next
+      ? `<p class="next"><b>Next: ${esc(address)}</b>${names.length && from > now ? `, best from ${when(Math.floor(from))}` : ""}</p>` +
+        `<ol><li>In the Cloudflare dashboard, open <b>Workers &amp; Pages</b>, then ${worker}.</li><li>Open <b>Settings</b>, then <b>Domains &amp; Routes</b>, press <b>Add</b> and pick <b>Custom domain</b>. Not a route: that would not publish the name.</li>` +
+        `<li>Enter <code>${esc(address)}</code> and save.</li><li>Come back here and press the button.</li></ol>` +
+        `<form method="post" action="${here}" data-named="https://${esc(address)}/">${hidden({ do: "named", host: s.host, name: next })}<p><button type="submit">I added it</button></p><p class="result" role="status"></p></form>` +
+        note("If that Worker's settings file (wrangler.toml or wrangler.jsonc) lists custom domains, add the name there as well. The next deploy removes the ones it does not list.")
+      : note("All the names there are have been added."))
   );
 }
 
@@ -340,9 +381,31 @@ const CSS =
   `pre{margin:.5rem 0;padding:.75rem .9rem;background:var(--bg);border:1px solid var(--line);border-radius:4px;overflow:auto;font-size:14px;line-height:1.45}` +
   `.line{display:flex;flex-wrap:nowrap;align-items:center;gap:.5rem}.line input{min-width:11rem}td form,td .line{margin:0}td .under{margin-top:.5rem}ol{margin:0;padding-left:1.3rem}li{margin:.4rem 0}` +
   `.result{margin:.4rem 0 0;max-width:26rem;white-space:normal}.result:empty{display:none}.result.good{color:var(--link)}.result.bad{color:var(--warn)}.warn{color:var(--warn)}` +
-  `.beware{margin:.9rem 0 0;padding:.6rem .9rem;border:1px solid var(--warn);border-left-width:3px;border-radius:4px}.mino{display:inline-flex}.mino .logo{width:2.1rem;height:2.1rem;fill:var(--edge)}.mino.lit .logo{fill:var(--green);filter:drop-shadow(0 0 5px var(--green))}` +
+  `.next{margin:1rem 0 .4rem}.beware{margin:.9rem 0 0;padding:.6rem .9rem;border:1px solid var(--warn);border-left-width:3px;border-radius:4px}.mino{display:inline-flex}.mino .logo{width:2.1rem;height:2.1rem;fill:var(--edge)}.mino.lit .logo{fill:var(--green);filter:drop-shadow(0 0 5px var(--green))}` +
   `.flash{border:1px solid var(--mark);border-left-width:3px;border-radius:4px;background:var(--panel);padding:.6rem .9rem;margin:0 0 1.25rem}.flash.bad{border-color:var(--bad)}` +
   `form p{margin:.5rem 0}form button:not(.quiet){background:var(--go);border-color:var(--go);color:var(--bg);font-weight:600}td{vertical-align:middle}`;
+
+// Whether a new name can be reached at all, before it is put on the list. The
+// answer cannot be read from another host, and need not be.
+const NAME_JS = String.raw`
+for (const form of document.querySelectorAll("[data-named]")) {
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const out = form.querySelector(".result");
+    const button = form.querySelector("button");
+    button.disabled = true;
+    out.className = "result";
+    out.textContent = "Looking for it...";
+    try {
+      await fetch(form.dataset.named, { mode: "no-cors", cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(20000) });
+      form.submit();
+    } catch {
+      out.className = "result bad";
+      out.textContent = "It does not answer yet. Check the name at Cloudflare. A new one can take a few minutes, so try again then.";
+      button.disabled = false;
+    }
+  });
+}`;
 
 // Runs in the browser. What a site answers only ever chooses between the
 // sentences below; none of it is put on the page.

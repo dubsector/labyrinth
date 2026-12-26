@@ -6,7 +6,7 @@ import { writeFileSync } from "node:fs";
 import { withLabyrinth, forget } from "../src/index.js";
 import { KEYS, dashboardPages } from "../src/store.js";
 import { applySite, normalizeSites } from "../src/sites-list.js";
-import { companyKey, readCompany } from "../src/daedalus.js";
+import { companyKey, readCompany, answerFor } from "../src/daedalus.js";
 import { KINDS, nameFault, makeStory, makePages, pageFaults, toldOf } from "../src/company-kit.js";
 import { wizard } from "../src/wizard.js";
 import { sites } from "../src/sites.js";
@@ -188,6 +188,21 @@ test("six steps make a company, and only its own domain changes", async () => {
   }
   assert.equal((await visit(env, `https://${HOST}/`, { method: "POST", body: "a=b" })).status, 404);
   assert.ok(!(await visit(env, "https://shop.test/.env")).text.includes("Example Co"));
+  // Its other names: copies of the pages, or a part with no pages of its own.
+  const at = (path, part) => answerFor(kept, new Request(`https://x.test${path}`), new URL(`https://x.test${path}`), part);
+  assert.match(await at("/", "staging").text(), /<p><b>Staging\./);
+  assert.deepEqual([at("/", "main").status, at("/", "docs").status, at("/", "").status, at("/.well-known/security.txt", "docs").status], [200, 404, 404, 200]);
+  assert.equal(JSON.parse((await visit(env, `https://api.${HOST}/`)).text).name, "Example Co API");
+  assert.ok(!(await visit(env, `https://git.${HOST}/.env`)).text.includes("Example Co"));
+  // One that was taken back is off, for the trap as well.
+  const before = kv.kept.get(KEYS.sites);
+  const taken = JSON.parse(before);
+  taken.sites.find((s) => s.host === HOST).names = [{ name: "api", at: 1, gone: 2 }];
+  kv.kept.set(KEYS.sites, JSON.stringify(taken));
+  forget();
+  for (const path of ["/", "/.env", "/swagger.json"]) assert.equal((await visit(env, `https://api.${HOST}${path}`)).status, 404, path);
+  kv.kept.set(KEYS.sites, before);
+  forget();
   // Its API is on from the start, and knows the numbers its own pages mention.
   assert.equal(JSON.parse((await visit(env, `https://${HOST}/swagger.json`)).text).info.title, "Example Co API");
   const mentioned = /\b([A-Z]{2,5})-(\d{5,6})\b/.exec([...kept.pages.values()].join(" ").replace(/INV[A-Z]?-\d+/g, ""));

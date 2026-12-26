@@ -14,7 +14,7 @@ import { normalizeKnown } from "./known.js";
 import { normalizeBadges, readBadges } from "./badges.js";
 import { stagesOf } from "./returning.js";
 import { networkOf } from "./budget.js";
-import { oneSite } from "./sites-list.js";
+import { oneSite, addressesOf, normalizeSites } from "./sites-list.js";
 
 // What a row of each dataset holds, by the position it was stored at (the
 // lists at the top of record.js), and the name it is given on the way out.
@@ -180,7 +180,7 @@ export function exportQuery(env, { what, range, site }) {
   if (site) {
     try {
       // A domain and its www address are one site (sites-list.js).
-      quoted = [oneSite(site), `www.${oneSite(site)}`].map(literal).join(", ");
+      quoted = addressesOf(oneSite(site)).map(literal).join(", ");
     } catch {
       return { error: "That is not a site name." };
     }
@@ -221,6 +221,8 @@ export async function exportPage(request, env, ctx) {
     const text = rows.map((row) => `${JSON.stringify(row)}\n`).join("");
     return new Response(request.method === "HEAD" ? null : text, { headers: fileHeaders(`labyrinth-${what}-${new Date().toISOString().slice(0, 10)}.ndjson`) });
   }
+  // Which names belong to which site has to be known first.
+  normalizeSites(await readDoc(env, KEYS.sites));
   const query = exportQuery(env, { what: asked.get("what"), range: asked.get("range"), site: asked.get("site") });
   if (query.error) return htmlResponse(plain(query.error), 400);
   if (!canQuery(env)) return htmlResponse(plain("Analytics is not configured: set CF_ACCOUNT_ID and the LABYRINTH_AE_TOKEN secret."), 503);

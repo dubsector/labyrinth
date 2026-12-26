@@ -83,6 +83,8 @@ import { presented } from "./sent.js";
 import { bigPart } from "./download.js";
 import { HTML, turnWorld, shutFolder, fileDecoy, gitDecoy, wordpressDecoy, serverDecoy, isServerPath, isAssistantFile, listing } from "./decoys.js";
 import { apiDecoy, isSettings } from "./api.js";
+import { trailDecoy } from "./trail.js";
+import { frontPage, LOOSE } from "./parts.js";
 import { companyDecoy, isCompany } from "./company.js";
 import { baitName, madeUpPath } from "./made-up.js";
 
@@ -492,7 +494,7 @@ export function labyrinth(request, options = {}) {
   // bait list would have made of it: such a path is somebody guessing, or a
   // word lifted from a note, and the site's own 404 is the answer to both.
   const lures = options.lures && typeof options.lures.read === "function" ? options.lures : null;
-  const planting = lures && { lures, who: { host: url.hostname, ip: request.headers.get("cf-connecting-ip") || "", now: Date.now() } };
+  const planting = lures && { lures, who: { host: options.home || url.hostname, ip: request.headers.get("cf-connecting-ip") || "", now: Date.now() } };
   const via = planting ? lures.read(pathname, planting.who) : null;
   if (via && via.miss) return null;
   // A known attack is answered as one, whatever else its address would get.
@@ -507,8 +509,11 @@ export function labyrinth(request, options = {}) {
   // no API of its own, so one of its own pages asking changes nothing here.
   const secret = options.wild === true && typeof options.api === "string" ? options.api : "";
   if (!via && secret) {
-    const made = apiDecoy(request, url, { secret, now: options.now || Date.now(), planting });
+    const made = apiDecoy(request, url, { secret, now: options.now || Date.now(), planting, host: options.home });
     if (made) return serve(request, url, made.decoy, options, { via: made.via, planting });
+    const told = trailDecoy(pathname, url.hostname) || (pathname === "/" ? frontPage(options.part, options.now || Date.now()) : null);
+    if (told) return serve(request, url, told, options, { planting });
+    if (pathname.toLowerCase() === "/.env" && Object.hasOwn(LOOSE, options.part || "")) return serve(request, url, fileDecoy(LOOSE[options.part], planting && dresser(planting, null)), options, { planting });
     if (isSettings(pathname)) return serve(request, url, fileDecoy("/api/config.json", planting && dresser(planting, null)), options, { planting });
   }
   // The made-up company, on a site with Minotaur mode on.
