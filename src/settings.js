@@ -170,7 +170,7 @@ export function drawSettings(env, { options, on, alerts, read, asked, state, bot
     ) +
     card(
       "Shared links",
-      `<p class="lead">${shares.length ? "Whoever has one of these can read a copy of a few facts about that bot, without a login." : "None right now. The Share button on a bot's page makes a link to a copy of a few facts, for somebody without a login."}</p>` +
+      `<p class="lead">${shares.length ? "Whoever has one of these can read the facts about that bot, kept up to date, without a login." : "None right now. The Share button on a bot's page makes a link to the facts about it, for somebody without a login."}</p>` +
         shares.map((l) => row(`<a href="${pages.bot}?ip=${encodeURIComponent(l.bot.ip)}">${esc(l.bot.ip)}</a>`, `Made ${when(l.at)}. Stops ${when(l.until)}.`, `${out(linkOf(origin, pages, l), "Open")}${copyButton(linkOf(origin, pages, l))}<form method="post" action="${here}">${hidden({ do: "unshare", key: l.key })}<button type="submit">Turn off</button></form>`)).join(""),
       "full"
     ) +
