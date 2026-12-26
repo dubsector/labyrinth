@@ -26,7 +26,7 @@ async function during(work, lists = {}) {
   globalThis.fetch = async (url) => {
     const { host, pathname } = new URL(url);
     asked.push(String(url));
-    if (host === "api.cloudflare.com") return Response.json({ data: ["192.0.2.7", "192.0.2.8"].map((ip) => ({ ip, n: 5, last: S - 60 })) });
+    if (host === "api.cloudflare.com") return Response.json({ data: ["192.0.2.7", "192.0.2.8"].map((ip) => ({ ip, n: 5, first: S - 60, last: S - 60 })) });
     const body = { "/stamparm/ipsum/master/levels/3.txt": three, "/stamparm/ipsum/master/levels/5.txt": five, "/torbulkexitlist": tor, "/drop/drop_v4.json": four, "/drop/drop_v6.json": '{"cidr":"2001:db8::/32"}', ...lists }[pathname];
     return body ? new Response(body) : new Response("", { status: 404 });
   };
@@ -83,6 +83,7 @@ test("who waits is counted for the lists too", async () => {
   assert.equal(await wait({ [KEYS.outside]: off }), 0);
   assert.equal(await wait({}), 2, "never compared");
   assert.equal(await wait({ [KEYS.badges]: { v: 1, at: S - 30, since: 1, ips: {} } }), 0);
+  assert.equal(await wait({ [KEYS.badges]: { v: 1, at: S - 60, since: 1, ips: {} } }), 0, "it came before, whenever it came back");
   assert.equal(await wait({ [KEYS.badges]: { v: 1, at: S - 90, since: 1, ips: {}, one: { "192.0.2.7": S - 80 } } }), 1, "one of them was compared by itself");
   assert.equal(await wait({ [KEYS.outside]: { ...off, ipsum: true } }), 2, "no list yet");
   assert.equal(await wait({ [KEYS.outside]: { ...off, ipsum: true }, [KEYS.ipsum]: `at 1\nlists 5\n${five}lists 3\n${three}` }), 0);

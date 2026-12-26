@@ -120,11 +120,12 @@ test("the hourly run puts the answers with the others, and asks only who is miss
   assert.deepEqual(await answersHeld(off.env), {});
 });
 
-const LISTS = (at = Math.floor(NOW / 1000)) => ({ v: 1, tor: { at, ips: ["192.0.2.7", "2001:db8:5::1"] }, drop: { at, of: "(c)", four: [[3221225984, 3221226111]], six: [["42540766411282592856903984951653826560" , 80]] } });
+const LISTS = (at = Math.floor(NOW / 1000)) => ({ tor: { at, ips: ["192.0.2.7", "2001:db8:5::1"] }, drop: { at, of: "(c)", four: [[3221225984, 3221226111]], six: [["42540766411282592856903984951653826560" , 80]] } });
+const keep = (w, lists) => Object.entries(lists).forEach(([what, list]) => w.store.set(`${KEYS.lists}/${what}`, JSON.stringify(list)));
 
 test("a new bot gets its badges as it arrives, from the lists that are kept, and nobody is asked", async () => {
   const w = world({ on: {} });
-  w.store.set(KEYS.lists, JSON.stringify(LISTS()));
+  keep(w, LISTS());
   await w.run(async () => {
     for (const ip of ["192.0.2.7", "192.0.2.250", "198.51.100.1"]) assert.equal(await arrived(w.env, ip), "asked");
     const { reads } = w;
@@ -143,10 +144,10 @@ test("a new bot gets its badges as it arrives, from the lists that are kept, and
 });
 
 test("without a list, or with an old one, the comparing is left to the hourly run", async () => {
-  for (const lists of [null, LISTS(1), { v: 1, tor: LISTS().tor }]) {
+  for (const lists of [null, LISTS(1), { tor: LISTS().tor }]) {
     forget();
     const w = world();
-    if (lists) w.store.set(KEYS.lists, JSON.stringify(lists));
+    keep(w, lists || {});
     await w.run(async () => assert.equal(await arrived(w.env, "192.0.2.7"), "asked"));
     assert.deepEqual([w.asked.length, (await readBadges(w.env)).one], [2, {}]);
   }

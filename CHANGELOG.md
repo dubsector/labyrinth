@@ -14,6 +14,10 @@ added at the end, never moved or reused.
   kept here, after its answer has been sent, so nothing gets slower and no
   address goes anywhere. The hourly run still compares those that were missed or
   got listed later.
+- **Look up those waiting** fetches each list by itself. When one does not come, it
+  is named, the others are compared all the same, and the next hour tries again.
+  The line beside it says how many are left, or that nothing is waiting, without a
+  reload, and a bot that has all its answers is not counted when it comes back.
 - Carries Maze 0.5.3.
 
 **Sites:** nothing to do.

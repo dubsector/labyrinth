@@ -8,7 +8,7 @@ import { card, note, fmt, when, REPORT_CSS } from "./report.js";
 import { esc, page, htmlResponse, secure, heading, freshNonce, TIME_JS } from "./shell.js";
 import { canQuery, readDoc, KEYS } from "./store.js";
 import { OUTSIDE, OUTSIDE_LIMITS, askedToday, askingOf, botsWaiting, hasKey, lookUp, setSwitch, switchesOf } from "./outside.js";
-import { compare } from "./badges.js";
+import { compare, oneList } from "./badges.js";
 import { FONTS, THEMES, feedKey, normalizeOptions, setOption } from "./options.js";
 import { ALERTS, TEST, normalizeAlerts, sendAlert } from "./alerts.js";
 import { FEED, FORMATS } from "./feed.js";
@@ -58,7 +58,16 @@ export async function settings(request, env, ctx) {
       } else if (act === "look" && canQuery(env)) {
         // The page's own script asks for one batch after another (LOOK_JS), first
         // the addresses, then the lists, then the names.
+        if (ctx.form.get("step") === "list") {
+          await fetchList(env, String(ctx.form.get("list")));
+          return Response.json({}, { headers: JSON_HEADERS });
+        }
         if (ctx.form.get("step") === "lists") return Response.json(await compareLists(env), { headers: JSON_HEADERS });
+        if (ctx.form.get("step") === "waiting") {
+          const [bots, names] = await Promise.all([botsWaiting(env), namesWaiting(env)]);
+          const waiting = whoWaits(bots, names.waiting);
+          return Response.json({ waiting: waiting || NONE_WAITS, none: !waiting }, { headers: JSON_HEADERS });
+        }
         if (ctx.form.get("step") === "names") {
           const { asked = 0, labelled = 0, left = 0, error = "" } = await lookUpNames(env).catch(() => ({ error: "The names could not be looked up just now. Try again in a moment." }));
           return Response.json({ asked, labelled, left, error }, { headers: JSON_HEADERS });
@@ -90,20 +99,39 @@ export async function settings(request, env, ctx) {
 }
 
 // The part of the button that asks nobody: who came is compared with the lists
-// that are downloaded. { names, compared, found, error }.
+// that are downloaded. The page has each list fetched by a request of its own
+// first, as reading one is about as much work as a single request may be.
+async function fetchList(env, what) {
+  const on = switchesOf(await readDoc(env, KEYS.outside), env);
+  if (!["ipsum", "drop", "tor"].includes(what) || !on[what]) return true;
+  if (what !== "ipsum") return Boolean(await oneList(env, what));
+  const { onIpsum, fetchIpsum } = await import("./ipsum.js");
+  if ((await onIpsum(env, "")) !== null) return true;
+  return fetchIpsum(env).then(() => true, (err) => (console.log("labyrinth", "the list of ipsum could not be fetched:", String(err && err.message)), false));
+}
+const LIST_NAMES = { ipsum: "IPsum", drop: "Spamhaus", tor: "Tor" };
+// { names, compared, found, missing, error }: names were compared, missing not.
 async function compareLists(env) {
   const on = switchesOf(await readDoc(env, KEYS.outside), env);
-  const names = [["IPsum", on.ipsum], ["Spamhaus", on.drop], ["Tor", on.tor]].filter(([, is]) => is).map(([name]) => name);
+  const all = Object.keys(LIST_NAMES).filter((what) => on[what]);
   try {
-    const { onIpsum, fetchIpsum } = await import("./ipsum.js");
-    if (on.ipsum && (await onIpsum(env, "")) === null) await fetchIpsum(env);
-    const { compared = 0, found = 0 } = (await compare(env)) || {};
-    return { names, compared, found, error: "" };
+    const { onIpsum } = await import("./ipsum.js");
+    const gone = on.ipsum && (await onIpsum(env, "")) === null && !(await fetchList(env, "ipsum")) ? ["ipsum"] : [];
+    const { compared = 0, found = 0, missing = [] } = (await compare(env)) || {};
+    gone.push(...missing);
+    return { names: all.filter((what) => !gone.includes(what)).map((what) => LIST_NAMES[what]), compared, found, missing: gone.map((what) => LIST_NAMES[what]), error: "" };
   } catch (err) {
-    console.log("labyrinth", "lists:", String(err && err.message));
-    return { names, compared: 0, found: 0, error: "The lists could not be compared just now. Try again later." };
+    console.log("labyrinth", "lists not compared:", String(err && err.message));
+    return { names: [], compared: 0, found: 0, missing: [], error: "The bots could not be compared with the lists just now. That is tried again within the hour." };
   }
 }
+
+// How many bots and names still wait, in words, or "" for none.
+const NONE_WAITS = "Nothing is waiting.";
+const whoWaits = (bots, names) => {
+  const said = [bots ? `${fmt(bots)} ${bots === 1 ? "bot" : "bots"}` : "", names ? `${fmt(names)} ${names === 1 ? "name" : "names"}` : ""].filter(Boolean).join(" and ");
+  return said && `${said} waiting.`;
+};
 
 // A card with a word at the right of its title: On, All done.
 const titled = (title, said, inner, cls = "", tone = "good") => `<section class="card${cls ? ` ${cls}` : ""}"><h2 class="split">${title}${said ? `<span class="${tone}">${said}</span>` : ""}</h2>${inner}</section>`;
@@ -132,8 +160,8 @@ export function drawSettings(env, { options, on, alerts, read, asked, state, bot
   // Asks all of them that are on.
   const claude = Boolean(env.LABYRINTH_CLAUDE_KEY);
   const kinds = [...(askingOf(env, on).length ? ["bots"] : []), ...(on.tor || on.drop || on.ipsum ? ["lists"] : []), ...(on.names && claude ? ["names"] : [])];
-  const waiting = [bots ? `${fmt(bots)} ${bots === 1 ? "bot" : "bots"}` : "", names.waiting ? `${fmt(names.waiting)} ${names.waiting === 1 ? "name" : "names"}` : ""].filter(Boolean).join(" and ");
-  const look = kinds.length ? `<form method="post" action="${here}" class="looker" data-look="${kinds.join(" ")}" data-asks="${esc(askingOf(env, on).map((what) => OUTSIDE[what].name).join(" and "))}">${hidden({ do: "look" })}<span class="result" role="status"></span><button type="submit">Look up those waiting</button></form>` : "";
+  const waiting = whoWaits(bots, names.waiting);
+  const look = kinds.length ? `<form method="post" action="${here}" class="looker" data-look="${kinds.join(" ")}" data-lists="${["ipsum", "drop", "tor"].filter((what) => on[what]).join(" ")}" data-asks="${esc(askingOf(env, on).map((what) => OUTSIDE[what].name).join(" and "))}">${hidden({ do: "look" })}<span class="result" role="status"></span><button type="submit">Look up those waiting</button></form>` : "";
   const address = `<form method="post" action="${here}" class="where">${hidden({ do: "server" })}<label>Server <input name="server" value="${esc(server)}" placeholder="https://ntfy.example.com" maxlength="200" required></label><label>Topic <input name="topic" value="${esc(topic)}" placeholder="labyrinth-alerts" maxlength="64" required></label><button type="submit">Save</button></form>`;
   // One thing per row: its name, a line about it, and at the right what can be
   // done with it. more goes under the row.
@@ -169,7 +197,7 @@ export function drawSettings(env, { options, on, alerts, read, asked, state, bot
           claude ? `When a bot goes by a name Labyrinth does not know, Claude looks up what it is, within the hour. ${names.today} of ${NAME_LIMITS.perDay} used today.` : "Claude looks up what it is when a bot goes by a name Labyrinth does not know. Needs your own key, in the secret <code>LABYRINTH_CLAUDE_KEY</code>.",
           claude ? onOff({ do: "outside", what: "names" }, on.names, "Unknown names") : out(workerPage(env), "Open the Worker's settings")
         ) +
-        (look ? row("Look up now", `${waiting ? `<b class="wait">${waiting} waiting.</b>` : "Nothing is waiting."} New ones are looked up by themselves. This is for those that were missed.`, look) : ""),
+        (look ? row("Look up now", `<b id="waiting"${waiting ? ` class="wait"` : ""}>${waiting || NONE_WAITS}</b> New ones are looked up by themselves. This is for those that were missed.`, look) : ""),
       "full"
     ) +
     card(
@@ -372,9 +400,15 @@ for (const form of document.querySelectorAll("form[data-look]")) {
       if (kinds.includes("lists")) {
         say("Comparing with the lists...");
         const fields = new URLSearchParams(new FormData(form));
+        // One that does not come is named after the comparing.
+        fields.set("step", "list");
+        for (const what of form.dataset.lists.split(" ").filter(Boolean)) {
+          fields.set("list", what);
+          await fetch(form.getAttribute("action"), { method: "POST", body: fields, cache: "no-store" }).catch(() => null);
+        }
         fields.set("step", "lists");
         const res = await fetch(form.getAttribute("action"), { method: "POST", body: fields, cache: "no-store" });
-        lists = res.ok ? await res.json() : { error: "The lists could not be compared just now. Try again later." };
+        lists = res.ok ? await res.json() : { error: "The bots could not be compared with the lists just now. That is tried again within the hour." };
       }
     } catch {
       lists = { error: "The connection was lost while comparing the lists. Press again to go on." };
@@ -396,12 +430,24 @@ for (const form of document.querySelectorAll("form[data-look]")) {
     } catch {
       trouble = "The connection was lost while asking about the names. Press again to go on.";
     }
+    // How many are left is counted anew, for the line beside the button.
+    try {
+      const fields = new URLSearchParams(new FormData(form));
+      fields.set("step", "waiting");
+      const res = await fetch(form.getAttribute("action"), { method: "POST", body: fields, cache: "no-store" });
+      const now = res.ok ? await res.json() : null;
+      const line = document.getElementById("waiting");
+      if (now && now.waiting && line) { line.textContent = now.waiting; line.className = now.none ? "" : "wait"; }
+    } catch {
+      // A reload shows it.
+    }
     const bots = (n) => n + (n === 1 ? " bot" : " bots");
     const and = (names) => names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
-    const so = (total ? "Looked up " + (left ? (total - left) + " of " : "") + bots(total) + " at " + form.dataset.asks + ". " : "") + (lists && lists.compared ? "Compared " + bots(lists.compared) + " with " + and(lists.names) + ": " + (lists.found ? lists.found : "no") + " new " + (lists.found === 1 ? "badge" : "badges") + ". " : "") + (asked ? "Claude looked up " + (asked === 1 ? "1 name. " : asked + " names. ") : "");
+    const so = (total ? "Looked up " + (left ? (total - left) + " of " : "") + bots(total) + " at " + form.dataset.asks + ". " : "") + (lists && lists.compared && lists.names.length ? "Compared " + bots(lists.compared) + " with " + and(lists.names) + ": " + (lists.found ? lists.found : "no") + " new " + (lists.found === 1 ? "badge" : "badges") + ". " : "") + (asked ? "Claude looked up " + (asked === 1 ? "1 name. " : asked + " names. ") : "");
     if (stopped) say(so + stopped, "bad");
     else if (why.length) say(so + "Some answers are missing: " + why.join(", ") + ". Try again later.", "bad");
     else if (lists && lists.error) say(so + lists.error, "bad");
+    else if (lists && lists.missing && lists.missing.length) say(so + (lists.missing.length > 1 ? "The lists of " : "The list of ") + and(lists.missing) + " did not come. That is tried again within the hour.", "bad");
     else if (trouble) say(so + trouble, "bad");
     else if (left) say(so + "Press again for the rest.", "bad");
     else say(so ? so + "The answers are on each bot's page." : "Nothing is waiting: everything has been looked up.", "good");
