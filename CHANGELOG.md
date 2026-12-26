@@ -7,6 +7,17 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Dashboard 0.37.0 (dashboard-v0.37.0)
+
+- **What they were after** no longer puts so much under Other. Where an address says
+  nothing, the trap that answered does: there is Mail server, Break-in attempts and
+  Exploring the fake company now, and many more file names are known. That goes for
+  older probes too.
+- An address nobody knows is sorted by what else the same bots were after, once three
+  networks agree. It is on the Learning page, with Undo. It costs nothing.
+
+**Sites:** nothing to do.
+
 ## Dashboard 0.36.2 (dashboard-v0.36.2)
 
 - The new decoy of Maze 0.14.5 is shown as **Fake settings file**.

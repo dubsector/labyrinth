@@ -5,4 +5,4 @@
 // its releases are tagged dashboard-vX.Y.Z. A dashboard keeps reading what
 // older traps record: recorded columns are only ever added, never moved.
 export const TRAP_VERSION = "0.14.5";
-export const DASHBOARD_VERSION = "0.36.2";
+export const DASHBOARD_VERSION = "0.37.0";
