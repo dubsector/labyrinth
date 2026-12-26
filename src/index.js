@@ -57,7 +57,7 @@ import { normalizeRules, emptyRules, learnedBait, neverBait } from "./rules.js";
 import { withDecisions } from "./decide.js";
 import { clientFor } from "./classify.js";
 import { clientOf, recordHit, recordMiss } from "./record.js";
-import { KEYS, isIgnored, normalizeMine, isDashboardRole, dashboardBase, dashboardPages, onDashboardHost, trimSlash } from "./store.js";
+import { KEYS, readDoc, isIgnored, normalizeMine, isDashboardRole, dashboardBase, dashboardPages, onDashboardHost, trimSlash } from "./store.js";
 import { createBudget, BUDGET } from "./budget.js";
 import { exploitOf } from "./exploits.js";
 import { isCheck, answerCheck, isDoor, answerDoor } from "./check.js";
@@ -539,6 +539,14 @@ export async function labyrinthScheduled(controller, rawEnv, ctx) {
       console.log("labyrinth", "gangs failed:", String(err && err.message));
     }
   }
+  if (new Date(now).getUTCHours() % 3 === 1 || !(await readDoc(env, KEYS.news))) {
+    try {
+      const { noteNews } = await import("./news.js");
+      console.log("labyrinth", "new this week:", await noteNews(env, { now }));
+    } catch (err) {
+      console.log("labyrinth", "new this week failed:", String(err && err.message));
+    }
+  }
   try {
     const { noteAlerts } = await import("./alerts.js");
     console.log("labyrinth", "alerts:", await noteAlerts(env, { now }));
@@ -556,6 +564,12 @@ export async function labyrinthScheduled(controller, rawEnv, ctx) {
     console.log("labyrinth", "names bots go by:", await noteSaid(env, { now }));
   } catch (err) {
     console.log("labyrinth", "names bots go by failed:", String(err && err.message));
+  }
+  try {
+    const { noteSorts } = await import("./sort.js");
+    console.log("labyrinth", "sorted:", await noteSorts(env, { now }));
+  } catch (err) {
+    console.log("labyrinth", "sorting failed:", String(err && err.message));
   }
   try {
     const { noteNames } = await import("./names.js");

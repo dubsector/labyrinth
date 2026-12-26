@@ -147,7 +147,20 @@ export function answers(probes, { bucket = 6 * HOUR, recent = 300 } = {}) {
     countries: { rows: k("country") },
     paths: { rows: k("path") },
     traps: { rows: k("kind").sort((a, b) => b.ms - a.ms) },
-    clients: { rows: counted((p) => `${p.tool}\n${p.ua}\n${p.sig}`, (p) => ({ tool: p.tool, ua: p.ua, sig: p.sig, stack: p.stack, n: 0, ms: 0 })) },
+    clients: { rows: counted((p) => `${p.ip}\n${p.tool}\n${p.ua}\n${p.sig}`, (p) => ({ ip: p.ip, worn: p.worn || 0, bare: p.bare || 0, mute: p.mute || 0, tool: p.tool, ua: p.ua, sig: p.sig, stack: p.stack, n: 0, ms: 0 })) },
+    asks: { rows: counted((p) => `${p.ip}\n${p.path}\n${p.kind}`, (p) => ({ ip: p.ip, path: p.path, kind: p.kind, n: 0, ms: 0 })) },
+    reach: {
+      rows: grouped(
+        probes,
+        (p) => p.ip,
+        (p) => ({ ip: p.ip, seen: new Set(), found: 0, used: 0, tried: 0 }),
+        (g, p) => {
+          g.seen.add(p.path);
+          if (p.stayed && ["env", "git", "json"].includes(p.kind)) g.found = 1;
+        }
+      ).map(({ seen, ...row }) => ({ ...row, paths: seen.size })),
+    },
+    took: { rows: [] },
     sources: {
       rows: grouped(
         probes,
@@ -177,6 +190,9 @@ export function answers(probes, { bucket = 6 * HOUR, recent = 300 } = {}) {
 // text and answers from the above. For the timing script, which goes through
 // report() exactly as a real request does.
 const TELLS = [
+  ["AS tried", "reach"],
+  ["AS pages", "took"],
+  ["AND blob10 = ", "asks"],
   ["AS issued", "issued"],
   ["blob18 != ''", "noted"],
   ["double6 > 0", "followed"],
@@ -191,7 +207,7 @@ const TELLS = [
   ["blob7 AS k,", "countries"],
   ["blob1 AS k,", "paths"],
   ["blob2 AS k,", "traps"],
-  ["blob3 AS tool, blob4 AS ua", "clients"],
+  ["AS mute", "clients"],
 ];
 export function runner(results) {
   return async (sql) => {

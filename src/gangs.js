@@ -359,7 +359,7 @@ function openScore({ mine = [], asked = [], used = [] }, gang, now) {
       seen: {
         total: mine.reduce((sum, r) => sum + count(r.n), 0), last,
         days: new Set(asked.flatMap((r) => [Math.floor(count(r.first) / DAY), Math.floor(count(r.last || r.first) / DAY)])).size,
-        after: asked.map((r) => ({ what: targetFor(r.path), last })),
+        after: asked.map((r) => ({ what: targetFor(r.path, r.kind), last })),
         marked: when(used.some((r) => count(r.lure) === 20)), markedOther: gang.why.includes("marker"),
         attack: when(asked.some((r) => r.kind === "exploit")), login: when(asked.some((r) => r.kind === "login")),
         person: when(used.some((r) => count(r.flags) & 8)), followed: when(used.some((r) => count(r.flags) & 2)), browser: 0,
