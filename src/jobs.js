@@ -10,6 +10,7 @@
 // job again and to turn away whoever comes back too soon. Without it a client is
 // only treated more kindly.
 import { hmac } from "./hmac.js";
+import { hashUnit } from "./pacing.js";
 
 export const COME_BACK = 30;
 const KIND = 5; // Seconds somebody may be early.
@@ -42,15 +43,16 @@ export function startJob({ secret, host, key, now, look = false }) {
 }
 
 // How far a job is, in percent. It moves in uneven steps, and somewhere in the
-// middle it stands still for longer than three visits.
-export function progressAt(bytes, elapsed) {
-  const whole = 540 + ((bytes[8] * 256 + bytes[9]) % 121);
+// middle it stands still for longer than three visits. All of it goes by the name.
+export function progressAt(name, elapsed) {
+  const some = (what, most) => Math.floor(hashUnit(`${name}|${what}`) * most);
+  const whole = 540 + some("whole", 121);
   if (elapsed >= whole) return 100;
   const still = 100;
-  const from = Math.floor(whole * (0.25 + bytes[10] / 640));
+  const from = Math.floor(whole * (0.25 + some("still", 40) / 100));
   const moved = elapsed < from ? elapsed : elapsed < from + still ? from : elapsed - still;
   const step = Math.floor((moved / (whole - still)) * 15);
-  return Math.round((100 * step) / 15) + (step ? bytes[11 + step] % 5 : 0);
+  return Math.round((100 * step) / 15) + (step ? some(step, 5) : 0);
 }
 
 // What a job's address says: null for a name that is not one of ours, or
@@ -58,13 +60,12 @@ export function progressAt(bytes, elapsed) {
 export function jobAt(name, { secret, host, now, look = false }) {
   const m = NAME.exec(name);
   if (!m) return null;
-  const bytes = seal(secret, host, m[1]);
   const elapsed = Math.floor(now / 1000) - parseInt(m[1], 16);
-  if (hex(bytes, 6) !== m[2] || elapsed < 0) return null;
+  if (hex(seal(secret, host, m[1]), 6) !== m[2] || elapsed < 0) return null;
   if (elapsed >= GONE) return { state: "gone", progress: 0, wait: 0, times: 0 };
   const last = asked.get(name) || { at: 0, times: 0 };
   const since = Math.floor((now - last.at) / 1000);
-  const progress = progressAt(bytes, elapsed);
+  const progress = progressAt(name, elapsed);
   // Whoever is early hears that and nothing about how far it is.
   if (progress < 100 && since < COME_BACK - KIND) return { state: "early", progress: 0, wait: COME_BACK - since, times: last.times };
   if (!look) keep(asked, name, { at: now, times: last.times + 1 });

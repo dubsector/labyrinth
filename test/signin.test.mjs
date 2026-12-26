@@ -118,14 +118,14 @@ test("a job cannot be made up or moved, and is only there with the API", async (
   for (const host of ["wild.test", "unknown.test"]) for (const method of ["GET", "POST"]) assert.ok((await ask("/api/v1/export", { host, method, headers, ...(method === "POST" ? { body: "" } : {}) })).none);
   // Whatever the name, it never goes back and is over in time.
   for (let n = 0; n < 60; n++) {
-    const bytes = crypto.getRandomValues(new Uint8Array(32));
+    const name = `job ${n}`;
     let last = 0;
     for (let s = 0; s < 540; s += 7) {
-      const now = progressAt(bytes, s);
+      const now = progressAt(name, s);
       assert.ok(now >= last && now < 100);
       last = now;
     }
-    assert.equal(progressAt(bytes, 661), 100);
+    assert.equal(progressAt(name, 661), 100);
   }
 });
 
