@@ -222,7 +222,9 @@ export function makeSite(story, { palette, font, things }) {
   };
   const missing = draw(n.one(["Not found", "No such page", "Page not found"]), "", `<h1>${n.one(["There is no page here", "That page does not exist", "Nothing at this address"])}</h1>\n${p(`${n.one(["It may have moved.", "The address may have changed.", "Perhaps the link was old."])} <a href="/">${n.one(["Back to the start", "Home", "Go to the first page"])}</a>`)}`);
   const robots = `User-agent: *\n${["/intranet/", "/login", ...n.some(["/admin/", "/.git/", "/wp-admin/", "/phpmyadmin/"], 2)].map((path) => `Disallow: ${path}\n`).join("")}`;
-  return { pages, missing, robots, frame: draw("Customer portal", "portal", FRAME_MARK), days: news.map((x) => x.at) };
+  const words = Object.fromEntries(TEXTS.map(({ id }) => [id, w[id]]));
+  const titles = ["front", "product", "release notes", ...(is("docs") ? ["documentation"] : []), "developers", ...(is("status") ? ["status"] : []), "company", ...(is("careers") ? ["careers"] : []), ...(is("news") ? ["news"] : []), "support", ...(portal ? ["customer sign-in"] : []), "security", "legal", "not found"];
+  return { pages, missing, robots, words, titles, frame: draw("Customer portal", "portal", FRAME_MARK), days: news.map((x) => x.at) };
 }
 
 // ---- the check ------------------------------------------------------------------------

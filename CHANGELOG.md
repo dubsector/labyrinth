@@ -7,6 +7,25 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Maze 0.21.0 (trap-v0.21.0)
+
+- A made-up company can have a portal for its customers: a sign-in that only a planted login opens, and
+  behind it one customer's orders, invoices, tickets and a key. They are the same records the made-up
+  API gives out.
+- A story can hold releases and incidents. The versions and days are then the same in the code, the
+  images, the API and on the status page.
+- Four parts can be switched off for a company: the portal, the images, the settings page and the
+  folder index files.
+
+## Dashboard 0.43.0 (dashboard-v0.43.0)
+
+- Daedalus mode makes a full site of 12 to 14 pages: releases, help articles, a status page, a history
+  and people. The small one of six pages is still there, and one button changes between them.
+- The texts of the company can be edited, before and after it is on. A text with a real company, an
+  address, a phone number or a price is refused.
+- Parts of the maze can be switched off one by one.
+- Companies that exist stay as they are until their owner changes something.
+
 ## Maze 0.20.0 (trap-v0.20.0)
 
 - Five more parts for a made-up company, each an ordinary thing left readable: the list of its container

@@ -76,11 +76,12 @@ const BASE_CSS =
   `.grid{display:grid;gap:1.25rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))}.full{grid-column:1/-1}` +
   `.sub{color:var(--dim);margin:0 0 1rem}.empty{color:var(--dim);font-style:italic;margin:0}.note{color:var(--dim);margin:.9rem 0 0;font-size:15px}` +
   // Everything that is pressed is at least 40 pixels tall, for a thumb.
-  `button,input,select{font:inherit;color:inherit}` +
+  `button,input,select,textarea{font:inherit;color:inherit}` +
   `.btn,form button{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 .9rem;background:var(--raised);color:var(--text);` +
   `border:1px solid var(--edge);border-radius:4px;cursor:pointer;text-decoration:none;white-space:nowrap}` +
   `.btn:hover,form button:hover{border-color:var(--green);color:var(--green)}.btn[disabled]{opacity:.6;cursor:progress}` +
-  `input:not([type=radio],[type=hidden]),select{min-height:40px;padding:0 .6rem;background:var(--bg);border:1px solid var(--edge);border-radius:4px;max-width:100%}` +
+  `textarea{display:block;width:100%;padding:.5rem .6rem;resize:vertical}input:not([type=radio],[type=hidden]),select{min-height:40px;padding:0 .6rem}` +
+  `input:not([type=radio],[type=hidden]),select,textarea{background:var(--bg);border:1px solid var(--edge);border-radius:4px;max-width:100%}` +
   // A table scrolls sideways inside its own frame, never the page with it.
   `.tools{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem;margin:0 0 .75rem}.tools input{flex:1 1 12rem;max-width:20rem;min-width:0}` +
   `.tools .shown{color:var(--dim);font-size:15px;margin-right:auto}.tools .cut{color:var(--dim);font-size:15px;flex-basis:100%}` +
@@ -240,3 +241,6 @@ for (const button of document.querySelectorAll("button[data-busy]")) {
   addEventListener("pageshow", () => { button.textContent = label; button.disabled = false; });
 }
 `;
+
+// A word that lights up when what it names is on (sites.js, wizard.js).
+export const SWITCH_CSS = ".switch{width:2.1rem;text-align:center;color:var(--edge)}.switch.lit{color:var(--green);text-shadow:0 0 .4rem var(--green)}";

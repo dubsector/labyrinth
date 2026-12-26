@@ -2,14 +2,14 @@
 // company on it (daedalus.js serves it, company-kit.js makes it). It can be left at any
 // step and taken up again. It changes nothing at Cloudflare: it shows what to
 // add there, and looks whether it is in place.
-import { heading, htmlResponse, page, secure, freshNonce, esc, TIME_JS } from "./shell.js";
+import { heading, htmlResponse, page, secure, freshNonce, esc, TIME_JS, SWITCH_CSS } from "./shell.js";
 import { card, note, when, REPORT_CSS } from "./report.js";
 import { SETTINGS_CSS, out, titled } from "./settings.js";
 import { readDoc, readDocForChange, writeDoc, onDashboardHost, KEYS } from "./store.js";
 import { cleanHost, normalizeSites, oneSite, LIMITS } from "./sites-list.js";
-import { companyHosts, usableSeed } from "./world.js";
+import { SWITCHED, companyHosts, usableSeed } from "./world.js";
 import { cleanContact, companyKey, readCompany, researchNote } from "./daedalus.js";
-import { KINDS, NAME_MAX, nameFault, makeStory, makePages, pageFaults, lookOf, thingsOf, toldOf } from "./company-kit.js";
+import { KINDS, NAME_MAX, nameFault, makeStory, makePages, allFaults, textFault, TEXTS, lookOf, thingsOf, toldOf } from "./company-kit.js";
 import { doorFor, goodReceipt } from "./check.js";
 
 export const WIZARD_LIMITS = { companies: 10 };
@@ -37,6 +37,11 @@ export function normalizeDrafts(doc) {
       name,
       kind: kindOf(d.kind) ? d.kind : KINDS[0].id,
       named: d.named === true && !nameFault(name),
+      // One from before there were two sizes has no day it was made, and stays small.
+      made: count(d.made),
+      site: d.site === "small" || !count(d.made) ? "small" : "full",
+      off: SWITCHED.filter((id) => Array.isArray(d.off) && d.off.includes(id)),
+      texts: textsOf(d.texts),
       draw: { people: count(draw.people), products: count(draw.products), look: count(draw.look) },
       kept,
       contact: cleanContact(d.contact),
@@ -46,6 +51,11 @@ export function normalizeDrafts(doc) {
     };
   }
   return out;
+}
+const cleanText = (value, most) => plainText(String(value || "").replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/\s+/g, " "), most).trim();
+function textsOf(said) {
+  const own = said && typeof said === "object" ? said : {};
+  return Object.fromEntries(TEXTS.map(({ id, max }) => [id, cleanText(own[id], max + 1)]).filter(([id, text]) => text && !textFault(id, text)));
 }
 const RECORD_IDS = ["apex", "www", "mx", "spf", "dmarc", "route"];
 const inPlace = (d) => RECORD_IDS.every((id) => d.records.includes(id));
@@ -144,6 +154,11 @@ async function lookForRecords(host, mail) {
 // ---- the steps ----------------------------------------------------------------------
 
 const SAVED = "The saved companies could not be read just now, so nothing was changed. Try again in a moment.";
+const CHANGES = ["size", "part", "texts", "stock"];
+function savedAs(host, story, contact) {
+  const { pages, missing, robots } = makePages(story);
+  return { v: 1, host, story: toldOf(story), contact, pages, missing, robots };
+}
 const refuse = (message) => ({ failure: message });
 
 // One press of a button. Returns { host, done? } to go on to, or { failure }.
@@ -188,8 +203,45 @@ export async function press(env, form, { now = Date.now(), dashboard = "", chose
     await env.LABYRINTH_KV.delete(companyKey(host));
     return { host: "", done: "removed" };
   }
-  if (live) return refuse("There is a company on that domain already.");
+  if (live && !CHANGES.includes(act)) return refuse("There is a company on that domain already.");
   if (!usableSeed(env.LABYRINTH_SEED)) return refuse("The secret LABYRINTH_SEED has to be set first.");
+
+  // The size of the site, its parts and its texts can be changed at any time after
+  // step 2. Once a company is kept, its pages are made again and saved.
+  if (CHANGES.includes(act)) {
+    if (!d || !(live ? d.named && d.kept : stepsOf(d, false)[1])) return refuse(live ? "This company was not made here, so it cannot be changed here." : "Finish step 2 first.");
+    const to = { ...d };
+    if (act === "size") {
+      if (!["small", "full"].includes(form.get("what"))) return refuse("There are two sizes, small and full.");
+      Object.assign(to, { site: form.get("what"), made: d.made || Math.floor(now / 1000) });
+    } else if (act === "part") {
+      const what = String(form.get("what"));
+      if (!SWITCHED.includes(what)) return refuse("There is no such part.");
+      to.off = d.off.includes(what) ? d.off.filter((id) => id !== what) : [...d.off, what];
+    } else if (act === "stock") to.texts = {};
+    else {
+      const { words } = makePages(makeStory(env.LABYRINTH_SEED, host, { ...d, texts: {} }));
+      to.texts = { ...d.texts };
+      for (const { id, max } of TEXTS) {
+        if (!Object.hasOwn(words, id) || !form.has(`t-${id}`)) continue;
+        const text = cleanText(form.get(`t-${id}`), max + 1);
+        const fault = textFault(id, text);
+        if (fault) return refuse(fault);
+        // One that says what was there anyway is no text of the owner's.
+        if (text && text !== words[id]) to.texts[id] = text;
+        else delete to.texts[id];
+      }
+    }
+    const story = makeStory(env.LABYRINTH_SEED, host, to);
+    const [fault] = allFaults(story);
+    if (fault) return refuse(`Its pages would have a fault: ${fault}.`);
+    if (d.kept) {
+      const saved = await readDocForChange(env, companyKey(host));
+      if (!saved) return refuse("The company's pages are not there. Start over.");
+      await writeDoc(env, companyKey(host), savedAs(host, story, saved.contact));
+    }
+    return { ...(await save({ made: to.made, site: to.site, off: to.off, texts: to.texts })), ...(live ? { done: "changed" } : {}), ...(act === "part" ? { open: "parts" } : {}) };
+  }
 
   if (act === "start" || act === "look" || (act === "domain" && !d)) {
     // Domains that were only looked at are not kept.
@@ -218,7 +270,7 @@ export async function press(env, form, { now = Date.now(), dashboard = "", chose
     if (act === "kind" && !name) return save({ kind });
     if (fault) return refuse(fault);
     const changed = name !== d.name;
-    await save({ name, kind, named: act === "named" && !changed && form.get("searched") === "1" });
+    await save({ name, kind, ...(d.made ? {} : { made: Math.floor(now / 1000), site: "full" }), named: act === "named" && !changed && form.get("searched") === "1" });
     if (act === "named" && changed) return refuse("That is another name than the one checked. Search this one too, then go on.");
     return act === "named" && form.get("searched") !== "1" ? refuse("Search the name first, then tick the box.") : { host };
   }
@@ -232,10 +284,9 @@ export async function press(env, form, { now = Date.now(), dashboard = "", chose
   }
   if (act === "keep") {
     const story = makeStory(env.LABYRINTH_SEED, host, d);
-    const made = makePages(story);
-    const faults = [...Object.values(made.pages), made.missing].flatMap(pageFaults);
-    if (faults.length) return refuse(`Its pages have ${faults[0]} in them. Try another look or other products.`);
-    await writeDoc(env, companyKey(host), { v: 1, host, story: toldOf(story), contact: d.contact, ...made });
+    const faults = allFaults(story);
+    if (faults.length) return refuse(`Its pages have a fault: ${faults[0]}. Try another look or other products.`);
+    await writeDoc(env, companyKey(host), savedAs(host, story, d.contact));
     return save({ kept: { people: story.people.length, things: story.products.length } });
   }
   if (!done[2]) return refuse("Finish step 3 first.");
@@ -286,6 +337,7 @@ export async function press(env, form, { now = Date.now(), dashboard = "", chose
 
 const DONE = {
   live: "It is on. It takes up to five minutes until the whole network knows.",
+  changed: "Saved. It takes up to five minutes until the whole network shows it.",
   on: "Switched on. It takes up to five minutes.",
   off: "Switched off. Within five minutes the domain answers nothing but \"not found\".",
   removed: "Removed. Delete the domain's route and records at Cloudflare too.",
@@ -303,7 +355,7 @@ export async function wizard(request, env, ctx) {
     try {
       const said = env.LABYRINTH_KV ? await press(env, ctx.form, { dashboard: ctx.url.hostname, chose: query.get("do") || "" }) : refuse("There is nowhere to save this: no LABYRINTH_KV namespace is bound.");
       if (!said.failure) {
-        const to = said.host ? `${here}?host=${encodeURIComponent(said.host)}${said.done ? `&done=${said.done}` : ""}` : `${ctx.pages.sites}?done=companyremoved`;
+        const to = said.host ? `${here}?host=${encodeURIComponent(said.host)}${said.done ? `&done=${said.done}` : ""}${said.open ? `&open=${said.open}` : ""}` : `${ctx.pages.sites}?done=companyremoved`;
         return new Response(null, { status: 303, headers: { location: to, "cache-control": "no-store", "x-robots-tag": "noindex" } });
       }
       failure = said.failure;
@@ -324,13 +376,13 @@ export async function wizard(request, env, ctx) {
   const body =
     heading(ctx.session, ctx.base, "sites") +
     (failure ? `<p class="flash bad">${esc(failure)}</p>` : Object.hasOwn(DONE, query.get("done") || "") ? `<p class="flash">${esc(DONE[query.get("done")])}</p>` : "") +
-    draw(env, { host: host || typed("host"), d, site, doors, typed }, { here, token: ctx.token, pages: ctx.pages });
+    draw(env, { host: host || typed("host"), d, site, doors, typed, open: ctx.form ? (failure && ctx.form.get("do") === "texts" ? "texts" : "") : query.get("open") || "", form: failure ? ctx.form : null }, { here, token: ctx.token, pages: ctx.pages });
   const [name, policy] = secure(nonce, true);
   const connect = ["'self'", ...doors.map(([one]) => `https://${one}`)].join(" ");
   return htmlResponse(page("Labyrinth: Daedalus mode", body, { css: REPORT_CSS + SETTINGS_CSS + CSS, script: TIME_JS + DOOR_JS, nonce }), failure ? 400 : 200, [[name, policy.replace("connect-src 'self'", `connect-src ${connect}`)]]);
 }
 
-// One of the six pages, as it will look. Its links lead to the others here.
+// One of its pages, as it will look. Its links lead to the others here.
 async function preview(env, d, path, here) {
   const kept = d.kept ? await readDoc(env, companyKey(d.host)) : null;
   const usable = usableSeed(env.LABYRINTH_SEED) && d.named;
@@ -341,10 +393,18 @@ async function preview(env, d, path, here) {
   return htmlResponse(shown, 200, [["content-security-policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"]]);
 }
 
+// The parts that can be switched off, and the ones that need a name of their own.
+const PARTS = [
+  ["portal", "Customer portal", "Orders, invoices, tickets and a key behind a sign-in"],
+  ["registry", "Image registry", "The releases as container images"],
+  ["settings", "Settings page", "The application's own state and settings"],
+  ["folders", "Folder index", "A forgotten file that names folders"],
+];
+const NAMED = [["backup", "Backups"], ["ci", "Builds"]];
 const TITLES = ["Pick the domain", "Name the company", "Look at the company", "Add a security contact", "Add the DNS records and the route", "Switch it on"];
 const TIMES = ["about 1 minute", "about 2 minutes", "about 2 minutes", "about 1 minute", "about 5 minutes", "a moment"];
 
-export function draw(env, { host, d, site, doors = [], typed = () => "" }, { here, token, pages }) {
+export function draw(env, { host, d, site, doors = [], typed = () => "", open = "", form: sent = null }, { here, token, pages }) {
   const done = stepsOf(d, site);
   const at = done.indexOf(false);
   const did = at < 0 ? done.length : at;
@@ -355,7 +415,27 @@ export function draw(env, { host, d, site, doors = [], typed = () => "" }, { her
   // Two or more buttons, of which one is pressed. What Enter does comes first.
   const pick = (what, name, choices, now, label) => `<div class="seg pick" role="group" aria-label="${label}">${choices.map(([value, text]) => `<button name="${name}" value="${value}" formaction="${here}?do=${what}" aria-pressed="${value === now}">${text}</button>`).join("")}</div>`;
   const fact = (name, good, text) => `<div><dt>${name}</dt><dd>${good ? `<b class="good">${good}</b> ` : ""}${text}</dd></div>`;
-  const story = d && d.named && seeded && at === 2 ? makeStory(env.LABYRINTH_SEED, d.host, d) : null;
+  const story = d && d.named && seeded && (at === 2 || (site && d.kept)) ? makeStory(env.LABYRINTH_SEED, d.host, d) : null;
+  const made = story && makePages(story);
+  const opened = (what) => esc(`${here}?host=${encodeURIComponent(d.host)}&open=${what}`);
+  // The two lists that open below the buttons: the parts of the maze, and the texts.
+  const more = !story
+    ? ""
+    : open === "parts"
+      ? `<dl class="facts parts">${PARTS.map(([id, name, about]) => {
+          const on = !d.off.includes(id);
+          return `<div><dt>${name}</dt><dd>${form(`<span class="switch${on ? " lit" : ""}" role="img" aria-label="${name}: ${on ? "on" : "off"}">${on ? "On" : "Off"}</span><button name="do" value="part" class="quiet" aria-label="Turn ${on ? "off" : "on"}: ${name}">Turn ${on ? "off" : "on"}</button><span class="quieter">${about}</span>`, { what: id }, ' class="line"')}</dd></div>`;
+        }).join("")}${NAMED.map(([id, name]) => `<div><dt>${name}</dt><dd>Waits for the name <code>${id}.${esc(d.host)}</code>. Add it on the Sites page once the company is on.</dd></div>`).join("")}</dl><p>The API, the staff sign-in, the files, the mail and the code are always there.</p>`
+      : open === "texts"
+        ? form(
+            `${TEXTS.filter(({ id }) => Object.hasOwn(made.words, id)).map(({ id, label, max }) => {
+              const text = esc(sent && sent.has(`t-${id}`) ? cleanText(sent.get(`t-${id}`), max + 1) : made.words[id]);
+              return `<p><label>${label} ${max < 100 ? `<input class="wide" name="t-${id}" value="${text}" maxlength="${max}">` : `<textarea name="t-${id}" rows="3" maxlength="${max}">${text}</textarea>`}</label></p>`;
+            }).join("")}<p>Leave one empty to get the made-up text back. No real company, no address, no phone number and no price.</p><div class="acts">${button("texts", "Save the texts", true)}${button("stock", "Made-up texts again")}</div>`
+          )
+        : "";
+  const size = story && (story.site === "full" ? ["small", "Small site"] : ["full", "Full site"]);
+  const changes = story ? `${form(button("size", size[1]), { what: size[0] })}<a class="btn" href="${opened("parts")}">Change parts</a><a class="btn" href="${opened("texts")}">Change texts</a>` : "";
 
   const says = d
     ? [
@@ -408,7 +488,10 @@ export function draw(env, { host, d, site, doors = [], typed = () => "" }, { her
           fact("Numbers", "", `Orders like ${esc(story.numbers.order)}, invoices like ${esc(story.numbers.invoice)}`) +
           fact("Servers", "", few(story.servers.slice(0, 3).map((s) => s.name), story.servers.length)) +
           fact("Look", "", esc(lookOf(story))) +
-          `</dl><div class="acts">${[["people", "New people"], ["products", `New ${thingsOf(d.kind)}`], ["look", "New colors"]].map(([what, label]) => form(button("draw", label), { what })).join("")}<a class="btn" href="${esc(`${here}?host=${encodeURIComponent(d.host)}&page=/`)}" target="_blank" rel="noopener">Open the six pages</a></div>` +
+          fact("Site", "", `${story.site === "full" ? "Full" : "Small"}: ${made.titles.length} pages. ${cap(few(made.titles.slice(0, 7), made.titles.length))}`) +
+          fact("Maze", "", `API, staff sign-in, mail, files, code${PARTS.filter(([id]) => !d.off.includes(id)).map(([, name]) => `, ${name.toLowerCase()}`).join("")}. Backups and builds wait for the names <code>backup</code> and <code>ci</code>`) +
+          (story.site === "full" ? fact("History", "", `Founded ${story.founded}, version ${story.releases.at(-1).version}, ${story.releases.length} releases, ${story.incidents.length} past incidents`) : "") +
+          `</dl><div class="acts">${[["people", "New people"], ["products", `New ${thingsOf(d.kind)}`], ["look", "New look"]].map(([what, label]) => form(button("draw", label), { what })).join("")}${changes}<a class="btn" href="${esc(`${here}?host=${encodeURIComponent(d.host)}&page=/`)}" target="_blank" rel="noopener">Open the pages</a></div>${more}` +
           `<p>The pages open here, behind your sign-in. They are not on the domain yet.</p><div class="acts">${form(button("keep", "Keep this one", true))}</div>`
         : "",
     () =>
@@ -457,7 +540,7 @@ export function draw(env, { host, d, site, doors = [], typed = () => "" }, { her
       `<p class="sub">Fake company</p><div class="progress" role="img" aria-label="${did} of ${done.length} steps done"><i style="width:${Math.round((did / done.length) * 100)}%"></i></div><ol class="steps">${TITLES.map(row).join("")}</ol>` +
         `<p class="note">Nothing here touches your other sites. ${site ? "" : "You can stop at any step and come back."}</p>` +
         (site
-          ? `<div class="acts">${form(site.minotaur ? button("off", "Switch off") : button("on", "Switch on", true))}${d && d.kept ? `<a class="btn" href="${esc(`${here}?host=${encodeURIComponent(host)}&page=/`)}" target="_blank" rel="noopener">Look at the pages</a>` : ""}<a class="btn" href="${pages.sites}">Back to Sites</a></div>`
+          ? `<div class="acts">${form(site.minotaur ? button("off", "Switch off") : button("on", "Switch on", true))}${d && d.kept ? `<a class="btn" href="${esc(`${here}?host=${encodeURIComponent(host)}&page=/`)}" target="_blank" rel="noopener">Open the pages</a>` : ""}${changes}<a class="btn" href="${pages.sites}">Back to Sites</a></div>${more ? `<div class="step">${more}</div>` : ""}`
           : ""),
       "",
       site && site.minotaur ? "good" : "wait"
@@ -465,7 +548,7 @@ export function draw(env, { host, d, site, doors = [], typed = () => "" }, { her
     card(
       "This company",
       `<dl class="facts">${fact("Domain", "", done[0] ? esc(host) : later(1))}${fact("Name", "", done[1] && d ? esc(d.name) : site ? esc(site.name) : later(2))}${fact("Kind", "", done[1] && d ? esc(kindOf(d.kind).said) : later(2))}${fact("State", "", state)}</dl>` +
-        `<h2 class="extra">What it will not do</h2><p class="sub">No forms, no sign-ups, nothing for sale, hidden from search engines. Nothing a visitor types is kept.</p>` +
+        `<h2 class="extra">What it will not do</h2><p class="sub">No sign-ups, nothing for sale, no real names, hidden from search engines. Its only forms are the sign-ins for customers and staff, and nothing typed there is kept.</p>` +
         (site
           ? `<h2 class="extra">Remove it</h2><p class="sub">The company is deleted for good. What was recorded stays.</p>${form(`<p><label>Type the domain <input name="again" maxlength="200" autocomplete="off" placeholder="${esc(host)}" required></label></p><div class="acts">${button("remove", "Remove")}</div>`)}`
           : done[0]
@@ -482,7 +565,8 @@ const noSeed = () =>
 const CSS =
   `.daedalus [hidden]{display:none}.daedalus .note+.acts{margin-top:.9rem}.daedalus .step form{margin:0}.daedalus .step p{margin:.6rem 0 0}.daedalus .step .facts{margin:.9rem 0 0}.daedalus .step .acts{margin-top:.9rem}.daedalus .step .pick{width:max-content;max-width:100%;margin:.75rem 0 0}.daedalus .step label{color:var(--text)}` +
   `.tickbox{display:flex;align-items:center;gap:.6rem;min-height:40px;margin-top:.6rem;cursor:pointer}.tickbox input{flex:none;width:1.1rem;height:1.1rem;min-height:0!important;margin:0;accent-color:var(--green)}.step p.passed{color:var(--link)}` +
-  `.beware{margin:.9rem 0 0;padding:.6rem .9rem;border:1px solid var(--warn);border-left-width:3px;border-radius:4px}`;
+  `.beware{margin:.9rem 0 0;padding:.6rem .9rem;border:1px solid var(--warn);border-left-width:3px;border-radius:4px}` +
+  `.daedalus .parts div{align-items:center;min-height:40px}.parts .line{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem .75rem}.step input.wide{width:100%}${SWITCH_CSS}`;
 
 // Runs in the browser. "Check again" first asks the domain itself, both with and
 // without www: only a request from outside shows whether the route is there.

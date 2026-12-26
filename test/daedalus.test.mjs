@@ -165,7 +165,7 @@ test("six steps make a company, and only its own domain changes", async () => {
   }
 
   const kept = readCompany(doc(kv, companyKey(HOST)), HOST);
-  assert.equal(kept.pages.size, 6);
+  assert.ok(kept.pages.size >= 10 && kept.pages.size <= 12, "the full site, without the sign-in and the page for nothing found");
   for (const host of [HOST, `www.${HOST}`]) {
     for (const [path, html] of kept.pages) {
       const got = await visit(env, `https://${host}${path}`);

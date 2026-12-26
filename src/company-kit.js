@@ -7,7 +7,7 @@
 import { hmac, utf8 } from "./hmac.js";
 import { NAMES, numbers } from "./world.js";
 import { esc } from "./shell.js";
-import { LAYOUTS as FULL_LAYOUTS, makeSite, pastOf, siteFaults } from "./company-site.js";
+import { LAYOUTS as FULL_LAYOUTS, TEXTS, makeSite, pastOf, siteFaults } from "./company-site.js";
 
 const list = (text) => text.split(" ");
 
@@ -170,7 +170,8 @@ export function makeStory(seed, host, { name, kind, draw = {}, site = "small", m
     numbers: { order: `${order.prefix}-${order.start}`, invoice: `${invoice.prefix}-${invoice.start}` },
     look,
     off,
-    ...(full && { site, texts, ...pastOf(from("past"), made) }),
+    texts,
+    ...(full && { site, ...pastOf(from("past"), made) }),
   };
 }
 // The part of it that the traps tell (readStory in world.js).
@@ -207,19 +208,23 @@ export function makePages(story) {
   const draw = (title, current, body) =>
     `<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<meta name="robots" content="noindex, nofollow">\n<title>${title === name ? name : `${title} - ${name}`}</title>\n<style>${css}</style>\n</head>\n<body>\n` +
     `<header><div class="in"><b><a href="/">${name}</a></b><nav>${links.map((id) => `<a href="/${nav[id][0]}"${id === current ? ' aria-current="page"' : ""}>${nav[id][1]}</a>`).join("")}</nav></div></header>\n<main>\n${body}\n</main>\n` +
-    `<footer><div class="in"><p>${name}. ${footer}</p></div></footer>\n</body>\n</html>\n`;
+    `<footer><div class="in"><p>${name}. ${own.footer ? esc(own.footer) : footer}</p></div></footer>\n</body>\n</html>\n`;
   const footer = n.one(["Made by the people who answer the questions.", "Pages last gone over this quarter.", "This site has no cookies.", "Nothing here needs an account.", "Written in the office, between two calls."]);
   const items = (some) => `<ul class="list">\n${some.map((p) => `<li><strong>${esc(p.name)}</strong><span>${p.line.charAt(0).toUpperCase()}${p.line.slice(1)}.</span></li>`).join("\n")}\n</ul>`;
   const link = (id, words) => `<a href="/${nav[id][0]}">${words}</a>`;
-  const lead = n.one(table.lead);
+  // What the owner wrote takes the place of what was picked.
+  const own = story.texts || {};
+  const stock = { headline: n.one(table.lead) };
   const does = n.some(table.does, 3);
   const team = story.people.length;
+  Object.assign(stock, { intro: does[0], offer: does[2], how: does[1], footer });
+  const said = (id) => esc(own[id] || stock[id]);
   const roles = [...new Set(story.people.slice(1).map((p) => p.role))];
 
   const sections = n.some(
     [
       `<h2>${n.one(["A few of them", "To start with", "Often asked about", "In use most"])}</h2>\n${items(n.some(story.products, 6))}\n<p>${link("things", n.one(["See all of them", "The whole list", "Everything we have"]))}</p>`,
-      `<h2>${n.one(["How we work", "The way we do it", "What to expect"])}</h2>\n<p>${does[1]} ${n.one(["We would rather say no than be late.", "Questions go to the person who did the work.", "What is agreed gets written down the same day.", "Nobody here works on more than two things at once."])}</p>`,
+      `<h2>${n.one(["How we work", "The way we do it", "What to expect"])}</h2>\n<p>${said("how")} ${n.one(["We would rather say no than be late.", "Questions go to the person who did the work.", "What is agreed gets written down the same day.", "Nobody here works on more than two things at once."])}</p>`,
       `<h2>${n.one(["Lately", "This season", "Just now"])}</h2>\n<p>${n.one(["We are moving some of our own servers, so internal pages may be slow.", "The storeroom has been counted, and the numbers were nearly right.", "Two new people have started, and both already have a desk.", "The old intranet is still being tidied up."])} ${link("news", n.one(["More of this", "Read on", "Older notes"]))}</p>`,
     ],
     3,
@@ -239,8 +244,8 @@ export function makePages(story) {
     5,
   );
   const pages = {
-    "/": draw(name, "", `<h1>${lead}</h1>\n<p class="lead">${does[0]}</p>\n${sections.join("\n")}`),
-    [`/${nav.things[0]}`]: draw(nav.things[1], "things", `<h1>${nav.things[1]}</h1>\n<p class="lead">${does[2]}</p>\n${items(story.products)}`),
+    "/": draw(name, "", `<h1>${said("headline")}</h1>\n<p class="lead">${said("intro")}</p>\n${sections.join("\n")}`),
+    [`/${nav.things[0]}`]: draw(nav.things[1], "things", `<h1>${nav.things[1]}</h1>\n<p class="lead">${said("offer")}</p>\n${items(story.products)}`),
     [`/${nav.about[0]}`]: draw(
       nav.about[1],
       "about",
@@ -260,7 +265,8 @@ export function makePages(story) {
   };
   const missing = draw(n.one(["Not found", "No such page", "Page not found"]), "", `<h1>${n.one(["There is no page here", "That page does not exist", "Nothing at this address"])}</h1>\n<p>${n.one(["It may have moved.", "The address may have changed.", "Perhaps the link was old."])} <a href="/">${n.one(["Back to the start", "Home", "Go to the first page"])}</a></p>`);
   const robots = `User-agent: *\n${["/intranet/", "/login", ...n.some(["/admin/", "/.git/", "/wp-admin/", "/phpmyadmin/"], 2)].map((path) => `Disallow: ${path}\n`).join("")}`;
-  return { pages, missing, robots };
+  const words = Object.fromEntries(Object.keys(stock).map((id) => [id, own[id] || stock[id]]));
+  return { pages, missing, robots, words, titles: ["front", thingsOf(story.kind), "about", "support", "news", "staff"] };
 }
 
 // ---- the check ----------------------------------------------------------------------
@@ -304,4 +310,20 @@ export function allFaults(story, made = makePages(story)) {
     if (real) out.push(`${path}: the name of a real company, ${real}`);
   }
   return story.site === "full" ? [...out, ...siteFaults(story, made)] : out;
+}
+
+// What the owner may write, and why a text is refused, or "".
+export { TEXTS };
+export function textFault(id, value) {
+  const field = TEXTS.find((t) => t.id === id);
+  const text = String(value || "").trim();
+  if (!field) return "There is no such text.";
+  if (!text) return "";
+  if (text.length > field.max) return `${field.label}: keep it to ${field.max} characters.`;
+  if (id === "product") return /^[A-Za-z][A-Za-z0-9 -]*$/.test(text) ? nameFault(text) : "The name of the product starts with a letter and has letters, digits, spaces and hyphens only.";
+  const [fault] = pageFaults(`<meta name="robots" content="noindex, nofollow"><p>${esc(text)}</p>`);
+  if (fault) return `${field.label} has ${fault} in it. Leave that out.`;
+  if (/https?:|www\.|\b[a-z0-9-]+\.(com|net|org|io|dev|co|app)\b/i.test(text)) return `${field.label}: leave web addresses out.`;
+  const real = realNameIn(text);
+  return real ? `${field.label} names a real company, ${real}. Leave it out.` : "";
 }
