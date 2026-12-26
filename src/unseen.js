@@ -87,6 +87,6 @@ export function pointed(decoy, state, { mail = null, names = {}, now = Date.now(
     const at = ROOMS[r].at(mail, names);
     return ROOMS[r].say(html ? `<a href="${at}">${at}</a>` : `\`${at}\``);
   });
-  const body = html ? decoy.body.replace(/(<\/main>\n)?<\/body>/, (end) => `<p>${lines.join(" ")}</p>\n${end}`) : `${decoy.body.replace(/\n+$/, "")}\n\n${lines.join(" ")}\n`;
+  const body = html ? decoy.body.replace(/(<\/main>\n)?<\/body>/, (end) => `<p>${lines.join(" ")}</p>\n${end}`) : `${decoy.body.trimEnd()}\n\n${lines.join(" ")}\n`;
   return { decoy: { ...decoy, body }, ways: followed + ROOMS[two[0]].n + (two[1] ? 16 * ROOMS[two[1]].n : 0) };
 }

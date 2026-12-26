@@ -34,7 +34,8 @@ test("a page that leads on names them, and nothing else changes", () => {
   assert.equal(at.length, 2);
   for (const one of at) assert.ok(decoy.body.includes(`<a href="${one}">${one}</a>`));
   assert.ok(!state.shown.includes("d"));
-  assert.equal(decoy.body.replace(/<p>[^\n]*<\/p>\n<\/body>/, "</body>"), page.body);
+  const cut = decoy.body.lastIndexOf("<p>");
+  assert.equal(decoy.body.slice(0, cut) + decoy.body.slice(decoy.body.indexOf("\n", cut) + 1), page.body);
   assert.equal(ways, ROOMS[state.shown[0]].n + 16 * ROOMS[state.shown[1]].n);
   const doc = pointed(trailDecoy("/docs/overview.md", "a.example"), fresh(), { now: NOW }).decoy.body;
   assert.ok(doc.includes("`/swagger/`") && !doc.includes("<a "));
