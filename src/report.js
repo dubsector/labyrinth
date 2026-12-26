@@ -56,6 +56,7 @@ const TRAPS = {
   rest: "Fake company API",
   trail: "Fake developer notes",
   front: "Fake front page",
+  mail: "Fake mail server",
   graphql: "Fake GraphQL server",
   exploit: "Break-in attempt, held",
   php: "Fake PHP config",

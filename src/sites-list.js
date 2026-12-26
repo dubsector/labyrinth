@@ -27,7 +27,7 @@ export const partOf = (host) => (under.has(host) ? open.get(host) || "" : "main"
 export const addressesOf = (host) => [host, `www.${host}`, ...[...under].filter(([, home]) => home === host).map(([name]) => name)];
 // The names there are to add, in the order they are offered. Plain words only,
 // and only those that have something to show.
-export const PARTS = ["api", "staging", "docs", "dev", "status", "intranet"];
+export const PARTS = ["api", "staging", "docs", "dev", "status", "intranet", "mail"];
 export const nextPart = (site) => PARTS.find((name) => !(site.names || []).some((n) => n.name === name)) || "";
 const cleanNames = (names) => {
   const out = [];

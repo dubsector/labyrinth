@@ -7,6 +7,24 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Maze 0.13.0 (trap-v0.13.0)
+
+- A made-up company can have a mail server, on its own name `mail`: to a scanner it
+  answers like an on-premises Exchange. Nobody gets in, and nothing that is typed or
+  sent is read or kept. The other names of the company point to it. Ordinary sites
+  never answer this, and no longer give a settings file to who asks for its version.
+- `LABYRINTH_MAIL_BUILD` is the build it gives and the day you checked that it is the
+  newest, such as `15.2.1234.5 2026-12-26`. After 45 days it gives none.
+
+**Sites:** update the tag to `trap-v0.13.0`. Only a made-up company can use this.
+
+## Dashboard 0.33.0 (dashboard-v0.33.0)
+
+- `mail` is one of the names a made-up company can have.
+- The dashboard's own Worker carries Maze 0.13.0.
+
+**Sites:** nothing to do.
+
 ## Dashboard 0.32.0 (dashboard-v0.32.0)
 
 - Campaigns: bots that ask one site for the same things within two minutes of each
