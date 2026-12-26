@@ -7,6 +7,26 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Maze 0.18.0 (trap-v0.18.0)
+
+- What is known of a bot's patience is looked up before its first answer is timed, for 50 ms at the
+  most. Before, every new copy of the Worker started from nothing.
+- A bot with another program on the same network starts from what that network has shown.
+- One that leaves within three seconds gets a short answer next, and climbs from there. After three
+  in a row nothing long is planned for it until it reads one to the end.
+- A page that leads on to others takes a third longer with each one that bot has read to the end.
+- The steady wait never goes past a limit the bot has shown.
+- A network of a campaign starts from where the others in it give up.
+- Records one more number (`double17`): how long the lookup took.
+- One network in ten is still left as it was, to compare with, and the longest wait is the same.
+
+**Sites:** update when convenient. An older Maze works with every dashboard.
+
+## Dashboard 0.40.0 (dashboard-v0.40.0)
+
+- The hourly run works out where the networks of a campaign give up, for the Maze to start from.
+- The export of probes says how long the lookup took.
+
 ## Maze 0.17.0 (trap-v0.17.0)
 
 - A planted key, password or backup code says where it lay and which network it was shown to, without

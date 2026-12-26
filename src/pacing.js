@@ -196,8 +196,8 @@ export const READER_FILE_MS = 8000;
 // leaves it out: these few requests were not paced by the mix it is learning.
 //
 // `patient` is what is known of this very bot (patience.js), as
-// { wait({ start, maxMs, bold, door }), probe(maxMs) }. Every way but steady then goes
-// by that. It is "" for a bot whose wait is left as it was, to compare with,
+// { wait({ start, maxMs, bold, door, lead }), cap(ms), probe(maxMs) }. Every way then goes
+// by that, and steady only where it would be too long. It is "" for a bot whose wait is left as it was, to compare with,
 // and undefined where nobody keeps count.
 //
 // `long` is an answer that is worth waiting for: as long as is allowed, until this bot
@@ -214,8 +214,10 @@ export function pace(policy, { type, ip, kind, steps, long = false, reader = fal
     return { delayMs: Math.round(clamp((patient && patient.probe(policy.maxMs)) || wait, policy.minMs, policy.maxMs)), tag: `deep:${patient ? "a" : ""}` };
   }
   if (kind === "lead" && patient !== "") {
-    const under = patient ? patient.wait({ start: entry.underMs, maxMs: policy.maxMs, door: true, grow: GROW }) : entry.underMs;
-    return { delayMs: delayFor(planFor(policy, under, "quick", "under"), kind, steps, policy), tag: `lead:${patient ? "a" : ""}` };
+    const plan = planFor(policy, entry.underMs, "quick", "under");
+    // Without a count of what it read, how far in the page is has to do.
+    const ms = patient ? patient.wait({ start: plan.door.first, maxMs: policy.maxMs, lead: true }) : delayFor(plan, kind, steps, policy);
+    return { delayMs: Math.round(clamp(ms, policy.minMs, policy.maxMs)), tag: `lead:${patient ? "a" : ""}` };
   }
   // One that is kept as it was, to compare with, gets such a page like a file.
   if (kind === "lead") kind = "file";
@@ -226,7 +228,9 @@ export function pace(policy, { type, ip, kind, steps, long = false, reader = fal
   const tag = `${door}:${file}`;
   if (patient === undefined) return { delayMs: delayFor(plan, kind, steps, policy), tag };
   const way = kind === "door" ? door : file;
-  if (!patient || way === "steady") return { delayMs: delayFor(plan, kind, steps, policy), tag: `${tag}:${patient ? "a" : "b"}` };
+  if (!patient) return { delayMs: delayFor(plan, kind, steps, policy), tag: `${tag}:b` };
+  // Always the same, but never past what this bot is known to take.
+  if (way === "steady") return { delayMs: Math.round(clamp(patient.cap(delayFor(plan, kind, steps, policy)), policy.minMs, policy.maxMs)), tag: `${tag}:a` };
   const { maxMs } = policy;
   const wait = patient.wait({ start: entry.underMs, maxMs, bold: way === "long", door: kind === "door" });
   let delayMs = way === "quick" ? delayFor(planFor(policy, wait, "quick", file), "door", steps, policy) : wait;

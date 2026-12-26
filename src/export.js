@@ -59,6 +59,7 @@ const COLUMNS = {
     ["double14", "key_used"],
     ["double15", "key_shown_to"],
     ["double16", "page_tests"],
+    ["double17", "lookup_ms"],
     ["_sample_interval", "sample_interval"],
   ],
   misses: [
@@ -99,7 +100,7 @@ const PROBE = {
   country: "Two-letter country of the address, by Cloudflare.",
   city: "City of the address, by Cloudflare.",
   bot_kind: "Kind of bot it was taken for. The pacing learns for each kind.",
-  pacing: "How the answer was paced: a way for folders and one for files, or say: and the way it was worded, or lead: a page that leads on to others, quick at first and slower with every step, or deep: an answer worth waiting for, held as long as this bot stays. The rest is chosen by a hash of the address, so it stays the same for one client.",
+  pacing: "How the answer was paced: a way for folders and one for files, or say: and the way it was worded, or lead: a page that leads on to others, quick at first and slower with every one that was read to the end, or deep: an answer worth waiting for, held as long as this bot stays. The rest is chosen by a hash of the address, so it stays the same for one client.",
   client_signature: "Hash of the header names and user agent. The same program tends to give the same one.",
   stack_signature: "Hash of the TLS and HTTP details. It does not depend on what the client says it is.",
   header_names: "Names of the headers sent, in alphabetical order, without their values.",
@@ -123,6 +124,7 @@ const PROBE = {
   network_number: "A number for the client's network, when a planted key was shown to it or used by it. It is made with the site's own secret and is no address.",
   key_used: "Number of the place where the planted key that was used here had been taken, 0 for none.",
   key_shown_to: "The network number the used key was made for. Other than network_number, it was passed on. 0 when the key does not say.",
+  lookup_ms: "How long it took to look up how long this bot waits, before its answer was timed, in milliseconds and one more. 0 means it was at hand.",
   page_tests: "Sum of: 1 the page named a style sheet and a picture, which only a browser asks for, 2 it named three documents: by a link, as an address in the text, and in words only.",
   sample_interval: "How many real requests the row stands for. 1 unless Analytics Engine was sampling; weigh by this when counting.",
 };

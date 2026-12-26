@@ -32,6 +32,7 @@
 //     double14 where the key was taken that was used here
 //     double15 the number of the network that key was shown to (0 with a place: not known)
 //     double16 what the page tests (reading.js): 1 it names a style sheet and a picture, + 2 it names three documents in three ways
+//     double17 how long it took to look up what is known of this bot, in ms and one more (0: it was at hand)
 //     index1 IP
 //
 //   Misses (binding LABYRINTH_MISS_AE)
@@ -178,6 +179,7 @@ export function recordHit(env, hit, request, client) {
         Number(c.values) || 0,
         ...[keys.place, keys.tag, used.place, used.tag].map((n) => small(n, 65535)),
         small(hit.tests, 3),
+        small(hit.readMs, 1000),
       ],
       indexes: [text(hit.ip || "unknown", 96)],
     });

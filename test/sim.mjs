@@ -3,7 +3,7 @@
 // long, follows links or not, gives up on a host or not. Nothing here knows how
 // the pacing works; a bot only sees how long each answer took.
 import { pace, learn, defaultPolicy, DEFAULTS } from "../src/pacing.js";
-import { createPatience, waitFor, probeFor } from "../src/patience.js";
+import { createPatience, waitFor, capFor, probeFor } from "../src/patience.js";
 
 export function random(seed) {
   let s = (seed >>> 0) || 1;
@@ -131,7 +131,7 @@ export function simulate({ world, days, seed, learning = true, patient = false, 
         visit.delay = (kind, steps) => {
           if (!learning) return policy.baseMs;
           const known = patient ? patience.of(ip, type, { now: serial }) : null;
-          const chosen = pace(policy, { type, ip, kind, steps, patient: known ? { wait: (o) => waitFor(known.state, o), probe: (maxMs) => probeFor(known.state, maxMs) } : undefined });
+          const chosen = pace(policy, { type, ip, kind, steps, patient: known ? { wait: (o) => waitFor(known.state, o), cap: (ms) => capFor(known.state, ms), probe: (maxMs) => probeFor(known.state, maxMs) } : undefined });
           visit.tag = chosen.tag;
           return chosen.delayMs;
         };
