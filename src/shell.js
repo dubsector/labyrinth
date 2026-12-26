@@ -45,11 +45,11 @@ export { LOGO };
 // a darker step of the same green for the unfilled part of a meter. The light
 // list is for daylight: on it every text measures at least 4.5:1, bars 3:1.
 const DARK =
-  `:root{color-scheme:dark;--bg:#0c0f0e;--panel:#171c1a;--raised:#222926;--line:#38423d;--edge:#7a8a82;--text:#f2f5f3;--dim:#c3ccc7;` +
+  `:root{color-scheme:dark;--bg:#0c0f0e;--panel:#171c1a;--raised:#222926;--line:#38423d;--edge:#7a8a82;--text:#f2f5f3;--dim:#c3ccc7;--hint:#8a968f;` +
   `--green:#33f533;--link:#7fe88a;--mark:#2cc447;--track:#1f5c2b;--warn:#e3b341;--bad:#f0888a;--hover:#ffffff0d;--go:#2cc447}`;
 const LIGHT =
-  `:root{color-scheme:light;--bg:#f3f6f3;--panel:#ffffff;--raised:#e8eeea;--line:#ccd6cf;--edge:#75827b;--text:#111815;--dim:#46524c;` +
-  `--green:#0a7a1f;--link:#0b6b1d;--mark:#1f9d38;--track:#cde6d2;--warn:#8a5a00;--bad:#b3261e;--hover:#0000000d;--go:#0a7a1f}`;
+  `:root{color-scheme:light;--bg:#b9c3bc;--panel:#c9d1cb;--raised:#b8c2bb;--line:#9aa79f;--edge:#56625b;--text:#141b17;--dim:#2c3631;--hint:#3f4a44;` +
+  `--green:#055013;--link:#055013;--mark:#156f26;--track:#9dbaa3;--warn:#5f3d00;--bad:#80160f;--hover:#0000000d;--go:#055013}`;
 // A page follows the computer, unless the owner picked one on the Settings page.
 const FIXED = { light: `<style>${LIGHT}</style>`, dark: `<style>${DARK}</style>` };
 const BASE_CSS =
@@ -58,7 +58,7 @@ const BASE_CSS =
   `body{margin:0;padding:1.25rem clamp(.75rem,3vw,2.5rem) 3rem;background:var(--bg);color:var(--text);` +
   `font:16px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;overflow-wrap:break-word}` +
   `.wrap{max-width:2600px;margin:0 auto}a{color:var(--link);text-underline-offset:.2em}a:hover{color:var(--green)}` +
-  `:focus-visible{outline:2px solid var(--green);outline-offset:2px;border-radius:2px}` +
+  `::placeholder{color:var(--hint);opacity:1}:focus-visible{outline:2px solid var(--green);outline-offset:2px;border-radius:2px}` +
   `.logo{color:var(--green);width:1.5em;height:1.5em;flex:none}p{margin:0 0 .75rem}` +
   // The bar across the top: the mark, the pages, and who is signed in.
   `.top{display:flex;flex-wrap:wrap;align-items:center;gap:0 1.5rem;margin:0 0 1.75rem;border-bottom:1px solid var(--line)}` +
@@ -124,7 +124,10 @@ const inter = (pages) =>
 // The last line of every page behind the login. Only those pages bring styles
 // of their own: the plain ones anybody can see do not have it, and neither does
 // anything the trap sends.
-const TAGLINE = `.wrap::after{content:"Those who dare enter the Labyrinth";display:block;margin:2.5rem 0 .5rem;text-align:center;color:var(--green);letter-spacing:.08em}`;
+// Under every page of the dashboard and under a shared one, never on what
+// anybody can reach. A shared page must not tell GitHub its own address.
+const FOOT_CSS = `.foot{margin:2.5rem 0 .5rem;text-align:center;color:var(--green)}.foot span{letter-spacing:.08em}.foot a{margin-left:1.25rem}`;
+const FOOT = `<footer class="foot"><span>Those who dare enter the Labyrinth.</span> <a href="https://github.com/dubsector/labyrinth" target="_blank" rel="noopener noreferrer">GitHub</a></footer>`;
 
 // options: { css, script, nonce, about } - about is what a chat app shows of a
 // link to the page; script only runs with a nonce, which the
@@ -135,8 +138,9 @@ export function page(title, bodyHtml, options = {}) {
     `<meta name="viewport" content="width=device-width, initial-scale=1">` +
     `<meta name="robots" content="noindex, nofollow"><link rel="icon" href="${FAVICON}"><title>${esc(title)}</title>` +
     (options.about ? `<meta name="description" content="${esc(options.about)}"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(options.about)}">` : "") +
-    `<style>${BASE_CSS}${options.css ? options.css + TAGLINE : ""}</style></head><body><div class="wrap">` +
+    `<style>${BASE_CSS}${options.css ? options.css + FOOT_CSS : ""}</style></head><body><div class="wrap">` +
     bodyHtml +
+    (options.css ? FOOT : "") +
     `</div>` +
     (options.script && options.nonce ? `<script nonce="${options.nonce}">${options.script}</script>` : "") +
     `</body></html>\n`
