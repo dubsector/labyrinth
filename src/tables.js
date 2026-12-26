@@ -1,5 +1,6 @@
 // What the browser does with a table on a dashboard page: sorting, the filter
-// box, the count of rows shown, and saving the table as it stands (filtered
+// box, the count of rows shown, how wide its columns are and which are there,
+// and saving the table as it stands (filtered
 // and sorted) as CSV or JSON, without asking the server for anything. Also
 // the bar of controls those need above each table.
 //
@@ -97,6 +98,200 @@ function ndjsonRows(text) {
 // shown, and the buttons. Text from the page only ever goes back in through
 // textContent, so nothing a scanner sent can turn into markup here either.
 export const TABLE_JS = String.raw`
+// What the owner made of a table's columns: how wide, and which are away. It is
+// kept by this browser alone, because a big screen and a phone want different
+// things, and it holds nothing but the names of columns and numbers.
+const COLUMNS_KEPT = "labyrinth-columns";
+const roomy = matchMedia("(min-width:641px)");
+function keptColumns() {
+  try {
+    const all = JSON.parse(localStorage.getItem(COLUMNS_KEPT));
+    return all && typeof all === "object" && !Array.isArray(all) ? all : {};
+  } catch {
+    return {};
+  }
+}
+function adjustable(table, tools) {
+  // The page can come back out of a copy that had all this already (report.js).
+  for (const old of [...table.querySelectorAll(".edge"), ...tools.querySelectorAll(".columns")]) old.remove();
+  const id = table.id.replace(/-?[0-9]+$/, "");
+  const heads = [...table.tHead.rows[0].cells];
+  const names = heads.map((th) => th.dataset.key || th.textContent.trim());
+  const fixed = heads.map((th) => th.dataset.x === "skip");
+  const was = keptColumns()[id] || {};
+  const wide = new Map(Object.entries(was.wide || {}).filter(([name, w]) => names.includes(name) && w >= 40 && w <= 4000));
+  const away = new Set((Array.isArray(was.away) ? was.away : []).filter((name) => names.includes(name) && !fixed[names.indexOf(name)]));
+  const sheet = document.head.querySelector('style[data-columns="' + table.id + '"]') || document.createElement("style");
+  sheet.dataset.columns = table.id;
+  document.head.append(sheet);
+  const cells = "#" + CSS.escape(table.id) + "#" + CSS.escape(table.id) + ">*>tr:not(.more)>";
+  const visible = () => names.map((name, i) => i).filter((i) => !away.has(names[i]));
+  const boxes = [];
+  const edges = [];
+
+  function draw() {
+    const on = visible();
+    const last = on[on.length - 1];
+    let css = "";
+    names.forEach((name, i) => {
+      const nth = cells + ":nth-child(" + (i + 1) + ")";
+      if (away.has(name)) css += nth + "{display:none}";
+      else if (wide.has(name)) {
+        const w = wide.get(name) + "px";
+        // The last one also takes what room is left over.
+        css += "@media (min-width:641px){" + nth + "{min-width:" + w + ";" + (i === last ? "width:100%;max-width:0" : "width:" + w + ";max-width:" + w) + "}" +
+          cells.slice(0, -1) + ">td:nth-child(" + (i + 1) + "){overflow:hidden;text-overflow:ellipsis}}";
+      }
+    });
+    sheet.textContent = css;
+    for (const row of table.querySelectorAll(":scope>tbody>tr.more")) row.cells[0].colSpan = on.length;
+    boxes.forEach((box) => {
+      box.checked = !away.has(box.value);
+      box.disabled = box.checked && on.length < 2;
+    });
+    edges.forEach(([edge, i]) => edge.setAttribute("aria-valuenow", Math.round(wide.get(names[i]) || heads[i].offsetWidth)));
+  }
+  function keep() {
+    const all = keptColumns();
+    if (wide.size || away.size) all[id] = { wide: Object.fromEntries(wide), away: [...away] };
+    else delete all[id];
+    try {
+      localStorage.setItem(COLUMNS_KEPT, JSON.stringify(all));
+    } catch {
+      // It holds until the page is left, then.
+    }
+  }
+  // The first change of a width fixes the others where they are, so that only
+  // the edge that is pulled moves. A last column that is cut anyway may give way.
+  function hold() {
+    const on = visible();
+    const now = on.map((i) => heads[i].getBoundingClientRect().width);
+    on.forEach((i, at) => {
+      if (wide.has(names[i])) return;
+      const cut = at === on.length - 1 && table.querySelector(":scope>tbody>tr:not(.more)>td:nth-child(" + (i + 1) + ").line");
+      wide.set(names[i], Math.round(cut ? Math.min(now[at], 288) : now[at]));
+    });
+  }
+  function resize(i, w) {
+    wide.set(names[i], Math.round(Math.min(4000, Math.max(48, w))));
+    draw();
+  }
+  // As wide as what is in it.
+  function fit(i) {
+    hold();
+    const extra = document.createElement("style");
+    extra.textContent = cells + ":nth-child(" + (i + 1) + "){white-space:nowrap!important}";
+    document.head.append(extra);
+    const range = document.createRange();
+    let most = 0;
+    for (const row of table.querySelectorAll(":scope>*>tr:not(.more)")) {
+      const cell = row.cells[i];
+      if (!cell || row.hidden) continue;
+      const inner = cell.tagName === "TH" ? cell.querySelector("button") || cell : cell;
+      range.selectNodeContents(inner);
+      const style = getComputedStyle(inner);
+      const arrow = cell.hasAttribute("aria-sort") ? 20 : 0;
+      most = Math.max(most, range.getBoundingClientRect().width + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + arrow + 2);
+    }
+    extra.remove();
+    resize(i, Math.ceil(most));
+    keep();
+  }
+
+  heads.forEach((th, i) => {
+    if (fixed[i]) return;
+    const edge = document.createElement("span");
+    edge.className = "edge";
+    edge.tabIndex = 0;
+    edge.title = "Drag to change the width, double-click to fit";
+    for (const [name, value] of [["role", "separator"], ["aria-orientation", "vertical"], ["aria-label", "Width of " + names[i]], ["aria-valuemin", 48], ["aria-valuemax", 4000]]) edge.setAttribute(name, value);
+    let from = null;
+    edge.addEventListener("pointerdown", (event) => {
+      if (event.button) return;
+      event.preventDefault();
+      edge.focus({ preventScroll: true });
+      edge.setPointerCapture(event.pointerId);
+      from = { x: event.clientX, w: th.getBoundingClientRect().width, moved: false };
+    });
+    edge.addEventListener("pointermove", (event) => {
+      if (!from || (!from.moved && Math.abs(event.clientX - from.x) < 3)) return;
+      if (!from.moved) hold();
+      from.moved = true;
+      resize(i, from.w + event.clientX - from.x);
+    });
+    const done = () => {
+      if (from && from.moved) keep();
+      from = null;
+    };
+    edge.addEventListener("pointerup", done);
+    edge.addEventListener("pointercancel", done);
+    edge.addEventListener("dblclick", () => fit(i));
+    edge.addEventListener("keydown", (event) => {
+      const step = { ArrowLeft: -16, ArrowRight: 16 }[event.key];
+      if (event.key === "Enter") fit(i);
+      else if (step) {
+        const w = th.getBoundingClientRect().width;
+        hold();
+        resize(i, w + step);
+        keep();
+      } else return;
+      event.preventDefault();
+    });
+    th.append(edge);
+    edges.push([edge, i]);
+  });
+
+  const menu = document.createElement("details");
+  menu.className = "columns";
+  const press = document.createElement("summary");
+  press.className = "btn";
+  press.textContent = "Columns";
+  const list = document.createElement("div");
+  names.forEach((name, i) => {
+    if (fixed[i]) return;
+    const label = document.createElement("label");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.value = name;
+    box.addEventListener("change", () => {
+      if (box.checked) away.delete(name);
+      else away.add(name);
+      draw();
+      keep();
+    });
+    boxes.push(box);
+    label.append(box, heads[i].textContent.trim());
+    list.append(label);
+  });
+  const reset = document.createElement("button");
+  reset.type = "button";
+  reset.className = "btn";
+  reset.textContent = "Back to default";
+  reset.addEventListener("click", () => {
+    wide.clear();
+    away.clear();
+    draw();
+    keep();
+  });
+  list.append(reset);
+  menu.append(press, list);
+  menu.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !menu.open) return;
+    menu.open = false;
+    press.focus();
+  });
+  document.onpointerdown = (event) => {
+    for (const open of document.querySelectorAll(".columns[open]")) if (!open.contains(event.target)) open.open = false;
+  };
+  tools.insertBefore(menu, tools.querySelector("button[data-as]"));
+
+  // What a narrow column cuts off is there in full when pointed at.
+  table.tBodies[0].addEventListener("mouseover", (event) => {
+    const td = event.target.closest("td");
+    if (td && roomy.matches && !td.title && td.scrollWidth > td.clientWidth) td.title = td.textContent.trim();
+  });
+  draw();
+}
 const order = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 const today = () => new Date().toISOString().slice(0, 10);
 function save(name, type, text) {
@@ -163,6 +358,7 @@ for (const table of document.querySelectorAll("table[data-file]")) {
       else save(name + ".json", "application/json", toJson(headers, rows()));
     });
   }
+  adjustable(table, tools);
 }
 // The raw data as CSV: the same lines the NDJSON link downloads, fetched here
 // and rewritten with the same rules as any other CSV on the page.

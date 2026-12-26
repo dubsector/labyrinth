@@ -95,13 +95,18 @@ const BASE_CSS =
   `th button{display:flex;align-items:center;width:100%;min-height:40px;padding:0 .9rem;color:var(--dim);background:none;border:0;cursor:pointer;white-space:nowrap}` +
   `th.num button{justify-content:flex-end}th button:hover,th[aria-sort] button{color:var(--text)}` +
   `th[aria-sort=ascending] button::after{content:"\\2191";margin-left:.4em;color:var(--green)}th[aria-sort=descending] button::after{content:"\\2193";margin-left:.4em;color:var(--green)}` +
+  // The edge between two columns, and the list of columns (tables.js).
+  `th{position:relative}.edge{position:absolute;top:0;right:0;bottom:0;width:11px;cursor:col-resize;touch-action:none}.edge::after{content:"";position:absolute;top:25%;bottom:25%;right:0;width:1px;background:var(--edge)}.edge:hover::after,.edge:focus::after,.edge:active::after{top:0;bottom:0;width:3px;background:var(--green)}.edge:focus-visible{outline-offset:-2px}` +
+  `th button{overflow:hidden}.columns{position:relative}.columns summary{list-style:none}.columns[open] summary{margin:0}.columns summary::-webkit-details-marker{display:none}` +
+  `.columns>div{position:absolute;z-index:3;right:0;top:calc(100% + .4rem);min-width:14rem;max-height:60vh;overflow:auto;padding:.6rem .9rem .9rem;background:var(--panel);border:1px solid var(--edge);border-radius:6px}` +
+  `.columns label{display:flex;align-items:center;gap:.6rem;min-height:34px;white-space:nowrap;cursor:pointer}.columns div input{flex:none;width:1.1rem;min-height:0;height:1.1rem;margin:0;accent-color:var(--green)}.columns .btn{width:100%}.columns div .btn{margin-top:.5rem}` +
   // The plain pages: one quiet panel in the middle of the screen.
   `.plain{max-width:34rem;margin:12vh auto 0;text-align:center;padding:2.25rem 1.5rem}.plain .logo{width:4rem;height:4rem}` +
   `.plain h1{font-size:1.3rem;letter-spacing:.04em;color:var(--green);margin:.75rem 0 1rem}.plain p{margin:0}.plain a{display:inline-block;padding:.65rem .15rem}` +
   // A big screen shows more of a list: as many rows as fit under the bar and the
   // filter, and more of what is cut to one line.
   `@media (min-width:1100px){.scroll{max-height:max(600px,100vh - 11rem)}}@media (min-width:1700px){td.line{max-width:27vw}}` +
-  `@media (max-width:640px){body{padding-top:.5rem}.top{margin-bottom:1.25rem}.tabs{order:3;flex-basis:100%}.who{flex:1 1 100%;flex-wrap:nowrap;justify-content:flex-start;font-size:14px;margin:0}.who .me{flex:1 1 auto;min-width:0}.who .pre{display:none}.who span{flex:none}.card{padding:1rem}th,td{padding:.5rem .7rem}th button{padding:0 .7rem}}` +
+  `@media (max-width:640px){.edge{display:none}.columns>div{right:auto;left:0}.columns label{min-height:40px}body{padding-top:.5rem}.top{margin-bottom:1.25rem}.tabs{order:3;flex-basis:100%}.who{flex:1 1 100%;flex-wrap:nowrap;justify-content:flex-start;font-size:14px;margin:0}.who .me{flex:1 1 auto;min-width:0}.who .pre{display:none}.who span{flex:none}.card{padding:1rem}th,td{padding:.5rem .7rem}th button{padding:0 .7rem}}` +
   `@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}`;
 
 // The other typeface, for an owner who picked it on the Settings page: Inter for

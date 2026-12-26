@@ -290,7 +290,7 @@ export function drawBot(data, { ip = "", gang = null, inGang = null, known = nul
     `${title.replace("</h2>", `${badges(mark)}</h2>`)}<p><a href="${gang ? gangsPage : home}">${gang ? "All campaigns" : "Back to Activity"}</a></p></div>` +
     `<p class="card sum">${line}</p><div class="grid two">` +
     card("What Labyrinth saw", saw) +
-    card("What others know", others) +
+    card(gang ? "Who and where" : "Threat score", others) +
     `</div><div class="grid">` +
     members +
     card("Its last visit, step by step", visitCard(visits[0], 0), "full") +
