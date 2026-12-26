@@ -5,7 +5,8 @@ import { createHmac } from "node:crypto";
 import { KEYS, isIgnored, ignoredIps, withoutIgnored, netOf, prefixesOf, normalizeMine } from "../src/store.js";
 import { loadMine, noteOwner, setMine, mineCount, without } from "../src/mine.js";
 import { blockable } from "../src/feed.js";
-import { labyrinthFetch } from "../src/index.js";
+import { labyrinthFetch, withLabyrinth } from "../src/index.js";
+import { sealFor, TEST_HEADER } from "../src/selftest.js";
 
 const DAY = 86400000;
 const NOW = Date.now();
@@ -122,4 +123,35 @@ test("only a valid session counts, never a header or a forged cookie", async () 
   const email = "owner@site.test";
   assert.deepEqual(Object.keys((await visit({ cookie: cookie({ email, exp }) })).nets), [HOME]);
   for (const more of [{}, { cookie: cookie({ email, exp }, "x".repeat(40)) }, { cookie: cookie({ email, exp: 1 }) }, { cookie: cookie({ email: "other@site.test", exp }) }, { "x-forwarded-for": HOME, "cf-access-authenticated-user-email": email }]) assert.equal(await visit(more), null, JSON.stringify(Object.keys(more)));
+});
+
+test("a test with the owner's seal is trapped and not recorded; the name alone changes nothing", async () => {
+  const key = "t".repeat(40);
+  const rows = [];
+  const visit = async (headers, host = "s.test") => {
+    rows.length = 0;
+    const later = [];
+    const env = { LABYRINTH_TEST_KEY: key, LABYRINTH_DELAY_MS: "1", LABYRINTH_MIN_DELAY_MS: "1", LABYRINTH_MAX_DELAY_MS: "5", LABYRINTH_AE: { writeDataPoint: (row) => rows.push(row) }, LABYRINTH_MISS_AE: { writeDataPoint: (row) => rows.push(row) } };
+    const site = withLabyrinth(() => new Response("no", { status: 404 }));
+    const ctx = { waitUntil: (p) => later.push(p) };
+    const res = await site.fetch(new Request(`https://${host}/.env`, { headers: { "cf-connecting-ip": "203.0.113.5", "user-agent": "labyrinth-selftest", ...headers } }), env, ctx);
+    await res.arrayBuffer();
+    await Promise.all(later);
+    await site.fetch(new Request(`https://${host}/nothing-here`, { headers: { "cf-connecting-ip": "203.0.113.5", ...headers } }), env, ctx);
+    return [res.status, rows.length];
+  };
+  const now = Date.now();
+  const good = await sealFor(key, "s.test", now);
+  assert.deepEqual(await visit({ [TEST_HEADER]: good }), [200, 0]);
+  assert.deepEqual(await visit({ [TEST_HEADER]: await sealFor(key, "s.test", now, -1) }), [200, 0], "still good a moment later");
+  for (const headers of [{}, { [TEST_HEADER]: "1" }, { [TEST_HEADER]: await sealFor("x".repeat(40), "s.test", now) }, { [TEST_HEADER]: await sealFor(key, "s.test", now, -3) }, { [TEST_HEADER]: await sealFor(key, "other.test", now) }])
+    assert.deepEqual(await visit(headers), [200, 2]);
+});
+
+test("earlier tests are hidden by address, name and time together", () => {
+  const t = { ip: "2001:db8::103", ua: "labyrinth-selftest", from: 1000, to: 2000 };
+  const LABYRINTH_MINE = normalizeMine({ tests: [t, { ...t, ua: "x' OR 1" }, { ...t, ip: "x'" }, { ...t, to: 1e9 }, { ...t, from: "1 OR 1" }, null] });
+  assert.deepEqual(LABYRINTH_MINE.tests, [t]);
+  assert.ok(withoutIgnored({ LABYRINTH_MINE }).endsWith(" AND NOT (index1 = '2001:db8::103' AND blob4 = 'labyrinth-selftest' AND toUnixTimestamp(timestamp) >= 1000 AND toUnixTimestamp(timestamp) < 2000)"));
+  assert.ok(!isIgnored({ LABYRINTH_MINE }, t.ip), "the address itself is anybody's");
 });

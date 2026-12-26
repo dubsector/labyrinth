@@ -7,6 +7,21 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## dashboard-v0.25.1
+
+- Tests of your own can be left out wherever they come from, with Maze 0.6.1.
+
+**Sites:** nothing depends on it.
+
+## Maze 0.6.1 (trap-v0.6.1)
+
+- With a secret `LABYRINTH_TEST_KEY` of 32 characters or more you can test a trap
+  from anywhere without it being counted: `node tools/test-seal.mjs example.com`
+  gives the header to send along. It holds for that site and for ten to twenty
+  minutes. Such a request is trapped as usual, but not recorded or looked up.
+
+**Sites:** only one that wants this needs the update and the secret.
+
 ## dashboard-v0.25.0
 
 - Your own visits are left out by themselves. The address you are signed in from
