@@ -7,6 +7,17 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## dashboard-v0.17.0
+
+- The columns of every list can be changed: drag the edge of a header to make a
+  column wider or narrower, or double-click it to fit what is in it. The
+  Columns button hides and shows them, and goes back to the default.
+- Your browser remembers it for each list. An export still has every column.
+- On a bot's page, "What others know" is now called "Threat score".
+- Carries Maze 0.5.3.
+
+**Sites:** nothing to do.
+
 ## dashboard-v0.16.0
 
 - Light mode. In Settings, under Dashboard, Colors is System, Light or Dark.

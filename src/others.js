@@ -1,7 +1,8 @@
-// "What others know", on the page of one bot: Labyrinth's own score (score.js)
-// in a ring, then who it is, where, and what it runs, and at the bottom what each
-// source said. Pressing the ring shows why the score is what it is. Much of this
-// came from outside, so all of it is escaped, and an unknown word is shown as it is.
+// "Threat score", on the page of one bot: the score (score.js) in a ring, from
+// what Labyrinth saw and what others say, then who it is, where, and what it
+// runs, and at the bottom what each source said. Pressing the ring shows why the
+// score is what it is. Much of this came from outside, so all of it is escaped,
+// and an unknown word is shown as it is.
 import { esc } from "./shell.js";
 import { fmt, when } from "./report.js";
 import { sharedBy } from "./score.js";
