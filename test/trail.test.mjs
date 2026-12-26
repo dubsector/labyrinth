@@ -30,6 +30,7 @@ const envOf = (rows, { seed = SEED, sites = LIST } = {}) => ({
   LABYRINTH_MAX_DELAY_MS: "30",
   LABYRINTH_NET_BURST: "100000",
   LABYRINTH_NET_DAY: "100000",
+  LABYRINTH_DEEP_DAY: "100000",
   LABYRINTH_AE: { writeDataPoint: (row) => rows.push(row) },
   LABYRINTH_MISS_AE: { writeDataPoint: () => {} },
   LABYRINTH_KV: { get: async (key) => (key === KEYS.sites ? sites : null) },

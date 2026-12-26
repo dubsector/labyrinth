@@ -58,7 +58,7 @@ import { withDecisions } from "./decide.js";
 import { clientFor } from "./classify.js";
 import { clientOf, recordHit, recordMiss } from "./record.js";
 import { KEYS, isIgnored, normalizeMine, isDashboardRole, dashboardBase, dashboardPages, onDashboardHost, trimSlash } from "./store.js";
-import { createBudget } from "./budget.js";
+import { createBudget, BUDGET } from "./budget.js";
 import { exploitOf } from "./exploits.js";
 import { isCheck, answerCheck, isDoor, answerDoor } from "./check.js";
 import { takeCopy, dropCopy, sentDecoy } from "./sent.js";
@@ -147,6 +147,7 @@ export function forget() {
   held = { at: 0, kv: null, rules: null, policy: null, stages: new Map(), wild: new Set(), api: new Set() };
   forgetCompanies();
   forgetJobs();
+  deep = createBudget();
   forgetSignins();
 }
 
@@ -185,6 +186,7 @@ export async function labyrinthFetch(request, rawEnv, ctx) {
 // What each network may draw before the trap goes quiet for it (budget.js
 // says why the numbers are generous). One count for the whole isolate.
 const budget = createBudget();
+let deep = createBudget();
 const limits = (env) => ({ burst: number(env.LABYRINTH_NET_BURST), day: number(env.LABYRINTH_NET_DAY) });
 
 // How long each bot here has turned out to wait (patience.js), for the whole
@@ -343,6 +345,11 @@ function hooks(request, env, ctx, rules, policy, said) {
     // nothing open, but it gets the same answer a GET would. A decoy reached
     // through a lure is a decoy like any other and is counted the same.
     allow: () => (head ? budget.open(ip, limits(env)) : budget.spend(ip, limits(env))),
+    // And how much of it may be from inside a made-up company.
+    deep: () => {
+      const most = { day: number(env.LABYRINTH_DEEP_DAY) || BUDGET.deep, burst: Infinity };
+      return head ? deep.open(ip, most) : deep.spend(ip, most);
+    },
     // With nothing to learn into, or with pacing switched off, every decoy
     // takes the flat delay as before. The one exception is a request that
     // came through a note: it is paced as a reader even before anything has

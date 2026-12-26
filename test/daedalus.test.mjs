@@ -320,7 +320,7 @@ test("what is made is different for every seed, and asks nothing of a visitor", 
       assert.equal(Object.keys(pages).length, 6);
       assert.ok(readStory(toldOf(story)));
       for (const path of Object.keys(pages)) assert.ok(path === "/" || !isBait(path), path);
-      for (const [, path] of robots.matchAll(/Disallow: (.*)/g)) assert.ok(path === "/intranet/" || isBait(path), path);
+      for (const [, path] of robots.matchAll(/Disallow: (.*)/g)) assert.ok(path === "/intranet/" || path === "/login" || isBait(path), path);
       homes.add(pages["/"]);
     }
   }

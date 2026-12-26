@@ -562,11 +562,14 @@ export function labyrinth(request, options = {}) {
 // (sent.js) comes through here too. Such a decoy can have headers of its own,
 // an `action` for the record, and `slow` for an answer that is expected to
 // take its time.
-export function serve(request, url, decoy, options = {}, { steps = 0, via = null, planting = null, unknown = false } = {}) {
+// Past what one network may see of a made-up company in a day (budget.js).
+const FULL = { status: 429, type: "text/plain; charset=utf-8", body: "Too many requests\n", quick: true, action: "past its limit for the day", headers: { "retry-after": "3600" } };
+const isDeep = (decoy) => decoy.kind === "rest" || decoy.kind === "trail" || decoy.family === "signin";
+export function serve(request, url, asked, options = {}, { steps = 0, via = null, planting = null, unknown = false } = {}) {
   const { onHit, pace, allow } = options;
   const { method } = request;
   const { pathname } = url;
-  const { kind } = decoy;
+  const { kind } = asked;
 
   if (typeof allow === "function") {
     let allowed = true;
@@ -577,6 +580,7 @@ export function serve(request, url, decoy, options = {}, { steps = 0, via = null
     }
     if (!allowed) return null;
   }
+  const decoy = isDeep(asked) && options.deep && !options.deep() ? { ...FULL, kind, family: asked.family } : asked;
 
   const big = decoy.big ? bigPart(request, { when: decoy.when, mostMs: options.maxMs }) : null;
   const status = big ? big.status : decoy.status || 200;

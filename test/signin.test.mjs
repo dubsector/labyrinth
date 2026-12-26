@@ -26,13 +26,13 @@ let ahead = 0;
 Date.now = () => real() + ahead * 1000;
 test.beforeEach(() => (forget(), (ahead = 0)));
 
-async function ask(path, { host = "firm.test", method = "GET", headers = {}, body, ip = "203.0.113.9", answers = 404, sites = LIST, hosts = "firm.test,www.firm.test,other.test,noapi.test" } = {}) {
+async function ask(path, { host = "firm.test", method = "GET", headers = {}, body, ip = "203.0.113.9", answers = 404, sites = LIST, day = "", hosts = "firm.test,www.firm.test,other.test,noapi.test" } = {}) {
   const rows = [];
   const waits = [];
   const seen = [];
   const env = {
     LABYRINTH_SEED: "0123456789abcdef".repeat(4), LABYRINTH_KEY: "k".repeat(40), LABYRINTH_COMPANY_HOSTS: hosts,
-    LABYRINTH_DELAY_MS: "20", LABYRINTH_MIN_DELAY_MS: "10", LABYRINTH_MAX_DELAY_MS: "30", LABYRINTH_NET_BURST: "100000", LABYRINTH_NET_DAY: "100000",
+    LABYRINTH_DELAY_MS: "20", LABYRINTH_MIN_DELAY_MS: "10", LABYRINTH_MAX_DELAY_MS: "30", LABYRINTH_NET_BURST: "100000", LABYRINTH_NET_DAY: "100000", LABYRINTH_DEEP_DAY: day,
     LABYRINTH_AE: { writeDataPoint: (row) => rows.push(row) }, LABYRINTH_MISS_AE: { writeDataPoint: (row) => rows.push(row) },
     LABYRINTH_KV: { get: async (key) => (key === KEYS.sites ? sites : null) },
   };
@@ -248,4 +248,19 @@ test("the pages are inert, and send what is typed nowhere else", async () => {
   assert.deepEqual(found, []);
   const head = await ask("/login", { method: "HEAD" });
   assert.deepEqual([head.status, head.text], [200, ""]);
+});
+
+test("one network sees only so much of the company in a day, and other traps stay", async () => {
+  const day = "3";
+  for (const path of ["/login", "/api/v1/users", "/docs/overview.md"]) assert.equal((await ask(path, { day })).status, 200, path);
+  for (const path of ["/login", "/sso/", "/api/v1/users", "/docs/overview.md"]) {
+    const got = await ask(path, { day });
+    assert.deepEqual([got.status, got.headers.get("retry-after"), got.said], [429, "3600", "past its limit for the day"], path);
+  }
+  assert.equal((await post("/login", { username: "a", password: "b" }, { day })).status, 429);
+  assert.equal((await ask("/.env", { day })).status, 200);
+  assert.ok((await ask("/about", { day, answers: 200 })).none);
+  assert.equal((await ask("/login", { day, ip: "198.51.100.4" })).status, 200);
+  ahead += 86401;
+  assert.equal((await ask("/login", { day })).status, 200);
 });

@@ -167,8 +167,10 @@ export const mentions = (value, words) => {
 // address that was planted, and whatever lies in a folder made up for it.
 export function ledTo(steps) {
   const led = new Set(steps.filter((s) => num(s.lure) || /\{t\}/.test(s.path) || s.kind === "company" || s.kind === "trail" || s.kind === "note").map((s) => String(s.path)));
+  // Nobody comes up with the inside of a made-up company either (signin.js, jobs.js).
+  const inside = /^\/sso\/(home|verify)$|\/staff-backup-codes\.txt$|^\/api\/v\d+\/export\//;
   const folders = [...new Set(steps.filter((s) => s.kind === "index" && /^\/.+\/$/.test(s.path)).map((s) => String(s.path)))];
-  return ({ path }) => led.has(String(path)) || folders.some((f) => path !== f && String(path).startsWith(f));
+  return ({ path }) => led.has(String(path)) || inside.test(String(path)) || folders.some((f) => path !== f && String(path).startsWith(f));
 }
 
 // ---- the owner's side ------------------------------------------------------------------
