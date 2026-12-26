@@ -133,7 +133,7 @@ export async function sites(request, env, ctx) {
             `<form method="post" action="${here}" class="line">${hidden({ do: s.minotaur ? "calm" : "minotaur", host: s.host })}<span class="mino${s.minotaur ? " lit" : ""}" role="img" title="Minotaur mode is ${s.minotaur ? "on" : "off"}" aria-label="Minotaur mode is ${s.minotaur ? "on" : "off"}">${LOGO}</span>` +
             `<button type="submit" class="quiet" aria-label="Turn Minotaur mode ${s.minotaur ? "off" : "on"} for ${esc(s.host)}">Turn ${s.minotaur ? "off" : "on"}</button></form>` +
             (s.minotaur
-              ? `<form method="post" action="${here}" class="line under">${hidden({ do: s.api ? "noapi" : "api", host: s.host })}<span class="quieter">Fake API</span><button type="submit" class="quiet" aria-label="Turn the fake API ${s.api ? "off" : "on"} for ${esc(s.host)}">Turn ${s.api ? "off" : "on"}</button></form>`
+              ? `<form method="post" action="${here}" class="line under">${hidden({ do: s.api ? "noapi" : "api", host: s.host })}<span class="quieter" title="Fake API">API</span><button type="submit" class="quiet" aria-label="Turn the fake API ${s.api ? "off" : "on"} for ${esc(s.host)}">Turn ${s.api ? "off" : "on"}</button></form>`
               : ""),
           sort: s.minotaur ? "On" : "Off",
         },
