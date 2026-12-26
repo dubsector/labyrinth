@@ -2,7 +2,7 @@
 
 # Labyrinth
 
-**Those who dare enter the Labyrinth**
+**Those who dare enter the Labyrinth.**
 
 A honeypot that wastes bots' time. It is for the ones that probe every site for
 files that should not be there: it answers them slowly, with decoys, and shows

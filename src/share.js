@@ -109,22 +109,33 @@ export function ownPaths(steps, words) {
 
 const input = (name, value) => `<input type="hidden" name="${name}" value="${esc(value)}">`;
 export const linkOf = (origin, pages, link) => `${origin}${pages.share}/${link.key}`;
-export const copyButton = (address) => `<button type="button" class="btn" data-copy="${esc(address)}">Copy link</button>`;
+export const copyButton = (address, main = false) => `<button type="button" class="btn${main ? " main" : ""}" data-copy="${esc(address)}">Copy link</button>`;
 
-// The button on a bot's page: makes a link, or shows the one there is.
-export function shareMenu({ link, origin, pages, ip, token, failure = "" }) {
+// The button on a bot's page: makes a link, or shows the one there is. made: it
+// was made just now, so the menu is open with the link ready to copy.
+export function shareMenu({ link, origin, pages, ip, token, failure = "", made = false }) {
   const form = (fields, inner) => `<form method="post" action="${pages.bot}">${input("token", token)}${input("ip", ip)}${fields}${inner}</form>`;
   const inner = link
-    ? `<p>Anybody with this link sees a copy of a few facts, made ${when(link.at, "minute")}. It stops ${when(link.until, "minute")}.</p><p><a href="${esc(linkOf(origin, pages, link))}" target="_blank" rel="noopener">Open the shared page</a></p>${copyButton(linkOf(origin, pages, link))}${form(input("do", "unshare") + input("key", link.key), `<button type="submit" class="btn" data-busy="Turning it off...">Turn off</button>`)}`
+    ? `<input class="address" type="text" readonly aria-label="The link" value="${esc(linkOf(origin, pages, link))}">${copyButton(linkOf(origin, pages, link), true)}<p>Anybody with this link sees a copy of a few facts, made ${when(link.at, "minute")}. It stops ${when(link.until, "minute")}.</p><p><a href="${esc(linkOf(origin, pages, link))}" target="_blank" rel="noopener">Open the shared page</a></p>${form(input("do", "unshare") + input("key", link.key), `<button type="submit" class="btn" data-busy="Turning it off...">Turn off</button>`)}`
+    : made
+    ? `<p>The link is made, and takes a moment to show up here.</p><a class="btn" href="${pages.bot}?ip=${encodeURIComponent(ip)}&amp;done=shared">Show it</a>`
     : form(
         input("do", "share"),
         `<p>Makes a link to a copy of a few facts about this bot. Whoever has the link needs no login. Your sites, your traps and what other services said are not in it, only the score.</p>${failure ? `<p class="person" role="alert">${esc(failure)}</p>` : ""}` +
           `<label>Stops after <select name="days">${SHARE.days.map((d) => `<option value="${d}"${d === SHARE.usual ? " selected" : ""}>${d === 1 ? "1 day" : `${d} days`}</option>`).join("")}</select></label><button type="submit" class="btn" data-busy="Making the link...">Make the link</button>`
       );
-  return `<details class="columns share"${failure ? " open" : ""}><summary class="btn">${link ? "Shared" : "Share"}</summary><div>${inner}</div></details>`;
+  return `<details class="columns share"${failure || made ? " open" : ""}><summary class="btn">${link ? "Shared" : "Share"}</summary><div>${inner}</div></details>`;
 }
 
 export const COPY_JS = String.raw`
+// The menu is open because a link was just made. A reload finds it shut.
+if (new URLSearchParams(location.search).get("done") === "shared" && document.querySelector(".share .address")) {
+  const plain = new URL(location.href);
+  plain.searchParams.delete("done");
+  history.replaceState(null, "", plain);
+  document.querySelector(".share button[data-copy]").focus();
+}
+for (const box of document.querySelectorAll(".address")) box.addEventListener("focus", () => box.select());
 for (const button of document.querySelectorAll("button[data-copy]")) {
   const label = button.textContent;
   button.addEventListener("click", async () => {

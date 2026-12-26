@@ -7,6 +7,17 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## dashboard-v0.19.0
+
+- After making a share link the menu stays open, with the link and **Copy link**
+  right there.
+- Light mode is a good deal calmer: a soft gray green instead of white.
+- The bottom of every page has a link to the project on GitHub, but not the
+  pages that can be seen without a login. A shared page has it too.
+- Carries Maze 0.5.3.
+
+**Sites:** nothing to do.
+
 ## dashboard-v0.18.0
 
 - **Share a bot.** The Share button on a bot's page makes a link to a copy of a

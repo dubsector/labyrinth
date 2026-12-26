@@ -2,6 +2,7 @@
 // it opens nothing else.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { withFresh } from "../src/fresh.js";
 import { bot } from "../src/bot.js";
 import { labyrinthFetch } from "../src/index.js";
 import { normalizeShares, shareBot, ownPaths, ownWords, mentions, SHARE } from "../src/share.js";
@@ -25,7 +26,7 @@ const STEPS = [
   step("/files/", { kind: "index" }), step("/files/planted-list.sql"), step("/vault-{t}/", { lure: 10 }), step("/led-here.txt", { lure: 3 }), step("/staff", { kind: "company" }),
   step("/wp-login.php", { kind: "login", lure: 20, token: "0123456789abcdef0123", sent: "POST|login|login refused|login" }),
 ];
-async function press(env, form, { ua = "curl/8", ip = IP } = {}) {
+async function press(env, form, { ua = "curl/8", ip = IP, done = "" } = {}) {
   const real = globalThis.fetch;
   globalThis.fetch = async (url, init) => {
     assert.equal(new URL(url).host, "api.cloudflare.com", "nobody else is asked");
@@ -37,7 +38,7 @@ async function press(env, form, { ua = "curl/8", ip = IP } = {}) {
     return Response.json({ data });
   };
   try {
-    const url = new URL(`https://lab.secretshop.test/bot?ip=${ip}`);
+    const url = new URL(`https://lab.secretshop.test/bot?ip=${ip}${done}`);
     return await bot(new Request(url), env, { url, base: "", home: "/", pages: dashboardPages(""), session: { email: "janedoe@mailhost.test" }, token: "tok", form: form ? new URLSearchParams({ ip, ...form }) : null });
   } finally {
     globalThis.fetch = real;
@@ -66,6 +67,9 @@ test("a link opens a copy with a few facts, and nothing the owner would not show
   for (const [where, all] of [["page", html], ["copy", env.LABYRINTH_KV.store.get(KEYS.shares)]])
     for (const secret of ["secretshop", "%73ecret", "Corner Bakery", "janedoe", "mailhost", "planted-list", "vault-", "led-here", "/staff", "wp-login", "0123456789abcdef0123", "5277", "Shodan", "Spamhaus", "eported", "Known attacker", "nown to scan", "Fake", "marked password", "Sign out", 'href="/'])
       assert.ok(!all.includes(secret), `${secret} in the ${where}`);
+  // The link to the project must not tell it where it was pressed.
+  assert.match(html, /Labyrinth\.<\/span> <a href="https:\/\/github\.com\/dubsector\/labyrinth" target="_blank" rel="noopener noreferrer">/);
+  assert.ok(!(await (await visit(env, `/share/${"a".repeat(40)}`)).text()).includes("GitHub"), "not where anybody can come");
   // The score is the one from the bot's own page.
   const own = /aria-label="Score (\d+) of 100"/.exec(await (await press(env)).text())[1];
   assert.deepEqual([/aria-label="Score (\d+) of 100"/.exec(html)[1], String(link.bot.score)], [own, own]);
@@ -76,6 +80,22 @@ test("a link opens a copy with a few facts, and nothing the owner would not show
   assert.equal(res.headers.get("referrer-policy"), "no-referrer");
   assert.match(res.headers.get("x-robots-tag"), /noindex/);
   assert.equal(res.headers.get("set-cookie"), null);
+});
+
+test("a new link is there to copy at once, and the menu is shut the next time", async () => {
+  // A real KV may go on giving out what it held a minute ago.
+  const env = envOf(DOCS);
+  const kv = env.LABYRINTH_KV;
+  const old = new Map(kv.store);
+  const slow = withFresh({ ...env, LABYRINTH_KV: { put: kv.put, get: async (key, how) => { const had = old.get(key); return had === undefined ? null : how ? JSON.parse(had) : had; } } });
+  const made = await press(slow, { do: "share", days: "7" });
+  assert.equal(made.headers.get("location"), `/bot?ip=${IP}&done=shared`);
+  const html = await (await press(slow, null, { done: "&done=shared" })).text();
+  const menu = /<details class="columns share"( open)?>.*?<\/details>/s;
+  const address = `https://lab.secretshop.test/share/${links(env)[0].key}`;
+  assert.ok(menu.exec(html)[1] && menu.exec(html)[0].includes(`value="${address}"><button type="button" class="btn main" data-copy="${address}">Copy link</button>`));
+  assert.ok(!menu.exec(html)[0].includes("Make the link"));
+  assert.equal(menu.exec(await (await press(slow)).text())[1], undefined);
 });
 
 test("the copy stays as it was made, and its own page offers to turn it off", async () => {
