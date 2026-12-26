@@ -1,0 +1,35 @@
+name: It got in the way of a real page or visitor
+description: Somebody or something harmless met a trap, or a site behaved differently with Labyrinth in front of it.
+labels: [site]
+body:
+  - type: markdown
+    attributes:
+      value: This matters most, so it has a form of its own. To stop it at once, delete the site's route in Cloudflare. Leave out addresses and names you do not want public.
+  - type: input
+    id: path
+    attributes:
+      label: Which path was asked for?
+      placeholder: /old-page.php
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened, and what should have happened?
+    validations:
+      required: true
+  - type: input
+    id: who
+    attributes:
+      label: Who or what asked for it?
+      placeholder: a visitor with an old bookmark, a feed reader, a payment service
+  - type: dropdown
+    id: how
+    attributes:
+      label: How is the site connected?
+      options: [A Cloudflare route, Its own web server (nginx or Caddy), The Maze built into its Worker, Not sure]
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: At the top right of the dashboard.
