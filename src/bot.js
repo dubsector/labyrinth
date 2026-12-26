@@ -322,7 +322,7 @@ function byAddress(who) {
 export const BOT_CSS =
   OTHERS_CSS +
   `.faint{color:var(--dim)}` +
-  `.whois{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:.25rem 1.5rem}.whois .badge{font-size:.9rem;vertical-align:middle}.whois h2{font-size:1.6rem;margin:0 0 .75rem;color:var(--green);overflow-wrap:anywhere}` +
+  `.whois{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:.25rem 1.5rem}.whois .badge{font-size:.9rem}.whois h2{font-size:1.6rem;margin:0 0 .75rem;color:var(--green);overflow-wrap:anywhere}` +
   `.sum{margin:0 0 1.25rem;font-size:1.1rem}.big-word{color:var(--green)}.person{color:var(--warn)}.fake{color:var(--bad);font-weight:600}` +
   `.two{grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));margin-bottom:1.25rem}.facts{display:grid;grid-template-columns:minmax(8rem,auto) 1fr;gap:.45rem 1.25rem;margin:0}.facts dt{color:var(--dim)}.facts dd{margin:0;min-width:0;overflow-wrap:anywhere}` +
   `.look{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem .75rem;margin:0;font-size:.95rem;color:var(--dim)}.look button.again{min-height:32px;padding:0;border:0;background:none;color:var(--link);text-decoration:underline;text-underline-offset:.2em;font:inherit;cursor:pointer}` +

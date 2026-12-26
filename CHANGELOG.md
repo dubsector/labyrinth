@@ -12,6 +12,10 @@ added at the end, never moved or reused.
 - Light mode. In Settings, under Dashboard, Colors is System, Light or Dark.
   System is what it starts with: the page follows your computer or phone.
 - The pages before the login always follow the computer.
+- The badges stay on the address's line, as one short word: "Tor" or "Criminal".
+  Point at one for what it means.
+- "Who read the notes" on Activity is now "AI or human visitors", in plain words,
+  and only takes up a full row once there is somebody to list.
 - Carries Maze 0.5.3.
 
 **Sites:** nothing to do.

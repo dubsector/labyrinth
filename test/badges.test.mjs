@@ -65,6 +65,6 @@ test("a damaged document is no badge, and a badge stays out of a saved table", (
   for (const doc of [null, 7, { ips: [] }, { ips: { "<b>": [1, 1], "192.0.2.1": 1, "192.0.2.2": [9, 1] } }]) assert.deepEqual(normalizeBadges(doc).ips, {});
   const cell = addressCell("192.0.2.70", "/bot", new Map([["192.0.2.70", 3]]));
   assert.equal(cell.sort, "192.0.2.70");
-  assert.match(cell.html, /Tor exit.*Criminal network/);
+  assert.match(cell.html, />Tor<.*>Criminal</);
   assert.equal(addressCell("192.0.2.71", "", new Map()).html, "192.0.2.71");
 });

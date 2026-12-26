@@ -225,6 +225,8 @@ const range = "7d";
 // Which addresses have a badge.
 const marks = new Map([["192.0.2.14", 1], ["198.51.100.77", 2], ["203.0.113.9", 3], ["192.0.2.1", 1], ["203.0.113.2", 2], ["198.51.100.41", 1], ["203.0.113.50", 2]]);
 const results = answers(world({ now, days: RANGES[range].days, probes: 420 }), { bucket: RANGES[range].bucket });
+// QUIET=1: nobody followed a hint, as on most sites on most days.
+if (process.env.QUIET) results.followed = { rows: [] };
 const activity = page(
   "Labyrinth",
   heading(session, "/lab", "home", { learn: waitingCount }) +

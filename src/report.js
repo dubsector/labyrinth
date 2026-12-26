@@ -300,12 +300,13 @@ export const longCell = (v) => {
 };
 export const numCell = (n) => ({ html: fmt(n), sort: Number(n) });
 // An address, as a link to everything it did (bot.js) when the page has that.
-// marks says which of them have a badge (badges.js).
-const BADGES = [[1, "Tor exit", "Traffic from the Tor network comes out here: whoever it is, this is not where they are"], [2, "Criminal network", "In a network run by criminals, as listed by Spamhaus"]];
-export const badges = (n) => BADGES.map(([bit, name, title]) => (n & bit ? ` <span class="badge" title="${title}">${name}</span>` : "")).join("");
+// marks says which of them have a badge (badges.js). In a list a badge is one
+// short word, so that it stays on the address's line.
+const BADGES = [[1, "Tor exit", "Tor", "Traffic from the Tor network comes out here: whoever it is, this is not where they are"], [2, "Criminal network", "Criminal", "In a network run by criminals, as listed by Spamhaus"]];
+export const badges = (n, short = false) => BADGES.map(([bit, name, word, title]) => (n & bit ? ` <span class="badge" title="${short ? `${name}. ` : ""}${title}">${short ? word : name}</span>` : "")).join("");
 export function addressCell(ip, bot, marks) {
   const link = bot && /^[0-9a-f:.]{3,45}$/.test(text(ip)) ? `<a href="${bot}?ip=${encodeURIComponent(ip)}">${esc(ip)}</a>` : esc(text(ip));
-  const worn = marks ? badges(marks.get(text(ip))) : "";
+  const worn = marks ? badges(marks.get(text(ip)), true) : "";
   // A saved copy of the table has the address alone.
   return worn ? { html: link + worn, sort: text(ip) } : { html: link };
 }
@@ -347,7 +348,7 @@ const recentTable = (rows, rules, manySites, file, names, bot, marks, name = nam
     [
       { name: "Time", key: "Time (UTC)", x: "t", desc: true, sorted: true },
       ...(manySites ? [{ name: "Site" }] : []),
-      { name: "IP", wide: "ip" },
+      { name: "IP" },
       { name: "Provider" },
       { name: "Network", wide: "m" },
       { name: "Country" },
@@ -384,13 +385,14 @@ const recentTable = (rows, rules, manySites, file, names, bot, marks, name = nam
 // same from here, and the text on the page claims no more than that.
 const has = (r, bit) => (Number(r.flags) & bit) > 0;
 export const lureText = (r) =>
-  Number(r.lure) === 20 ? (has(r, 1) ? "Used a marked password" : "Used a marked password shown to someone else") : has(r, 4) ? "Read two notes in a row" : has(r, 2) ? (has(r, 1) ? "Read a note" : "Used a note shown to someone else") : has(r, 1) ? "Followed a planted link" : "Used a link shown to someone else";
+  Number(r.lure) === 20 ? (has(r, 1) ? "Used a marked password" : "Used a marked password shown to someone else") : has(r, 4) ? "Followed two hints in a row" : has(r, 2) ? (has(r, 1) ? "Followed a hint" : "Used a hint shown to someone else") : has(r, 1) ? "Followed a planted link" : "Used a link shown to someone else";
 
+const VISITORS = "AI or human visitors";
 function luresCard(noted, followed, issued, rules, file, bot, marks) {
   if (noted.error || followed.error) return `<p class="empty">Query failed: ${esc(noted.error || followed.error)}</p>`;
   const shown = Number((noted.rows[0] || {}).ips) || 0;
   const rows = followed.rows;
-  if (!shown && !rows.length) return `<p class="empty">No note has been shown yet.</p>`;
+  if (!shown && !rows.length) return `<p class="empty">No bot has been shown a hint yet.</p>`;
   const from = new Map();
   for (const r of (issued && issued.rows) || []) if (!from.has(r.issued) || Number(r.first) < Number(from.get(r.issued).first)) from.set(r.issued, r);
   const people = new Set(rows.filter((r) => has(r, 8)).map((r) => r.ip)).size;
@@ -405,7 +407,7 @@ function luresCard(noted, followed, issued, rules, file, bot, marks) {
   };
   const readers = new Set(rows.filter((r) => has(r, 2)).map((r) => r.ip)).size;
   return (
-    `<p class="lead"><b>${fmt(readers)}</b> of ${fmt(shown)} ${shown === 1 ? "address" : "addresses"} shown a note went where only its sentence points.</p>` +
+    `<p class="lead"><b>${fmt(readers)}</b> of ${fmt(shown)} ${shown === 1 ? "bot" : "bots"} followed a written hint.</p>` +
     (people ? `<p class="lead"><b>A person probably looked.</b> ${fmt(people)} ${people === 1 ? "address" : "addresses"} opened a planted address in what looks like an ordinary browser.</p>` : "") +
     (rows.length
       ? table(
@@ -418,7 +420,7 @@ function luresCard(noted, followed, issued, rules, file, bot, marks) {
           })
         )
       : "") +
-    note("Reading a note takes something that understands a sentence: a language model, or a person. A person is told by the browser. A program that drives a real browser looks the same.")
+    note(`Some fake files hold a sentence that says where to look next. A simple script can't understand it, so whoever goes there is probably an AI or a person.${people ? " An ordinary browser is taken for a person, though a program can drive one too." : ""}`)
   );
 }
 
@@ -614,6 +616,9 @@ export function render({ key, range, site, results }, { base, botPage = "", mark
     : "";
   const ofBusiest = (rows, what) => (rows.length >= FOLD_LIMIT ? ` Covers the ${fmt(FOLD_LIMIT)} busiest ${what}.` : "");
   const file = `${key}${site ? `-${site}` : ""}`;
+  // One line in the box about behavior, until there is somebody to list.
+  const visitors = results.noted && results.followed ? luresCard(results.noted, results.followed, results.issued, rules, file, botPage, marks) : "";
+  const quiet = visitors && !results.followed.rows.length;
 
   return (
     `<div class="filters">${siteNav}<nav class="seg" aria-label="Time range">${nav}</nav>${knownNav}</div>` +
@@ -662,11 +667,11 @@ export function render({ key, range, site, results }, { base, botPage = "", mark
           ? bars(fold(rows, behaviorFor, () => 1)) +
             note(`One-off: a single probe. Burst: all within an hour. Repeat visitor: spread over longer.${ofBusiest(rows, "IPs")}`)
           : empty
-      )
+      ) + (visitors && quiet ? `<h2 class="next">${VISITORS}</h2>${visitors}` : "")
     ) +
     card("Countries", guarded(results.countries, () => bars(topRows(countries.slice(0, 12))) || empty)) +
     card("Top paths", guarded(results.paths, (rows) => bars(topRows(rows.slice(0, 12))) || empty)) +
-    (results.noted && results.followed ? card("Who read the notes", luresCard(results.noted, results.followed, results.issued, rules, file, botPage, marks), "full") : "") +
+    (visitors && !quiet ? card(VISITORS, visitors, "full") : "") +
     card("Latest probes", guarded(results.recent, (rows) => recentTable(rows, rules, manySites && !site, file, names, botPage, marks)), "full") +
     card(
       "Busiest IPs",
@@ -748,13 +753,13 @@ export const REPORT_CSS =
   `#tip b{display:block;color:var(--text)}` +
   `.lead{margin:0 0 .5rem}.raw{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem;padding:.75rem 0;border-top:1px solid var(--line)}` +
   `.raw .what{flex:1 1 16rem;min-width:0}.raw .what b{display:block;font-weight:600}.raw .what span,.raw .status{color:var(--dim);font-size:15px}.raw .status{flex-basis:100%}.raw .status:empty{display:none}` +
-  `.badge{display:inline-block;margin-left:.35rem;padding:0 .45em;border:1px solid var(--warn);border-radius:999px;color:var(--warn);font-size:.85em;white-space:nowrap}` +
+  `.card h2.next{margin-top:1.75rem}.badge{display:inline-block;margin-left:.35rem;padding:0 .45em;border:1px solid var(--warn);border-radius:4px;line-height:1.45;color:var(--warn);font-size:.85em;white-space:nowrap}` +
   `td details summary{display:list-item;min-height:24px;cursor:pointer;color:var(--dim)}td details[open] summary{margin:0}tr.open td,tr.more td{background:var(--raised)}` +
   `code{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:0 .3em}` +
   // On a big screen: four boxes beside each other, and the long list of probes
   // closer together, so that what is left over goes to the user agent.
   `@media (min-width:1700px){.grid{grid-template-columns:repeat(auto-fit,minmax(520px,1fr))}#recent td,#recent th button{padding-left:.6rem;padding-right:.6rem}` +
-  `#recent td.ip{white-space:normal;min-width:13.5rem}#recent td.ip a{white-space:nowrap}#recent td:last-child{width:100%;max-width:0;min-width:18rem}#recent th:last-child{min-width:18rem}#recent td.m:not(.line){max-width:17rem;overflow:hidden;text-overflow:ellipsis}}` +
+  `#recent td:last-child{width:100%;max-width:0;min-width:18rem}#recent th:last-child{min-width:18rem}#recent td.m:not(.line){max-width:17rem;overflow:hidden;text-overflow:ellipsis}}` +
   `@media (max-width:1100px){.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}.hero{grid-column:1/-1}}` +
   `@media (max-width:640px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem}.grid{gap:.75rem}.big{font-size:1.6rem}.hero .big{font-size:3rem}` +
   `.seg{flex:1 1 100%}.seg a{flex:1 1 auto;justify-content:center;padding:0 .6rem}.plot{height:160px}.rows{grid-template-columns:fit-content(60%) minmax(2.5rem,1fr) auto}}`;

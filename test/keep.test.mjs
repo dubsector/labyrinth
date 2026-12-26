@@ -175,7 +175,7 @@ test("the week's highlights say what happened and nothing about who", async () =
   assert.match(text, /Longest single stay: <b>55s<\/b>, &lt;i&gt;x on <code>\/&lt;b&gt;\.gz<\/code>/);
   assert.match(text, /<b>2 addresses<\/b> used a marked password, 1 of them one that was shown to somebody else/);
   assert.match(text, /opened 2 times in a row/);
-  assert.match(text, /1 address read a note/);
+  assert.match(text, /1 address followed a written hint/);
   assert.match(text, /<b>1 person<\/b> probably came/);
   assert.match(text, /held bots for <b>2m 0s<\/b>/);
   assert.match(text, /1 new campaign: <b>The Sneaky Possums<\/b>\./);

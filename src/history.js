@@ -101,7 +101,7 @@ export function bestOf({ longest = [], lures = [], sent = [], gangs = null, deci
   const deepest = Math.max(0, ...passwords.map((r) => Number(r.hop) || 0));
   if (deepest) lines.push(`The fake vault was opened ${some(deepest, "time", "times")} in a row, each time for another password that leads nowhere.`);
   const readers = addresses(lures.filter((r) => flag(r, 2)));
-  if (readers) lines.push(`${some(readers, "address", "addresses")} read a note and went where it points.`);
+  if (readers) lines.push(`${some(readers, "address", "addresses")} followed a written hint, as only an AI or a person would.`);
   const people = addresses(lures.filter((r) => flag(r, 8)));
   if (people) lines.push(`${bold(some(people, "person", "people"))} probably came to look, in an ordinary browser.`);
   const busy = sent.filter((r) => Number(r.ms) > 0);

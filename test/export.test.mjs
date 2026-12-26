@@ -321,8 +321,8 @@ test("report() is collect() then render(), and a failed question only breaks its
   assert.match(html, /Query failed: &lt;b&gt;boom&lt;\/b&gt;/);
   assert.match(html, /<table id="recent"/);
   // The two made-up followers, told apart by what the record says of them.
-  assert.match(html, /<b>1<\/b> of \d+ addresses shown a note/);
-  assert.match(html, /Read a note</);
+  assert.match(html, /<b>1<\/b> of \d+ bots followed a written hint/);
+  assert.match(html, /Followed a hint</);
   assert.match(html, /Used a link shown to someone else/);
   // An unknown range or a site that is not a host name falls back, as before.
   const odd = await collect(runner(results), { ...options, range: "1y", site: "x' OR 1=1" });
