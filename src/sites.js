@@ -7,6 +7,7 @@ import { LOGO, esc, page, htmlResponse, secure, heading, freshNonce, TIME_JS } f
 import { sql, readDoc, readDocForChange, writeDoc, canQuery, withoutIgnored, datasetOf, missesOf, CHECK_IP, KEYS } from "./store.js";
 import { table, card, note, numCell, cell, when, fmt, REPORT_CSS } from "./report.js";
 import { EXPORT_LIB, TABLE_JS } from "./tables.js";
+import { normalizeDrafts } from "./wizard.js";
 import { checkFor } from "./check.js";
 import { freshKey, hashOf } from "./relay.js";
 import { LIMITS, cleanHost, normalizeSites, applySite, oneSite, addressOf } from "./sites-list.js";
@@ -18,7 +19,7 @@ export async function activity(env) {
   const last = "max(toUnixTimestamp(timestamp)) AS last";
   try {
     const [hits, misses] = await Promise.all([
-      sql(env, `SELECT blob9 AS site, sum(_sample_interval) AS n, ${last} FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '90' DAY${mine} GROUP BY site ORDER BY n DESC LIMIT 100`),
+      sql(env, `SELECT blob9 AS site, sum(_sample_interval) AS n, ${last}, min(toUnixTimestamp(timestamp)) AS first FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '90' DAY${mine} GROUP BY site ORDER BY n DESC LIMIT 100`),
       env.LABYRINTH_MISS_AE ? sql(env, `SELECT blob8 AS site, ${last} FROM ${missesOf(env)} WHERE timestamp > NOW() - INTERVAL '90' DAY${mine} GROUP BY site ORDER BY last DESC LIMIT 100`) : [],
     ]);
     const by = new Map();
@@ -33,7 +34,7 @@ export async function activity(env) {
     };
     for (const r of hits) {
       const s = at(r);
-      if (s) Object.assign(s, { hits: s.hits + Number(r.n), hit: Math.max(s.hit, Number(r.last)), seen: Math.max(s.seen, Number(r.last)) });
+      if (s) Object.assign(s, { first: Math.min(s.first || Infinity, Number(r.first) || Infinity), hits: s.hits + Number(r.n), hit: Math.max(s.hit, Number(r.last)), seen: Math.max(s.seen, Number(r.last)) });
     }
     for (const r of misses) {
       const s = at(r);
@@ -55,6 +56,7 @@ const MESSAGES = {
   dropped: "The key is deleted. Take the Labyrinth lines out of that site's web server too.",
   wild: "Minotaur mode is on for that site. It takes up to five minutes to start.",
   calm: "Minotaur mode is off for that site. It takes up to five minutes to stop.",
+  companyremoved: "Removed. Its pages and its story are deleted, and what it recorded is kept. Delete the domain's route and records at Cloudflare too.",
   saved: "Saved.", removed: "Removed from the list. What it recorded is kept, and add it again to have it back. The site itself is still connected: to stop that, delete its route in Cloudflare, or take the Labyrinth lines out of its web server.",
 };
 
@@ -100,7 +102,7 @@ export async function sites(request, env, ctx) {
   }
 
   const limit = canQuery(env) ? allowance(env) : 0;
-  const [doc, active, flagsDoc, usage] = await Promise.all([readDoc(env, KEYS.sites), activity(env), readDoc(env, KEYS.flags), limit ? usedToday(env).catch((err) => ({ error: String(err && err.message) })) : null]);
+  const [doc, active, flagsDoc, draftsDoc, usage] = await Promise.all([readDoc(env, KEYS.sites), activity(env), readDoc(env, KEYS.flags), readDoc(env, KEYS.companies), limit ? usedToday(env).catch((err) => ({ error: String(err && err.message) })) : null]);
   const flags = normalizeFlags(flagsDoc).sites;
   const checking = !env.LABYRINTH_FLAG_CHECK_OFF;
   const { sites: added, gone } = normalizeSites(doc);
@@ -109,6 +111,9 @@ export async function sites(request, env, ctx) {
 
   const hidden = (fields) => Object.entries({ token: ctx.token, ...fields }).map(([k, v]) => `<input type="hidden" name="${k}" value="${esc(v)}">`).join("");
   const now = Math.floor(Date.now() / 1000);
+  const companies = `${ctx.base}/daedalus`;
+  const begun = Object.values(normalizeDrafts(draftsDoc).companies).filter((d) => d.empty && !added.some((s) => s.host === d.host));
+  const fake = asked.get("add") === "company";
   const rows = await Promise.all(
     list.map(async (s) => {
       const address = reachedAt(s);
@@ -117,8 +122,8 @@ export async function sites(request, env, ctx) {
       const state = !s.seen ? "Nothing yet" : quiet < 7 * 86400 ? "Active" : "Quiet for over a week";
       return [
         { html: `<form method="post" action="${here}" class="line">${hidden({ do: "save", host: addressOf(s) })}<input name="name" value="${esc(s.name)}" placeholder="Give it a name" maxlength="${LIMITS.name}" aria-label="Name for ${esc(s.host)}"><button type="submit" class="quiet">Save</button></form>`, sort: s.name },
-        s.www || (s.asked || []).includes(`www.${s.host}`) ? { html: `${esc(s.host)}<br><span class="quieter">and www.${esc(s.host)}</span>`, sort: s.host } : cell(s.host),
-        checking ? stateCell(state, flags[s.host]) : cell(state),
+        (s.www || (s.asked || []).includes(`www.${s.host}`)) && !s.daedalus ? { html: `${esc(s.host)}<br><span class="quieter">and www.${esc(s.host)}</span>`, sort: s.host } : s.daedalus ? { html: `${esc(s.host)} <span class="badge">Daedalus</span><br><span class="quieter">Fake company, with www</span>`, sort: s.host } : cell(s.host),
+        s.daedalus ? companyCell(s, flags[s.host], now) : checking ? stateCell(state, flags[s.host]) : cell(state),
         s.hit ? { html: when(s.hit), sort: s.hit } : { html: "never", sort: 0 },
         numCell(s.hits),
         {
@@ -130,7 +135,7 @@ export async function sites(request, env, ctx) {
         {
           html:
             `<div class="line"><button type="button" class="btn" data-check="${esc(`https://${address}${check.path}`)}" data-id="${check.id}">Check connection</button>` +
-            `<form method="post" action="${here}">${hidden({ do: "remove", host: s.host })}<button type="submit" class="quiet">Remove</button></form>` +
+            (s.daedalus ? `<a class="btn" href="${companies}?host=${encodeURIComponent(s.host)}">Manage</a>` : `<form method="post" action="${here}">${hidden({ do: "remove", host: s.host })}<button type="submit" class="quiet">Remove</button></form>`) +
             `</div><p class="result" role="status"></p>`,
           sort: "",
         },
@@ -160,9 +165,15 @@ export async function sites(request, env, ctx) {
     (usage ? card("Cloudflare allowance today", meter(usage, limit), "full") : "") +
     card(
       "Add a site",
-      `<form method="post" action="${here}">${hidden({ do: "save" })}<p><label>Address <input name="host" placeholder="example.com" maxlength="200" required></label></p>` +
+      `<nav class="seg" id="add" aria-label="Kind of site"><a href="${here}#add"${fake ? "" : ' aria-current="true"'}>A site of mine</a><a href="${here}?add=company#add"${fake ? ' aria-current="true"' : ""}>Fake company</a></nav>` +
+        (fake
+          ? `<form method="post" action="${companies}">${hidden({ do: "start" })}<p><label>Address <input name="host" placeholder="example.org" maxlength="200" required></label></p><p><label>Name <input name="name" placeholder="Example Co" maxlength="40"></label></p><button type="submit">Start Daedalus mode</button></form>` +
+            note("A fake company needs a domain with nothing on it. The next page walks you through it in six steps.") +
+            begun.map((d) => `<p class="on"><a class="btn" href="${companies}?host=${encodeURIComponent(d.host)}">Go on with ${esc(d.host)}</a></p>`).join("")
+          : `<form method="post" action="${here}">${hidden({ do: "save" })}<p><label>Address <input name="host" placeholder="example.com" maxlength="200" required></label></p>` +
         `<p><label>Name <input name="name" placeholder="My shop" maxlength="${LIMITS.name}"></label></p><button type="submit">Add</button></form>` +
-        note("This only puts it on the list. To connect it, follow the steps next to this.")
+            note("This only puts it on the list. To connect it, follow the steps next to this.")),
+      "add"
     ) +
     card(
       "Connect a site on Cloudflare",
@@ -203,6 +214,20 @@ function meter({ used, workers, error }, limit) {
     note("Shared by every Worker on your account, and counted by Cloudflare, a few minutes behind. When it runs out, Labyrinth stops until midnight UTC; a route set to <b>Fail open</b> keeps the site itself up.")
   );
 }
+
+// Since when a made-up company is on, and how long the first bot took.
+function companyCell(s, flags, now) {
+  if (!s.minotaur) return { html: `Switched off<br><span class="quieter">Answers "not found"</span>`, sort: "Switched off" };
+  const live = Math.floor(s.daedalus / 1000);
+  const took = s.first - live;
+  // What was recorded is only read back for 90 days.
+  const said = flags && flags.on.length ? `<b class="flagged">Flagged by ${flags.on.map((name) => LISTS[name]).join(" and ")}</b>` : !s.hit ? "No hit yet" : took >= 0 && now - live < 89 * 86400 ? `First hit after ${lasted(took)}` : "";
+  return { html: `Live since ${when(live)}${said ? `<br><span class="quieter">${said}</span>` : ""}`, sort: live };
+}
+const lasted = (s) => {
+  const [n, unit] = s < 90 ? [s, "second"] : s < 5400 ? [Math.round(s / 60), "minute"] : s < 172800 ? [Math.round(s / 3600), "hour"] : [Math.round(s / 86400), "day"];
+  return `${n} ${unit}${n === 1 ? "" : "s"}`;
+};
 
 // Whether a site is on a list of dangerous ones (flags.js).
 function stateCell(state, s) {
@@ -305,7 +330,7 @@ function setup({ host, key }, lab) {
 
 const CSS =
   `.allow{display:block;width:100%;height:14px;margin:.25rem 0 .75rem;appearance:none;border:1px solid var(--line);border-radius:4px;background:var(--bg);overflow:hidden}.allow::-webkit-meter-bar{background:var(--bg);border:0;border-radius:0;height:100%}.allow::-webkit-meter-optimum-value{background:var(--link)}.allow::-moz-meter-bar{background:var(--link)}.allow::-webkit-meter-suboptimum-value{background:var(--warn)}.allow::-webkit-meter-even-less-good-value{background:var(--warn)}.allow:-moz-meter-sub-optimum::-moz-meter-bar{background:var(--warn)}.allow:-moz-meter-sub-sub-optimum::-moz-meter-bar{background:var(--warn)}` +
-  `.flagged{color:var(--bad)}.quieter{color:var(--dim);font-size:14px}` +
+  `.add .seg{width:max-content}.add .seg+form{margin-top:.75rem}.add .on{margin:.75rem 0 0}.flagged{color:var(--bad)}.quieter{color:var(--dim);font-size:14px}` +
   `pre{margin:.5rem 0;padding:.75rem .9rem;background:var(--bg);border:1px solid var(--line);border-radius:4px;overflow:auto;font-size:14px;line-height:1.45}` +
   `.line{display:flex;flex-wrap:nowrap;align-items:center;gap:.5rem}.line input{min-width:11rem}td form,td .line{margin:0}ol{margin:0;padding-left:1.3rem}li{margin:.4rem 0}` +
   `.result{margin:.4rem 0 0;max-width:26rem;white-space:normal}.result:empty{display:none}.result.good{color:var(--link)}.result.bad{color:var(--warn)}.warn{color:var(--warn)}` +

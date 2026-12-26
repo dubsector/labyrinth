@@ -7,6 +7,30 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Dashboard 0.28.0 (dashboard-v0.28.0)
+
+- New: **Daedalus mode**. It turns a spare domain with nothing on it into a
+  company that does not exist: six pages, its people, products and servers, and
+  every trap on the domain telling the same story. Labyrinth serves all of it, so
+  there is no site to build. Start it on the Sites page, under Add a site, Fake
+  company.
+- A wizard of six steps checks that the domain is empty, refuses the names of
+  known companies, shows the pages before anybody else can see them, and lists
+  the DNS records and the route to add. It changes nothing at Cloudflare itself.
+- Mail on that domain is either refused or passed on by Cloudflare's Email
+  Routing, so its security contact can have an address there.
+- It is off until you set it up, needs the secret `LABYRINTH_SEED`, and turns
+  Minotaur mode on for that one domain. Use a domain bought for this.
+
+**Sites:** nothing to do.
+
+## Maze 0.9.0 (trap-v0.9.0)
+
+- The part that serves a Daedalus mode company, used by the dashboard's own
+  Worker only. Sites with a Worker of their own answer as before.
+
+**Sites:** nothing to do.
+
 ## Maze 0.8.2 (trap-v0.8.2)
 
 - A bot that arrives on a site with a Worker of its own is compared with the Tor

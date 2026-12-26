@@ -21,6 +21,38 @@ async function seal(secret, text) {
   return out;
 }
 
+// "Does this address lead here?", for a domain that is to become a made-up
+// company (wizard.js). Nothing is behind it yet, so no site is asked: with a
+// good seal the answer is a receipt, which the owner's browser hands to the
+// wizard. Only this Worker can make either.
+const DOOR = "/labyrinth-door/";
+export const isDoor = (pathname) => pathname.startsWith(DOOR);
+const same = (a, b) => {
+  let differs = a.length ^ b.length;
+  for (let i = 0; i < a.length; i++) differs |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return !differs;
+};
+export async function doorFor(secret, host, now = Date.now()) {
+  const until = Math.floor(now / 1000) + LIVES;
+  return `${DOOR}${until}-${await seal(secret, `door|${host}|${until}`)}`;
+}
+export async function answerDoor(request, env, url, now = Date.now()) {
+  const secret = env.LABYRINTH_COOKIE_SECRET;
+  const m = /^\/labyrinth-door\/(\d{10})-([0-9a-f]{32})$/.exec(url.pathname);
+  const left = m ? Number(m[1]) - now / 1000 : 0;
+  const host = url.hostname.toLowerCase();
+  if (!secret || !m || request.method !== "GET" || left <= 0 || left > LIVES + 5 || !same(await seal(secret, `door|${host}|${m[1]}`), m[2])) return null;
+  return Response.json(
+    { labyrinth: true, receipt: `${m[1]}-${await seal(secret, `receipt|${host}|${m[1]}`)}` },
+    { headers: { "access-control-allow-origin": request.headers.get("origin") || "null", vary: "origin", "cache-control": "no-store", "x-robots-tag": "noindex", "x-content-type-options": "nosniff" } }
+  );
+}
+export async function goodReceipt(secret, host, receipt, now = Date.now()) {
+  const m = /^(\d{10})-([0-9a-f]{32})$/.exec(String(receipt || ""));
+  if (!secret || !m || Number(m[1]) < now / 1000 || Number(m[1]) > now / 1000 + LIVES + 5) return false;
+  return same(await seal(secret, `receipt|${host}|${m[1]}`), m[2]);
+}
+
 export const isCheck = (pathname) => pathname.startsWith(PREFIX);
 
 // The path to ask a site for, and the id its test hit is saved under.

@@ -389,6 +389,7 @@ const PAGES = {
   learn: { post: true, back: true, show: async (request, env, context) => (await import("./learn.js")).learn(request, env, context) },
   history: { back: true, show: async (request, env, context) => (await import("./history.js")).history(request, env, context) },
   sites: { post: true, back: true, show: async (request, env, context) => (await import("./sites.js")).sites(request, env, context) },
+  daedalus: { post: true, back: true, show: async (request, env, context) => (await import("./wizard.js")).wizard(request, env, context) },
   known: { back: true, show: async (request, env, context) => (await import("./known.js")).known(request, env, context) },
   bot: { post: true, show: async (request, env, context) => (await import("./bot.js")).bot(request, env, context) },
   gangs: { post: true, back: true, show: async (request, env, context) => (await import("./gangs.js")).gangs(request, env, context) },
