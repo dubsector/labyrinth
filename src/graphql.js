@@ -3,6 +3,7 @@
 // says decides which of them come back; not a word of it is repeated.
 import { writtenAt, dayOf } from "./decoys.js";
 import { world } from "./world.js";
+import { firstTotals } from "./api.js";
 
 const JSON_TYPE = "application/json; charset=utf-8";
 export const GRAPHQL_PATHS = /^\/(api\/|v1\/|api\/v1\/)?graphi?ql(\/(v1|console|api))?\/?$/;
@@ -73,7 +74,7 @@ function rowsOf(name) {
     case "apiKeys":
       return ["billing-sync", "nightly-import", "support-desk"].map((one, i) => ({ id: String(i + 1), name: one, scope: i ? "read" : "read write", lastUsedAt: dayOf(when - i * 86400), value: null }));
     case "invoices":
-      return [4120, 1890, 26450, 730].map((sum) => sum + 10 * (world.salt % 97)).map((total, i) => ({ id: String(world.invoice + i), number: `INV-${world.invoice + i}`, status: i === 2 ? "open" : "paid", total, userId: String((i % people.length) + 1) }));
+      return firstTotals().map((total, i) => ({ id: String(world.invoice + i), number: `${world.invoiceWord}-${world.invoice + i}`, status: i === 2 ? "open" : "paid", total, userId: String((i % people.length) + 1) }));
     case "auditLogs":
       return ["login", "export started", "export failed", "key rotated"].map((action, i) => ({ id: String(world.audit - i), action, actor: i % 2 ? "nightly-import" : "admin-panel", at: dayOf(when - i * 86400) }));
     case "backups":

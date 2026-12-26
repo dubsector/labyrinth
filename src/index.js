@@ -68,8 +68,8 @@ import { spotTest, isTest } from "./selftest.js";
 import { stagesOf, limitsOf } from "./returning.js";
 import { createPatience, isHeldOut, waitFor, probeFor } from "./patience.js";
 import { companyAt, answerFor, hidden, forgetCompanies } from "./daedalus.js";
-import { wildSites, oneSite } from "./sites-list.js";
-import { worldOf } from "./world.js";
+import { wildSites, apiSites, oneSite } from "./sites-list.js";
+import { worldOf, usableSeed } from "./world.js";
 import { turnWorld } from "./decoys.js";
 import { madeUpPath, testsTheTrap } from "./made-up.js";
 
@@ -101,7 +101,7 @@ export const bounds = (env) => ({
 // namespace, a daily limit reached, a damaged document) leaves the trap running
 // on what it had, or on nothing learned at all.
 const FRESH_MS = 5 * 60 * 1000;
-let held = { at: 0, kv: null, rules: null, policy: null, stages: new Map(), wild: new Set() };
+let held = { at: 0, kv: null, rules: null, policy: null, stages: new Map(), wild: new Set(), api: new Set() };
 
 let reading = null;
 export async function learned(env, { fresh = false, ctx = null } = {}) {
@@ -129,10 +129,10 @@ async function refresh(env, kv, fresh) {
   try {
     const options = fresh ? { type: "json" } : { type: "json", cacheTtl: 300 };
     const [rules, policy, decisions, returning, sites, mine] = await Promise.all([KEYS.rules, KEYS.pacing, KEYS.decisions, KEYS.returning, KEYS.sites, KEYS.mine].map((key) => kv.get(key, options)));
-    held = { at: now, kv, rules: withDecisions(normalizeRules(rules), decisions), policy: normalizePolicy(policy, bounds(env)), stages: stagesOf(returning), limits: limitsOf(returning), wild: wildSites(sites), mine: normalizeMine(mine) };
+    held = { at: now, kv, rules: withDecisions(normalizeRules(rules), decisions), policy: normalizePolicy(policy, bounds(env)), stages: stagesOf(returning), limits: limitsOf(returning), wild: wildSites(sites), api: apiSites(sites), mine: normalizeMine(mine) };
   } catch (err) {
     console.log("labyrinth", "could not read what was learned:", String(err && err.message));
-    if (held.kv !== kv || !held.rules) held = { at: now, kv, rules: emptyRules(), policy: null, stages: new Map(), wild: new Set() };
+    if (held.kv !== kv || !held.rules) held = { at: now, kv, rules: emptyRules(), policy: null, stages: new Map(), wild: new Set(), api: new Set() };
     else held = { ...held, at: now };
   }
   return held;
@@ -142,7 +142,7 @@ async function refresh(env, kv, fresh) {
 const isOwn = (env, request, ip) => isTest(request) || isIgnored({ LABYRINTH_IGNORE_IPS: env.LABYRINTH_IGNORE_IPS, LABYRINTH_MINE: held.mine }, ip);
 // After the dashboard changes the rules, this isolate should use them at once.
 export function forget() {
-  held = { at: 0, kv: null, rules: null, policy: null, stages: new Map(), wild: new Set() };
+  held = { at: 0, kv: null, rules: null, policy: null, stages: new Map(), wild: new Set(), api: new Set() };
   forgetCompanies();
 }
 
@@ -208,6 +208,10 @@ export function luresOf(env) {
 // travels in the settings under a name that no setting can have.
 const STORY = Symbol("story");
 const isWild = (hostname) => held.wild.has(oneSite(hostname.toLowerCase()));
+// What the made-up API is worked out with, on a site that plays one (api.js), and
+// "" on any other. It takes a seed: without one every Labyrinth would have the
+// same records.
+const apiOf = (env, hostname) => (held.api.has(oneSite(hostname.toLowerCase())) && usableSeed(env.LABYRINTH_SEED) ? env.LABYRINTH_SEED : "");
 const siteOf = (env, hostname) => worldOf(env.LABYRINTH_SEED, hostname, { story: env[STORY] || null, hosts: env.LABYRINTH_COMPANY_HOSTS, wild: isWild(hostname) });
 
 // A request handed over by a site that is not on Cloudflare (relay.js): the
@@ -275,6 +279,11 @@ async function trapSent(request, env, url, ctx, taken) {
     dropCopy(taken);
     return null;
   }
+  const secret = apiOf(env, url.hostname);
+  if (taken.family.api && !secret) {
+    dropCopy(taken);
+    return null;
+  }
   // How the answer sounds is learned along with the pacing, and stays as it
   // was where that is switched off.
   let said = { voice: "wordy", tag: "" };
@@ -282,7 +291,7 @@ async function trapSent(request, env, url, ctx, taken) {
     const c = clientOf(request);
     said = voiceFor(policy, { type: clientFor(toolFor(request, url.pathname), c.userAgent, rules, c.sig, c.stack), ip: request.headers.get("cf-connecting-ip") || "" });
   }
-  const made = await sentDecoy(taken, request, url, { bait: isBait, lures: luresOf(env), voice: said.voice, wild: isWild(url.hostname), site: siteOf(env, url.hostname) });
+  const made = await sentDecoy(taken, request, url, { bait: isBait, lures: luresOf(env), voice: said.voice, wild: isWild(url.hostname), site: siteOf(env, url.hostname), secret });
   return made ? serve(request, url, made.decoy, hooks(request, env, ctx, rules, policy, said.tag), { via: made.via, planting: made.planting }) : null;
 }
 
@@ -306,6 +315,7 @@ function hooks(request, env, ctx, rules, policy, said) {
     // Minotaur mode, for the site this request is for (sites-list.js).
     wild: isWild(new URL(request.url).hostname),
     site: siteOf(env, new URL(request.url).hostname),
+    api: apiOf(env, new URL(request.url).hostname),
     delayMs: bounds(env).baseMs,
     maxMs: longest,
     // Asked only once a decoy is about to go out, so a request that is not

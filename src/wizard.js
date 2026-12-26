@@ -9,7 +9,7 @@ import { readDoc, readDocForChange, writeDoc, onDashboardHost, KEYS } from "./st
 import { cleanHost, normalizeSites, oneSite, LIMITS } from "./sites-list.js";
 import { companyHosts, usableSeed } from "./world.js";
 import { cleanContact, companyKey, readCompany, researchNote } from "./daedalus.js";
-import { KINDS, NAME_MAX, nameFault, makeStory, makePages, pageFaults, lookOf, thingsOf } from "./company-kit.js";
+import { KINDS, NAME_MAX, nameFault, makeStory, makePages, pageFaults, lookOf, thingsOf, toldOf } from "./company-kit.js";
 import { doorFor, goodReceipt } from "./check.js";
 
 export const WIZARD_LIMITS = { companies: 10 };
@@ -235,7 +235,7 @@ export async function press(env, form, { now = Date.now(), dashboard = "", chose
     const made = makePages(story);
     const faults = [...Object.values(made.pages), made.missing].flatMap(pageFaults);
     if (faults.length) return refuse(`Its pages have ${faults[0]} in them. Try another look or other products.`);
-    await writeDoc(env, companyKey(host), { v: 1, host, story: { name: story.name, app: story.app, people: story.people, servers: story.servers }, contact: d.contact, ...made });
+    await writeDoc(env, companyKey(host), { v: 1, host, story: toldOf(story), contact: d.contact, ...made });
     return save({ kept: { people: story.people.length, things: story.products.length } });
   }
   if (!done[2]) return refuse("Finish step 3 first.");
@@ -274,7 +274,7 @@ export async function press(env, form, { now = Date.now(), dashboard = "", chose
     if (!readCompany(await readDocForChange(env, companyKey(host)), host)) return refuse("The company's pages cannot be used. Start over.");
     const answers = await liveFault(host);
     if (answers) return refuse(answers);
-    list.sites.push({ host, name: d.name, at: now, minotaur: true, daedalus: now });
+    list.sites.push({ host, name: d.name, at: now, minotaur: true, api: true, daedalus: now });
     list.gone = list.gone.filter((h) => h !== host);
     await writeDoc(env, KEYS.sites, list);
     return { host, done: "live" };
@@ -439,7 +439,7 @@ export function draw(env, { host, d, site, doors = [], typed = () => "" }, { her
     },
     () =>
       `<p>Turns on Daedalus mode and Minotaur mode for ${esc(d.host)}. The clock for the first hit starts then.</p>` +
-      `<div class="beware"><b>Daedalus mode</b> makes this whole domain look like a company that does not exist, with fake logins and a fake intranet. Browsers and security companies look for fakes like these. Use it only on a domain you bought for this.</div><div class="acts">${form(button("live", "Switch on", true))}</div>`,
+      `<div class="beware"><b>Daedalus mode</b> makes this whole domain look like a company that does not exist, with fake logins, a fake intranet and a fake API. Browsers and security companies look for fakes like these. Use it only on a domain you bought for this.</div><div class="acts">${form(button("live", "Switch on", true))}</div>`,
   ];
 
   const row = (title, i) => {

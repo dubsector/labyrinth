@@ -7,7 +7,7 @@ import { withLabyrinth, forget } from "../src/index.js";
 import { KEYS, dashboardPages } from "../src/store.js";
 import { applySite, normalizeSites } from "../src/sites-list.js";
 import { companyKey, readCompany } from "../src/daedalus.js";
-import { KINDS, nameFault, makeStory, makePages, pageFaults } from "../src/company-kit.js";
+import { KINDS, nameFault, makeStory, makePages, pageFaults, toldOf } from "../src/company-kit.js";
 import { wizard } from "../src/wizard.js";
 import { sites } from "../src/sites.js";
 import { readStory } from "../src/world.js";
@@ -188,6 +188,13 @@ test("six steps make a company, and only its own domain changes", async () => {
   }
   assert.equal((await visit(env, `https://${HOST}/`, { method: "POST", body: "a=b" })).status, 404);
   assert.ok(!(await visit(env, "https://shop.test/.env")).text.includes("Example Co"));
+  // Its API is on from the start, and knows the numbers its own pages mention.
+  assert.equal(JSON.parse((await visit(env, `https://${HOST}/swagger.json`)).text).info.title, "Example Co API");
+  const mentioned = /\b([A-Z]{2,5})-(\d{5,6})\b/.exec([...kept.pages.values()].join(" ").replace(/INV[A-Z]?-\d+/g, ""));
+  const key = /app-[0-9a-f]{20}/.exec((await visit({ ...env, LABYRINTH_KEY: "k".repeat(40) }, `https://${HOST}/.env`)).text)[0];
+  const found = await visit({ ...env, LABYRINTH_KEY: "k".repeat(40) }, `https://${HOST}/api/v1/orders/${mentioned[2]}`, { headers: { "x-api-key": key } });
+  assert.equal(JSON.parse(found.text).number, mentioned[0]);
+  assert.ok((await visit(env, "https://shop.test/swagger.json")).text.startsWith("the site of"));
 
   // The Sites page shows it, and has no quick way to remove it.
   const page = await show(env, "?add=company", null, sites, "/sites");
@@ -270,7 +277,7 @@ test("only an empty domain gets past the first step", async () => {
 test("a company that cannot be read answers nothing, and never asks for a site", async () => {
   const on = { v: 1, sites: [{ host: HOST, name: "", at: 1, minotaur: true, daedalus: 5 }] };
   const story = makeStory(SEED, HOST, { name: "Example Co", kind: "software" });
-  const good = { v: 1, host: HOST, story, contact: "security@example.com", ...makePages(story) };
+  const good = { v: 1, host: HOST, story: toldOf(story), contact: "security@example.com", ...makePages(story) };
   assert.ok(readCompany(good, HOST));
   for (const bad of [null, {}, { ...good, host: "example.net" }, { ...good, pages: {} }, { ...good, pages: { "/": "<script>" } }, { ...good, contact: "" }, { ...good, story: { name: "x" } }, { ...good, v: 2 }]) {
     assert.equal(readCompany(bad, HOST), null);
@@ -296,7 +303,7 @@ test("what is made is different for every seed, and asks nothing of a visitor", 
       const { pages, missing, robots } = makePages(story);
       assert.deepEqual([...Object.values(pages), missing].flatMap(pageFaults), []);
       assert.equal(Object.keys(pages).length, 6);
-      assert.ok(readStory(story));
+      assert.ok(readStory(toldOf(story)));
       for (const path of Object.keys(pages)) assert.ok(path === "/" || !isBait(path), path);
       for (const [, path] of robots.matchAll(/Disallow: (.*)/g)) assert.ok(path === "/intranet/" || isBait(path), path);
       homes.add(pages["/"]);

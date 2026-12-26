@@ -13,6 +13,7 @@
 import { exploitOf, exploitDecoy } from "./exploits.js";
 import { turnWorld } from "./decoys.js";
 import { graphqlReply, GRAPHQL_PATHS } from "./graphql.js";
+import { apiReply, API_SENDS } from "./api.js";
 import { mcpReply, modelReply, loginReply, MODEL_PATHS, LOGIN_PATHS } from "./replies.js";
 
 // What is trapped, one entry a kind of server being played:
@@ -36,6 +37,10 @@ export const FAMILIES = [
   // Known attacks, whatever they are aimed at (exploits.js). `blind`: what was
   // sent is not even read.
   { name: "exploit", path: /^\//, only: (url, request) => exploitOf(request, url) !== "", blind: true, answer: (sent, ctx) => exploitDecoy(ctx.attack) },
+  // The made-up company's API (api.js). `api`: only on a site where the owner
+  // switched it on. What is sent is read for a sign-in and for nothing else.
+  { name: "api", path: /^\/api\/v1\/auth\/login\/?$/, api: true, answer: apiReply },
+  { name: "api", path: API_SENDS, api: true, blind: true, answer: apiReply },
 ];
 
 export const MOST_BYTES = 8192;
@@ -155,7 +160,7 @@ export function presented(request) {
 // nothing is there; null when there is none to give. `who` is the client's
 // address with the site, and only ever goes into a number.
 // `lures` (lures.js) knows a password of ours when it sees one.
-export async function sentDecoy(taken, request, url, { bait, lures = null, voice = "wordy", wild = false, site, now = Date.now() }) {
+export async function sentDecoy(taken, request, url, { bait, lures = null, voice = "wordy", wild = false, site, secret = "", now = Date.now() }) {
   const { family } = taken;
   const sent = await readSent(taken, request.method);
   // From here on nothing is waited for, so the site stays the one in force.
@@ -171,6 +176,9 @@ export async function sentDecoy(taken, request, url, { bait, lures = null, voice
     waits: Boolean(family.waits),
     site,
     path: url.pathname.toLowerCase(),
+    url,
+    request,
+    secret,
     attack: family.blind ? exploitOf(request, url) : "",
     sse: url.searchParams.get("alt") === "sse",
     bait,

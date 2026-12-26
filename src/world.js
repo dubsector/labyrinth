@@ -71,6 +71,11 @@ export const PLAIN = {
   mysql: "8.0.40",
   rows: 48211,
   invoice: 8801,
+  invoiceWord: "INV",
+  // The first order, and what the company sells (api.js).
+  order: 20418,
+  orderWord: "SO",
+  products: [],
   audit: 91204,
   version: "2.3.1",
   users: PLAIN_USERS,
@@ -202,6 +207,15 @@ function wordsOf(n) {
   return (words) => words.replace(all, (found) => chosen.get(found));
 }
 
+// The numbers of the first order and the first invoice. A story may give them,
+// where the company's own pages mention some.
+function numbering(invoice, n, story) {
+  const [, orderWord, order] = (story && story.numbers && NUMBERED.exec(story.numbers.order)) || [null, "SO", String(n.between(11000, 88000))];
+  const [, invoiceWord, first] = (story && story.numbers && NUMBERED.exec(story.numbers.invoice)) || [null, "INV", String(invoice)];
+  return { order: Number(order), orderWord, invoice: Number(first), invoiceWord, products: (story && story.products) || [] };
+}
+const NUMBERED = /^([A-Z]{2,5})-([1-9]\d{3,5})$/;
+
 function make(seed, host, story) {
   // One key for the numbers and one for the made-up people, so that neither
   // tells anything about the other.
@@ -234,7 +248,7 @@ function make(seed, host, story) {
     word,
     mysql: n.one(MYSQL),
     rows: n.between(11000, 96000),
-    invoice: n.between(1200, 9400),
+    ...numbering(n.between(1200, 9400), numbers(wordAt(from("orders"), 0)), story),
     audit: n.between(20000, 98000),
     version: `${n.between(1, 4)}.${n.between(0, 9)}.${n.between(0, 9)}`,
     users,
@@ -276,7 +290,8 @@ export function companyHosts(said) {
 
 // A story the owner wrote for their company, or null when anything in it is not
 // plainly a name: it ends up in pages, so it is held to letters and digits.
-//   { name, app?, people: [{ name, role }], servers: [{ name, use }] }
+//   { name, app?, people: [{ name, role }], servers: [{ name, use }],
+//     products?: [name], numbers?: { order: "SO-20418", invoice: "INV-8801" } }
 const checked = new WeakMap();
 export function readStory(story) {
   if (!story || typeof story !== "object") return null;
@@ -289,9 +304,11 @@ export function readStory(story) {
       rows(story.people, 4, 60) &&
       story.people.every((p) => p && plain(p.name, /^[A-Z][a-z]{1,19}$/) && plain(p.role, /^[A-Za-z][A-Za-z ]{0,29}$/)) &&
       rows(story.servers, 1, 40) &&
-      story.servers.every((s) => s && plain(s.name, /^[a-z][a-z0-9-]{0,30}$/) && plain(s.use, /^[A-Za-z0-9][A-Za-z0-9 ,.-]{0,59}$/));
+      story.servers.every((s) => s && plain(s.name, /^[a-z][a-z0-9-]{0,30}$/) && plain(s.use, /^[A-Za-z0-9][A-Za-z0-9 ,.-]{0,59}$/)) &&
+      (story.products === undefined || (rows(story.products, 1, 80) && story.products.every((p) => plain(p, /^[A-Za-z0-9][A-Za-z0-9 -]{0,39}$/)))) &&
+      (story.numbers === undefined || (Boolean(story.numbers) && plain(story.numbers.order, NUMBERED) && plain(story.numbers.invoice, NUMBERED)));
     if (!good) console.log("labyrinth", "the story of the company cannot be used, so there is no company");
-    checked.set(story, good ? { name: story.name, app: story.app, people: story.people.map((p) => [p.name, p.role]), servers: story.servers.map((s) => [s.name, s.use]) } : null);
+    checked.set(story, good ? { name: story.name, app: story.app, people: story.people.map((p) => [p.name, p.role]), servers: story.servers.map((s) => [s.name, s.use]), products: story.products && [...story.products], numbers: story.numbers && { ...story.numbers } } : null);
   }
   return checked.get(story);
 }

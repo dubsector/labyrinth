@@ -49,7 +49,7 @@ export async function activity(env) {
 // Where to check a site: where it has been reached before, as some have only www.
 const reachedAt = (s) => (!s.asked || !s.asked.length ? addressOf(s) : s.asked.includes(s.host) ? s.host : s.asked[0]);
 
-const DONE = { remove: "removed", pause: "paused", resume: "resumed", dropkey: "dropped", minotaur: "wild", calm: "calm" };
+const DONE = { remove: "removed", pause: "paused", resume: "resumed", dropkey: "dropped", minotaur: "wild", calm: "calm", api: "api", noapi: "noapi" };
 const MESSAGES = {
   paused: "Paused. Within a few minutes nothing from that site is trapped or saved.",
   resumed: "Switched on again. It takes a few minutes.",
@@ -57,6 +57,8 @@ const MESSAGES = {
   wild: "Minotaur mode is on for that site. It takes up to five minutes to start.",
   calm: "Minotaur mode is off for that site. It takes up to five minutes to stop.",
   companyremoved: "Removed. Its pages and its story are deleted, and what it recorded is kept. Delete the domain's route and records at Cloudflare too.",
+  api: "The fake API is on for that site. It takes up to five minutes to start.",
+  noapi: "The fake API is off for that site. It takes up to five minutes to stop.",
   saved: "Saved.", removed: "Removed from the list. What it recorded is kept, and add it again to have it back. The site itself is still connected: to stop that, delete its route in Cloudflare, or take the Labyrinth lines out of its web server.",
 };
 
@@ -129,7 +131,10 @@ export async function sites(request, env, ctx) {
         {
           html:
             `<form method="post" action="${here}" class="line">${hidden({ do: s.minotaur ? "calm" : "minotaur", host: s.host })}<span class="mino${s.minotaur ? " lit" : ""}" role="img" title="Minotaur mode is ${s.minotaur ? "on" : "off"}" aria-label="Minotaur mode is ${s.minotaur ? "on" : "off"}">${LOGO}</span>` +
-            `<button type="submit" class="quiet" aria-label="Turn Minotaur mode ${s.minotaur ? "off" : "on"} for ${esc(s.host)}">Turn ${s.minotaur ? "off" : "on"}</button></form>`,
+            `<button type="submit" class="quiet" aria-label="Turn Minotaur mode ${s.minotaur ? "off" : "on"} for ${esc(s.host)}">Turn ${s.minotaur ? "off" : "on"}</button></form>` +
+            (s.minotaur
+              ? `<form method="post" action="${here}" class="line under">${hidden({ do: s.api ? "noapi" : "api", host: s.host })}<span class="quieter" title="Fake API">API</span><button type="submit" class="quiet" aria-label="Turn the fake API ${s.api ? "off" : "on"} for ${esc(s.host)}">Turn ${s.api ? "off" : "on"}</button></form>`
+              : ""),
           sort: s.minotaur ? "On" : "Off",
         },
         {
@@ -158,7 +163,8 @@ export async function sites(request, env, ctx) {
         (rows.length
           ? table("sites", "sites", [{ name: "Name" }, { name: "Address" }, { name: "State" }, { name: "Last hit", key: "Last hit (UTC)", x: "t", desc: true }, { name: "Hits, 90 days", num: true, sorted: true }, { name: "Minotaur mode" }, { name: "Connection", x: "skip" }], rows) +
             (checking ? note(flagNote(flags, Boolean(env.LABYRINTH_SAFE_BROWSING_KEY))) : "") +
-            `<div class="beware"><b>Minotaur mode</b> adds the traps that could get a site flagged as dangerous. Now: fake logins that seem to work, a zip that no password opens, and the intranet of a company that does not exist. Browsers and security companies look for fakes like these, and one that gets noticed can put a warning in front of the whole site. Leave it off for any site you cannot risk.</div>`
+            `<div class="beware"><b>Minotaur mode</b> adds the traps that could get a site flagged as dangerous. Now: fake logins that seem to work, a zip that no password opens, and the intranet of a company that does not exist. Browsers and security companies look for fakes like these, and one that gets noticed can put a warning in front of the whole site. Leave it off for any site you cannot risk.</div>` +
+            (added.some((s) => s.minotaur) ? `<div class="beware"><b>Fake API</b> gives a site in Minotaur mode a made-up API with documentation, customers and orders. Only turn it on for a site that has no API of its own: an old copy of a real app could take the made-up records for real ones.</div>` : "")
           : `<p class="empty">None yet. Add the first one below.</p>`),
       "full"
     ) +
@@ -332,7 +338,7 @@ const CSS =
   `.allow{display:block;width:100%;height:14px;margin:.25rem 0 .75rem;appearance:none;border:1px solid var(--line);border-radius:4px;background:var(--bg);overflow:hidden}.allow::-webkit-meter-bar{background:var(--bg);border:0;border-radius:0;height:100%}.allow::-webkit-meter-optimum-value{background:var(--link)}.allow::-moz-meter-bar{background:var(--link)}.allow::-webkit-meter-suboptimum-value{background:var(--warn)}.allow::-webkit-meter-even-less-good-value{background:var(--warn)}.allow:-moz-meter-sub-optimum::-moz-meter-bar{background:var(--warn)}.allow:-moz-meter-sub-sub-optimum::-moz-meter-bar{background:var(--warn)}` +
   `.add .seg{width:max-content}.add .seg+form{margin-top:.75rem}.add .on{margin:.75rem 0 0}.flagged{color:var(--bad)}.quieter{color:var(--dim);font-size:14px}` +
   `pre{margin:.5rem 0;padding:.75rem .9rem;background:var(--bg);border:1px solid var(--line);border-radius:4px;overflow:auto;font-size:14px;line-height:1.45}` +
-  `.line{display:flex;flex-wrap:nowrap;align-items:center;gap:.5rem}.line input{min-width:11rem}td form,td .line{margin:0}ol{margin:0;padding-left:1.3rem}li{margin:.4rem 0}` +
+  `.line{display:flex;flex-wrap:nowrap;align-items:center;gap:.5rem}.line input{min-width:11rem}td form,td .line{margin:0}td .under{margin-top:.5rem}ol{margin:0;padding-left:1.3rem}li{margin:.4rem 0}` +
   `.result{margin:.4rem 0 0;max-width:26rem;white-space:normal}.result:empty{display:none}.result.good{color:var(--link)}.result.bad{color:var(--warn)}.warn{color:var(--warn)}` +
   `.beware{margin:.9rem 0 0;padding:.6rem .9rem;border:1px solid var(--warn);border-left-width:3px;border-radius:4px}.mino{display:inline-flex}.mino .logo{width:2.1rem;height:2.1rem;fill:var(--edge)}.mino.lit .logo{fill:var(--green);filter:drop-shadow(0 0 5px var(--green))}` +
   `.flash{border:1px solid var(--mark);border-left-width:3px;border-radius:4px;background:var(--panel);padding:.6rem .9rem;margin:0 0 1.25rem}.flash.bad{border-color:var(--bad)}` +
