@@ -44,9 +44,13 @@ export const repositoryPath = () => `/git/${world.app}.git`;
 
 // ---- what was written -------------------------------------------------------------------
 
+// The versions it went through, the last one the newest.
+export const lastVersions = () => (world.story && world.story.releases ? world.story.releases.slice(-5).map((r) => r.version) : ["0.1.0", "0.2.0", "0.3.0", "0.4.0", "0.4.1"]);
+
 // The commits, the oldest first: { who, day, hour, said, files }. A file that is null
 // was taken out.
 function history(key, n) {
+  const v = lastVersions();
   const app = world.app;
   const [one, two, three] = [world.servers[0], world.servers[1] || world.servers[0], world.servers[2] || world.servers[0]].map(([name]) => name);
   const who = n.some(world.staff.map(([name]) => name).filter((name) => name !== "Admin"), 4);
@@ -69,7 +73,7 @@ function history(key, n) {
 
   return [
     { who: a, day: 0, said: `Start of ${app}`, files: {
-      "README.md": readme(), ".gitignore": "__pycache__/\n*.pyc\n.env\nlocal.ini\n", VERSION: "0.1.0\n", "app/__init__.py": `"""The order program."""\n`,
+      "README.md": readme(), ".gitignore": "__pycache__/\n*.pyc\n.env\nlocal.ini\n", VERSION: `${v[0]}\n`, "app/__init__.py": `"""The order program."""\n`,
       "config/base.ini": base(), "app/config.py": `"""Reads the settings: the common ones first, then those of the server."""\n\nORDER = ("base.ini", "production.ini", "local.ini")\n\n\ndef merged(parts):\n    out = {}\n    for part in parts:\n        for section, values in part.items():\n            out.setdefault(section, {}).update(values)\n    return out\n`,
     } },
     { who: a, day: 1, said: "Tables for customers and orders", files: {
@@ -84,7 +88,7 @@ function history(key, n) {
       "sql/003_invoices.sql": `CREATE TABLE invoices (\n  id INT PRIMARY KEY,\n  number VARCHAR(12) NOT NULL UNIQUE,\n  order_id INT NOT NULL,\n  net INT NOT NULL,\n  tax INT NOT NULL,\n  due DATE NOT NULL,\n  paid DATE\n);\n`,
       "templates/invoice.txt": `Invoice {number}\n\nFor order {order}, sent on {sent}.\n\nNet    {net}\nTax    {tax}\nTotal  {total}\n\nPlease pay by {due}.\n`,
     } },
-    { who: b, day: 9, said: "Show long lists a page at a time", files: { "app/pages.py": `"""One page of a long list."""\n\nPAGE = ${page}\n\n\ndef pages(count):\n    return max(1, -(-count // PAGE))\n\n\ndef page(rows, number):\n    start = (max(1, number) - 1) * PAGE\n    return rows[start:start + PAGE]\n`, "tests/test_pages.py": `from app import pages\n\n\ndef test_an_empty_list_has_a_page():\n    assert pages.pages(0) == 1\n\n\ndef test_the_last_page_is_short():\n    assert len(pages.page(list(range(pages.PAGE + 1)), 2)) == 1\n`, "CHANGES.md": changes(did.slice(0, 3)), VERSION: "0.2.0\n" } },
+    { who: b, day: 9, said: "Show long lists a page at a time", files: { "app/pages.py": `"""One page of a long list."""\n\nPAGE = ${page}\n\n\ndef pages(count):\n    return max(1, -(-count // PAGE))\n\n\ndef page(rows, number):\n    start = (max(1, number) - 1) * PAGE\n    return rows[start:start + PAGE]\n`, "tests/test_pages.py": `from app import pages\n\n\ndef test_an_empty_list_has_a_page():\n    assert pages.pages(0) == 1\n\n\ndef test_the_last_page_is_short():\n    assert len(pages.page(list(range(pages.PAGE + 1)), 2)) == 1\n`, "CHANGES.md": changes(did.slice(0, 3)), VERSION: `${v[1]}\n` } },
     { who: d, day: 14, said: "Notes on setting up and releasing", files: {
       "docs/setup.md": `# Setting up\n\n1. Ask ${d} for an account on ${three}.\n2. Copy \`config/base.ini\` to \`config/local.ini\` and change the database to your own.\n3. Load the files in \`sql/\` in the order of their numbers.\n\nThe tests need no database.\n`,
       "docs/release.md": `# Releasing\n\nA release goes out on Tuesday. ${c} looks at the list of changes on Monday, and what is not on it waits a week.\n\nThe steps are in \`deploy/steps.txt\`. They are done by hand and in that order.\n`,
@@ -95,14 +99,14 @@ function history(key, n) {
     { who: a, day: 16, said: "Orders can be looked up by state", files: { "app/orders.py": orders(`\n\ndef in_state(rows, state):\n    return [order for order in rows if order["state"] == state]\n`), "templates/order.txt": `Order {number}\n\nThank you for your order. It is {state}.\n\n{lines}\n\nTotal {total}\n` } },
     { who: c, day: 21, said: "Nightly export of the customers", files: {
       "app/export.py": exporting(false), "config/production.ini": production(`\n[export]\nstarts_at = ${night}\n\n[api]\nadmin_key = ${key}\n`),
-      "sql/004_export_jobs.sql": "CREATE TABLE export_jobs (\n  id CHAR(20) PRIMARY KEY,\n  started_at DATETIME NOT NULL,\n  finished_at DATETIME,\n  kept_until DATETIME\n);\n", "CHANGES.md": changes(did.slice(0, 4)), VERSION: "0.3.0\n",
+      "sql/004_export_jobs.sql": "CREATE TABLE export_jobs (\n  id CHAR(20) PRIMARY KEY,\n  started_at DATETIME NOT NULL,\n  finished_at DATETIME,\n  kept_until DATETIME\n);\n", "CHANGES.md": changes(did.slice(0, 4)), VERSION: `${v[2]}\n`,
     } },
     { who: a, day: 22, said: "Remove credentials from config", files: { "config/production.ini": production(`\n[export]\nstarts_at = ${night}\n\n[api]\n; admin_key comes from the environment\n`) } },
     { who: d, day: 24, said: "What to do when a release goes wrong", files: { "deploy/rollback.txt": `The version before is kept on every server for ${days} days.\n\n1. Put it back on ${one}, then on ${two}.\n2. Do not undo anything in sql/. Every version can read the tables of the next one.\n3. Tell ${c}.\n` } },
-    { who: b, day: 28, said: "Export the accounts as well", files: { "app/export.py": exporting(true), "app/access.py": `"""Who may do what."""\n\nREAD = {"support", "sales", "finance"}\nWRITE = {"finance"}\nADMIN = set()  # Nobody by role. There is a key for it.\n\n\ndef may_read(role):\n    return role.lower() in READ or may_write(role)\n\n\ndef may_write(role):\n    return role.lower() in WRITE or role.lower() in ADMIN\n`, "CHANGES.md": changes(did), VERSION: "0.4.0\n" } },
+    { who: b, day: 28, said: "Export the accounts as well", files: { "app/export.py": exporting(true), "app/access.py": `"""Who may do what."""\n\nREAD = {"support", "sales", "finance"}\nWRITE = {"finance"}\nADMIN = set()  # Nobody by role. There is a key for it.\n\n\ndef may_read(role):\n    return role.lower() in READ or may_write(role)\n\n\ndef may_write(role):\n    return role.lower() in WRITE or role.lower() in ADMIN\n`, "CHANGES.md": changes(did), VERSION: `${v[3]}\n` } },
     { who: c, day: 30, said: "Settings for the test server", files: { "config/staging.ini": `; The test server. Its data is a copy that is a week old.\n[app]\ndebug = yes\n\n[database]\nhost = ${two}\nname = ${app}_test\nuser = ${app}\n`, "docs/setup.md": `# Setting up\n\n1. Ask ${d} for an account on ${three}.\n2. Copy \`config/staging.ini\` to \`config/local.ini\` and change the database to your own.\n3. Load the files in \`sql/\` in the order of their numbers.\n\nThe tests need no database.\n` } },
     { who: a, day: 33, said: "Write down why things are the way they are", files: { "docs/decisions.md": `# Decisions\n\n**Money in cents.** Rounding was wrong in ${keep} invoices of the old program, and nobody could say which was right.\n\n**The export is a job.** It read all customers while somebody waited for the page, and they pressed the button again.\n\n**The admin key is not in the settings.** It was, for a day. It was to be changed afterward, ${d} has that on the list.\n` } },
-    { who: b, day: 35, said: "Release 0.4.1", files: { VERSION: "0.4.1\n", "app/customers.py": `"""Customers."""\n\n\ndef label(customer):\n    return f"{customer['name']} ({customer['id']})"\n\n\ndef over_limit(customer, open_total):\n    limit = customer["credit_limit"]\n    return limit > 0 and open_total > limit\n` } },
+    { who: b, day: 35, said: `Release ${v[4]}`, files: { VERSION: `${v[4]}\n`, "app/customers.py": `"""Customers."""\n\n\ndef label(customer):\n    return f"{customer['name']} ({customer['id']})"\n\n\ndef over_limit(customer, open_total):\n    limit = customer["credit_limit"]\n    return limit > 0 and open_total > limit\n` } },
   ];
 }
 
@@ -135,7 +139,21 @@ function written(secret, host) {
   const n = numbers(parseInt(mac(secret, `contents|${host}`, 4), 16));
   const all = history(adminKey(secret, host), n);
   const start = world.cloned - (world.cloned % DAY) - (all.at(-1).day + n.between(1, 3)) * DAY;
-  return all.map((one) => ({ ...one, at: start + one.day * DAY + n.between(8 * 3600, 16 * 3600) }));
+  const times = all.map((one) => start + one.day * DAY + n.between(8 * 3600, 16 * 3600));
+  const releases = world.story && world.story.releases;
+  if (!releases) return all.map((one, i) => ({ ...one, at: times[i] }));
+  // A version that went out on a day the site speaks of was written that day, and
+  // what lies between two of them is spread over the time between.
+  const marks = all.map((one, i) => i).filter((i) => all[i].files.VERSION);
+  const at = releases.slice(-marks.length);
+  marks.forEach((i, k) => (times[i] = at[k].at));
+  for (let i = 0; i < all.length; i++) {
+    if (marks.includes(i)) continue;
+    const k = marks.findIndex((m) => m > i);
+    const [from, to] = [marks[k - 1], marks[k]];
+    times[i] = Math.floor(at[k - 1].at + ((at[k].at - at[k - 1].at) * (i - from)) / (to - from));
+  }
+  return all.map((one, i) => ({ ...one, at: times[i] }));
 }
 // Who wrote what and when, which costs far less than the repository itself (stores.js).
 export const commitLog = (secret, host) => written(secret, host).map(({ who, at, said }) => ({ who, at, said }));

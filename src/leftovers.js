@@ -14,8 +14,8 @@ import { apiRoutes } from "./api.js";
 import { listing } from "./decoys.js";
 import { hmac, sha256, utf8 } from "./hmac.js";
 import { SHARED } from "./inside.js";
-import { repositoryPath } from "./repository.js";
-import { numbers, world } from "./world.js";
+import { lastVersions, repositoryPath } from "./repository.js";
+import { has, numbers, world } from "./world.js";
 
 const DAY = 86400;
 const JSON_TYPE = "application/json";
@@ -46,8 +46,6 @@ const MORE = ["worker", "reports", "proxy", "mailer", "importer", "scheduler", "
 const INDEX_TYPE = "application/vnd.oci.image.manifest.v1+json";
 const CONFIG_TYPE = "application/vnd.oci.image.config.v1+json";
 const LAYER_TYPE = "application/vnd.oci.image.layer.v1.tar+gzip";
-// The versions the repository speaks of (repository.js).
-const RELEASED = ["0.2.0", "0.3.0", "0.4.0", "0.4.1"];
 
 function images(secret, host) {
   const n = seeded(secret, `images|${host}`);
@@ -64,7 +62,7 @@ function images(secret, host) {
     }
     return out.reverse();
   };
-  return [{ name: world.app, tags: [...RELEASED, "latest"] }, ...names.map((name) => ({ name: `${world.app}-${name}`, tags: [...older(n.between(3, 6)), "latest"] }))];
+  return [{ name: world.app, tags: [...lastVersions().slice(1), "latest"] }, ...names.map((name) => ({ name: `${world.app}-${name}`, tags: [...older(n.between(3, 6)), "latest"] }))];
 }
 
 // One image as a tag has it: its settings, and the list that names them and the layers.
@@ -243,6 +241,9 @@ function folderDecoy(pathname, { secret, host, ip, offered }) {
   if (!names.length) return null;
   return { kind: "folder", type: "application/octet-stream", family: "folder index", action: folder ? "read what is in a folder" : "read what is on the server", leads: true, body: folderIndex(names, seeded(secret, `icons|${host}|${folder}`)) };
 }
+
+// Whether the part an address belongs to is there, as the owner may switch it off.
+export const isOn = (pathname) => has(REGISTRY.test(pathname.toLowerCase()) ? "registry" : SETTINGS.test(pathname.toLowerCase()) ? "settings" : "folders");
 
 // The answer to a GET, or null where there is nothing.
 export function leftoverDecoy(pathname, its) {

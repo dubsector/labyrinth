@@ -13,13 +13,14 @@ import { docsPage } from "./trail.js";
 import { world } from "./world.js";
 
 const status = (now) => {
+  const told = world.story && world.story.incidents;
   const parts = ["Website", "API", "Orders", "Invoices", "Reports", "Mail"];
   const days = [3, 11, 26].map((n) => dayOf(Math.floor(now / 1000) - 86400 * n));
   const past = ["Reports were slower than usual for part of the morning.", "Invoices were written with a delay of up to an hour. None were lost.", "Planned work on the database, finished on time."];
   return (
     `<!DOCTYPE html>\n<html lang="en">\n<head><meta charset="utf-8"><title>${world.name} status</title></head>\n<body>\n<h1>Status</h1>\n<p>Everything is working.</p>\n` +
     `<table border="1" cellpadding="4">\n${parts.map((name) => `<tr><td>${name}</td><td>Working</td></tr>`).join("\n")}\n</table>\n<h2>Before today</h2>\n` +
-    `${past.map((line, i) => `<p>${days[i]}: ${line}</p>`).join("\n")}\n</body>\n</html>\n`
+    `${(told ? [...told].reverse().map((o) => [dayOf(o.at), o.what]) : past.map((line, i) => [days[i], line])).map(([day, line]) => `<p>${day}: ${line}</p>`).join("\n")}\n</body>\n</html>\n`
   );
 };
 
