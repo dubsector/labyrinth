@@ -260,3 +260,18 @@ function readYaml(text) {
   };
   return block(0);
 }
+
+test("lists are quick, and what a walk is after takes as long as a bot stays, key or no key", async () => {
+  const { labyrinth } = await import("../src/trap.js");
+  const { worldOf } = await import("../src/world.js");
+  const site = worldOf(SEED, "firm.test", { story: STORY, hosts: "firm.test", wild: true });
+  const paced = async (path) => {
+    let how;
+    const res = labyrinth(new Request(`https://firm.test${path}`), { wild: true, api: SEED, site, home: "firm.test", pace: (one) => ((how = one), { delayMs: 5 }) });
+    await res.text();
+    return how.long;
+  };
+  const list = (await ask("/api/v1/customers")).json().data[0].id;
+  for (const path of ["/openapi.json", "/api/v1/users", "/api/v1/customers", "/api/v1/orders", "/api/v1/invoices", `/api/v1/customers/${list}/orders`]) assert.equal(await paced(path), false, path);
+  for (const path of ["/api/v1/users/1", `/api/v1/customers/${list}`, "/api/v1/admin/keys", "/api/v1/admin/accounts", "/api/v1/export/customers.csv"]) assert.equal(await paced(path), true, path);
+});

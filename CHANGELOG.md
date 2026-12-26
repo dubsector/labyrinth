@@ -7,6 +7,22 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Dashboard 0.36.1 (dashboard-v0.36.1)
+
+- A bot's page says when an answer was held for as long as the bot stays.
+
+**Sites:** nothing to do, unless a site carries the Maze itself: see Maze 0.14.4.
+
+## Maze 0.14.4 (trap-v0.14.4)
+
+- The fake API keeps a bot longer where it matters: single records, the export and the
+  key list take as long as the bot stays, up to the longest wait that is allowed, also
+  where the answer is no. Its lists and its description page stay quick.
+- The fake mail server is only that. On its own name, bait from other kinds of servers
+  gets the empty 404 such a server gives, and is still counted as a probe.
+
+**Sites:** optional. Update the tag to `trap-v0.14.4`.
+
 ## Dashboard 0.36.0 (dashboard-v0.36.0)
 
 - A bot that says who it is, like "Googlebot", is now checked when it arrives instead

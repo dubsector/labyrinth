@@ -199,12 +199,19 @@ export const READER_FILE_MS = 8000;
 // { wait({ start, maxMs, bold, door }), probe(maxMs) }. Every way but steady then goes
 // by that. It is "" for a bot whose wait is left as it was, to compare with,
 // and undefined where nobody keeps count.
-export function pace(policy, { type, ip, kind, steps, reader = false, patient }) {
+//
+// `long` is an answer that is worth waiting for: as long as is allowed, until this bot
+// has shown how long it stays. The ways are not credited with that either.
+export function pace(policy, { type, ip, kind, steps, long = false, reader = false, patient }) {
   const entry = (Object.hasOwn(policy.types, type) && policy.types[type]) || policy.types[ANY];
   if (reader) {
     const plan = planFor(policy, entry.underMs, "quick", "under");
     plan.file = Math.min(plan.file, READER_FILE_MS);
     return { delayMs: delayFor(plan, kind, steps, policy), tag: "" };
+  }
+  if (long && patient !== "") {
+    const wait = patient ? patient.wait({ start: entry.underMs, maxMs: policy.maxMs, bold: true }) : policy.maxMs;
+    return { delayMs: Math.round(clamp((patient && patient.probe(policy.maxMs)) || wait, policy.minMs, policy.maxMs)), tag: `deep:${patient ? "a" : ""}` };
   }
   if (kind === "lead" && patient !== "") {
     const under = patient ? patient.wait({ start: entry.underMs, maxMs: policy.maxMs, door: true, grow: GROW }) : entry.underMs;

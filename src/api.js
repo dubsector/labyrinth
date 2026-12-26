@@ -94,6 +94,7 @@ function routeOf(pathname) {
   if (m[8]) return { what: "job", job: m[8], file: Boolean(m[9]) };
   return { what: m[1], id: m[2] ? Number(m[2]) : 0 };
 }
+const isLong = (route) => Boolean(route.id && route.what !== "customer orders") || ["keys", "accounts", "export"].includes(route.what);
 const SHUT = new Set([...CALLS.filter((c) => c.shut).map((c) => c.what), "job"]);
 
 // ---- the records --------------------------------------------------------------------
@@ -250,10 +251,12 @@ function doorFor(request, url, { secret, now, planting, host }) {
 // ---- the answers ------------------------------------------------------------------
 
 const say = (status, body, more = {}) => ({ kind: "rest", type: JSON_TYPE, status, body: `${JSON.stringify(body, null, 1)}\n`, family: "api", ...more });
-const turnedAway = (door) =>
+// What a walk through all of it is after, the records one by one, the keys and the
+// export, is held for as long as this bot allows, and so is being told no there.
+const turnedAway = (door, more = { quick: true }) =>
   door.door === "shut"
-    ? say(401, { error: "api key required" }, { quick: true, action: "asked for a key" })
-    : say(403, { error: "key not valid" }, { quick: true, action: door.said });
+    ? say(401, { error: "api key required" }, { ...more, action: "asked for a key" })
+    : say(403, { error: "key not valid" }, { ...more, action: door.said });
 
 // An export is prepared first (jobs.js): the answer is where to ask for it.
 const jobPath = (job) => `${BASE}/export/${job}`;
@@ -277,7 +280,7 @@ function exportAt(route, url, { secret, host, now }, look) {
     const c = customer(n);
     rows.push([c.id, c.name, c.contact, c.email, c.terms, c.credit_limit, c.since].join(","));
   }
-  return { kind: "rest", type: "text/csv; charset=utf-8", body: `${rows.join("\n")}\n`, family: "api", action: "took its export", headers: { "content-disposition": 'attachment; filename="customers.csv"' } };
+  return { kind: "rest", type: "text/csv; charset=utf-8", body: `${rows.join("\n")}\n`, family: "api", long: true, action: "took its export", headers: { "content-disposition": 'attachment; filename="customers.csv"' } };
 }
 
 // The answer to a GET, or null where there is nothing: { decoy, via }.
@@ -306,7 +309,7 @@ export function apiDecoy(request, url, ctx) {
     if (n < 1 || n > count) return null;
     row = { n, make };
   }
-  if (SHUT.has(route.what) && door.door !== "open") return { decoy: turnedAway(door), via };
+  if (SHUT.has(route.what) && door.door !== "open") return { decoy: turnedAway(door, isLong(route) ? { long: true } : undefined), via };
   const good = (body, more) => ({ decoy: { kind: "rest", type: JSON_TYPE, body: `${JSON.stringify(body, null, 1)}\n`, ...told, ...more }, via });
 
   if (route.what === "customer orders") {
@@ -315,7 +318,7 @@ export function apiDecoy(request, url, ctx) {
     const count = first > most ? 0 : Math.floor((most - first) / CUSTOMERS) + 1;
     return good(listed(count, pageOf(url), (i) => order(first + (i - 1) * CUSTOMERS, now)), { leads: pageOf(url) - 1 });
   }
-  if (row) return good(row.make(row.n));
+  if (row) return good(row.make(row.n), { long: true });
   if (route.what === "export") return { decoy: exportStarted(door, url, ctx, request.method === "HEAD"), via };
   if (route.what === "job") {
     const decoy = exportAt(route, url, ctx, request.method === "HEAD");
@@ -323,13 +326,13 @@ export function apiDecoy(request, url, ctx) {
   }
   if (route.what === "accounts") {
     const list = accounts(ctx.secret, ownHost(url, ctx.host));
-    return good({ data: list, page: 1, per_page: PER_PAGE, pages: 1, total: list.length }, { action: "read the service accounts" });
+    return good({ data: list, page: 1, per_page: PER_PAGE, pages: 1, total: list.length }, { long: true, action: "read the service accounts" });
   }
   if (route.what === "keys") {
     // The one that was used, and the next one for whoever came this far.
     const next = ctx.planting && via ? ctx.planting.lures.password(via, ctx.planting.who) : null;
     const keys = ["billing-sync", "nightly-import", "support-desk"].map((name, i) => ({ id: i + 1, name, scope: i ? "read" : "read write", last_used: dayOf(orderedAt(totalOrders(now) - i * 9)), key: i === 0 && next ? next : null }));
-    return good({ data: keys, page: 1, per_page: PER_PAGE, pages: 1, total: keys.length }, { leads: 0, ...(next ? { lure: { shown: ["P1"], note: "" } } : {}) });
+    return good({ data: keys, page: 1, per_page: PER_PAGE, pages: 1, total: keys.length }, { long: true, ...(next ? { lure: { shown: ["P1"], note: "" } } : {}) });
   }
   const { count, make, newest } = shelf(route.what, now);
   return good(listed(count, pageOf(url), (i) => make(newest ? count - i + 1 : i)), { leads: pageOf(url) - 1 });
