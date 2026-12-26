@@ -7,7 +7,7 @@ import { labyrinth, isBait, baitAs } from "../src/trap.js";
 import { madeUp, madeUpPath, testsTheTrap } from "../src/made-up.js";
 import { exploitOf } from "../src/exploits.js";
 import { judgeBait } from "../src/decide.js";
-import { baitSuggestions } from "../src/suggest.js";
+import { baitSuggestions, waiting } from "../src/suggest.js";
 import { emptyRules } from "../src/rules.js";
 import { createLures } from "../src/lures.js";
 import { labyrinthFetch, labyrinthMiss, forget } from "../src/index.js";
@@ -122,6 +122,11 @@ test("a made-up name is never learned, and never suggested", () => {
   assert.equal(judgeBait(asked("/debug/reports.php")).clear, true);
   const rows = ["/debug/reconx-3fa94c0be1d2.php", "/debug/reports.php"].map((path) => ({ path, type: "Generic script", n: 20, ips: 10, first: 1, last: 2 }));
   assert.deepEqual(baitSuggestions({ rows }, emptyRules(), null, 0).map((s) => s.path), ["/debug/reports.php"]);
+});
+
+test("what the trap answers already is not waiting to be learned", () => {
+  const bait = ["/graphql", "/.env", "/debug/reports.php"].map((path) => ({ id: `bait:${path}`, path, ips: 3 }));
+  assert.deepEqual(waiting({ v: 1, bait }, emptyRules()).bait.map((s) => s.path), ["/debug/reports.php"]);
 });
 
 test("nothing Labyrinth offers leads to a 404", async () => {

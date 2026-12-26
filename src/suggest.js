@@ -8,6 +8,7 @@ import { clientFor, targetFor, declared, VAGUE } from "./classify.js";
 import { judgeBait, judgeLabel } from "./decide.js";
 import { reserved } from "./lures.js";
 import { madeUpPath } from "./made-up.js";
+import { isBait } from "./trap.js";
 
 // clear: how many paths that need nobody's approval are carried to the next
 // step, besides the ones for the owner.
@@ -56,12 +57,12 @@ export function normalizeInbox(doc) {
 }
 
 // The suggestions still waiting: not dismissed, and not already covered by
-// something the owner has approved since they were made.
+// something the owner has approved since they were made, or by the trap itself.
 export function waiting(inboxDoc, rules) {
   const inbox = normalizeInbox(inboxDoc);
   const dismissed = new Set(rules.dismissed);
   const labels = inbox.labels.filter((s) => !dismissed.has(s.id) && !named(rules, s.sig, s.stack, s.kind === "stack" ? "" : s.ua));
-  const bait = inbox.bait.filter((s) => !dismissed.has(s.id) && !learnedBait(rules, s.path) && cleanBait(s.path)).map((s) => (s.target && s.target !== "Other" ? s : { ...s, target: targetFor(s.path) }));
+  const bait = inbox.bait.filter((s) => !dismissed.has(s.id) && !learnedBait(rules, s.path) && !isBait(s.path) && cleanBait(s.path)).map((s) => (s.target && s.target !== "Other" ? s : { ...s, target: targetFor(s.path) }));
   return { labels, bait, total: labels.length + bait.length, inbox };
 }
 

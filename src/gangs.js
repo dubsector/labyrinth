@@ -11,7 +11,8 @@
 //   rare    paths hardly anybody else asks for
 //   wave    they started and stopped at about the same time
 //   tool    the same program: user agent, header names and connection
-// The first three tie two together; rare needs wave or tool with it. And there
+//   test    they test for a trap with the same kind of name (made-up.js)
+// The first three and the last tie two together; rare needs wave or tool with it. And there
 // is spread: one list shared out over many addresses of one provider.
 //
 // The client signature is not used. One tool can show dozens of them.
@@ -23,19 +24,20 @@
 // The groups are kept in one document. One keeps its number and its name as
 // members come and go; two that turn out to be one become the older one.
 import { esc, page, htmlResponse, secure, heading, freshNonce } from "./shell.js";
-import { sql, canQuery, readDoc, readDocForChange, writeDoc, withoutIgnored, datasetOf, dashboardPages, KEYS } from "./store.js";
+import { sql, canQuery, readDoc, readDocForChange, writeDoc, withoutIgnored, datasetOf, missesOf, dashboardPages, KEYS } from "./store.js";
 import { addressCell, card, note, table, cell, numCell, when, fmt, duration, REPORT_CSS, REPORT_JS } from "./report.js";
 import { marksOf, readBadges } from "./badges.js";
 import { networkOf } from "./budget.js";
 import { shownAs, isCrawler, serviceFor, targetFor } from "./classify.js";
 import { score } from "./score.js";
+import { testerOf, TESTERS } from "./made-up.js";
 import { providerFor } from "./providers.js";
 import { normalizeRules } from "./rules.js";
 import { withDecisions } from "./decide.js";
 
 const DAY = 86400;
 export const WINDOW = 14;
-export const GANG_LIMITS = { gangs: 60, members: 60, name: 40, keepDays: 90, leastPaths: 4, pathRows: 3000, addresses: 400, tools: 20 };
+export const GANG_LIMITS = { gangs: 60, members: 60, name: 40, keepDays: 90, leastPaths: 4, pathRows: 3000, addresses: 400, tools: 20, testers: 300 };
 // Starting points, from 31 hours of one site's probes.
 export const TIES = { list: 0.6, rareShare: 0.4, rareOf: 0.05, rareLeast: 3, wave: 900, spreadNetworks: 3, spreadPaths: 3, spreadApart: 0.8, bucket: 80, pairs: 20000 };
 const ADDRESS = /^[0-9a-f:.]{3,45}$/;
@@ -47,6 +49,7 @@ export const GANG_WHY = {
   rare: "Paths hardly anybody else asks for",
   wave: "The same minutes",
   tool: "The same program",
+  test: "The same kind of test name",
   // Found by the rules before 0.12.0.
   paths: "Same program, same list of paths",
   hours: "Same program, same provider, same hours",
@@ -57,7 +60,7 @@ const clean = (value, max) => String(value === undefined || value === null ? "" 
 const count = (value) => Math.max(0, Math.round(Number(value) || 0));
 
 export function normalizeGangs(doc) {
-  const out = { v: 1, next: 1, at: 0, gangs: [], tools: [] };
+  const out = { v: 1, next: 1, at: 0, gangs: [], tools: [], testers: {} };
   if (!doc || typeof doc !== "object") return out;
   out.at = count(doc.at);
   for (const g of Array.isArray(doc.gangs) ? doc.gangs : []) {
@@ -67,8 +70,8 @@ export function normalizeGangs(doc) {
     const words = (list, most) => (Array.isArray(list) ? list : []).slice(0, most).map((w) => clean(w, 200)).filter(Boolean);
     out.gangs.push({
       id: count(g.id), name: clean(g.name, GANG_LIMITS.name), first: count(g.first), last: count(g.last), probes: count(g.probes), ms: count(g.ms), person: g.person === true,
-      why: words(g.why, 7).filter((w) => Object.hasOwn(GANG_WHY, w)), tools: words(g.tools, 3), providers: words(g.providers, 3), paths: words(g.paths, 5), members,
-      level: Object.hasOwn(LEVELS, g.level || "") ? g.level : levelOf(words(g.why, 7)), old: !Object.hasOwn(LEVELS, g.level || ""),
+      mark: TESTERS.includes(g.mark) ? g.mark : "", why: words(g.why, 8).filter((w) => Object.hasOwn(GANG_WHY, w)), tools: words(g.tools, 3), providers: words(g.providers, 3), paths: words(g.paths, 5), members,
+      level: Object.hasOwn(LEVELS, g.level || "") ? g.level : levelOf(words(g.why, 8)), old: !Object.hasOwn(LEVELS, g.level || ""),
       same: count(g.same), within: count(g.within), score: Math.min(100, count(g.score)),
       waves: g.waves && typeof g.waves === "object" ? { n: count(g.waves.n), gap: count(g.waves.gap), last: count(g.waves.last) } : { n: 0, gap: 0, last: 0 },
     });
@@ -76,8 +79,26 @@ export function normalizeGangs(doc) {
   for (const t of Array.isArray(doc.tools) ? doc.tools.slice(0, GANG_LIMITS.tools) : []) {
     if (t && typeof t === "object") out.tools.push({ name: clean(t.name, 80), ua: clean(t.ua, 200), addresses: count(t.addresses), networks: count(t.networks), probes: count(t.probes), ms: count(t.ms), last: count(t.last) });
   }
+  for (const [ip, mark] of Object.entries(doc.testers && typeof doc.testers === "object" ? doc.testers : {}).slice(0, GANG_LIMITS.testers)) if (ADDRESS.test(ip) && TESTERS.includes(mark)) out.testers[ip] = mark;
   out.next = Math.max(count(doc.next), 1, ...out.gangs.map((g) => g.id + 1));
   return out;
+}
+
+// Which of the two scanners an address is, by the names it tested with.
+//   rows { ip, path }
+export function testersIn(rows) {
+  const out = {};
+  for (const r of rows) {
+    const mark = testerOf(r.path);
+    if (mark && ADDRESS.test(String(r.ip))) out[r.ip] = mark;
+  }
+  return out;
+}
+// The same on the rows of a page: what such an address is called where nothing
+// else says which tool it is.
+export function nameTesters(rows, doc) {
+  const { testers } = normalizeGangs(doc);
+  for (const r of rows || []) if (!r.tool && Object.hasOwn(testers, String(r.ip))) Object.assign(r, { tool: `${testers[r.ip]}- scanner`, tester: true });
 }
 
 const isKnown = (r) => isCrawler(r.ua) || serviceFor(r.ua) !== "";
@@ -125,9 +146,10 @@ function tiesOf(a, b, { weight, rare }) {
   if (few >= 2 && few >= TIES.rareShare * short.asked.size) out.push("rare");
   if (Math.abs(a.first - b.first) <= TIES.wave && Math.abs(a.last - b.last) <= TIES.wave) out.push("wave");
   if (a.tool && a.tool === b.tool) out.push("tool");
+  if (a.mark && a.mark === b.mark) out.push("test");
   return out;
 }
-const tied = (why) => why.includes("marker") || why.includes("list") || why.includes("order") || (why.includes("rare") && (why.includes("wave") || why.includes("tool")));
+const tied = (why) => why.includes("marker") || why.includes("test") || why.includes("list") || why.includes("order") || (why.includes("rare") && (why.includes("wave") || why.includes("tool")));
 const under = () => {
   const map = new Map();
   return { map, add: (key, ip) => (map.has(key) ? map.get(key).add(ip) : map.set(key, new Set([ip]))) };
@@ -135,9 +157,10 @@ const under = () => {
 
 // Which addresses belong together: [{ ips, why, level, same, within }]. same is
 // how many paths they all asked for, within how many seconds apart they began.
-//   used { ip, token }, issued { ip, token }; the rest as in addressesOf
-export function findGangs({ nets = [], paths = [], used = [], issued = [] }) {
+//   used { ip, token }, issued { ip, token }, testers { ip: mark }; the rest as in addressesOf
+export function findGangs({ nets = [], paths = [], used = [], issued = [], testers = {} }) {
   const all = addressesOf(nets, paths);
+  for (const a of all.values()) a.mark = Object.hasOwn(testers, a.ip) ? testers[a.ip] : "";
   const often = new Map();
   for (const a of all.values()) for (const path of a.order) often.set(path, (often.get(path) || 0) + 1);
   const many = [...all.values()].filter((a) => a.order.length).length;
@@ -153,6 +176,7 @@ export function findGangs({ nets = [], paths = [], used = [], issued = [] }) {
     for (const path of rarest) near.add(path, a.ip);
     if (a.order.length >= GANG_LIMITS.leastPaths) near.add(a.order.slice(0, GANG_LIMITS.leastPaths).join("\n"), a.ip);
   }
+  for (const a of all.values()) if (a.mark) near.add(`test\n${a.mark}`, a.ip);
   // Only a token somebody used: being shown one is no sign of anything.
   const tokens = under();
   for (const r of used) if (r.token && all.has(String(r.ip))) tokens.add(r.token, String(r.ip));
@@ -221,7 +245,8 @@ export function findGangs({ nets = [], paths = [], used = [], issued = [] }) {
     const held = Object.keys(GANG_WHY).filter((w) => (w === "marker" ? seen[w] : seen[w] * 2 >= n));
     const best = Object.keys(GANG_WHY).filter((w) => seen[w]);
     const signs = held.length ? held : best.slice(0, 1);
-    out.push({ ips, why: signs, level: signs.includes("marker") ? "confirmed" : signs.includes("list") && signs.length > 1 ? "likely" : "possible", ...facts(ips) });
+    const mark = signs.includes("test") ? TESTERS.find((name) => ips.filter((ip) => all.get(ip).mark === name).length * 2 >= ips.length) || "" : "";
+    out.push({ ips, why: signs, mark, level: signs.includes("marker") ? "confirmed" : (signs.includes("list") || signs.includes("test")) && signs.length > 1 ? "likely" : "possible", ...facts(ips) });
   }
 
   // One list shared out: many addresses of one provider with one program, in
@@ -340,7 +365,7 @@ export function mergeGangs(before, found, rows, rules, now) {
       gang = { id: doc.next++, name: "", first: 0, last: 0, probes: 0, ms: 0, person: false, tools: [], providers: [], paths: [], members: {}, waves: { n: 0, gap: 0, last: 0 }, score: 0 };
       doc.gangs.push(gang);
     }
-    Object.assign(gang, { why: group.why, level: group.level, same: count(group.same), within: count(group.within), old: false });
+    Object.assign(gang, { mark: group.mark || "", why: group.why, level: group.level, same: count(group.same), within: count(group.within), old: false });
     for (const ip of group.ips) gang.members[ip] = seen.get(ip) || now;
   }
   // One whose people all went to another is that other one from now on.
@@ -412,6 +437,7 @@ export function mergeGangs(before, found, rows, rules, now) {
   // What is left of one after members went is only one on two networks or more.
   doc.gangs = doc.gangs.filter((g) => new Set(Object.keys(g.members).map(networkOf)).size > 1).sort((a, b) => b.last - a.last).slice(0, GANG_LIMITS.gangs);
   doc.tools = findTools(rows, new Set(doc.gangs.flatMap((g) => Object.keys(g.members))));
+  doc.testers = rows.testers || {};
   doc.at = now;
   return doc;
 }
@@ -420,7 +446,7 @@ export async function noteGangs(env, { now = Date.now() } = {}) {
   if (!env.LABYRINTH_KV || !canQuery(env)) return "skipped";
   const from = `FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${WINDOW}' DAY${withoutIgnored(env)}`;
   const n = "sum(_sample_interval) AS n";
-  const [nets, used, issued] = await Promise.all([
+  const [nets, used, issued, tests] = await Promise.all([
     sql(
       env,
       `SELECT index1 AS ip, blob3 AS tool, blob4 AS ua, blob5 AS asn, blob6 AS org, blob12 AS sig, blob13 AS stack, blob14 AS names, blob15 AS http, ${n}, sum(double2 * _sample_interval) AS ms, ` +
@@ -428,6 +454,8 @@ export async function noteGangs(env, { now = Date.now() } = {}) {
     ),
     sql(env, `SELECT index1 AS ip, blob19 AS token, double6 AS lure, double7 AS flags, ${n} ${from} AND blob19 != '' GROUP BY ip, token, lure, flags ORDER BY n DESC LIMIT 300`),
     sql(env, `SELECT index1 AS ip, blob18 AS token, ${n} ${from} AND blob18 != '' GROUP BY ip, token ORDER BY n DESC LIMIT 1000`),
+    // Tests for a trap found nothing, so they are among the misses (record.js).
+    sql(env, `SELECT index1 AS ip, blob1 AS path, ${n} FROM ${missesOf(env)} WHERE timestamp > NOW() - INTERVAL '${WINDOW}' DAY${withoutIgnored(env)} AND blob13 = 'tested' GROUP BY ip, path ORDER BY n DESC LIMIT 1000`).catch(() => []),
   ]);
   // The paths of the latest visitors, without those everybody knows.
   const known = new Set(nets.filter(isKnown).map((r) => String(r.ip)));
@@ -441,10 +469,11 @@ export async function noteGangs(env, { now = Date.now() } = {}) {
     while (paths.length && paths[paths.length - 1].ip === last) paths.pop();
   }
   const [rules, decisions] = await Promise.all([readDoc(env, KEYS.rules), readDoc(env, KEYS.decisions)]);
-  const found = findGangs({ nets, paths, used, issued });
+  const testers = testersIn([...tests, ...paths]);
+  const found = findGangs({ nets, paths, used, issued, testers });
   const before = await readDocForChange(env, KEYS.gangs);
-  if (!found.length && !normalizeGangs(before).gangs.length) return "none yet";
-  const doc = mergeGangs(before, found, { nets, paths, used }, withDecisions(normalizeRules(rules), decisions), Math.floor(now / 1000));
+  if (!found.length && !Object.keys(testers).length && !normalizeGangs(before).gangs.length) return "none yet";
+  const doc = mergeGangs(before, found, { nets, paths, used, testers }, withDecisions(normalizeRules(rules), decisions), Math.floor(now / 1000));
   await writeDoc(env, KEYS.gangs, doc);
   return `${doc.gangs.length} known, ${found.length} seen in ${WINDOW} days`;
 }
@@ -453,10 +482,12 @@ export async function noteGangs(env, { now = Date.now() } = {}) {
 
 // Until the owner names a gang it goes by a nickname, worked out from its
 // number: it stays the same for good, and no two of the first 600 share one.
+// One known by its test names goes by those.
 const HOW = ["Soggy", "Confused", "Sleepy", "Grumpy", "Wobbly", "Caffeinated", "Lost", "Sneaky", "Clumsy", "Overpaid", "Unpaid", "Bargain-Bin", "Damp", "Nervous", "Discount", "Moldy", "Dizzy", "Feral", "Suspicious", "Underslept", "Crusty", "Jittery", "Forgetful", "Squeaky"];
 const WHO = ["Raccoons", "Pigeons", "Interns", "Noodles", "Goblins", "Hamsters", "Pickles", "Burglars", "Ferrets", "Waffles", "Lobsters", "Possums", "Muffins", "Pirates", "Turnips", "Weasels", "Sock Thieves", "Meatballs", "Geese", "Gremlins", "Dumplings", "Seagulls", "Bandits", "Potatoes", "Llamas"];
 export const nickname = (id) => `The ${HOW[(id * 7) % HOW.length]} ${WHO[(id * 11) % WHO.length]}`;
-export const gangName = (g) => g.name || nickname(g.id);
+const unnamed = (g) => (g.mark ? `The ${g.mark}- scanners` : nickname(g.id));
+export const gangName = (g) => g.name || unnamed(g);
 
 const some = (n, one, more) => `${fmt(n)} ${n === 1 ? one : more}`;
 const around = (seconds) => (seconds < 90 ? "the same minute" : seconds < 5400 ? `${Math.round(seconds / 60)} minutes` : `${Math.round(seconds / 3600)} hours`);
@@ -472,6 +503,7 @@ export function reasonFor(g) {
     rare: "paths hardly anybody else asks for",
     wave: `within ${around(g.within)}`,
     tool: "same program",
+    test: `the same kind of test name${g.mark ? `, ${g.mark}- and random digits` : ""}`,
     paths: "the same list of paths, same program",
     hours: "the same program and provider, same hours",
   };
@@ -604,7 +636,7 @@ export async function gangs(request, env, ctx) {
       if (gang) {
         // Left empty, or as it was, it goes by its nickname.
         gang.name = clean(ctx.form.get("name"), GANG_LIMITS.name);
-        if (gang.name === nickname(gang.id)) gang.name = "";
+        if (gang.name === unnamed(gang)) gang.name = "";
         // One of the old rules stays one until the next run has looked at it.
         for (const g of doc.gangs) {
           if (g.old) delete g.level;
