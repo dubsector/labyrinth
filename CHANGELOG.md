@@ -7,6 +7,16 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## dashboard-v0.13.0
+
+- A new bot is looked up on Shodan and AbuseIPDB the moment it first hits a trap,
+  if you have them switched on, and its page shows the answers right away. At most
+  300 a day this way, of 400 in all. The hourly run still asks about any that were
+  missed. This needs the `LABYRINTH_DB` database; without it nothing changes.
+- Carries Maze 0.5.3.
+
+**Sites:** nothing to do.
+
 ## dashboard-v0.12.2
 
 - An opened campaign shows short labelled lines instead of sentences, and the box

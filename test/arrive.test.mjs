@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { ARRIVE, answersHeld, arrived, arrivedToday, forget } from "../src/arrive.js";
 import { askedToday, lookUp, OUTSIDE_LIMITS } from "../src/outside.js";
 import { bot } from "../src/bot.js";
-import { labyrinth } from "../src/index.js";
+import { labyrinthFetch } from "../src/index.js";
 import { dashboardPages, KEYS } from "../src/store.js";
 
 const NOW = Date.now();
@@ -146,7 +146,7 @@ test("a trapped request sets it off, and is not held up by it", async () => {
   const w = world();
   const waits = [];
   const ctx = { waitUntil: (p) => waits.push(p), passThroughOnException() {} };
-  const hit = (env, ip) => labyrinth(new Request("https://site.test/.env", { headers: { "cf-connecting-ip": ip, "user-agent": "x/1" } }), { ...env, LABYRINTH_MAX_DELAY_MS: "1", LABYRINTH_MIN_DELAY_MS: "1" }, ctx);
+  const hit = (env, ip) => labyrinthFetch(new Request("https://site.test/.env", { headers: { "cf-connecting-ip": ip, "user-agent": "x/1" } }), { ...env, LABYRINTH_MAX_DELAY_MS: "1", LABYRINTH_MIN_DELAY_MS: "1" }, ctx);
   await w.run(async () => {
     const res = await hit(w.env, "192.0.2.7");
     assert.equal(res.status, 200);

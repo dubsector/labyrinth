@@ -34,34 +34,35 @@ export const forget = () => void (held = fresh());
 export async function arrived(env, address, { now = Date.now() } = {}) {
   const ip = String(address || "").toLowerCase();
   const db = env.LABYRINTH_DB;
-  if (!db || !env.LABYRINTH_KV || held.seen.has(ip) || !ADDRESS.test(ip) || !numberOf(ip) || isIgnored(env, ip)) return "skipped";
+  const mine = held;
+  if (!db || !env.LABYRINTH_KV || mine.seen.has(ip) || !ADDRESS.test(ip) || !numberOf(ip) || isIgnored(env, ip)) return "skipped";
   const seconds = Math.floor(now / 1000);
   const today = midnight(seconds);
-  if (held.full === today) return "enough for today";
-  if (!held.on || now - held.onAt > ARRIVE.switchesFor) {
-    held.on = switchesOf(await env.LABYRINTH_KV.get(KEYS.outside, { type: "json", cacheTtl: 300 }));
-    held.onAt = now;
+  if (mine.full === today) return "enough for today";
+  if (!mine.on || now - mine.onAt > ARRIVE.switchesFor) {
+    mine.on = switchesOf(await env.LABYRINTH_KV.get(KEYS.outside, { type: "json", cacheTtl: 300 }));
+    mine.onAt = now;
   }
   const key = String(env.ABUSEIPDB_API_KEY || "").trim();
-  const asking = [...(held.on.shodan ? ["shodan"] : []), ...(held.on.abuse && key ? ["abuse"] : [])];
+  const asking = [...(mine.on.shodan ? ["shodan"] : []), ...(mine.on.abuse && key ? ["abuse"] : [])];
   if (!asking.length) return "switched off";
   const minute = Math.floor(seconds / 60);
-  if (held.minute !== minute) Object.assign(held, { minute, inMinute: 0 });
-  if (held.inMinute >= ARRIVE.perMinute) return "enough for this minute";
-  held.inMinute++;
-  if (held.seen.size >= ARRIVE.remember) held.seen.clear();
-  held.seen.add(ip);
+  if (mine.minute !== minute) Object.assign(mine, { minute, inMinute: 0 });
+  if (mine.inMinute >= ARRIVE.perMinute) return "enough for this minute";
+  mine.inMinute++;
+  if (mine.seen.size >= ARRIVE.remember) mine.seen.clear();
+  mine.seen.add(ip);
 
-  if (!held.tables) {
+  if (!mine.tables) {
     await db.batch(TABLES.map((text) => db.prepare(text)));
-    held.tables = true;
+    mine.tables = true;
   }
   const claim = await db
     .prepare("INSERT INTO arrived (ip, at, body) SELECT ?1, ?2, '' WHERE (SELECT count(*) FROM arrived WHERE at >= ?3) < ?4 ON CONFLICT (ip) DO UPDATE SET at = excluded.at, body = '' WHERE arrived.at < ?5")
     .bind(ip, seconds, today, ARRIVE.perDay, seconds - ARRIVE.days * DAY)
     .run();
   if (!claim.meta.changes) {
-    if ((await arrivedToday(env, now)) >= ARRIVE.perDay) held.full = today;
+    if ((await arrivedToday(env, now)) >= ARRIVE.perDay) mine.full = today;
     return "not now";
   }
   const said = {};
