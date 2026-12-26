@@ -498,7 +498,7 @@ export function drawGangs(doc, { here, token, bot = "", marks = null }) {
       reasonFor(g),
       g.paths.length ? `Asks for ${g.paths.map((p) => `<code>${esc(p)}</code>`).join(", ")}` : "",
       came,
-      `${g.providers.length ? `From ${esc(g.providers.join(", "))}${g.tools.length ? `, with ${esc(g.tools.join(", "))}` : ""}. ` : ""}${some(g.probes, "probe", "probes")} from ${some(networks, "network", "networks")}.${g.person ? " A person probably looked too." : ""}`,
+      `${g.providers.length ? `From ${esc(g.providers.join(", "))}. ` : ""}${g.tools.length ? `${esc(g.tools.join(", "))}. ` : ""}${some(g.probes, "probe", "probes")} from ${some(networks, "network", "networks")}.${g.person ? " A person probably looked too." : ""}`,
       `<span class="ips">${ips.map((ip) => `<span>${addressCell(ip, bot, marks).html}</span>`).join(" ")}</span>`,
     ];
     const cells = [
