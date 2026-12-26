@@ -47,7 +47,7 @@ const ORDINARY = new Set(
   ("about about-us account archive archives article articles author blog blogs book booking brand calendar careers cart catalog categories category " +
     "checkout client clients comments community company contact contact-us contacts course courses customer customers demo directory discover docs documentation donate " +
     "download downloads en event events explore faq faqs features forum forums gallery guide guides help home image images imprint index information invoice " +
-    "jobs kontakt legal library links list location locations main map media member members menu news newsletter offers order orders page pages partners people photos " +
+    "jobs kontakt health healthz legal library links list location locations main map media member members menu news newsletter offers order orders page pages partners people photos ping " +
     "play portfolio post posts press pricing privacy privacy-policy product products profile project projects register reviews rss schedule search server service services " +
     "shop signup site sitemap staff start status store stories subscribe support tag tags team terms testimonials tickets tour video videos welcome wiki work").split(" ")
 );
@@ -78,6 +78,13 @@ export function pathReading(path) {
   if (ORDINARY.has(stem) && !named) return { clear: false, never: true, why: "This could be the name of an ordinary page." };
   if (named || SERVER_FILE.test(last)) return { clear: true, why: "" };
   return { clear: false, why: "Nothing in the name says that only a scanner would want it." };
+}
+
+// How far a path is from being settled by who asks for it: how many of them were
+// caught in other traps, and how many it takes, or 0 where that never does.
+export function caughtOf(s) {
+  const ips = count(s.ips);
+  return { caught: Math.min(count(s.caught), ips), ips, needed: pathReading(s.path).never ? 0 : Math.max(SURE.caught, Math.ceil(ips / 2)) };
 }
 
 // ---- judging one suggestion --------------------------------------------------

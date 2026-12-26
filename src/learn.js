@@ -12,7 +12,7 @@ import { EXPORT_LIB, TABLE_JS, tableTools } from "./tables.js";
 import { sql, readDoc, readDocForChange, writeDoc, canQuery, ignoredIps, withoutIgnored, datasetOf, KEYS } from "./store.js";
 import { normalizeRules, applyAction, TARGETS } from "./rules.js";
 import { forOwner, LIMITS } from "./suggest.js";
-import { standing, withDecisions, LIMITS as DECIDE } from "./decide.js";
+import { standing, withDecisions, LIMITS as DECIDE, caughtOf } from "./decide.js";
 import { normalizePolicy, DOORS, FILES, VOICES, ANY, wayName } from "./pacing.js";
 import { normalizeJob, tick, STEPS } from "./daily.js";
 import { bounds, forget } from "./index.js";
@@ -100,16 +100,17 @@ function labelCard(ctx, s) {
 }
 
 function baitCard(ctx, s) {
+  const { caught, ips, needed } = caughtOf(s);
   const clients = (s.clients || []).map((c) => `${esc(c.name)} (${Number(c.n)})`).join(", ");
   const options = TARGETS.map((t) => `<option${t === s.target ? " selected" : ""}>${esc(t)}</option>`).join("");
   return (
     `<article class="card"><h2>A path worth trapping</h2><dl>` +
     fact("Path", `<code>${esc(s.path)}</code>`) +
     fact("Asked for by", `${plural(s.ips, "address")}, ${plural(s.probes, "time")}`) +
+    fact("Caught in other traps", `${caught} of ${ips}${needed ? `, ${needed} needed to trap it by itself` : ""}`) +
     fact("Clients", clients) +
     `</dl>` +
     heldNote(s) +
-    (Number(s.caught) ? `<p class="note">${Number(s.caught)} of those asking had been caught in other traps. It takes 4, and half of them, to settle this by itself.</p>` : "") +
     (s.careful ? `<p class="warn">Most of these looked like browsers. Check that no page links here before trapping it.</p>` : "") +
     form(
       ctx,

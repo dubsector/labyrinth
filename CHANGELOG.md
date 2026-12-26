@@ -7,6 +7,14 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## dashboard-v0.26.2
+
+- Learning shows for each path how many of those asking were caught in other
+  traps, and how many it takes to trap it without you.
+- Addresses for health checks are never learned as bait by themselves.
+
+**Sites:** nothing depends on it.
+
 ## dashboard-v0.26.1
 
 - Two scanners that test for a trap with names of their own are told by those

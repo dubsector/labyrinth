@@ -112,8 +112,9 @@ const inboxDoc = {
   bait: [
     {
       id: "bait:71aa",
-      path: "/.env.staging",
+      path: "/portal/debug",
       probes: 19,
+      caught: 3,
       ips: 6,
       target: "Passwords and keys",
       clients: [{ name: "Generic script", n: 12 }, { name: "LeakIX", n: 7 }],
@@ -123,6 +124,7 @@ const inboxDoc = {
       id: "bait:0c52",
       path: "/old/",
       probes: 11,
+      caught: 0,
       ips: 4,
       target: "Other",
       clients: [{ name: "Claims to be a browser", n: 8 }, { name: "Generic script", n: 3 }],
