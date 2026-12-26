@@ -8,7 +8,7 @@ import { card, note, fmt, when, REPORT_CSS } from "./report.js";
 import { esc, page, htmlResponse, secure, heading, freshNonce, TIME_JS } from "./shell.js";
 import { canQuery, readDoc, KEYS } from "./store.js";
 import { OUTSIDE_LIMITS, askedToday, hasKey, lookUp, setSwitch, switchesOf } from "./outside.js";
-import { FONTS, feedKey, normalizeOptions, setOption } from "./options.js";
+import { FONTS, THEMES, feedKey, normalizeOptions, setOption } from "./options.js";
 import { ALERTS, TEST, normalizeAlerts, sendAlert } from "./alerts.js";
 import { FEED, FORMATS } from "./feed.js";
 import { activity } from "./sites.js";
@@ -44,7 +44,7 @@ export async function settings(request, env, ctx) {
     try {
       if (!env.LABYRINTH_KV) failure = "There is nowhere to save this: no LABYRINTH_KV namespace is bound.";
       else if (act === "outside") failure = await setSwitch(env, ctx.form.get("what"), on);
-      else if (act === "font") failure = await setOption(env, "font", ctx.form.get("font"));
+      else if (act === "font" || act === "theme") failure = await setOption(env, act, ctx.form.get(act));
       else if (act === "feed" || act === "ntfy") failure = await setOption(env, act, on);
       else if (act === "server") failure = await setOption(env, "server", { server: ctx.form.get("server"), topic: ctx.form.get("topic") });
       else if (act === "test") {
@@ -71,7 +71,7 @@ export async function settings(request, env, ctx) {
   const [optionsDoc, switches, alertsDoc, feedDoc, asked, active] = await Promise.all([readDoc(env, KEYS.settings), readDoc(env, KEYS.outside), readDoc(env, KEYS.alerts), readDoc(env, KEYS.feed), askedToday(env), activity(env)]);
   const state = setupState(env, { email: ctx.session.email, host: ctx.url.host, active, switches });
   const view = { options: normalizeOptions(optionsDoc), on: switchesOf(switches), alerts: normalizeAlerts(alertsDoc), read: Number(feedDoc && feedDoc.at) || 0, asked, state };
-  const body = heading({ ...ctx.session, font: view.options.font }, ctx.base, "settings") + flashOf(failure, ctx.url.searchParams.get("done")) + drawSettings(env, view, { here, token: ctx.token, pages: ctx.pages, newer: ctx.session.newer });
+  const body = heading({ ...ctx.session, font: view.options.font, theme: view.options.theme }, ctx.base, "settings") + flashOf(failure, ctx.url.searchParams.get("done")) + drawSettings(env, view, { here, token: ctx.token, pages: ctx.pages, newer: ctx.session.newer });
   const nonce = freshNonce();
   return htmlResponse(page("Labyrinth: settings", body, { css: REPORT_CSS + SETTINGS_CSS, script: TIME_JS + LOOK_JS, nonce }), failure ? 400 : 200, [secure(nonce, true)]);
 }
@@ -112,7 +112,8 @@ export function drawSettings(env, { options, on, alerts, read, asked, state }, {
     `<div class="grid boxes">` +
     card(
       "Dashboard",
-      row("Font", "How the letters look. Nothing else changes.", pick({ do: "font" }, "font", Object.entries(FONTS), options.font, "Font")) +
+      row("Colors", "System follows your computer or phone.", pick({ do: "theme" }, "theme", Object.entries(THEMES), options.theme, "Colors")) +
+        row("Font", "How the letters look. Nothing else changes.", pick({ do: "font" }, "font", Object.entries(FONTS), options.font, "Font")) +
         row("Setup", state.left ? `<span class="wait">${state.steps.length - state.left} of ${state.steps.length} steps done.</span>` : `All done, in front of ${sites === 1 ? "1 site" : `${sites} sites`}.`, `<a class="btn" href="${pages.setup}">Open the setup check</a>`) +
         row("Version", `Dashboard ${DASHBOARD_VERSION}, Maze ${TRAP_VERSION}. ${newer ? `<span class="wait">Version ${esc(newer)} is out.</span>` : "Up to date."}`, `${newer ? out(HOW, "How to update") : ""}${out(NEWS, "What is new")}`),
       "full"
@@ -263,7 +264,7 @@ export const SETTINGS_CSS =
   `@media (min-width:1700px){.boxes{grid-template-columns:1fr 1fr;align-items:start}.boxes .card{grid-column:1}.boxes .card:nth-child(3){grid-area:1/2/3/3}}` +
   `.setup .card{display:flex;flex-direction:column}.acts{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem .75rem;margin-top:auto}.acts form{margin:0}` +
   `.seg.pick{flex:none}.pick button{border:0;background:none;color:var(--dim)}.pick button:hover{color:var(--text)}.pick button[aria-pressed=true]{background:var(--raised);color:var(--green)}` +
-  `.go,form button.go{background:var(--mark);border-color:var(--mark);color:var(--bg);font-weight:600}.go:hover,form button.go:hover{color:var(--bg)}.looker{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem;justify-content:flex-end;margin:0}.result:empty{display:none}.result.good{color:var(--link)}.result.bad{color:var(--warn)}` +
+  `.go,form button.go{background:var(--go);border-color:var(--go);color:var(--bg);font-weight:600}.go:hover,form button.go:hover{color:var(--bg)}.looker{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem;justify-content:flex-end;margin:0}.result:empty{display:none}.result.good{color:var(--link)}.result.bad{color:var(--warn)}` +
   `.facts{margin:0 0 1rem}.facts div{display:grid;grid-template-columns:10.5rem minmax(0,1fr);gap:.1rem 1rem;padding:.2rem 0}.setup .facts div{grid-template-columns:7.5rem minmax(0,1fr)}.facts dt{color:var(--dim)}.facts dd{margin:0;overflow-wrap:anywhere}` +
   `.where{display:flex;flex-wrap:wrap;align-items:end;gap:.6rem .75rem}.where label{display:flex;flex-direction:column;gap:.2rem;color:var(--dim);flex:1 1 14rem;font-size:15px}.where input{color:var(--text);width:100%}` +
   `.flash{border:1px solid var(--mark);border-left-width:3px;border-radius:4px;background:var(--panel);padding:.6rem .9rem;margin:0 0 1.25rem}.flash.bad{border-color:var(--bad)}` +

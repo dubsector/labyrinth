@@ -7,6 +7,7 @@
 //   node tools/screenshots.mjs            every .html file in preview-out/
 //   CHROME=/path/to/chrome node tools/screenshots.mjs
 //   WIDE=1 node tools/screenshots.mjs     also at 2560 pixels, as on a 2K screen
+//   LIGHT=1 node tools/screenshots.mjs    as on a computer set to light
 //   SLICE=1600 node tools/screenshots.mjs   also cut each picture into parts
 //                                         that many pixels tall, for a close look
 //
@@ -95,6 +96,7 @@ try {
       const t = await tab();
       await t.send("Page.enable");
       await t.send("Emulation.setDeviceMetricsOverride", { width: size.width, height: size.height, deviceScaleFactor: size.scale, mobile: size.mobile });
+      await t.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: process.env.LIGHT ? "light" : "dark" }] });
       const loaded = t.once("Page.loadEventFired");
       await t.send("Page.navigate", { url: pathToFileURL(join(dir, name)).href });
       await loaded;

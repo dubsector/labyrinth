@@ -46,11 +46,15 @@ test("Settings saves one thing at a time, and says what is wrong", async () => {
   const env = envOf({});
   const press = (form) => withFetch(one, nothing, () => open(settings, env, "/settings", form));
   assert.equal((await press({ do: "font", font: "inter" })).headers.get("location"), "/settings?done=saved");
+  assert.equal((await press({ do: "theme", theme: "light" })).headers.get("location"), "/settings?done=saved");
   assert.equal((await press({ do: "server", server: "https://ntfy.test/", topic: "bots" })).status, 303);
   assert.equal((await press({ do: "ntfy", on: "1" })).status, 303);
   assert.equal((await press({ do: "feed", on: "1" })).status, 303);
-  assert.deepEqual(saved(env, KEYS.settings), { v: 1, ready: false, font: "inter", ntfy: { on: true, server: "https://ntfy.test", topic: "bots" }, feed: { on: true } });
-  for (const form of [{ do: "font", font: "__proto__" }, { do: "server", server: "http://ntfy.test", topic: "bots" }, { do: "server", server: "https://ntfy.test", topic: EVIL }, { do: "ready", on: "1" }, { do: EVIL }]) {
+  assert.deepEqual(saved(env, KEYS.settings), { v: 1, ready: false, font: "inter", theme: "light", ntfy: { on: true, server: "https://ntfy.test", topic: "bots" }, feed: { on: true } });
+  const light = await withFetch(one, nothing, async () => (await open(settings, env, "/settings")).text());
+  assert.ok(light.lastIndexOf(":root{color-scheme:light") > light.lastIndexOf(":root{color-scheme:dark"), "the picked colours come last, so they win");
+  assert.ok(light.includes(`value="light" aria-pressed="true"`));
+  for (const form of [{ do: "font", font: "__proto__" }, { do: "theme", theme: "constructor" }, { do: "theme" }, { do: "server", server: "http://ntfy.test", topic: "bots" }, { do: "server", server: "https://ntfy.test", topic: EVIL }, { do: "ready", on: "1" }, { do: EVIL }]) {
     const before = env.LABYRINTH_KV.store.get(KEYS.settings);
     const res = await press(form);
     assert.equal(res.status, 400, JSON.stringify(form));

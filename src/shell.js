@@ -25,7 +25,7 @@ const MINOTAUR = [
 const MINOTAUR_RECTS = MINOTAUR.map((ranges, r) =>
   ranges.map(([a, b]) => `<rect x="${a * 32}" y="${r * 32}" width="${(b - a + 1) * 32}" height="32"/>`).join("")
 ).join("");
-const LOGO = `<svg class="logo" viewBox="0 0 512 512" fill="#33f533" shape-rendering="crispEdges" aria-hidden="true">${MINOTAUR_RECTS}</svg>`;
+const LOGO = `<svg class="logo" viewBox="0 0 512 512" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true">${MINOTAUR_RECTS}</svg>`;
 const FAVICON =
   "data:image/svg+xml," +
   encodeURIComponent(
@@ -42,16 +42,24 @@ export { LOGO };
 // --raised, is 9:1). --mark is the one colour data is drawn in: a single
 // green, because every chart here shows how much of one thing. It was checked
 // against --panel for lightness, chroma and contrast (7.5:1), and --track is
-// a darker step of the same green for the unfilled part of a meter.
-const BASE_CSS =
+// a darker step of the same green for the unfilled part of a meter. The light
+// list is for daylight: on it every text measures at least 4.5:1, bars 3:1.
+const DARK =
   `:root{color-scheme:dark;--bg:#0c0f0e;--panel:#171c1a;--raised:#222926;--line:#38423d;--edge:#7a8a82;--text:#f2f5f3;--dim:#c3ccc7;` +
-  `--green:#33f533;--link:#7fe88a;--mark:#2cc447;--track:#1f5c2b;--warn:#e3b341;--bad:#f0888a}` +
+  `--green:#33f533;--link:#7fe88a;--mark:#2cc447;--track:#1f5c2b;--warn:#e3b341;--bad:#f0888a;--hover:#ffffff0d;--go:#2cc447}`;
+const LIGHT =
+  `:root{color-scheme:light;--bg:#f3f6f3;--panel:#ffffff;--raised:#e8eeea;--line:#ccd6cf;--edge:#75827b;--text:#111815;--dim:#46524c;` +
+  `--green:#0a7a1f;--link:#0b6b1d;--mark:#1f9d38;--track:#cde6d2;--warn:#8a5a00;--bad:#b3261e;--hover:#0000000d;--go:#0a7a1f}`;
+// A page follows the computer, unless the owner picked one on the Settings page.
+const FIXED = { light: `<style>${LIGHT}</style>`, dark: `<style>${DARK}</style>` };
+const BASE_CSS =
+  `${DARK}@media (prefers-color-scheme:light){${LIGHT}}` +
   `*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}` +
   `body{margin:0;padding:1.25rem clamp(.75rem,3vw,2.5rem) 3rem;background:var(--bg);color:var(--text);` +
   `font:16px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;overflow-wrap:break-word}` +
   `.wrap{max-width:2600px;margin:0 auto}a{color:var(--link);text-underline-offset:.2em}a:hover{color:var(--green)}` +
   `:focus-visible{outline:2px solid var(--green);outline-offset:2px;border-radius:2px}` +
-  `.logo{width:1.5em;height:1.5em;flex:none}p{margin:0 0 .75rem}` +
+  `.logo{color:var(--green);width:1.5em;height:1.5em;flex:none}p{margin:0 0 .75rem}` +
   // The bar across the top: the mark, the pages, and who is signed in.
   `.top{display:flex;flex-wrap:wrap;align-items:center;gap:0 1.5rem;margin:0 0 1.75rem;border-bottom:1px solid var(--line)}` +
   `.brand{display:flex;align-items:center;gap:.6rem;min-height:44px;margin:0;font-size:1.15rem;font-weight:700;letter-spacing:.04em;color:var(--green)}` +
@@ -182,6 +190,7 @@ export function heading(session, base, current, counts = {}) {
   const tabs = [...(session.bare ? [] : NAV), ...(session.setup ? [["setup", "Setup"]] : [])];
   const numbers = { ...counts, setup: session.setup };
   return (
+    (FIXED[session.theme] || "") +
     (session.font === "inter" ? inter(pages) : "") +
     `<header class="top"><h1 class="brand">${LOGO}Labyrinth</h1><nav class="tabs" aria-label="Pages">` +
     tabs.map(([name, label]) => {

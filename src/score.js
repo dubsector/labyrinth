@@ -55,7 +55,7 @@ function reasonsFor({ seen, known, gang, tor, drop, abuse, shodan, network }, no
   const kinds = new Set(after.filter((a) => a.what !== "Other").map((a) => a.what)).size;
   if (kinds >= 3) own(0.15, seen.last, `Went after ${kinds} different kinds of things`);
   own(0.3, seen.person, "A person probably looked too");
-  own(0.25, seen.followed, "Followed a note that was planted for bots");
+  own(0.25, seen.followed, "Followed a written hint, as an AI or a person would");
   own(0.2, seen.browser, "Claims to be a browser, and its software says otherwise");
   if (gang) own((gang.why || []).includes("marker") ? 0.3 : 0.2, seen.last, "Belongs to a campaign");
   if (seen.days >= 2) own(seen.days >= 4 ? 0.25 : 0.15, seen.last, `Came back on ${fmt(seen.days)} different days`);
@@ -67,7 +67,7 @@ function reasonsFor({ seen, known, gang, tor, drop, abuse, shodan, network }, no
     const few = abuse.people < 3 ? 0.5 : 1;
     out.push({ w: 0.9 * (Math.min(100, abuse.score) / 100) * few * share, from: "AbuseIPDB", text: `Reported ${times(abuse.reports, "time", "times")} by ${times(abuse.people, "person", "people")}${share < 1 ? ", counted less because others may use this address" : ""}` });
   }
-  if (drop) out.push({ w: 0.6 * share, from: "Spamhaus", text: "In a network run by criminals" });
+  if (drop) out.push({ w: 0.6 * share, from: "Spamhaus", text: "Its network is on the DROP list: hijacked, or leased by spam or cybercrime operations" });
   const tags = (shodan && shodan.tags) || [];
   if (tags.some((t) => HACKED.includes(t.toLowerCase()))) out.push({ w: 0.6, from: "Shodan", text: "Looks hacked, or controls hacked machines" });
   if (tags.some((t) => t.toLowerCase() === "scanner")) out.push({ w: 0.2, from: "Shodan", text: "Known to scan the internet" });
