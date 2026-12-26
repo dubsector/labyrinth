@@ -190,9 +190,22 @@ test("a trapped request sets it off, and is not held up by it", async () => {
     const res = await hit(w.env, "192.0.2.7");
     assert.equal(res.status, 200);
     await res.text();
+    // A site with a Worker of its own does the same, if it has the database.
     await hit({ ...w.env, LABYRINTH_ROLE: "" }, "192.0.2.8").then((r) => r.text());
+    await hit({ ...w.env, LABYRINTH_ROLE: "", LABYRINTH_DB: undefined }, "192.0.2.9").then((r) => r.text());
     await hit(w.env, "192.0.2.200").then((r) => r.text());
     await Promise.allSettled(waits);
   });
-  assert.deepEqual([...new Set(w.asked.map((u) => /192\.0\.2\.\d+/.exec(u)[0]))], ["192.0.2.7"]);
+  assert.deepEqual([...new Set(w.asked.map((u) => /192\.0\.2\.\d+/.exec(u)[0]))].sort(), ["192.0.2.7", "192.0.2.8"]);
+});
+
+test("what a site's own Worker has no key for is asked by the hourly run", async () => {
+  const w = world({ rows: ["192.0.2.7"] });
+  await w.run(async () => {
+    await arrived({ ...w.env, LABYRINTH_ROLE: "", ABUSEIPDB_API_KEY: undefined }, "192.0.2.7");
+    assert.ok(!w.asked.some((u) => u.includes("abuseipdb")));
+    w.asked.length = 0;
+    await lookUp(w.env, { retries: 0 });
+  });
+  assert.deepEqual(w.asked.map((u) => new URL(u).host), ["api.abuseipdb.com"]);
 });
