@@ -7,6 +7,14 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Dashboard 0.35.0 (dashboard-v0.35.0)
+
+- Resting on an address in Activity shows its threat score, who it is and the main
+  reason, without leaving the page. Reaching it with the keyboard does the same,
+  and Escape closes it.
+
+**Sites:** nothing to do.
+
 ## Dashboard 0.34.2 (dashboard-v0.34.2)
 
 - A bot that comes back after a day is looked up again, as others may have reported

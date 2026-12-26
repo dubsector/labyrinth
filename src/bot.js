@@ -13,7 +13,7 @@ import { siteNames, normalizeSites, nameOf, oneSite } from "./sites-list.js";
 import { withDecisions } from "./decide.js";
 import { normalizeGangs, gangName, nameTesters, reasonFor, LEVELS } from "./gangs.js";
 import { readBadges, badgeOne } from "./badges.js";
-import { othersPanel, OTHERS_CSS } from "./others.js";
+import { othersPanel, peekOf, OTHERS_CSS } from "./others.js";
 import { score } from "./score.js";
 import { normalizeKnown, numberOf, hostNames, knownBot } from "./known.js";
 import { nameIn, normalizeNames } from "./names.js";
@@ -37,7 +37,7 @@ const num = (v) => Number(v) || 0;
 
 // Every address has been checked to be nothing but an address, so it is safe
 // in a query.
-export async function collectBot(run, { ips, dataset, except = "" }) {
+export async function collectBot(run, { ips, dataset, except = "", alone = false }) {
   const list = ips.filter((ip) => ADDRESS.test(ip) && numberOf(ip)).map((ip) => `'${ip}'`);
   if (!list.length) return { steps: [], who: [], did: [], totals: {}, origins: [], twins: [] };
   const recent = `FROM ${dataset} WHERE timestamp > NOW() - INTERVAL '${DAYS}' DAY`;
@@ -56,6 +56,7 @@ export async function collectBot(run, { ips, dataset, except = "" }) {
         `double6 AS lure, double7 AS flags, blob19 AS token ${from} ORDER BY t DESC LIMIT ${BOT_LIMITS.steps}`
     ),
   ]);
+  if (alone) return { steps, who, did, totals, origins: [], twins: [] };
   // Who was first shown what it used, and who else runs the same software.
   const tokens = [...new Set(steps.map((s) => text(s.token)).filter((t) => TOKEN.test(t)))].slice(0, BOT_LIMITS.tokens);
   const sig = who.length ? text(who[0].sig) : "";
@@ -469,6 +470,33 @@ async function lookUpAll(env, ip) {
   return { looked: asked.looked || compared === "compared", failed };
 }
 
+// What shows over an address in Activity (PEEK_JS in report.js): a piece of a page.
+// It is worked out from the same things as the page itself, so the number is the same.
+async function peek(env, ip) {
+  const piece = (html, status = 200) => htmlResponse(html, status);
+  if (!ADDRESS.test(ip) || !numberOf(ip) || isIgnored(env, ip) || !canQuery(env)) return piece("Nothing to show.", 404);
+  try {
+    const [data, held, gangsDoc, knownDoc, rulesDoc, decisions, worn, switches, others, networks] = await Promise.all([
+      collectBot((query) => sql(env, query), { ips: [ip], dataset: datasetOf(env), except: withoutIgnored(env), alone: true }),
+      answersHeld(env, ip),
+      ...[KEYS.gangs, KEYS.known, KEYS.rules, KEYS.decisions, KEYS.badges, KEYS.outside, KEYS.others, KEYS.networks].map((key) => (key === KEYS.badges ? readBadges(env) : readDoc(env, key))),
+    ]);
+    if (!num(data.totals.n)) return piece("Nothing recorded.", 404);
+    const on = switchesOf(switches, env);
+    const said = saidOf(normalizeOutside(others).ips[ip], held[ip]);
+    fillWho(data.who, networks, on.abuse && said ? said.abuse : null);
+    nameTesters(data.who, gangsDoc);
+    const m = modelOf(data, {
+      ip, known: knownAs(knownDoc, ip), inGang: normalizeGangs(gangsDoc).gangs.find((g) => Object.hasOwn(g.members, ip)) || null,
+      worn, rules: withDecisions(normalizeRules(rulesDoc), decisions), outside: { on, said, ipsum: on.ipsum ? await onIpsum(env, ip).catch(() => null) : null },
+    });
+    return piece(peekOf({ ...m.panel, mark: m.mark, known: m.known, network: m.networks[0] || "", who: whoItIs(m) }));
+  } catch (err) {
+    console.log("labyrinth", "preview:", String(err && err.message));
+    return piece("No answer just now.", 502);
+  }
+}
+
 const LOOKED = { looked: "Looked up just now.", fresh: "That is less than an hour ago, so nobody was asked again." };
 
 export async function bot(request, env, ctx) {
@@ -478,6 +506,7 @@ export async function bot(request, env, ctx) {
     htmlResponse(page("Labyrinth: bot", heading(ctx.session, base, "bot") + inner + `<div id="tip" hidden></div>`, { css: REPORT_CSS + BOT_CSS, script: REPORT_JS + BUSY_JS + COPY_JS, nonce }), status, [secure(nonce)]);
   const back = `<a href="${home}">Back to Activity</a>`;
   const ip = text(ctx.form ? ctx.form.get("ip") : url.searchParams.get("ip")).toLowerCase();
+  if (!ctx.form && url.searchParams.get("peek") === "1") return peek(env, ip);
   let failure = "";
   let unshared = "";
   const act = ctx.form ? ctx.form.get("do") : "";
