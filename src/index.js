@@ -67,6 +67,8 @@ import { createLures, tokenless } from "./lures.js";
 import { spotTest, isTest } from "./selftest.js";
 import { stagesOf, limitsOf } from "./returning.js";
 import { createPatience, isHeldOut, waitFor, probeFor } from "./patience.js";
+import { isSignin, forgetSignins } from "./signin.js";
+import { forgetJobs } from "./jobs.js";
 import { companyAt, answerFor, hidden, forgetCompanies } from "./daedalus.js";
 import { wildSites, apiSites, oneSite, homeOf, partOf, PARTS } from "./sites-list.js";
 import { worldOf, usableSeed } from "./world.js";
@@ -144,6 +146,8 @@ const isOwn = (env, request, ip) => isTest(request) || isIgnored({ LABYRINTH_IGN
 export function forget() {
   held = { at: 0, kv: null, rules: null, policy: null, stages: new Map(), wild: new Set(), api: new Set() };
   forgetCompanies();
+  forgetJobs();
+  forgetSignins();
 }
 
 // Whether a request is for one of the dashboard's own pages, on the Worker
@@ -266,7 +270,9 @@ async function trap(request, env, url, ctx) {
   const builtIn = isBait(url.pathname, undefined, url.hostname);
   // The front page of a name like docs.example.com may be one of ours (parts.js).
   const front = url.pathname === "/" && PARTS.includes(url.hostname.split(".")[0].toLowerCase());
-  if (!builtIn && !front && neverBait(url.pathname) && !markedTool(request) && !exploitOf(request, url)) return null;
+  // So may the sign-in of a company that is all made up (signin.js).
+  const door = isSignin(url.pathname) && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname);
+  if (!builtIn && !front && !door && neverBait(url.pathname) && !markedTool(request) && !exploitOf(request, url)) return null;
 
   const { rules, policy } = await learned(env, { ctx });
   const answer = labyrinth(request, {

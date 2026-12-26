@@ -84,6 +84,8 @@ import { bigPart } from "./download.js";
 import { HTML, turnWorld, shutFolder, fileDecoy, gitDecoy, wordpressDecoy, serverDecoy, isServerPath, isAssistantFile, listing } from "./decoys.js";
 import { apiDecoy, isSettings } from "./api.js";
 import { trailDecoy } from "./trail.js";
+import { isSignin, signinDecoy, isEnvCopy, envLines } from "./signin.js";
+import { world } from "./world.js";
 import { frontPage, LOOSE } from "./parts.js";
 import { companyDecoy, isCompany } from "./company.js";
 import { baitName, madeUpPath } from "./made-up.js";
@@ -514,6 +516,16 @@ export function labyrinth(request, options = {}) {
     const told = trailDecoy(pathname, url.hostname) || (pathname === "/" ? frontPage(options.part, options.now || Date.now()) : null);
     if (told) return serve(request, url, told, options, { planting });
     if (pathname.toLowerCase() === "/.env" && Object.hasOwn(LOOSE, options.part || "")) return serve(request, url, fileDecoy(LOOSE[options.part], planting && dresser(planting, null)), options, { planting });
+    // The rest of the company, where there is one (signin.js).
+    const home = (options.home || url.hostname).toLowerCase().replace(/^www\./, "");
+    if (world.story && isSignin(pathname)) {
+      const door = signinDecoy(request, url, { secret, host: home, now: options.now || Date.now(), planting });
+      if (door) return serve(request, url, door, options, { planting });
+    }
+    if (world.story && isEnvCopy(pathname.toLowerCase())) {
+      const copy = fileDecoy(pathname.toLowerCase(), planting && dresser(planting, null));
+      if (copy && typeof copy.body === "string") return serve(request, url, { ...copy, body: copy.body + envLines(secret, home) }, options, { planting });
+    }
     if (isSettings(pathname)) return serve(request, url, fileDecoy("/api/config.json", planting && dresser(planting, null)), options, { planting });
   }
   // The made-up company, on a site with Minotaur mode on.
@@ -580,7 +592,8 @@ export function serve(request, url, decoy, options = {}, { steps = 0, via = null
   };
   // A decoy that is a page may never run or load anything, whatever a path
   // managed to put into it.
-  if (decoy.type === HTML) headers["content-security-policy"] = `default-src 'none'; ${decoy.styled ? "style-src 'unsafe-inline'; " : ""}sandbox`;
+  if (decoy.type === HTML && decoy.form) headers["content-security-policy"] = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; sandbox allow-forms";
+  else if (decoy.type === HTML) headers["content-security-policy"] = `default-src 'none'; ${decoy.styled ? "style-src 'unsafe-inline'; " : ""}sandbox`;
   const bytes = big ? big.bytes : typeof decoy.body === "string" ? ENCODER.encode(decoy.body) : decoy.body;
 
   // A HEAD is answered at once: what the GET would say about itself, and the

@@ -288,6 +288,13 @@ export function companyHosts(said) {
   return hosts;
 }
 
+// Whether a host is one of them, or a name under one (parts.js).
+export const isCompanyHost = (said, hostname) => {
+  const host = String(hostname || "").toLowerCase();
+  for (const one of companyHosts(said)) if (host === one || host.endsWith(`.${one}`)) return true;
+  return false;
+};
+
 // A story the owner wrote for their company, or null when anything in it is not
 // plainly a name: it ends up in pages, so it is held to letters and digits.
 //   { name, app?, people: [{ name, role }], servers: [{ name, use }],
