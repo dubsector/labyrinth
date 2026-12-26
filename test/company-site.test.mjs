@@ -195,3 +195,12 @@ test("a company that comes with facts of its own keeps them, whatever is changed
   assert.deepEqual([saved().story.people, saved().story.releases, saved().story.numbers], [people, releases, numbers]);
   assert.ok(JSON.parse(kv.kept.get(KEYS.companies)).companies[HOST].given, "and they are still there");
 });
+
+test("the front page counts only what can be believed of a small company", () => {
+  for (const { id } of KINDS) {
+    const one = story("count", { kind: id });
+    const front = makePages(one).pages["/"];
+    assert.ok(front.includes(`<div><strong>${one.products.length}</strong>`) && front.includes(`<div><strong>${one.people.length}</strong>`));
+    assert.doesNotMatch(Object.values(makePages(one).pages).join(), /\d,\d{3} ?<\/strong>|\d,\d{3} customers/);
+  }
+});

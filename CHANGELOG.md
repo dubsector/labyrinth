@@ -7,6 +7,11 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Dashboard 0.43.2 (dashboard-v0.43.2)
+
+- The front page of a made-up company counts its products and no longer 2,400 customers, which nobody
+  would believe of a dozen people.
+
 ## Dashboard 0.43.1 (dashboard-v0.43.1)
 
 - A company that had facts before it came to Daedalus mode keeps them: its people, products, servers,
