@@ -8,13 +8,17 @@
 // time, up to the longest allowed. Now and then an answer goes past the point
 // where it gave up, to see whether that still holds.
 //
+// A page that leads on to others is quick at first, and takes a third longer
+// with each one the bot has read to its end.
+//
 // The trap never pauses for more than two seconds while it sends, so a hang-up
 // is the tool's limit for the whole answer and not for a silence.
 //
 // What is known is kept in memory, and in Cloudflare's cache of the data centre
-// the bot comes in through. What the hourly run worked out for networks that
-// came before (returning.js) is the starting point for the rest. No key-value
-// writes, and nothing a bot is made to wait for.
+// the bot comes in through. There are many copies of a Worker, so the cache is
+// asked before an answer is timed, for a moment and no longer (ready). Where
+// nothing is known of the bot itself, it goes by its network, then by the
+// campaign it is part of (returning.js). No key-value writes.
 import { networkOf } from "./budget.js";
 import { hashUnit } from "./pacing.js";
 
@@ -35,12 +39,22 @@ export const PATIENCE = {
   most: 4096,
   forMs: 30 * 60 * 1000,
   cacheS: 24 * 3600,
+  // The next page that leads on, against the last one.
+  climb1: 1.33,
+  // How many such pages at the limit before one goes past it: later when the
+  // limit was seen twice, since a bot with a fixed one loses a page each time.
+  rest: [2, 2, 8],
+  // So many times in a row it read the first bytes and left: no use waiting.
+  startOnly: 3,
+  // The cache is asked for this long, and again after so long.
+  readMs: 50,
+  againMs: 2000,
   // This share of networks keeps the wait as it was, to compare with.
   holdout: 0.1,
 };
 
 const num = (value) => (Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : 0);
-const blank = () => ({ level: 0, sat: 0, limit: 0, agreed: 0, n: 0 });
+const blank = () => ({ level: 0, sat: 0, limit: 0, agreed: 0, n: 0, door: 0, rest: 0, quick: 0, low: 0, borrowed: 0, t: 0 });
 const underLimit = (limit) => Math.max(PATIENCE.floorMs, Math.min(PATIENCE.under * limit, limit - PATIENCE.marginMs));
 
 export const isHeldOut = (ip) => hashUnit(`${networkOf(ip)}|as before`) < PATIENCE.holdout;
@@ -49,7 +63,11 @@ export const isHeldOut = (ip) => hashUnit(`${networkOf(ip)}|as before`) < PATIEN
 export function cleanPatience(doc) {
   if (!doc || typeof doc !== "object") return null;
   const within = (value) => Math.min(3600000, Math.round(num(value)));
-  return { level: within(doc.level), sat: within(doc.sat), limit: within(doc.limit), agreed: Math.min(2, Math.round(num(doc.agreed))), n: Math.min(99, Math.round(num(doc.n))) };
+  const upTo = (value, most) => Math.min(most, Math.round(num(value)));
+  return {
+    level: within(doc.level), sat: within(doc.sat), limit: within(doc.limit), agreed: upTo(doc.agreed, 2), n: upTo(doc.n, 99),
+    door: within(doc.door), rest: upTo(doc.rest, 8), quick: upTo(doc.quick, 99), low: upTo(doc.low, 1), borrowed: upTo(doc.borrowed, 1), t: upTo(doc.t, 1e14),
+  };
 }
 
 // How long the next answer is held: `start` is the guess for this kind of bot.
@@ -59,62 +77,127 @@ export function cleanPatience(doc) {
 // often than one that gave up. A door is never held for longer than this bot has already sat through:
 // behind one that a crawler gives up on is everything it would still have asked
 // for. It is the files that find out how much further it goes. A page that is a
-// step on the way (`grow`) may take that much longer than the longest so far.
-export function waitFor(state, { start, maxMs, bold = false, door = false, grow = 1 }) {
+// step on the way (`lead`) climbs by itself.
+export function waitFor(state, { start, maxMs, bold = false, door = false, lead = false }) {
   const known = state || blank();
-  if (bold && !known.agreed) return maxMs;
-  if (door && !known.limit) return Math.min(maxMs, Math.max(start, Math.round(known.sat * grow)));
+  if (known.quick >= PATIENCE.startOnly) return Math.min(maxMs, PATIENCE.floorMs);
+  if (lead) return Math.min(maxMs, known.door || start);
+  // One that left at once starts low, whatever its way.
+  if (bold && !known.agreed && !known.low) return maxMs;
+  if (door && !known.limit) return Math.min(maxMs, known.low ? known.level : Infinity, Math.max(start, known.sat));
   return Math.min(maxMs, known.level || start);
+}
+
+// The longest a wait picked without any of this may be.
+export function capFor(state, ms) {
+  if (!state) return ms;
+  if (state.quick >= PATIENCE.startOnly) return Math.min(ms, PATIENCE.floorMs);
+  if (state.limit) ms = Math.min(ms, underLimit(state.limit));
+  return Math.round(state.low && state.level ? Math.min(ms, state.level) : ms);
 }
 
 // Whether the next full answer should go past the limit, and how long it then
 // takes. Asking counts as doing it.
 export function probeFor(state, maxMs) {
-  if (!state || !state.limit || state.n < PATIENCE.probeAfter[state.agreed]) return 0;
+  if (!state || !state.limit || state.quick || state.n < PATIENCE.probeAfter[state.agreed]) return 0;
   state.n = 0;
   return Math.min(maxMs, Math.round(state.limit * PATIENCE.probe));
 }
 
 // One answer is over: planned for `plannedMs`, held for `heldMs`, read to the
-// end or not. Returns whether anything worth keeping changed.
-export function noteAnswer(state, { plannedMs, heldMs, completed }, maxMs) {
+// end or not, and `lead` for a page that leads on. Returns whether anything
+// worth keeping changed.
+export function noteAnswer(state, answer, maxMs, now = Date.now()) {
+  const before = JSON.stringify(state);
+  take(state, answer, maxMs);
+  if (JSON.stringify(state) === before) return false;
+  state.t = Math.max(now, state.t + 1);
+  return true;
+}
+
+function take(state, { plannedMs, heldMs, completed, lead = false }, maxMs) {
   const planned = num(plannedMs);
-  const { level, limit } = state;
   if (completed) {
+    state.quick = 0;
     state.sat = Math.max(state.sat, planned);
-    if (limit) {
-      state.n++;
+    if (state.limit) {
+      state.n = Math.min(99, state.n + 1);
       // Read to the end past where it once gave up: that was not its limit.
-      if (planned > limit * (state.agreed < 2 ? PATIENCE.under + 0.01 : 1.05)) Object.assign(state, { limit: 0, agreed: 0, n: 0 });
-      else return false;
+      if (planned > state.limit * (state.agreed < 2 ? PATIENCE.under + 0.01 : 1.05)) Object.assign(state, { limit: 0, agreed: 0, n: 0, rest: 0, borrowed: 0 });
     }
+    const most = state.limit ? Math.min(maxMs, underLimit(state.limit)) : maxMs;
     // Many come at once, all held for the same: only the first of them says
     // something new, since the rest took less than the level is by then.
-    if (planned < level) return false;
-    state.level = Math.min(maxMs, Math.round(planned * PATIENCE.climb));
-    return state.level !== level || state.limit !== limit;
+    if (lead && planned >= state.door) {
+      let next = Math.min(maxMs, planned * PATIENCE.climb1);
+      if (state.limit && next > most) {
+        if (state.rest > 0) {
+          state.rest--;
+          next = most;
+        }
+      }
+      state.door = Math.round(next);
+    }
+    if (planned >= state.level) state.level = Math.round(Math.min(most, planned * PATIENCE.climb));
+    return;
   }
   const at = num(heldMs);
-  if (at < PATIENCE.earlyMs) return false;
-  const same = limit && Math.abs(at - limit) <= limit * PATIENCE.close;
-  state.limit = Math.round(same ? Math.min(limit, at) : at);
+  // It read the first bytes and left. That is no limit, but the next one starts
+  // low and climbs from there.
+  if (at < PATIENCE.earlyMs) {
+    state.quick = Math.min(99, state.quick + 1);
+    state.low = 1;
+    state.level = Math.min(state.level || Infinity, PATIENCE.floorMs);
+    state.door = 0;
+    return;
+  }
+  const same = state.limit && !state.borrowed && Math.abs(at - state.limit) <= state.limit * PATIENCE.close;
+  state.limit = Math.round(same ? Math.min(state.limit, at) : at);
   state.agreed = same ? Math.min(2, state.agreed + 1) : 1;
-  state.n = 0;
+  Object.assign(state, { n: 0, quick: 0, low: 0, borrowed: 0, rest: PATIENCE.rest[state.agreed] });
   state.level = Math.min(maxMs, Math.round(underLimit(state.limit)));
-  return state.level !== level || state.limit !== limit;
+  // A page that leads on is not made longer by a hang-up on something else.
+  if (state.door) state.door = Math.min(state.door, state.level);
 }
 
 const hex = (text) => [0, 1, 2, 3].map((i) => Math.floor(hashUnit(`${i}|${text}`) * 4294967296).toString(16).padStart(8, "0")).join("");
+
+const DAY = 24 * 3600 * 1000;
 
 // cache is Cloudflare's, or null where there is none. Its addresses are on a
 // host that does not exist, so no visitor can ask for one.
 export function createPatience({ cache = null } = {}) {
   const held = new Map();
+  // The lowest limit any program on a network has shown, for the next one there.
+  const nets = new Map();
   const addressOf = (key) => `https://patience.labyrinth.invalid/${hex(key)}`;
+  const put = (key, doc) => cache.put(addressOf(key), new Response(JSON.stringify(doc), { headers: { "content-type": "application/json", "cache-control": `max-age=${PATIENCE.cacheS}` } })).catch(() => {});
+  const get = async (key) => {
+    const res = await cache.match(addressOf(key));
+    return res ? cleanPatience(await res.json()) : null;
+  };
+  const bound = (map) => {
+    if (map.size > PATIENCE.most) map.delete(map.keys().next().value);
+  };
+  const lowest = (network, doc, now) => {
+    const had = nets.get(network);
+    if (!doc || !doc.limit || now - doc.t > DAY || (had && now - had.t <= DAY && had.limit <= doc.limit)) return false;
+    nets.delete(network);
+    nets.set(network, { limit: doc.limit, t: doc.t });
+    bound(nets);
+    return true;
+  };
+  // Where nothing is known of the bot itself.
+  const lend = (entry, now) => {
+    if (entry.state.t) return;
+    const net = nets.get(entry.network);
+    const [limit, agreed] = entry.limit ? [entry.limit, 2] : net && now - net.t <= DAY ? [net.limit, 1] : [entry.group, 1];
+    if (limit) entry.state = { ...blank(), limit, agreed, rest: PATIENCE.rest[agreed], borrowed: 1, level: Math.round(underLimit(limit)) };
+  };
   return {
-    // What is known of this visitor. later() is given whatever may finish after
-    // the answer has begun, and limitOf(network) says what the hourly run found.
-    of(ip, stack, { now = Date.now(), later = null, limitOf = null } = {}) {
+    // What is known of this visitor. limitOf(network) says what the hourly run
+    // found, and groupOf(network) the same of the campaign it is part of.
+    of(ip, stack, { now = Date.now(), limitOf = null, groupOf = null } = {}) {
       const network = networkOf(ip);
       const key = `${network}|${stack || ""}`;
       const had = held.get(key);
@@ -122,34 +205,40 @@ export function createPatience({ cache = null } = {}) {
         had.at = now;
         return had;
       }
-      const entry = { key, at: now, state: blank() };
-      const limit = num(limitOf && limitOf(network));
-      if (limit) Object.assign(entry.state, { limit, agreed: 2, level: Math.round(underLimit(limit)) });
+      const entry = { key, network, at: now, read: 0, state: blank(), limit: num(limitOf && limitOf(network)), group: num(groupOf && groupOf(network)) };
+      lend(entry, now);
       held.delete(key);
       held.set(key, entry);
-      if (held.size > PATIENCE.most) held.delete(held.keys().next().value);
-      // This answer goes by what is known here; the next one by this as well.
-      if (cache && later) {
-        const before = entry.state;
-        const was = JSON.stringify(before);
-        later(
-          cache
-            .match(addressOf(key))
-            .then(async (res) => {
-              const found = res && cleanPatience(await res.json());
-              if (!found || entry.state !== before || JSON.stringify(before) !== was) return;
-              entry.state = found;
-              console.log("labyrinth", "remembered how long it waits");
-            })
-            .catch(() => {})
-        );
-      }
+      bound(held);
       return entry;
     },
-    note(entry, answer, maxMs) {
-      if (!noteAnswer(entry.state, answer, maxMs) || !cache) return null;
-      const body = JSON.stringify(entry.state);
-      return cache.put(addressOf(entry.key), new Response(body, { headers: { "content-type": "application/json", "cache-control": `max-age=${PATIENCE.cacheS}` } })).catch(() => {});
+    // Asks the cache what other copies of the Worker found out, before an answer
+    // is timed. Null where there is nothing to ask, else how many ms it took.
+    ready(entry, { now = Date.now(), later = null } = {}) {
+      if (!cache || now - entry.read < PATIENCE.againMs) return null;
+      entry.read = now;
+      const work = Promise.all([get(entry.key), get(`net|${entry.network}`)])
+        .then(([own, net]) => {
+          lowest(entry.network, net, now);
+          if (own && own.t > entry.state.t) entry.state = own;
+          else lend(entry, now);
+        })
+        .catch(() => {});
+      // What comes too late counts from the next answer on.
+      if (later) later(work);
+      let timer;
+      const enough = new Promise((resolve) => (timer = setTimeout(resolve, PATIENCE.readMs)));
+      return Promise.race([work, enough]).then(() => {
+        clearTimeout(timer);
+        return Math.max(0, Date.now() - now);
+      });
+    },
+    note(entry, answer, maxMs, now = Date.now()) {
+      if (!noteAnswer(entry.state, answer, maxMs, now)) return null;
+      const { limit, borrowed } = entry.state;
+      const news = !answer.completed && limit && !borrowed && lowest(entry.network, { limit, t: now }, now);
+      if (!cache) return null;
+      return Promise.all([put(entry.key, entry.state), news ? put(`net|${entry.network}`, { limit, t: now }) : null]);
     },
   };
 }

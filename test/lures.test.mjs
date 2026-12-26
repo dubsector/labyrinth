@@ -861,7 +861,7 @@ test("what is recorded about a lure is its number, never anything that was sent"
     planned: point.doubles[3],
   }));
   for (const [i, point] of world.probes.entries()) {
-    assert.deepEqual([point.blobs.length, point.doubles.length, point.indexes.length], [20, 16, 1], "four more blobs and eleven more doubles, at the end");
+    assert.deepEqual([point.blobs.length, point.doubles.length, point.indexes.length], [20, 17, 1], "four more blobs and twelve more doubles, at the end");
     const row = rows[i];
     // No token is ever in a stored path.
     assert.ok(!tokensIn(row.path).length, row.path);

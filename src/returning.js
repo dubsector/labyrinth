@@ -5,7 +5,7 @@
 // The dashboard's hourly run works out who that is, from the probes already
 // recorded, and keeps it in one small document. The trap reads it together
 // with the learned rules, a few times an hour at most.
-import { sql, canQuery, readDocForChange, writeDoc, withoutIgnored, datasetOf, KEYS } from "./store.js";
+import { sql, canQuery, readDoc, readDocForChange, writeDoc, withoutIgnored, datasetOf, KEYS } from "./store.js";
 import { networkOf } from "./budget.js";
 import { PATIENCE } from "./patience.js";
 
@@ -27,6 +27,31 @@ export function limitsOf(doc) {
   }
   return out;
 }
+
+// The same for networks of a campaign that have shown nothing themselves: where
+// the others in it give up.
+export const groupsOf = (doc) => limitsOf({ limits: doc && typeof doc === "object" ? doc.groups : null });
+
+// groups: lists of addresses, one for each campaign. Its limit is the middle one
+// of those its networks have, when three or more do.
+export const GROUP_LEAST = 3;
+export function groupLimits(groups, limits) {
+  const out = {};
+  let kept = 0;
+  for (const ips of groups) {
+    const networks = [...new Set(ips.map(networkOf))].filter((network) => NETWORK.test(network));
+    const known = networks.map((network) => (Object.hasOwn(limits, network) ? limits[network] : 0)).filter(Boolean).sort((a, b) => a - b);
+    if (known.length < GROUP_LEAST) continue;
+    for (const network of networks) {
+      if (Object.hasOwn(limits, network) || Object.hasOwn(out, network) || kept >= MOST) continue;
+      out[network] = known[Math.floor((known.length - 1) / 2)];
+      kept++;
+    }
+  }
+  return out;
+}
+// Who is in each campaign, from the document gangs.js keeps.
+const campaignsIn = (doc) => (doc && Array.isArray(doc.gangs) ? doc.gangs : []).slice(0, 60).map((g) => Object.keys((g && g.members) || {}).slice(0, 60));
 
 // rows: { ip, quits, least, most } of the hang-ups that were not early ones, the
 // latest seen first. A network counts when it hung up at least twice, always at
@@ -101,9 +126,10 @@ export async function noteReturning(env) {
   );
   const networks = stagesFrom(rows);
   const limits = limitsFrom(rows);
-  const doc = await readDocForChange(env, KEYS.returning);
+  const [doc, campaigns] = await Promise.all([readDocForChange(env, KEYS.returning), readDoc(env, KEYS.gangs).catch(() => null)]);
+  const groups = groupLimits(campaignsIn(campaigns), limits);
   const same = (now, before) => Object.keys(now).length === before.size && Object.entries(now).every(([network, value]) => before.get(network) === value);
   // Written only when something changed for somebody.
-  if (!same(networks, stagesOf(doc)) || !same(limits, limitsOf(doc))) await writeDoc(env, KEYS.returning, { v: 1, networks, limits });
-  return `${Object.keys(networks).length} networks came back, ${Object.keys(limits).length} always give up at the same point`;
+  if (!same(networks, stagesOf(doc)) || !same(limits, limitsOf(doc)) || !same(groups, groupsOf(doc))) await writeDoc(env, KEYS.returning, { v: 1, networks, limits, groups });
+  return `${Object.keys(networks).length} networks came back, ${Object.keys(limits).length} always give up at the same point, ${Object.keys(groups).length} go by their campaign`;
 }

@@ -694,6 +694,10 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
     return new Response(null, { status, headers: sent() });
   }
 
+  // What is known of this bot may have to be fetched first (patience.js).
+  const waiting = options.ready ? options.ready() : null;
+  if (waiting) return waiting.then(() => serve(request, url, decoy, { ...options, allow: null, deep: null, ready: null }, { steps, via, planting, unknown }));
+
   const tool = toolFor(request, pathname);
   let delayMs = Number(options.delayMs) > 0 ? Number(options.delayMs) : DEFAULTS.delayMs;
   let paced = null;

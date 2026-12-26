@@ -66,8 +66,8 @@ import { isRelay, relayed } from "./relay.js";
 import { createLures, tokenless } from "./lures.js";
 import { isPart } from "./reading.js";
 import { spotTest, isTest } from "./selftest.js";
-import { stagesOf, limitsOf } from "./returning.js";
-import { createPatience, isHeldOut, waitFor, probeFor } from "./patience.js";
+import { stagesOf, limitsOf, groupsOf } from "./returning.js";
+import { createPatience, isHeldOut, waitFor, capFor, probeFor } from "./patience.js";
 import { isSignin, forgetSignins } from "./signin.js";
 import { forgetJobs } from "./jobs.js";
 import { isInside, forgetInside } from "./inside.js";
@@ -134,7 +134,7 @@ async function refresh(env, kv, fresh) {
   try {
     const options = fresh ? { type: "json" } : { type: "json", cacheTtl: 300 };
     const [rules, policy, decisions, returning, sites, mine] = await Promise.all([KEYS.rules, KEYS.pacing, KEYS.decisions, KEYS.returning, KEYS.sites, KEYS.mine].map((key) => kv.get(key, options)));
-    held = { at: now, kv, rules: withDecisions(normalizeRules(rules), decisions), policy: normalizePolicy(policy, bounds(env)), stages: stagesOf(returning), limits: limitsOf(returning), wild: wildSites(sites), api: apiSites(sites), mine: normalizeMine(mine) };
+    held = { at: now, kv, rules: withDecisions(normalizeRules(rules), decisions), policy: normalizePolicy(policy, bounds(env)), stages: stagesOf(returning), limits: limitsOf(returning), groups: groupsOf(returning), wild: wildSites(sites), api: apiSites(sites), mine: normalizeMine(mine) };
   } catch (err) {
     console.log("labyrinth", "could not read what was learned:", String(err && err.message));
     if (held.kv !== kv || !held.rules) held = { at: now, kv, rules: emptyRules(), policy: null, stages: new Map(), wild: new Set(), api: new Set() };
@@ -342,11 +342,11 @@ function hooks(request, env, ctx, rules, policy, said) {
   const longest = bounds(env).maxMs || DEFAULTS.maxMs;
   // What is known of this bot's patience, once it is asked for.
   let known = null;
+  let readMs = 0;
   const patient = () => {
     if (isHeldOut(ip)) return "";
-    const later = (work) => ctx.waitUntil(work);
-    known = patienceOf().of(ip, who().stack, { later: ctx && typeof ctx.waitUntil === "function" ? later : null, limitOf: (network) => held.limits && held.limits.get(network) });
-    return { wait: (how) => waitFor(known.state, how), probe: (maxMs) => (head ? 0 : probeFor(known.state, maxMs)) };
+    known ||= patienceOf().of(ip, who().stack, { limitOf: (network) => held.limits && held.limits.get(network), groupOf: (network) => held.groups && held.groups.get(network) });
+    return { wait: (how) => waitFor(known.state, how), cap: (ms) => capFor(known.state, ms), probe: (maxMs) => (head ? 0 : probeFor(known.state, maxMs)) };
   };
   return {
     // Minotaur mode, for the site this request is for (sites-list.js).
@@ -370,6 +370,12 @@ function hooks(request, env, ctx, rules, policy, said) {
       const most = { day, burst: Infinity };
       return head ? from.open(ip, most) : from.spend(ip, most);
     },
+    // What other copies of the Worker know of this bot, before its answer is timed.
+    ready: () => {
+      if (rules.paused.pacing || !policy || head || !patient()) return null;
+      const asked = patienceOf().ready(known, { later: ctx && typeof ctx.waitUntil === "function" ? (work) => ctx.waitUntil(work) : null });
+      return asked && asked.then((ms) => void (readMs = ms + 1));
+    },
     // With nothing to learn into, or with pacing switched off, every decoy
     // takes the flat delay as before. The one exception is a request that
     // came through a note: it is paced as a reader even before anything has
@@ -382,15 +388,15 @@ function hooks(request, env, ctx, rules, policy, said) {
           const c = who();
           const type = clientFor(firmTool(tool), c.userAgent, rules, c.sig, c.stack);
           const patience = reader ? undefined : patient();
-          // Pages that lead on without a number of their own: how many this bot has had.
-          if (steps === true) steps = known && !head ? (known.led = Math.min(99, (known.led || 0) + 1)) : 1;
+          // A page that leads on without a number of its own (counted in patience.js).
+          if (steps === true) steps = 1;
           const chosen = { ...pace(policy || defaultPolicy(bounds(env)), { type, ip, kind, steps, long, reader, patient: patience }), type };
           // An answer to what was sent goes by how it sounded (voiceFor), not
           // by its pace: nobody expects a job on a server to be quick, so a
           // slow one takes twice as long as the pacing picked.
           if (said !== undefined) chosen.tag = reader || !said ? "" : `${said}:${known ? "a" : "b"}`;
           // Not for one whose limit is known: twice as long is past it.
-          return slow && !(known && known.state.limit) ? { ...chosen, delayMs: Math.min(chosen.delayMs * 2, longest) } : chosen;
+          return slow && !(known && (known.state.limit || known.state.low)) ? { ...chosen, delayMs: Math.min(chosen.delayMs * 2, longest) } : chosen;
         },
     onHit: (hit, stay) => {
       // The owner's own address stays out of the log as well.
@@ -409,10 +415,10 @@ function hooks(request, env, ctx, rules, policy, said) {
         stay.then((how) => {
           // An answer that was not paced says nothing about patience.
           if (known && !head && hit.pace.tag) {
-            const kept = patienceOf().note(known, { plannedMs: hit.delayMs, ...how }, longest);
+            const kept = patienceOf().note(known, { plannedMs: hit.delayMs, ...how, lead: hit.pace.tag.startsWith("lead:") }, longest);
             if (kept) ctx.waitUntil(kept);
           }
-          return recordHit(env, { ...hit, ...how }, request, c);
+          return recordHit(env, { ...hit, ...how, readMs }, request, c);
         })
       );
     },
