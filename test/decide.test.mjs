@@ -47,13 +47,13 @@ test("bots that pose as browsers are told by what else they asked for", () => {
 test("what a path is after is read off the path, and nobody has to sort it", () => {
   const kinds = {
     "Config files": ["/config.js", "/api/config", "/api/appsettings.json", "/api/runtime-config.json", "/config.dev.json", "/config.prod.json", "/api/config.js", "/config.json", "/web.config"],
-    "API details": ["/api/swagger.json", "/api/graphql", "/api/openapi.json", "/swagger-ui/index.html", "/v2/_catalog"],
+    "API details": ["/api/swagger.json", "/api/graphql", "/api/openapi.json", "/swagger-ui/index.html", "/v2/_catalog", "/api/health", "/api/status", "/api/v1/users", "/api", "/v1/users", "/rest/v2/items", "/api/admin.txt"],
     "Server details": ["/.ds_store", "/phpinfo.php", "/test.php", "/info.php", "/actuator/env", "/server-status"],
-    "Passwords and keys": ["/service-account.json", "/.env", "/server.key"],
-    "Source code": ["/linux.js.map", "/.git/config"],
+    "Passwords and keys": ["/service-account.json", "/.env", "/server.key", "/api/.env", "/api/credentials"],
+    "Source code": ["/linux.js.map", "/.git/config", "/api/.git/index"],
     "AI tools and models": ["/mcp", "/v1/models", "/v1/chat/completions", "/.cursor/mcp.json", "/api/tags"],
     WordPress: ["/wp-login.php"],
-    Other: ["/", "/about", "/my-config-story", "/testing", "/contest", "/v1/users"],
+    Other: ["/", "/about", "/my-config-story", "/testing", "/contest", "/apiary", "/therapist/api-story", "/v1"],
   };
   for (const [kind, paths] of Object.entries(kinds)) for (const p of paths) assert.equal(targetFor(p), kind, p);
   for (const kind of Object.keys(kinds)) assert.ok(TARGETS.includes(kind), kind);

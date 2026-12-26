@@ -51,6 +51,7 @@ const COLUMNS = {
     ["double7", "lure_flags"],
     ["double8", "lure_depth"],
     ["double9", "lure_weeks_old"],
+    ["double10", "unknown_name"],
     ["_sample_interval", "sample_interval"],
   ],
   misses: [
@@ -108,6 +109,7 @@ const PROBE = {
   lure_flags: "Sum of: 1 the token was made for this client's network, 2 it followed a written note, 4 that note was the second one, 8 opened in what looks like a person's browser.",
   lure_depth: "How many links deep that link was.",
   lure_weeks_old: "How many weeks old the token was.",
+  unknown_name: "1 if the name is made of ordinary words and is on no list, so a bot may have made it up as a test.",
   sample_interval: "How many real requests the row stands for. 1 unless Analytics Engine was sampling; weigh by this when counting.",
 };
 const ABOUT = {
@@ -118,7 +120,7 @@ const ABOUT = {
     path: "What was asked for and not found.",
     method: "HTTP method.",
     says_crawler: "1 if its user agent names a known crawler.",
-    near_lure: "near if the path held a token where no decoy puts it.",
+    near_lure: "near if the path held a token where no decoy puts it, tested if it named a file nobody has, as scanners do to test a site.",
   },
   addresses: {
     ip: PROBE.ip,

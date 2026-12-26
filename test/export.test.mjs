@@ -206,7 +206,7 @@ test("the export page sends one fixed query and hands the answer straight on", a
     "SELECT timestamp AS time, index1 AS ip, blob9 AS site, blob1 AS path, blob2 AS decoy, blob3 AS tool, blob4 AS user_agent, blob5 AS asn, " +
       "blob6 AS as_organization, blob7 AS country, blob8 AS city, blob10 AS bot_kind, blob11 AS pacing, blob12 AS client_signature, " +
       "blob13 AS stack_signature, blob14 AS header_names, blob15 AS transport, blob16 AS trap_version, blob17 AS lures_shown, blob18 AS note_token, blob19 AS came_through_token, blob20 AS sent, double2 AS held_ms, double3 AS stayed, " +
-      "double4 AS planned_ms, double5 AS doors_passed, double6 AS came_through_lure, double7 AS lure_flags, double8 AS lure_depth, double9 AS lure_weeks_old, _sample_interval AS sample_interval FROM labyrinth " +
+      "double4 AS planned_ms, double5 AS doors_passed, double6 AS came_through_lure, double7 AS lure_flags, double8 AS lure_depth, double9 AS lure_weeks_old, double10 AS unknown_name, _sample_interval AS sample_interval FROM labyrinth " +
       "WHERE timestamp > NOW() - INTERVAL '30' DAY AND index1 NOT IN ('192.0.2.9', '2001:db8::1', 'labyrinth-check') AND blob9 = 'shop.example' ORDER BY time FORMAT JSONEachRow"
   );
 

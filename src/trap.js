@@ -58,10 +58,12 @@
 //             option the trap answers exactly as it does without lures.
 //   onHit     function called once per trapped GET with a plain record:
 //             { path, kind, tool, ip, userAgent, at, site, steps, delayMs,
-//             pace, lures } - wire it to your logs, analytics, or a metrics
+//             pace, unknown, lures } - wire it to your logs, analytics, or a metrics
 //             store. lures is { shown, note, via }: the ids of the lures
 //             this decoy showed, the tripwire token among them, and the lure
 //             the request itself came through, or null.
+//             unknown is true for a name made of ordinary words that is on
+//             no list: one a scanner may have made up to test the site.
 //             Errors thrown here are swallowed. delayMs is how long the decoy
 //             was planned to take: the delay asked for, except for a small
 //             file under .git, which is never sent with long pauses and so
@@ -79,6 +81,7 @@ import { presented } from "./sent.js";
 import { bigPart } from "./download.js";
 import { HTML, turnWorld, shutFolder, fileDecoy, gitDecoy, wordpressDecoy, serverDecoy, isServerPath, isAssistantFile, listing } from "./decoys.js";
 import { companyDecoy, isCompany } from "./company.js";
+import { baitName, madeUpPath } from "./made-up.js";
 
 export const DEFAULTS = { delayMs: 7000, maxDepth: 12 };
 
@@ -90,28 +93,8 @@ export const DEFAULTS = { delayMs: 7000, maxDepth: 12 };
 const MAX_PATH = 512;
 const SPARE_DEPTH = 4;
 
-// Paths that only a scanner would ever ask for. Matched against the lowercased
-// pathname. Kept deliberately narrow: an honest typo for a real page should
-// still get an ordinary 404, not the Labyrinth.
-const BAIT = [
-  /(^|\/)\.env(\.[a-z]+)?$/, //          .env, .env.local, .env.production
-  /(^|\/)\.git(\/|$)/, //                .git/, .git/config, .git/HEAD
-  /(^|\/)\.(aws|ssh|docker|svn|hg)(\/|$)/,
-  /(^|\/)\.(htpasswd|htaccess|netrc|npmrc|pgpass)$/,
-  /(^|\/)(id_rsa|id_dsa|id_ecdsa|id_ed25519)(\.pub)?$/,
-  /(^|\/)(credentials|secrets?|passwords?)(\.[a-z0-9]+)?$/,
-  /(^|\/)(wp-login\.php|wp-admin|wp-content|wp-includes|xmlrpc\.php)(\/|$)/,
-  /(^|\/)wp-config\.php(\.(bak|old|save|txt))?$/,
-  /(^|\/)(config|configuration|settings|database|db)\.(php|ya?ml|json|ini|xml)$/,
-  /(^|\/)(administrator|admin|phpmyadmin|pma|adminer|dbadmin|mysql)(\/|$)/,
-  /(^|\/)(vendor|\.vscode|\.idea|\.well-known\/security)(\/|$)/,
-  /(^|\/)(backup|backups|dump|db|database|site|www|web|public_html)\.(zip|tar|tar\.gz|tgz|rar|7z|sql|sql\.gz|gz|bak)$/,
-  /\.(bak|old|orig|save|swp|sql|sql\.gz|dump)$/,
-  /(^|\/)\.artex_id$/, //                dropped by the Artex pentest framework
-];
-
 // Known scanner fingerprints. A matching request is already caught by the bait
-// list (its marker paths are in BAIT); the fingerprint only *labels* the hit,
+// list (its marker paths are in made-up.js); the fingerprint only *labels* the hit,
 // so onHit can tell you which tool it was and a dashboard can break activity
 // down by tool. A fingerprint never traps a non-bait path on its own - a
 // renamed scanner just shows up as a generic probe, which is the point, since
@@ -161,16 +144,23 @@ export function markedTool(request) {
   return null;
 }
 
-export function isBait(pathname, extra) {
-  if (pathname.length > MAX_PATH) return false;
+// Which names those are is in made-up.js, along with the names that nobody has:
+// whatever a path is, one of those in it and it is not bait. An honest typo for
+// a real page should still get an ordinary 404 as well, not the Labyrinth.
+// "known" or "word" as baitName() there has it, or "" for a path left alone.
+export function baitAs(pathname, extra, host = "") {
+  if (pathname.length > MAX_PATH) return "";
   const p = pathname.toLowerCase();
+  if (madeUpPath(p, host)) return "";
   // What AI tools leave behind, and the servers they and their users look
   // for. The lists are in decoys.js, next to what each of them gets.
-  if (isAssistantFile(p) || isServerPath(p)) return true;
-  for (const re of BAIT) if (re.test(p)) return true;
-  if (extra) for (const re of extra) if (re.test(p)) return true;
-  return false;
+  if (isAssistantFile(p) || isServerPath(p)) return "known";
+  const as = baitName(p, host);
+  if (as) return as;
+  if (extra) for (const re of extra) if (re.test(p)) return "known";
+  return "";
 }
+export const isBait = (pathname, extra, host) => baitAs(pathname, extra, host) !== "";
 
 // Known file names that carry no extension but that a scanner still expects to
 // be a file, not a folder: git plumbing, cloud-credential files, SSH keys, and
@@ -510,8 +500,15 @@ export function labyrinth(request, options = {}) {
     return serve(request, url, { ...graphqlReply({ json: undefined, text: url.searchParams.get("query") }), family: "graphql" }, options, { planting });
   }
   // The made-up company, on a site with Minotaur mode on.
-  const company = !via && options.wild === true && isCompany(pathname.toLowerCase());
-  if (!via && !company && !isBait(pathname, patterns) && !(custom !== null && custom(pathname)) && !markedTool(request)) return null;
+  const host = url.hostname;
+  const lowerPath = pathname.toLowerCase();
+  // What the owner or the daily job settled on is an exact path, and answers
+  // whatever it looks like. For all else a made-up name is the end of it.
+  const settled = !via && custom !== null && Boolean(custom(pathname));
+  if (!via && !settled && madeUpPath(lowerPath, host)) return null;
+  const company = !via && options.wild === true && isCompany(lowerPath);
+  const as = via || company || settled ? "known" : baitAs(pathname, patterns, host);
+  if (!as && !markedTool(request)) return null;
 
   const segments = pathname.split("/").filter(Boolean);
   if (segments.length > maxDepth + SPARE_DEPTH) return null;
@@ -522,13 +519,13 @@ export function labyrinth(request, options = {}) {
   const file = via ? !via.list : looksLikeFile(pathname);
   // Inside the folder a note led to, the doors are counted from that folder.
   const steps = via && via.steps !== undefined ? via.steps : stepsIn(segments, file);
-  const offered = (path) => isBait(path, patterns) || (custom !== null && Boolean(custom(path))) || Boolean(markedTool(request));
+  const offered = (path) => isBait(path, patterns, host) || (custom !== null && Boolean(custom(path))) || (Boolean(markedTool(request)) && !madeUpPath(path, host));
   const decoy = company ? companyDecoy(lower, options.now || Date.now()) : decoyFor(request, pathname, lower, segments.length, file, maxDepth, offered, planting, via, steps);
   if (!decoy) return null;
   // One of our marked passwords, shown at a door that asks for none. The
   // answer is the same; the record says whose it was.
   const shownUs = !via && planting && typeof lures.marked === "function" ? presented(request) : "";
-  return serve(request, url, decoy, options, { steps, via: via || (shownUs ? lures.marked(shownUs, planting.who) : null), planting });
+  return serve(request, url, decoy, options, { steps, via: via || (shownUs ? lures.marked(shownUs, planting.who) : null), planting, unknown: as === "word" });
 }
 
 // Send a decoy, whoever made it: ask whether it may go out, settle how long it
@@ -536,7 +533,7 @@ export function labyrinth(request, options = {}) {
 // (sent.js) comes through here too. Such a decoy can have headers of its own,
 // an `action` for the record, and `slow` for an answer that is expected to
 // take its time.
-export function serve(request, url, decoy, options = {}, { steps = 0, via = null, planting = null } = {}) {
+export function serve(request, url, decoy, options = {}, { steps = 0, via = null, planting = null, unknown = false } = {}) {
   const { onHit, pace, allow } = options;
   const { method } = request;
   const { pathname } = url;
@@ -617,6 +614,7 @@ export function serve(request, url, decoy, options = {}, { steps = 0, via = null
           steps,
           delayMs,
           pace: paced,
+          unknown,
           ...(action ? { sent: { method, family: big ? "download" : decoy.family || "", action } } : {}),
           lures: planting ? { shown: decoy.lure ? decoy.lure.shown : [], note: decoy.lure ? decoy.lure.note : "", via } : null,
         },

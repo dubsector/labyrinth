@@ -7,6 +7,7 @@ import { cleanName, cleanBait, labelFor, learnedBait, neverBait, labelId, stackI
 import { clientFor, targetFor, declared, VAGUE } from "./classify.js";
 import { judgeBait, judgeLabel } from "./decide.js";
 import { reserved } from "./lures.js";
+import { madeUpPath } from "./made-up.js";
 
 // clear: how many paths that need nobody's approval are carried to the next
 // step, besides the ones for the owner.
@@ -273,7 +274,8 @@ export function baitSuggestions({ rows = [], crawled = [], caught = new Map() },
   for (const p of [...byPath.values()].sort((a, b) => b.ips - a.ips || b.probes - a.probes)) {
     // A lure's own address, however many came asking, is never offered as
     // bait: those requests are the lures working, or near misses of them.
-    if (reserved(p.path)) continue;
+    // Nor is a name that a scanner made up to test the site.
+    if (reserved(p.path) || madeUpPath(p.path)) continue;
     const clean = cleanBait(p.path);
     if (!clean || p.ips < ENOUGH.baitIps) continue;
     const id = baitId(clean.path);

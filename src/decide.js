@@ -14,6 +14,7 @@
 // moment earlier; and undoing a decision is an ordinary "dismiss", which also
 // keeps it from being made again.
 import { targetFor } from "./classify.js";
+import { madeUpPath, SERVER_FILE } from "./made-up.js";
 import { cleanBait, cleanName, learnedBait, labelFor, baitId, labelId, saysId, TARGETS, LIMITS as KEPT } from "./rules.js";
 
 export const LIMITS = {
@@ -62,10 +63,6 @@ const PAGE_PART = /\.(html?|css|m?js|map|png|jpe?g|gif|svg|webp|avif|ico|bmp|wof
 // Data an app may fetch, unless the rest of the path says otherwise.
 const DATA = /\.(json|xml|txt)$/;
 
-// Files that run on, configure or were left behind on a server.
-const SERVER_FILE =
-  /\.(php\d?|phtml|phar|asp|aspx|ashx|asmx|axd|jspx?|jsf|cfm|cgi|pl|action|env|ini|conf|config|cnf|cfg|ya?ml|toml|properties|tfstate|tfvars|sql|sqlite3?|db|mdb|dump|bak|backup|old|orig|save|swp|log|zip|tar|t?gz|bz2|rar|7z|pem|key|p12|pfx|jks|war|application)$/;
-
 // Parts of a path that belong to server software and admin panels.
 const SERVER_NAME =
   /^(actuator|adminer|boaform|cgi-bin|console|cpanel|debug|druid|ecp|geoserver|goform|hnap1|hudson|jenkins|jmx-console|kibana|manager|nacos|owa|phpinfo|phpmyadmin|pma|server-info|server-status|solr|sonicos|struts|swagger-ui|telescope|webui|whm|xampp)$/;
@@ -94,6 +91,8 @@ const later = (why) => ({ clear: false, later: true, why });
 export function judgeBait(s) {
   const bait = cleanBait(s && s.path);
   if (!bait || bait.prefix) return no("Only a single, plain path can be decided on.");
+  // Learned, it would answer the very names that scanners test a site with.
+  if (madeUpPath(bait.path)) return no("The name looks made up, as scanners do to test a site.");
   const reading = pathReading(bait.path);
   // Most bots pose as browsers, so what an address did elsewhere says more than
   // what it calls itself: ask for two different traps, and it is a scanner. A

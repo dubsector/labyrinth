@@ -87,7 +87,9 @@ test("a network that comes back is shown another password, and its old one is re
 
 test("a network that keeps coming back finds some folders shut, and is told where things went", async () => {
   let shut = 0;
-  const paths = Array.from({ length: 60 }, (_, i) => `/admin/x${i}/backup/storage/private/secrets/db/old/`);
+  const names = "app admin api apps assets backup bin build cache cgi-bin client cms code common config content core cron css data db demo dev dist docs download en etc export files fonts forum home html images img inc includes js lang lib log main media modules mysql new old pages portal private public scripts shop site sql src static temp test".split(" ");
+  assert.equal(names.length, 60);
+  const paths = names.map((name) => `/admin/${name}/backup/storage/private/secrets/db/old/`);
   for (const path of paths) {
     assert.equal((await ask(path, at(2))).status, 200);
     const page = await ask(path, at(3));
