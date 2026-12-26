@@ -49,7 +49,7 @@ export async function collectBot(run, { ips, dataset, except = "" }) {
       `SELECT index1 AS ip, blob3 AS tool, blob4 AS ua, blob12 AS sig, blob13 AS stack, blob5 AS asn, blob6 AS org, blob7 AS country, blob8 AS city, ${n}, ${seen} ` +
         `${from} GROUP BY ip, tool, ua, sig, stack, asn, org, country, city ORDER BY n DESC LIMIT ${BOT_LIMITS.groups}`
     ),
-    run(`SELECT blob1 AS path, blob2 AS kind, ${n}, max(toUnixTimestamp(timestamp)) AS last ${from} GROUP BY path, kind ORDER BY ms DESC LIMIT ${BOT_LIMITS.groups}`),
+    run(`SELECT blob1 AS path, blob2 AS kind, max(double6) AS lure, ${n}, max(toUnixTimestamp(timestamp)) AS last ${from} GROUP BY path, kind ORDER BY ms DESC LIMIT ${BOT_LIMITS.groups}`),
     run(
       `SELECT toUnixTimestamp(timestamp) AS t, index1 AS ip, blob1 AS path, blob2 AS kind, double2 AS ms, double3 AS stayed, blob9 AS site, blob20 AS sent, ` +
         `double6 AS lure, double7 AS flags, blob19 AS token ${from} ORDER BY t DESC LIMIT ${BOT_LIMITS.steps}`
@@ -170,8 +170,8 @@ export function factsToShare(data, { ip, known = null, inGang = null, rules = nu
   const networks = ranked(who, networkName, "n");
   const after = ranked(did, (r) => targetFor(r.path), "n");
   // The same score as on the bot's own page. The words beside it come from what
-  // was seen here alone: what others said is not ours to pass on.
-  const { rated } = ratingOf(data, { ip, known, inGang, worn, outside, clients, network: networks[0] || "" });
+  // was seen here, and from those who let theirs be passed on.
+  const { rated, listed } = ratingOf(data, { ip, known, inGang, worn, outside, clients, network: networks[0] || "" });
   const client = clients[0] === "Generic script" ? "A script" : clients[0] === "Claims to be a browser" ? "A bot dressed up as a browser" : !clients[0] || VAGUE.has(clients[0]) || mentions(clients[0], words) ? "A bot" : saysOf(clients[0]) ? `A bot that calls itself ${saysOf(clients[0])}` : clients[0];
   return {
     ip, client, network: networks[0] || "", asn: who.length ? num(who[0].asn) : 0,
@@ -179,9 +179,46 @@ export function factsToShare(data, { ip, known = null, inGang = null, rules = nu
     campaign: inGang ? gangName(inGang) : "",
     after: after.length > 1 ? after.filter((what) => what !== "Other") : after,
     n: num(totals.n), ms: num(totals.ms), visits: visitsOf(steps).length, first: num(totals.first), last: num(totals.last),
-    score: rated.score, level: rated.level, says: headline(rated, { abuse: null, mark: 0, known, used: false, shared: false }),
-    paths: ownPaths(steps, words),
+    score: rated.score, level: rated.level, says: headline(rated, { abuse: null, mark: worn && worn.ips[ip] ? num(worn.ips[ip][0]) : 0, known, used: rated.reasons.some((r) => r.tell === "Used a stolen password"), shared: false }),
+    panel: {
+      // What AbuseIPDB answered may not be passed on, not even its name.
+      reasons: rated.reasons.map((r) => ({ from: r.from === "AbuseIPDB" ? "Others" : r.from, text: r.tell || r.text, strength: r.strength })),
+      held: rated.held, city: ranked(who, (r) => text(r.city), "n")[0] || "", tor: listed(1), drop: listed(2),
+      shodan: outside && outside.on.shodan && outside.said ? outside.said.shodan || null : null,
+    },
+    ...ownPaths(did, words, did.length >= BOT_LIMITS.groups),
   };
+}
+
+// Words that would give the owner away, for what must stay out of a shared page.
+async function wordsOf(env, { sites, steps, host, email = "" }) {
+  const list = normalizeSites(sites);
+  const sharer = await readDoc(env, KEYS.sharer);
+  return ownWords({
+    hosts: [...list.sites.map((s) => s.host), ...list.gone, ...steps.map((s) => text(s.site)), host],
+    names: list.sites.map((s) => s.name),
+    emails: [email, ...((sharer && sharer.emails) || []), ...String(env.LABYRINTH_ALLOWED_EMAILS || "").split(",")],
+    addresses: ignoredIps(env),
+  });
+}
+const knownAs = (doc, ip) => normalizeKnown(doc).bots.filter((b) => Object.hasOwn(b.ips, ip)).map((b) => ({ name: b.name, kind: b.kind, verdict: b.ips[ip][0] })).at(-1) || null;
+
+// What a shared page says of one address as of now, or null if nothing is left
+// of it. Read from what is recorded here: nobody else is asked.
+export async function factsNow(env, ip, { host }) {
+  if (!canQuery(env) || !ADDRESS.test(ip) || !numberOf(ip) || isIgnored(env, ip)) return null;
+  const [docs, data, held] = await Promise.all([
+    Promise.all([KEYS.gangs, KEYS.known, KEYS.rules, KEYS.decisions, KEYS.sites, KEYS.badges, KEYS.outside, KEYS.others].map((key) => readDoc(env, key))),
+    collectBot((query) => sql(env, query), { ips: [ip], dataset: datasetOf(env), except: withoutIgnored(env) }),
+    answersHeld(env, ip),
+  ]);
+  if (!num(data.totals.n)) return null;
+  const [gangsDoc, knownDoc, rulesDoc, decisions, sites, badges, switches, others] = docs;
+  return factsToShare(data, {
+    ip, known: knownAs(knownDoc, ip), inGang: normalizeGangs(gangsDoc).gangs.find((g) => Object.hasOwn(g.members, ip)) || null,
+    rules: withDecisions(normalizeRules(rulesDoc), decisions), words: await wordsOf(env, { sites, steps: data.steps, host }),
+    worn: normalizeBadges(badges), outside: { on: switchesOf(switches), said: saidOf(normalizeOutside(others).ips[ip], held[ip]) },
+  });
 }
 
 // The score of one address, from what was seen here and what others say.
@@ -412,8 +449,7 @@ export async function bot(request, env, ctx) {
   if (!gang && isIgnored(env, ip)) return show(card("Left out", `<p>This address is one of yours, so nothing is recorded or shown about it. ${back}</p>`, "full"));
   if (!canQuery(env)) return show(card("Not set up", `<p>Analytics is not configured: set CF_ACCOUNT_ID and the LABYRINTH_AE_TOKEN secret.</p>`, "full"));
 
-  let known = null;
-  if (!gang) for (const b of normalizeKnown(knownDoc).bots) if (Object.hasOwn(b.ips, ip)) known = { name: b.name, kind: b.kind, verdict: b.ips[ip][0] };
+  const known = gang ? null : knownAs(knownDoc, ip);
   try {
     const [data, hosts, held] = await Promise.all([
 
@@ -427,14 +463,8 @@ export async function bot(request, env, ctx) {
     const worn = normalizeBadges(badgesDoc);
     const outside = { on, said: saidOf(normalizeOutside(others).ips[ip], held[ip]) };
     if (act === "share" && !gang && num(data.totals.n)) {
-      const list = normalizeSites(sites);
-      const words = ownWords({
-        hosts: [...list.sites.map((s) => s.host), ...list.gone, ...data.steps.map((s) => text(s.site)), url.hostname],
-        names: list.sites.map((s) => s.name),
-        emails: [ctx.session.email, ...String(env.LABYRINTH_ALLOWED_EMAILS || "").split(",")],
-        addresses: ignoredIps(env),
-      });
-      unshared = await shareBot(env, factsToShare(data, { ip, known, inGang, rules, words, worn, outside }), ctx.form.get("days")).catch(() => "The link could not be saved just now. Try again in a moment.");
+      const words = await wordsOf(env, { sites, steps: data.steps, host: url.hostname, email: ctx.session.email });
+      unshared = await shareBot(env, factsToShare(data, { ip, known, inGang, rules, words, worn, outside }), ctx.form.get("days"), { email: ctx.session.email }).catch(() => "The link could not be saved just now. Try again in a moment.");
       if (!unshared) return again("&done=shared");
     }
     const share = gang || !env.LABYRINTH_KV || !num(data.totals.n) ? "" : shareMenu({ link: normalizeShares(sharesDoc).find((l) => l.bot.ip === ip), origin: url.origin, pages, ip, token: ctx.token, failure: unshared, made: url.searchParams.get("done") === "shared" });

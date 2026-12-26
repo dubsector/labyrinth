@@ -40,14 +40,15 @@ export function sharedBy({ tor, shodan, abuse, network }) {
 function reasonsFor({ seen, known, gang, tor, drop, abuse, shodan, network }, now) {
   const out = [];
   // A home address changes hands, so what was seen here fades.
-  const own = (w, last, text) => {
+  // tell: how it is put on a shared page, where the words would give a trap away.
+  const own = (w, last, text, tell = "") => {
     const age = now - count(last);
     const left = !last || age > 30 * DAY ? 0 : age > 14 * DAY ? w / 2 : w;
-    if (left) out.push({ w: left, from: OWN, text, open: true });
+    if (left) out.push({ w: left, from: OWN, text, tell, open: true });
   };
-  own(0.85, seen.marked, seen.markedOther ? "Used a marked password that was shown to somebody else" : "Used a marked password it found here");
+  own(0.85, seen.marked, seen.markedOther ? "Used a marked password that was shown to somebody else" : "Used a marked password it found here", "Used a stolen password");
   own(0.7, seen.attack, "Tried a known attack");
-  own(0.5, seen.login, "Tried to log in at a fake login");
+  own(0.5, seen.login, "Tried to log in at a fake login", "Tried to log in where it has no account");
   const after = (seen.after || []).filter((a) => a.what);
   const weight = ({ what, last }) => (Object.hasOwn(AFTER, what) ? AFTER[what] : ANYTHING) * (now - last > 30 * DAY ? 0 : now - last > 14 * DAY ? 0.5 : 1);
   const first = [...after].sort((a, b) => weight(b) - weight(a))[0];
@@ -55,7 +56,7 @@ function reasonsFor({ seen, known, gang, tor, drop, abuse, shodan, network }, no
   const kinds = new Set(after.filter((a) => a.what !== "Other").map((a) => a.what)).size;
   if (kinds >= 3) own(0.15, seen.last, `Went after ${kinds} different kinds of things`);
   own(0.3, seen.person, "A person probably looked too");
-  own(0.25, seen.followed, "Followed a written hint, as an AI or a person would");
+  own(0.25, seen.followed, "Followed a written hint, as an AI or a person would", "Read and understood text, as an AI or a person would");
   own(0.2, seen.browser, "Claims to be a browser, and its software says otherwise");
   if (gang) own((gang.why || []).includes("marker") ? 0.3 : 0.2, seen.last, "Belongs to a campaign");
   if (seen.days >= 2) own(seen.days >= 4 ? 0.25 : 0.15, seen.last, `Came back on ${fmt(seen.days)} different days`);
@@ -65,7 +66,7 @@ function reasonsFor({ seen, known, gang, tor, drop, abuse, shodan, network }, no
   const share = sharedBy({ tor, shodan, abuse, network });
   if (abuse && abuse.score) {
     const few = abuse.people < 3 ? 0.5 : 1;
-    out.push({ w: 0.9 * (Math.min(100, abuse.score) / 100) * few * share, from: "AbuseIPDB", text: `Reported ${times(abuse.reports, "time", "times")} by ${times(abuse.people, "person", "people")}${share < 1 ? ", counted less because others may use this address" : ""}` });
+    out.push({ w: 0.9 * (Math.min(100, abuse.score) / 100) * few * share, from: "AbuseIPDB", text: `Reported ${times(abuse.reports, "time", "times")} by ${times(abuse.people, "person", "people")}${share < 1 ? ", counted less because others may use this address" : ""}`, tell: "Outside sources also know this address" });
   }
   if (drop) out.push({ w: 0.6 * share, from: "Spamhaus", text: "Its network is on the DROP list: hijacked, or leased by spam or cybercrime operations" });
   const tags = (shodan && shodan.tags) || [];
@@ -93,5 +94,5 @@ export function score(evidence, now = Date.now() / 1000) {
   const total = cap(together(reasons));
   const level = held ? "known" : total >= 80 ? "critical" : total >= 60 ? "high" : total >= 25 ? "medium" : (abuse || shodan) && seen.total >= 3 ? "low" : "unknown";
   const alone = reasonsFor({ ...evidence, abuse: null, shodan: null, drop: null }, now);
-  return { score: total, level, held, open: cap(together(alone)), reasons: reasons.map(({ w, from, text }) => ({ from, text, strength: strengthOf(w) })) };
+  return { score: total, level, held, open: cap(together(alone)), reasons: reasons.map(({ w, from, text, tell }) => ({ from, text, strength: strengthOf(w), ...(tell ? { tell } : {}) })) };
 }

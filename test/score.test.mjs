@@ -62,7 +62,7 @@ test("only the bot page reads it, and the campaigns the part that is Labyrinth's
   const src = new URL("../src/", import.meta.url);
   const users = [];
   for (const file of await readdir(src)) if (/from "\.\/score\.js"/.test(await readFile(new URL(file, src), "utf8"))) users.push(file);
-  assert.deepEqual(users.sort(), ["bot.js", "gangs.js", "others.js"]);
+  assert.deepEqual(users.sort(), ["bot.js", "gangs.js", "others.js", "share.js"]);
   // What others say about an address is not kept with a campaign.
   const kept = await readFile(new URL("gangs.js", src), "utf8");
   assert.match(kept, /tor: null, drop: null, abuse: null, shodan: null/);

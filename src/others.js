@@ -78,9 +78,10 @@ const first = (word) => word.charAt(0).toUpperCase() + word.slice(1);
 // who: { network, networks, registered, place, city, country, asn, hosts } in
 // words; only networks is markup already, and hosts is null where nobody asked.
 // listed(bit) is true, false or null for not looked at yet. look(when, again) is
-// the button. rated is what score() gave, or null for a gang. used says that it
+// the button. copy: this is a shared page, which holds no word from AbuseIPDB and
+// only what was copied for it. rated is what score() gave, or null for a gang. used says that it
 // used a marked password. verdictWord says whether a known bot is who it says.
-export function othersPanel({ ip, gang, who, mark = 0, listed, known, verdictWord, on, said, rated = null, used = false, look = () => "", now = Date.now() / 1000 }) {
+export function othersPanel({ ip, gang, who, mark = 0, listed, known, verdictWord, on, said, rated = null, used = false, look = () => "", copy = false, now = Date.now() / 1000 }) {
   const { shodan, abuse } = said || {};
   const asked = { shodan: on.shodan && shodan, abuse: on.abuse && abuse };
   const lists = gang ? [] : [[1, "Tor"], [2, "Spamhaus"]].map(([bit, name]) => [name, listed(bit)]);
@@ -98,8 +99,9 @@ export function othersPanel({ ip, gang, who, mark = 0, listed, known, verdictWor
     const off = [["AbuseIPDB", on.abuse], ["Shodan", on.shodan]].filter(([, is]) => !is).map(([name]) => name);
     const tags = asked.shodan ? shodan.tags.map((t) => worded(TAGS, t, (w) => `${w} (${esc(t)})`)) : [];
     const line = (name, html) => (html ? `<p><b>${name}:</b> ${html}.</p>` : "");
-    const more =
-      line("Host name", who.hosts && who.hosts.length ? who.hosts.slice(0, 2).map(esc).join(", ") : "") +
+    const more = copy
+      ? line("Shodan's tags", tags.join(", ")) + line("Checked and clean", clean.join(", "))
+      : line("Host name", who.hosts && who.hosts.length ? who.hosts.slice(0, 2).map(esc).join(", ") : "") +
       line("Registered to", who.registered) +
       line("Shodan's tags", tags.join(", ")) +
       line("Says it is", known && !["real", "fake"].includes(known.verdict) ? `${esc(known.name)}, which ${verdictWord}` : "") +
@@ -109,7 +111,7 @@ export function othersPanel({ ip, gang, who, mark = 0, listed, known, verdictWor
       line("Switched off", off.join(", ")) +
       line("From Labyrinth's own findings alone", `${rated.open} of 100`);
     top =
-      `<details class="rated ${rated.level}"><summary>${ring(rated)}<span class="say"><span class="level">${LEVELS[rated.level]}</span><strong>${esc(headline(rated, { abuse: asked.abuse, mark, known, used, shared }))}</strong><span class="told">${sub}</span><span class="why"><span class="shut">Why ${rated.score}?</span><span class="open">Close</span></span></span></summary>` +
+      `<details class="rated ${rated.level}"><summary>${ring(rated)}<span class="say"><span class="level">${LEVELS[rated.level]}</span><strong>${esc(copy ? rated.says : headline(rated, { abuse: asked.abuse, mark, known, used, shared }))}</strong>${copy ? "" : `<span class="told">${sub}</span>`}<span class="why"><span class="shut">Why ${rated.score}?</span><span class="open">Close</span></span></span></summary>` +
       `<div class="reasons"><h3>Why ${rated.score}</h3>${rated.reasons.length ? `<ul>${rated.reasons.map(reason).join("")}</ul>` : ""}${rated.held ? "<p>It is who it says it is, so its score is held at 15 or less.</p>" : ""}${rated.level === "unknown" ? "<p>Unknown is not the same as harmless: there is just too little to go on.</p>" : ""}${more}</div></details>`;
   }
 
@@ -137,7 +139,8 @@ export function othersPanel({ ip, gang, who, mark = 0, listed, known, verdictWor
   };
   const chips = gang
     ? ""
-    : (on.abuse ? chip("AbuseIPDB", asked.abuse ? abuse.score : "?", asked.abuse && abuse.score >= 75, "https://www.abuseipdb.com/check/") : "") +
+    : (copy ? chip("AbuseIPDB", "look up", false, "https://www.abuseipdb.com/check/") + (on.shodan ? "" : chip("Shodan", "look up", false, "https://www.shodan.io/host/")) : "") +
+      (on.abuse ? chip("AbuseIPDB", asked.abuse ? abuse.score : "?", asked.abuse && abuse.score >= 75, "https://www.abuseipdb.com/check/") : "") +
       (on.shodan ? chip("Shodan", asked.shodan ? (shodan.ports.length ? times(shodan.ports.length, "port", "ports") : "none") : "?", false, "https://www.shodan.io/host/") : "") +
       lists.map(([name, is]) => chip(name, is === null ? "?" : is ? "yes" : "no", is === true)).join("");
   const at = Math.max(asked.shodan ? shodan.at : 0, asked.abuse ? abuse.at : 0);

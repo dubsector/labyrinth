@@ -7,6 +7,17 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## dashboard-v0.20.0
+
+- A shared page keeps itself up to date until its link stops, and lists up to
+  100 of the paths the bot asked for.
+- It has the whole threat score: the reasons, who and where, and the
+  open ports. What AbuseIPDB said is not passed on, as its terms ask; there is a
+  link to look the address up. Links made before keep working.
+- Carries Maze 0.5.3.
+
+**Sites:** nothing to do.
+
 ## dashboard-v0.19.0
 
 - After making a share link the menu stays open, with the link and **Copy link**
