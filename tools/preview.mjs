@@ -21,6 +21,7 @@ import { normalizeRules } from "../src/rules.js";
 import { forOwner } from "../src/suggest.js";
 import { withDecisions } from "../src/decide.js";
 import { KEYS } from "../src/store.js";
+import { FONTS } from "../src/fonts.js";
 import { world, answers } from "./fixtures.mjs";
 
 const out = new URL("../preview-out/", import.meta.url);
@@ -301,7 +302,30 @@ const botPage = page(
     ),
   { css: REPORT_CSS + BOT_CSS, script: REPORT_JS, nonce: "preview" }
 );
+// Settings, and Setup part way through and done.
+const { drawSettings, drawSetup, SETTINGS_CSS } = await import("../src/settings.js");
+const { setupState } = await import("../src/setup.js");
+const { normalizeOptions } = await import("../src/options.js");
+const { normalizeAlerts } = await import("../src/alerts.js");
+const { dashboardPages } = await import("../src/store.js");
+const { sites } = await import("../src/sites.js");
+const { TIME_JS } = await import("../src/shell.js");
+const pages = dashboardPages("/lab");
+const secret = "k".repeat(40);
+const whole = { ...env, LABYRINTH_AE: {}, LABYRINTH_DB: {}, LABYRINTH_DASHBOARD_HOST: "lab.example.com", LABYRINTH_ALLOWED_EMAILS: "owner@example.com", ABUSEIPDB_API_KEY: secret, LABYRINTH_NTFY_TOKEN: secret, LABYRINTH_FEED_KEY: secret };
+const stateOf = (env, rows) => setupState(env, { email: session.email, host: "lab.example.com", active: { rows }, switches: { shodan: rows.length > 0 } });
+const two = [{ host: "example.com", seen: now }, { host: "shop.example.com", seen: now }];
+const seen = { options: normalizeOptions({ ntfy: { on: true, server: "https://ntfy.example.com", topic: "labyrinth-alerts" }, feed: { on: true } }), on: { shodan: true, abuse: true }, alerts: normalizeAlerts({ day: new Date().toISOString().slice(0, 10), sent: 3, last: Math.floor(Date.now() / 1000) - 7 * 3600, since: 1 }), read: Math.floor(Date.now() / 1000) - 240, asked: 212, state: stateOf(whole, two) };
+const shell = (title, top, body) => page(`Labyrinth: ${title}`, heading({ ...session, ...top }, "/lab", title) + body, { css: REPORT_CSS + SETTINGS_CSS, script: TIME_JS, nonce: "preview" });
+const fresh = stateOf({ ...whole, LABYRINTH_AE_TOKEN: "", LABYRINTH_DB: undefined }, []);
+stored.set(KEYS.sites, { v: 1, sites: [{ host: "example.com", name: "Main site" }, { host: "shop.example.com", name: "Shop" }] });
+const sitesPage = await (await sites(new Request("https://lab.example.com/sites"), { ...env, LABYRINTH_COOKIE_SECRET: secret }, { url: new URL("https://lab.example.com/sites"), base: "/lab", home: "/lab", pages, session, token: "preview" })).text();
 const files = {
+  "settings.html": shell("settings", {}, drawSettings(whole, seen, { here: pages.settings, token: "preview", pages })),
+  "settings-inter.html": shell("settings", { font: "inter" }, drawSettings(whole, { ...seen, options: { ...seen.options, font: "inter" } }, { here: pages.settings, token: "preview", pages })),
+  "setup.html": shell("setup", { setup: fresh.left, bare: true }, drawSetup({}, fresh, { pages, host: "lab.example.com" })),
+  "setup-done.html": shell("setup", {}, drawSetup(whole, seen.state, { pages, host: "lab.example.com" })),
+  "sites.html": sitesPage,
   "bot.html": botPage,
   "known.html": knownPage,
   "gangs.html": gangsPage,
@@ -312,7 +336,8 @@ const files = {
   "plain-error.html": plain("Sign-in failed: token 503. ", `<a href="/lab">Try again</a>.`),
 };
 await mkdir(out, { recursive: true });
+for (const [name, data] of Object.entries(FONTS)) await writeFile(new URL(`${name}.woff2`, out), Buffer.from(data, "base64"));
 for (const [name, html] of Object.entries(files)) {
-  await writeFile(new URL(name, out), html);
+  await writeFile(new URL(name, out), html.replace(/url\([^)]*?(\w+\.woff2)\)/g, "url($1)"));
   console.log(`preview-out/${name}  ${html.length} characters`);
 }

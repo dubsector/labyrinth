@@ -6,7 +6,7 @@ import { readDoc, KEYS, sql, canQuery, withoutIgnored, datasetOf } from "./store
 import { normalizeGangs, gangName } from "./gangs.js";
 import { normalizeDecisions } from "./decide.js";
 import { siteNames } from "./sites-list.js";
-import { bars, table, timeline, card, note, cell, numCell, fmt, duration, trapName, REPORT_CSS, REPORT_JS } from "./report.js";
+import { bars, table, timeline, card, note, cell, longCell, numCell, fmt, duration, trapName, REPORT_CSS, REPORT_JS } from "./report.js";
 
 const DAY = 86400;
 const top = (column, value = "probes") => `SELECT ${column} AS k, sum(${value}) AS n FROM groups GROUP BY k ORDER BY n DESC LIMIT 12`;
@@ -161,8 +161,8 @@ export function draw([[total], days, sites, bots, providers, countries, decoys, 
     table(
       id,
       file,
-      [{ name: "Path", wide: true }, { name: what, num: true, sorted: true }, { name: "Days", num: true }, { name: "Last (UTC)" }],
-      rows.map((r) => [cell(r.path), numCell(r.n), numCell(r.days), cell(r.last)]),
+      [{ name: "Path", wide: "line m" }, { name: what, num: true, sorted: true }, { name: "Days", num: true }, { name: "Last (UTC)" }],
+      rows.map((r) => [longCell(r.path), numCell(r.n), numCell(r.days), cell(r.last)]),
       rows.length >= 200 ? "Only the 200 most asked for are listed." : ""
     );
   const probes = Number(total.probes);

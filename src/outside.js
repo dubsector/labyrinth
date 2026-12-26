@@ -1,5 +1,5 @@
 // What others know about a bot, for the bot page. Off until the owner switches
-// it on, on the Sites page, one service at a time:
+// it on, on the Settings page, one service at a time:
 //
 //   Shodan InternetDB  what is open on the machine. No key; free for
 //                      non-commercial use.
@@ -85,6 +85,9 @@ export function normalizeOutside(doc, now = Date.now()) {
   return out;
 }
 
+// How many addresses were asked about today, for the Settings page.
+export const askedToday = async (env) => normalizeOutside(await readDoc(env, KEYS.others)).asked;
+
 async function askShodan(ip, at) {
   const res = await fetch(`https://internetdb.shodan.io/${encodeURIComponent(ip)}`, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(6000) });
   // It says 404 for an address it has nothing on, which is an answer too.
@@ -119,7 +122,7 @@ export async function lookUp(env, { now = Date.now(), most = OUTSIDE_LIMITS.perP
   const key = String(env.ABUSEIPDB_API_KEY || "").trim();
   const asking = [...(on.shodan ? ["shodan"] : []), ...(on.abuse && key ? ["abuse"] : [])].filter((what) => !without.includes(what));
   const stored = await readDocForChange(env, KEYS.others);
-  if (!asking.length && (!stored || only)) return { note: "switched off", looked: 0, failed: [], error: "Both services are switched off. Turn one on, on the Sites page." };
+  if (!asking.length && (!stored || only)) return { note: "switched off", looked: 0, failed: [], error: "Both services are switched off. Turn one on, on the Settings page." };
   const doc = normalizeOutside(stored, now);
   // What a service said goes when it is switched off.
   for (const [ip, entry] of Object.entries(doc.ips)) {

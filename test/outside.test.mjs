@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { lookUp, noteOutside, normalizeOutside, setSwitch, switchesOf, OUTSIDE_LIMITS } from "../src/outside.js";
 import { bot } from "../src/bot.js";
-import { sites } from "../src/sites.js";
+import { settings } from "../src/settings.js";
 import { dashboardPages, KEYS } from "../src/store.js";
 
 const NOW = Date.UTC(2026, 11, 25, 16, 17);
@@ -114,8 +114,8 @@ test("the bot page shows what was said, as text", async () => {
 test("the switch saves its own document, and AbuseIPDB waits for a key", async () => {
   const press = async (fields, env = {}) => {
     const kv = kvOf({ [KEYS.sites]: { v: 1, sites: [] } });
-    const url = new URL("https://lab.test/sites");
-    const res = await sites(new Request(url), { LABYRINTH_KV: kv, LABYRINTH_COOKIE_SECRET: "k".repeat(40), ...env }, { url, base: "", home: "/", pages: dashboardPages(""), session: { email: "o@example.com" }, token: "t", form: new Map(Object.entries({ do: "outside", ...fields })) });
+    const url = new URL("https://lab.test/settings");
+    const res = await settings(new Request(url), { LABYRINTH_KV: kv, LABYRINTH_COOKIE_SECRET: "k".repeat(40), ...env }, { url, base: "", home: "/", pages: dashboardPages(""), session: { email: "o@example.com" }, token: "t", form: new Map(Object.entries({ do: "outside", ...fields })) });
     return { status: res.status, saved: kv.store.has(KEYS.outside) ? JSON.parse(kv.store.get(KEYS.outside)) : null, sites: kv.store.get(KEYS.sites) };
   };
   const on = await press({ what: "shodan", on: "1" });

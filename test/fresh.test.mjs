@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { withFresh } from "../src/fresh.js";
 import { lookUp, OUTSIDE_LIMITS } from "../src/outside.js";
-import { sites, LOOK_JS } from "../src/sites.js";
+import { settings, LOOK_JS } from "../src/settings.js";
 import { dashboardPages, KEYS } from "../src/store.js";
 
 // D1, as far as it is used here.
@@ -80,11 +80,11 @@ async function press({ ips, down = () => 0, on = { shodan: true, abuse: true }, 
   const out = { set textContent(text) { said.push(text); }, className: "" };
   const button = { disabled: false };
   let submit;
-  const form = { querySelector: (what) => (what === "button" ? button : out), getAttribute: () => "/sites", addEventListener: (_, then) => (submit = then) };
+  const form = { querySelector: (what) => (what === "button" ? button : out), getAttribute: () => "/settings", addEventListener: (_, then) => (submit = then) };
   const page = async (path, { body }) => {
     const before = outside.length;
-    const url = new URL("https://lab.test/sites");
-    const res = await sites(new Request(url), withFresh(env), { url, base: "", home: "/", pages: dashboardPages(""), session: { email: "o@example.com" }, token: "t", form: body });
+    const url = new URL("https://lab.test/settings");
+    const res = await settings(new Request(url), withFresh(env), { url, base: "", home: "/", pages: dashboardPages(""), session: { email: "o@example.com" }, token: "t", form: body });
     most = Math.max(most, outside.length - before);
     return res;
   };

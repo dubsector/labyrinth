@@ -283,7 +283,7 @@ test("the dashboard can live at /lab or at the root of a host of its own", async
   assert.equal(dashboardBase({ LABYRINTH_DASHBOARD_PATH: "/" }), "");
   assert.equal(dashboardBase({ LABYRINTH_DASHBOARD_PATH: "/stats/" }), "/stats");
   for (const bad of ["lab", "/a b", "//x", "/<x>", "/" + "a".repeat(80), "/x?y"]) assert.equal(dashboardBase({ LABYRINTH_DASHBOARD_PATH: bad }), "/lab", bad);
-  assert.deepEqual(dashboardPages(""), { home: "/", callback: "/callback", logout: "/logout", learn: "/learn", export: "/export", history: "/history", sites: "/sites", gangs: "/gangs", known: "/known", bot: "/bot" });
+  assert.deepEqual(dashboardPages(""), { home: "/", callback: "/callback", logout: "/logout", learn: "/learn", export: "/export", history: "/history", sites: "/sites", gangs: "/gangs", known: "/known", bot: "/bot", inter: "/inter.woff2", mono: "/mono.woff2", feed: "/feed", settings: "/settings", setup: "/setup" });
   assert.equal(dashboardPages("/lab").learn, "/lab/learn");
 });
 
@@ -442,6 +442,8 @@ test("a bot is named by what its user agent says, and that is shown as its own c
   assert.equal(shownAs("artex", leakix), "Artex");
   assert.equal(shownAs(null, "curl/8.4.0"), "Generic script");
   for (const ua of ["ureq/2.12.1", "hyper/1.4", "Dart/3.5 (dart:io)", "RestSharp/112.0", "Apache-HttpClient/4.5 (x)"]) assert.equal(shownAs(null, ua), "Generic script", ua);
+  assert.equal(shownAs(null, "Mozilla/5.0 (Knoppix; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36"), "Nuclei-style fake browser");
+  assert.equal(shownAs(null, "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"), "Claims to be a browser");
   for (const ua of ["Gotham/1.0", "SurferBot/2", "Request-Watcher/1"]) assert.notEqual(shownAs(null, ua), "Generic script", ua);
   const rules = normalizeRules({ v: 1, labels: [{ name: "Example scanner", ua: "example.org" }] });
   assert.equal(shownAs(null, "Mozilla/5.0 (compatible; ExampleBot/1.0; +https://example.org/bot)", rules, "", ""), "Example scanner");

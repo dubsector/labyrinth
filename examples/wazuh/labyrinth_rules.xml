@@ -1,0 +1,19 @@
+<!-- For Wazuh 4: /var/ossec/etc/rules/labyrinth_rules.xml
+     Change the numbers if you have rules at 100900 already. -->
+<group name="labyrinth,web,recon,">
+  <rule id="100900" level="3">
+    <decoded_as>json</decoded_as>
+    <field name="integration">^labyrinth$</field>
+    <description>Labyrinth: a bot was trapped on $(site) at $(path)</description>
+  </rule>
+  <rule id="100901" level="5">
+    <if_sid>100900</if_sid>
+    <field name="gang">\.+</field>
+    <description>Labyrinth: $(gang) were trapped on $(site)</description>
+  </rule>
+  <rule id="100902" level="10">
+    <if_sid>100900</if_sid>
+    <field name="event">^marked_password_used$</field>
+    <description>Labyrinth: a marked password was used on $(site)</description>
+  </rule>
+</group>

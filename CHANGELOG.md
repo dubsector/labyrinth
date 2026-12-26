@@ -7,6 +7,27 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## dashboard-v0.11.0
+
+- A Settings page, behind the gear next to Sign out. The Shodan and AbuseIPDB
+  switches moved there from the Sites page.
+- A Setup page that shows the next step until everything works, and is gone
+  after that. If Cloudflare stops taking the dashboard's key, every page says so.
+- A feed for Wazuh and other log tools, a block list for firewalls (plain, ipset,
+  nftables), and alerts to a phone through ntfy. All off until switched on:
+  [Feed and alerts](https://github.com/dubsector/labyrinth/wiki/Feed-and-alerts).
+- A choice of font: monospace as before, or Inter.
+- Carries Maze 0.5.3.
+
+**Sites:** nothing to do.
+
+## Maze 0.5.3 (trap-v0.5.3)
+
+- Made-up browsers from the public list that Nuclei picks from have a name of
+  their own.
+
+**Sites:** nothing depends on it.
+
 ## dashboard-v0.10.1
 
 - Carries Maze 0.5.2, for the sites that run through the dashboard's Worker.
