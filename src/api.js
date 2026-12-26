@@ -128,7 +128,9 @@ const BACK = 1703; // STRIDE * BACK = 1 more than a multiple of CUSTOMERS
 // One customer has far more of them than the others: the one whose portal opens (portal.js).
 const BUSY = 97;
 const busyOne = () => 1 + ((world.salt >>> 3) % CUSTOMERS);
-const isBusy = (n) => has("portal") && n % BUSY === world.salt % BUSY;
+// One order in each run of that many, at no regular distance.
+const busyIn = (run) => run * BUSY + 1 + (mix(run, 51) % BUSY);
+const isBusy = (n) => has("portal") && n === busyIn(Math.floor((n - 1) / BUSY));
 const customerOf = (n) => (isBusy(n) ? busyOne() : turnOf(n));
 const turnOf = (n) => ((n * STRIDE + (world.salt % CUSTOMERS)) % CUSTOMERS) + 1;
 const firstOrderOf = (c) => (((c - 1 - (world.salt % CUSTOMERS) + CUSTOMERS) * BACK) % CUSTOMERS) || CUSTOMERS;
@@ -200,7 +202,7 @@ function ordersOf(c, now) {
   const most = totalOrders(now);
   const out = [];
   for (let n = firstOrderOf(c); n <= most; n += CUSTOMERS) if (!isBusy(n)) out.push(n);
-  if (has("portal") && c === busyOne()) for (let n = world.salt % BUSY || BUSY; n <= most; n += BUSY) out.push(n);
+  if (has("portal") && c === busyOne()) for (let run = 0; busyIn(run) <= most; run++) out.push(busyIn(run));
   return out.sort((a, b) => a - b);
 }
 // What the portal shows of its one customer: the newest of its records, as they are here.
