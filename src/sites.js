@@ -134,10 +134,10 @@ export async function sites(request, env, ctx) {
         numCell(s.hits),
         {
           html:
-            `<form method="post" action="${here}" class="line">${hidden({ do: s.minotaur ? "calm" : "minotaur", host: s.host })}<span class="mino${s.minotaur ? " lit" : ""}" role="img" title="Minotaur mode is ${s.minotaur ? "on" : "off"}" aria-label="Minotaur mode is ${s.minotaur ? "on" : "off"}">${LOGO}</span>` +
+            `<form method="post" action="${here}" class="line wild">${hidden({ do: s.minotaur ? "calm" : "minotaur", host: s.host })}<span class="mino${s.minotaur ? " lit" : ""}" role="img" title="Minotaur mode is ${s.minotaur ? "on" : "off"}" aria-label="Minotaur mode is ${s.minotaur ? "on" : "off"}">${LOGO}</span>` +
             `<button type="submit" class="quiet" aria-label="Turn Minotaur mode ${s.minotaur ? "off" : "on"} for ${esc(s.host)}">Turn ${s.minotaur ? "off" : "on"}</button></form>` +
             (s.minotaur
-              ? `<form method="post" action="${here}" class="line under">${hidden({ do: s.api ? "noapi" : "api", host: s.host })}<span class="quieter" title="Fake API">API</span><button type="submit" class="quiet" aria-label="Turn the fake API ${s.api ? "off" : "on"} for ${esc(s.host)}">Turn ${s.api ? "off" : "on"}</button></form>`
+              ? `<form method="post" action="${here}" class="line under wild">${hidden({ do: s.api ? "noapi" : "api", host: s.host })}<span class="switch${s.api ? " lit" : ""}" role="img" title="The fake API is ${s.api ? "on" : "off"}" aria-label="The fake API is ${s.api ? "on" : "off"}">API</span><button type="submit" class="quiet" aria-label="Turn the fake API ${s.api ? "off" : "on"} for ${esc(s.host)}">Turn ${s.api ? "off" : "on"}</button></form>`
               : ""),
           sort: s.minotaur ? "On" : "Off",
         },
@@ -381,7 +381,7 @@ const CSS =
   `pre{margin:.5rem 0;padding:.75rem .9rem;background:var(--bg);border:1px solid var(--line);border-radius:4px;overflow:auto;font-size:14px;line-height:1.45}` +
   `.line{display:flex;flex-wrap:nowrap;align-items:center;gap:.5rem}.line input{min-width:11rem}td form,td .line{margin:0}td .under{margin-top:.5rem}ol{margin:0;padding-left:1.3rem}li{margin:.4rem 0}` +
   `.result{margin:.4rem 0 0;max-width:26rem;white-space:normal}.result:empty{display:none}.result.good{color:var(--link)}.result.bad{color:var(--warn)}.warn{color:var(--warn)}` +
-  `.next{margin:1rem 0 .4rem}.beware{margin:.9rem 0 0;padding:.6rem .9rem;border:1px solid var(--warn);border-left-width:3px;border-radius:4px}.mino{display:inline-flex}.mino .logo{width:2.1rem;height:2.1rem;fill:var(--edge)}.mino.lit .logo{fill:var(--green);filter:drop-shadow(0 0 5px var(--green))}` +
+  `.next{margin:1rem 0 .4rem}.beware{margin:.9rem 0 0;padding:.6rem .9rem;border:1px solid var(--warn);border-left-width:3px;border-radius:4px}.mino{display:inline-flex}.wild button{width:6.5rem}.switch{width:2.1rem;text-align:center;color:var(--edge)}.switch.lit{color:var(--green);text-shadow:0 0 .4rem var(--green)}.mino .logo{width:2.1rem;height:2.1rem;fill:var(--edge)}.mino.lit .logo{fill:var(--green);filter:drop-shadow(0 0 5px var(--green))}` +
   `.flash{border:1px solid var(--mark);border-left-width:3px;border-radius:4px;background:var(--panel);padding:.6rem .9rem;margin:0 0 1.25rem}.flash.bad{border-color:var(--bad)}` +
   `form p{margin:.5rem 0}form button:not(.quiet){background:var(--go);border-color:var(--go);color:var(--bg);font-weight:600}td{vertical-align:middle}`;
 

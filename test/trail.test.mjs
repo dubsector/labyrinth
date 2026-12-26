@@ -8,6 +8,8 @@ import { DOCUMENTS, trailPaths } from "../src/trail.js";
 import { marked } from "../src/parts.js";
 import { exportQuery } from "../src/export.js";
 import { sites as sitesPage } from "../src/sites.js";
+import { render, RANGES } from "../src/report.js";
+import { world, answers } from "../tools/fixtures.mjs";
 
 const SEED = "0123456789abcdef".repeat(4);
 const STORY = {
@@ -203,4 +205,22 @@ test("the Sites page shows the names of a company and what to do for the next on
   } finally {
     globalThis.fetch = real;
   }
+});
+
+test("a line in Activity says which name it came in by, and every total is the site's", () => {
+  const now = Math.floor(Date.now() / 1000);
+  const names = new Map([["firm.test", "Firm"]]);
+  const probes = world({ now, probes: 40 });
+  const activity = (hosts, site = "") => {
+    probes.forEach((p, i) => (p.site = hosts[i % hosts.length]));
+    return render({ key: "7d", range: RANGES["7d"], site, results: answers(probes) }, { base: "", exportBase: "/e", now, names });
+  };
+  const count = (html, name) => html.split(`<td>${name}</td>`).length - 1;
+  normalizeSites(LIST);
+  for (const site of ["", "firm.test"]) {
+    const html = activity(["firm.test", "www.firm.test", "api.firm.test", "docs.firm.test"], site);
+    assert.deepEqual([count(html, "Firm"), count(html, "api.firm.test"), count(html, "docs.firm.test")], [20, 10, 10]);
+    assert.doesNotMatch(html, /site=(api|docs)\./, "the filter has the site only");
+  }
+  assert.equal(count(activity(["firm.test", "www.firm.test"]), "Firm"), 0, "no column where it would say the same on every row");
 });
