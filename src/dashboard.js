@@ -403,8 +403,9 @@ const PAGES = {
 
 async function activity(request, env, { url, session, base, home, pages }) {
   const started = Date.now();
-  const [{ report, REPORT_CSS, REPORT_JS }, { forOwner }, { siteNames, normalizeSites }, { withoutKnown }, { marksOf }, { nameTesters }, rulesDoc, inbox, networks, decisions, sites, knownBots, gangsDoc, badges] = await Promise.all([
+  const [{ report, REPORT_CSS, REPORT_JS, PEEK_JS }, { RATED_CSS, PEEK_CSS }, { forOwner }, { siteNames, normalizeSites }, { withoutKnown, verdictsOf }, { marksOf }, { nameTesters }, rulesDoc, inbox, networks, decisions, sites, knownBots, gangsDoc, badges] = await Promise.all([
     import("./report.js"),
+    import("./others.js"),
     import("./suggest.js"),
     import("./sites-list.js"),
     import("./known.js"),
@@ -415,7 +416,7 @@ async function activity(request, env, { url, session, base, home, pages }) {
     readDoc(env, KEYS.networks),
     readDoc(env, KEYS.decisions),
     readDoc(env, KEYS.sites),
-    readDoc(env, KEYS.known),
+    import("./known.js").then(({ readKnown }) => readKnown(env)),
     readDoc(env, KEYS.gangs),
     import("./badges.js").then(({ readBadges }) => readBadges(env)),
   ]);
@@ -438,9 +439,9 @@ async function activity(request, env, { url, session, base, home, pages }) {
           return found;
         };
   const hiding = url.searchParams.get("known") === "hide";
-  const body = head + (await report((text) => sql(env, text), { dataset: datasetOf(env), base: home, botPage: pages.bot, marks: marksOf(badges), exportBase: pages.export, range: url.searchParams.get("range"), site: url.searchParams.get("site"), rules, names: siteNames(sites), listed: normalizeSites(sites), except: withoutIgnored(env) + (hiding ? withoutKnown(knownBots) : ""), hiding, networks, lookup, remember: true, testers: (rows) => nameTesters(rows, gangsDoc) }));
+  const body = head + (await report((text) => sql(env, text), { dataset: datasetOf(env), base: home, botPage: pages.bot, marks: marksOf(badges), verdicts: verdictsOf(knownBots), exportBase: pages.export, range: url.searchParams.get("range"), site: url.searchParams.get("site"), rules, names: siteNames(sites), listed: normalizeSites(sites), except: withoutIgnored(env) + (hiding ? withoutKnown(knownBots) : ""), hiding, networks, lookup, remember: true, testers: (rows) => nameTesters(rows, gangsDoc) }));
   // How long the page took to draw, nearly all of it waiting for answers.
   console.log("labyrinth", "activity drawn:", JSON.stringify({ range: url.searchParams.get("range") || "", ms: Date.now() - started }));
   const nonce = randB64url(16);
-  return htmlResponse(page("Labyrinth", body, { css: REPORT_CSS, script: REPORT_JS, nonce }), 200, [secure(nonce, true)]);
+  return htmlResponse(page("Labyrinth", body, { css: REPORT_CSS + RATED_CSS + PEEK_CSS, script: REPORT_JS + PEEK_JS, nonce }), 200, [secure(nonce, true)]);
 }

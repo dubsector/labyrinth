@@ -87,3 +87,23 @@ test("half an hour of nothing starts a new visit, and no answer is said plainly"
   assert.equal(status, 502);
   assert.match(html, /could not be read/);
 });
+
+test("the preview over an address has the page's own score, who it is and the first reason", async () => {
+  const docs = { [KEYS.outside]: { v: 1, abuse: true }, [KEYS.others]: { v: 1, ips: { "192.0.2.7": { abuse: { at: T, score: 100, reports: 90, people: 40, usage: "Data Center" } } } } };
+  const said = { docs, people: [who("192.0.2.7", { org: EVIL, asn: "64500" })] };
+  const [small, whole] = [await open("?ip=192.0.2.7&peek=1", said), await open("?ip=192.0.2.7", said)];
+  const number = ({ html }) => /Score (\d+) of 100/.exec(html)[1];
+  assert.equal(small.status, 200);
+  assert.equal(number(small), number(whole));
+  for (const part of ["Known attacker", "in Germany", "Reported 90 times"]) assert.ok(small.html.includes(part), part);
+  assert.ok(!small.html.includes("<script") && !small.html.includes("<html") && small.html.length < 1500);
+  assert.deepEqual([small.outside.length, small.asked.length], [0, 4]);
+});
+
+test("the preview says so when there is nothing, and never shows the owner's own address", async () => {
+  for (const [query, more, status] of [["?ip=192.0.2.200&peek=1", {}, 404], ["?ip=<b>&peek=1", {}, 404], ["?ip=192.0.2.7&peek=1", { fail: true }, 502], ["?ip=192.0.2.7&peek=1", { steps: [], people: [] }, 404]]) {
+    const got = await open(query, more);
+    assert.equal(got.status, status, query);
+    assert.ok(got.html.length < 40 && !got.html.includes("<"));
+  }
+});

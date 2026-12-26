@@ -7,6 +7,7 @@ import { readBadges, relist, compare } from "../src/badges.js";
 import { ARRIVE, answersHeld, arrived, arrivedToday, forget } from "../src/arrive.js";
 import { askedToday, lookUp, lookups, OUTSIDE_LIMITS } from "../src/outside.js";
 import { bot } from "../src/bot.js";
+import { forgetMakers, noteKnown, readKnown, verdictsOf } from "../src/known.js";
 import { labyrinthFetch } from "../src/index.js";
 import { dashboardPages, KEYS } from "../src/store.js";
 
@@ -48,7 +49,7 @@ function world({ on = { shodan: true, abuse: true }, db = d1(), more = {}, rows 
   };
   return w;
 }
-beforeEach(forget);
+beforeEach(() => (forget(), forgetMakers()));
 
 test("a new bot is asked about once, whichever copy of the Worker sees it", async () => {
   const w = world();
@@ -62,9 +63,13 @@ test("a new bot is asked about once, whichever copy of the Worker sees it", asyn
   });
   assert.equal(w.asked.length, 4);
   assert.ok(w.asked.every((url) => !url.includes("SECRET")));
-  // After three days it is somebody new.
-  forget();
-  await w.run(async () => assert.equal(await arrived(w.env, "192.0.2.7", { now: NOW + 4 * 86400000 }), "asked"));
+  // One that comes back a day later is asked about again, even by the same copy.
+  await w.run(async () => {
+    await arrived(w.env, "192.0.2.7", { now: NOW });
+    assert.equal(await arrived(w.env, "192.0.2.7", { now: NOW + 23 * 3600000 }), new Date(NOW).getUTCHours() ? "not now" : "skipped");
+    forget();
+    assert.equal(await arrived(w.env, "192.0.2.7", { now: NOW + 25 * 3600000 }), "asked");
+  });
 });
 
 test("nobody is asked when it is off, for the owner, or without a database", async () => {
@@ -241,4 +246,86 @@ test("a site without the key has the dashboard's Worker ask, and gets the answer
 
 test("the limits stay under what the services allow", () => {
   assert.ok(ARRIVE.perDay < OUTSIDE_LIMITS.perDay && OUTSIDE_LIMITS.perDay < 1000);
+});
+
+// What a bot says it is, checked as it comes. names: what an address is called, back:
+// where that name leads.
+const GOOGLE = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)";
+const CLAUDE = "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; ClaudeBot/1.0; +claudebot@anthropic.com)";
+function claimant({ names = {}, back = {}, lists = null, down = false } = {}) {
+  const w = world({ on: {} });
+  if (lists) w.store.set(KEYS.makers, JSON.stringify({ v: 1, lists }));
+  const plain = w.fetch;
+  w.dns = 0;
+  w.fetch = async (url) => {
+    const at = new URL(url);
+    if (at.host !== "cloudflare-dns.com") return plain(url);
+    w.dns++;
+    if (down) return new Response("", { status: 503 });
+    const found = (at.searchParams.get("type") === "PTR" ? names : back)[at.searchParams.get("name")];
+    return Response.json({ Status: found ? 0 : 3, Answer: found ? [{ data: found }] : undefined });
+  };
+  w.said = async (ip) => {
+    const bot = (await readKnown(w.env))?.bots.find((b) => Object.hasOwn(b.ips, ip));
+    return bot ? [bot.name, bot.ips[ip][0], bot.ips[ip][2]] : null;
+  };
+  return w;
+}
+const GOOGLE_LISTS = (ranges, at = NOW / 1000 - 60) => Object.fromEntries(["googlebot", "special-crawlers"].map((n) => [`https://developers.google.com/static/search/apis/ipranges/${n}.json`, { at, ranges }]));
+
+test("a bot is what it says when its network is its maker's own, and nobody is asked", async () => {
+  const w = claimant();
+  await w.run(() => arrived(w.env, "192.0.2.7", { ua: CLAUDE, org: "Anthropic, PBC" }));
+  assert.deepEqual([await w.said("192.0.2.7"), w.dns, w.asked.length], [["Anthropic", "real", "owner"], 0, 0]);
+  await w.run(() => arrived(w.env, "192.0.2.8", { ua: CLAUDE, org: "Not Anthropic Hosting" }));
+  assert.notEqual((await w.said("192.0.2.8"))[1], "real");
+  // Google rents its network out, so being in it proves nothing.
+  await w.run(() => arrived(w.env, "192.0.2.9", { ua: GOOGLE, org: "Google LLC" }));
+  assert.notEqual((await w.said("192.0.2.9"))[1], "real");
+});
+
+test("a false claim is only called one when every list was at hand", async () => {
+  const w = claimant({ lists: GOOGLE_LISTS(["198.51.100.0/24"]) });
+  await w.run(async () => {
+    await arrived(w.env, "198.51.100.5", { ua: GOOGLE });
+    await arrived(w.env, "192.0.2.7", { ua: GOOGLE, org: "A Hoster" });
+  });
+  assert.deepEqual([await w.said("198.51.100.5"), await w.said("192.0.2.7")], [["Google", "real", "list"], ["Google", "fake", ""]]);
+  assert.deepEqual(verdictsOf(await readKnown(w.env)).get("192.0.2.7"), { name: "Google", verdict: "fake" });
+  forgetMakers();
+  for (const how of [{}, { lists: GOOGLE_LISTS(["198.51.100.0/24"]), down: true }]) {
+    forget();
+    const unsure = claimant(how);
+    await unsure.run(() => arrived(unsure.env, "192.0.2.7", { ua: GOOGLE }));
+    assert.deepEqual(await unsure.said("192.0.2.7"), ["Google", "", ""]);
+    forgetMakers();
+  }
+});
+
+test("a maker nobody has heard of proves itself by name, and a look-alike is only itself", async () => {
+  const w = claimant({
+    names: { "7.2.0.192.in-addr.arpa": "crawl-1.probe.example.", "8.2.0.192.in-addr.arpa": "crawl-2.probe.example.", "9.2.0.192.in-addr.arpa": "a.anthropic-ai.example." },
+    back: { "crawl-1.probe.example": "192.0.2.7", "crawl-2.probe.example": "203.0.113.1", "a.anthropic-ai.example": "192.0.2.9" },
+  });
+  await w.run(async () => {
+    for (const ip of ["192.0.2.7", "192.0.2.8"]) await arrived(w.env, ip, { ua: "NewBot/1.0; +https://www.probe.example/bot" });
+    await arrived(w.env, "192.0.2.9", { ua: "NewBot/1.0; +x@anthropic-ai.example" });
+    await arrived(w.env, "192.0.2.10", { ua: "curl/8" });
+  });
+  assert.deepEqual([await w.said("192.0.2.7"), await w.said("192.0.2.8"), await w.said("192.0.2.9"), await w.said("192.0.2.10")], [["probe.example", "real", "name"], ["probe.example", "open", ""], ["anthropic-ai.example", "real", "name"], null]);
+});
+
+test("the hourly run takes over what was found on arrival, and keeps the lists for the next one", async () => {
+  const w = claimant();
+  await w.run(() => arrived(w.env, "192.0.2.7", { ua: CLAUDE, org: "Anthropic, PBC" }));
+  const plain = w.fetch;
+  w.fetch = async (url) => {
+    if (new URL(url).host === "api.cloudflare.com") return Response.json({ data: [{ ip: "192.0.2.7", ua: CLAUDE, org: "", n: 4, ms: 9, last: NOW / 1000 }] });
+    return new URL(url).host === "cloudflare-dns.com" ? plain(url) : Response.json({ prefixes: [{ ipv4Prefix: "198.51.100.0/24" }] });
+  };
+  const midnight = NOW - (NOW % 86400000) + 86400000;
+  await w.run(() => noteKnown(w.env, { now: midnight }));
+  const doc = JSON.parse(w.store.get(KEYS.known));
+  assert.deepEqual([doc.bots[0].ips["192.0.2.7"][0], doc.bots[0].ips["192.0.2.7"][2], w.dns], ["real", "owner", 0]);
+  assert.equal(Object.keys(JSON.parse(w.store.get(KEYS.makers)).lists).length, 3);
 });

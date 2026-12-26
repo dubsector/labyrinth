@@ -4,6 +4,7 @@
 // arrives, where the kind of bot decides how it is paced. These are readings of
 // what little a request gives away, so the labels claim no more than that.
 import { labelFor } from "./rules.js";
+import { makerIn } from "./makers.js";
 
 // First match wins, so the more telling patterns come first.
 const TARGETS = [
@@ -100,12 +101,16 @@ export function clientFor(tool, userAgent, rules, sig, stack) {
 }
 
 // Who a user agent says runs the bot: the host of the link it carries, as in
-// "(compatible; ExampleBot/1.0; +https://example.org/bot)". This is the bot's
+// "(compatible; ExampleBot/1.0; +https://example.org/bot)", or of a mail address,
+// as in "ExampleBot/1.0; +bot@example.org". No mail is ever sent there. This is the bot's
 // own claim, and anyone can write any link there, so it is only ever shown as
 // a claim ("Says: example.org") and the link itself is never fetched. Returns
 // a plain lower-case host name, or a repository on a code host
 // ("github.com/owner/name"), or "" when there is nothing usable.
 const LINK = /https?:\/\/([a-z0-9.-]{4,80})((?:\/[a-z0-9._-]{1,40}){0,2})/i;
+const MAIL = /@([a-z0-9.-]{4,80})/i;
+// Where anybody has an address, which says nothing about who that is.
+const FREE_MAIL = /^(gmail|googlemail|outlook|hotmail|live|msn|yahoo|ymail|aol|icloud|me|mac|proton|protonmail|pm|gmx|web|mail|yandex|qq|163|126|zoho|tutanota|tuta|fastmail|hey)\.[a-z.]{2,6}$/;
 const HOST_LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 const CODE_HOSTS = new Set(["github.com", "gitlab.com", "codeberg.org", "bitbucket.org"]);
 const trimmed = (value) => {
@@ -114,13 +119,16 @@ const trimmed = (value) => {
   return value.slice(0, end);
 };
 export function declared(userAgent) {
-  const found = LINK.exec(String(userAgent || "").slice(0, KEPT));
+  const ua = String(userAgent || "").slice(0, KEPT);
+  const link = LINK.exec(ua);
+  const found = link || MAIL.exec(ua);
   if (!found) return "";
   let host = trimmed(found[1].toLowerCase());
   if (host.startsWith("www.")) host = host.slice(4);
   const labels = host.split(".");
   // A name, not a number: at least two labels, and letters in the last one.
   if (host.length > 60 || labels.length < 2 || !labels.every((label) => HOST_LABEL.test(label)) || !/[a-z]/.test(labels[labels.length - 1])) return "";
+  if (!link && (FREE_MAIL.test(host) || CODE_HOSTS.has(host))) return "";
   if (!CODE_HOSTS.has(host)) return host;
   // A code host says nothing by itself; the repository on it does.
   const repo = trimmed(found[2].toLowerCase());
@@ -129,11 +137,13 @@ export function declared(userAgent) {
 }
 
 // For showing a probe: like clientFor, but a bot nothing else names, whose
-// user agent carries a link, is shown by that link as what it says it is.
+// user agent has a maker's name or carries a link, is shown as what it says it is.
 export function shownAs(tool, userAgent, rules, sig, stack) {
   const kind = clientFor(tool, userAgent, rules, sig, stack);
   if (!VAGUE.has(kind)) return kind;
-  const says = declared(userAgent);
+  const ua = String(userAgent || "").slice(0, KEPT);
+  const maker = makerIn(ua);
+  const says = maker && maker.at.length ? maker.name : declared(ua);
   return says ? `Says: ${says}` : kind;
 }
 

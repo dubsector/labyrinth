@@ -12,16 +12,17 @@
 // Only an address that hit a trap is ever sent: when it first does (arrive.js),
 // by the hourly run for those that were missed, or when the owner presses "Look
 // up now". Never one of the owner's own. The answers
-// are for this dashboard alone: they are in no export and no archive, and are dropped after a few days. They
+// are for this dashboard alone: they are in no export and no archive, and are dropped after a month. They
 // are other people's words about a scanner, which can choose its host names,
 // so they are checked here and escaped where they are shown.
 import { sql, canQuery, readDoc, readDocForChange, writeDoc, withoutIgnored, isIgnored, datasetOf, KEYS } from "./store.js";
 import { numberOf } from "./known.js";
 
 const DAY = 86400;
+// days: how long an answer is kept, for the score of a bot that stays away.
 export const OUTSIDE = {
-  shodan: { name: "Shodan", days: 7 },
-  abuse: { name: "AbuseIPDB", days: 3 },
+  shodan: { name: "Shodan", days: 30 },
+  abuse: { name: "AbuseIPDB", days: 30 },
 };
 // A run of a free Worker may ask 50 things outside in all, so how many
 // addresses fit depends on what else that hour does. perRun is for the hour of
@@ -30,7 +31,9 @@ export const OUTSIDE = {
 // by itself until nothing is waiting, with `retries` to ask again where nothing
 // came back. perDay is for all of it together, those that were asked about as
 // they arrived too, and stays under the 1,000 that AbuseIPDB allows.
-export const OUTSIDE_LIMITS = { perRun: [2, 6, 4], perPress: 15, retries: 8, perDay: 900, again: 3600, kept: 700, ports: 20, words: 8 };
+// The `worst` of those that came in the last `active` days are asked about once a
+// day by the hourly run, in whatever room it has left.
+export const OUTSIDE_LIMITS = { perRun: [2, 6, 4], perPress: 15, retries: 8, perDay: 900, again: 3600, kept: 700, worst: 50, active: 7, ports: 20, words: 8 };
 const ADDRESS = /^[0-9a-f:.]{3,45}$/;
 const count = (value) => Math.max(0, Math.round(Number(value) || 0));
 const plain = (value, max) => String(value ?? "").replace(/[^\x20-\x7e]/g, "").trim().slice(0, max);
@@ -133,8 +136,8 @@ export async function botsWaiting(env, now = Date.now()) {
 }
 const mayAsk = (env, ip) => ADDRESS.test(ip) && Boolean(numberOf(ip)) && !isIgnored(env, ip);
 const trappedLately = async (env, only) => (await trappedRows(env, only)).map((r) => r.ip);
-async function trappedRows(env, only = "") {
-  const rows = await sql(env, `SELECT index1 AS ip, sum(_sample_interval) AS n, min(toUnixTimestamp(timestamp)) AS first FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${only ? 90 : 1}' DAY${only ? ` AND index1 = '${only}'` : ""}${withoutIgnored(env)} GROUP BY ip ORDER BY n DESC LIMIT 500`);
+async function trappedRows(env, only = "", days = 1) {
+  const rows = await sql(env, `SELECT index1 AS ip, sum(_sample_interval) AS n, min(toUnixTimestamp(timestamp)) AS first FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${only ? 90 : days}' DAY${only ? ` AND index1 = '${only}'` : ""}${withoutIgnored(env)} GROUP BY ip ORDER BY n DESC LIMIT 500`);
   return rows.map((r) => ({ ip: String(r.ip || "").toLowerCase(), first: count(r.first) })).filter((r) => mayAsk(env, r.ip));
 }
 
@@ -198,7 +201,7 @@ export async function askThere(there, ip) {
 
 export async function noteOutside(env, { now = Date.now() } = {}) {
   if (!env.LABYRINTH_KV || !canQuery(env)) return "skipped";
-  const { note } = await lookUp(env, { now, most: OUTSIDE_LIMITS.perRun[new Date(now).getUTCHours() % 3], retries: 0 });
+  const { note } = await lookUp(env, { now, most: OUTSIDE_LIMITS.perRun[new Date(now).getUTCHours() % 3], retries: 0, worst: OUTSIDE_LIMITS.worst });
   return note;
 }
 
@@ -209,7 +212,7 @@ export async function noteOutside(env, { now = Date.now() } = {}) {
 // addresses were waiting before and are after, what failed in words, and the
 // services that answered nothing at all, of those that were asked. Or { error },
 // in words for the owner.
-export async function lookUp(env, { now = Date.now(), most = OUTSIDE_LIMITS.perPress, only = "", without = [], retries = OUTSIDE_LIMITS.retries } = {}) {
+export async function lookUp(env, { now = Date.now(), most = OUTSIDE_LIMITS.perPress, only = "", without = [], retries = OUTSIDE_LIMITS.retries, worst = 0 } = {}) {
   const on = switchesOf(await readDoc(env, KEYS.outside));
   const key = String(env.ABUSEIPDB_API_KEY || "").trim();
   const asking = askingOf(env, on).filter((what) => !without.includes(what));
@@ -236,9 +239,10 @@ export async function lookUp(env, { now = Date.now(), most = OUTSIDE_LIMITS.perP
   const silent = new Set();
   const answered = new Set();
   const seconds = Math.floor(now / 1000);
+  const anew = new Set();
   const known = (ip, what) => {
     const had = doc.ips[ip] && doc.ips[ip][what];
-    return Boolean(had) && !(only && seconds - had.at >= OUTSIDE_LIMITS.again);
+    return Boolean(had) && !(anew.has(ip) && seconds - had.at >= DAY) && !(only && seconds - had.at >= OUTSIDE_LIMITS.again);
   };
   const room = Math.max(0, OUTSIDE_LIMITS.perDay - doc.asked - came);
   if (asking.length && !room) return { note: "enough for today", looked: 0, failed: [], error: `That is enough for today: ${OUTSIDE_LIMITS.perDay} addresses were looked up. It goes on after midnight UTC.` };
@@ -251,6 +255,16 @@ export async function lookUp(env, { now = Date.now(), most = OUTSIDE_LIMITS.perP
     const at = seconds;
     const waiting = rows.filter((ip) => asking.some((what) => !known(ip, what)));
     const todo = waiting.slice(0, Math.min(only ? 1 : most, room));
+    const spare = Math.min(most, room) - todo.length;
+    if (worst && spare > 0) {
+      const badness = (ip) => ((doc.ips[ip] || {}).abuse || {}).score || 0;
+      const old = (ip) => asking.some((what) => doc.ips[ip][what] && seconds - doc.ips[ip][what].at >= DAY);
+      const active = (await trappedRows(env, "", OUTSIDE_LIMITS.active)).map((r) => r.ip).filter((ip) => badness(ip) && !todo.includes(ip));
+      for (const ip of active.sort((a, b) => badness(b) - badness(a)).slice(0, worst).filter(old).slice(0, spare)) {
+        anew.add(ip);
+        todo.push(ip);
+      }
+    }
     // No answer at all, or a fault on their side, is worth asking once more. A
     // refusal ("too many requests") is not.
     let again = retries;

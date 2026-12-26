@@ -307,6 +307,15 @@ export const numCell = (n) => ({ html: fmt(n), sort: Number(n) });
 // An address, as a link to everything it did (bot.js) when the page has that.
 // marks says which of them have a badge (badges.js).
 const BADGES = [[1, "Tor exit", "Traffic from the Tor network comes out here: whoever it is, this is not where they are"], [2, "Criminal network", "On Spamhaus's DROP list: a network that was hijacked, or is leased by spam or cybercrime operations. It says nothing about this one address"]];
+// Who a bot is, as a cell: name is what shownAs() calls it, and one says what was
+// found out about its address (verdictsOf in known.js), if anything was.
+const PROVED = { real: ["Confirmed", "Checked against its maker's own network, list or host names"], fake: ["False claim", "Its maker says that all of its own bots can be recognized, and this is none of them"] };
+export function whoCell(name, one) {
+  const says = name.startsWith("Says: ") ? name.slice(6) : name;
+  if (!one || one.name !== says || !Object.hasOwn(PROVED, one.verdict)) return cell(name);
+  const [word, title] = PROVED[one.verdict];
+  return { html: `${esc(one.verdict === "real" ? says : name)} <span class="badge ${one.verdict === "real" ? "sure" : "false"}" title="${title}">${word}</span>`, sort: `${says} (${word.toLowerCase()})` };
+}
 export const badges = (n) => BADGES.map(([bit, name, title]) => (n & bit ? ` <span class="badge" title="${title}">${name}</span>` : "")).join("");
 export function addressCell(ip, bot, marks) {
   const link = bot && /^[0-9a-f:.]{3,45}$/.test(text(ip)) ? `<a href="${bot}?ip=${encodeURIComponent(ip)}">${esc(ip)}</a>` : esc(text(ip));
@@ -345,7 +354,7 @@ function namer(rules) {
   };
 }
 
-const recentTable = (rows, rules, manySites, file, names, bot, marks, name = namer(rules)) =>
+const recentTable = (rows, rules, manySites, file, names, bot, marks, verdicts, name = namer(rules)) =>
   table(
     "recent",
     `latest-probes-${file}`,
@@ -377,7 +386,7 @@ const recentTable = (rows, rules, manySites, file, names, bot, marks, name = nam
       cell(trapName(text(r.kind))),
       paceCell(r),
       heldCell(r.ms),
-      cell(name(r)),
+      whoCell(name(r), verdicts && verdicts.get(text(r.ip))),
       longCell(r.ua),
     ]),
     rows.length >= RECENT_LIMIT ? `Only the latest ${fmt(RECENT_LIMIT)} probes are listed here. The raw data below has them all.` : ""
@@ -392,7 +401,7 @@ export const lureText = (r) =>
   Number(r.lure) === 20 ? (has(r, 1) ? "Used a marked password" : "Used a marked password shown to someone else") : has(r, 4) ? "Followed two hints in a row" : has(r, 2) ? (has(r, 1) ? "Followed a hint" : "Used a hint shown to someone else") : has(r, 1) ? "Followed a planted link" : "Used a link shown to someone else";
 
 const VISITORS = "AI or human visitors";
-function luresCard(noted, followed, issued, rules, file, bot, marks) {
+function luresCard(noted, followed, issued, rules, file, bot, marks, verdicts) {
   if (noted.error || followed.error) return `<p class="empty">Query failed: ${esc(noted.error || followed.error)}</p>`;
   const shown = Number((noted.rows[0] || {}).ips) || 0;
   const rows = followed.rows;
@@ -420,7 +429,7 @@ function luresCard(noted, followed, issued, rules, file, bot, marks) {
           [{ name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true, sorted: true }, { name: "What it did" }, { name: "By" }, { name: "IP" }, { name: "Tool" }, { name: "Provider" }, { name: "First shown to" }, { name: "Times", num: true }, { name: "User agent", wide: "line" }],
           rows.map((r) => {
             const provider = providerFor(r.asn, r.org);
-            return [{ html: when(r.last), sort: Number(r.last) }, cell(lureText(r)), cell(has(r, 8) ? "Probably a person" : "A program"), addressCell(r.ip, bot, marks), cell(shownAs(r.tool, r.ua, rules, text(r.sig), text(r.stack))), cell(provider ? provider.name : ""), origin(r), numCell(r.n), longCell(r.ua)];
+            return [{ html: when(r.last), sort: Number(r.last) }, cell(lureText(r)), cell(has(r, 8) ? "Probably a person" : "A program"), addressCell(r.ip, bot, marks), whoCell(shownAs(r.tool, r.ua, rules, text(r.sig), text(r.stack)), verdicts && verdicts.get(text(r.ip))), cell(provider ? provider.name : ""), origin(r), numCell(r.n), longCell(r.ua)];
           })
         )
       : "") +
@@ -582,7 +591,7 @@ function rawCard(exportBase, key, range, site) {
 // page's own address, exportBase the export page's (leave it out and the raw
 // data card is left out), rules the owner's learned names (optional), and now
 // the time the page is drawn for, in unix seconds.
-export function render({ key, range, site, results }, { base, botPage = "", marks = null, exportBase, rules, names = new Map(), listed = null, hiding, now = Math.floor(Date.now() / 1000) }) {
+export function render({ key, range, site, results }, { base, botPage = "", marks = null, verdicts = null, exportBase, rules, names = new Map(), listed = null, hiding, now = Math.floor(Date.now() / 1000) }) {
   const providers = byProvider(results.networks.rows);
   const totals = results.totals.rows[0] || {};
   const count = (k) => Number(totals[k]) || 0;
@@ -601,6 +610,8 @@ export function render({ key, range, site, results }, { base, botPage = "", mark
   // that one just added does not seem to be missing.
   if (listed) for (const s of listed.sites) if (!sites.includes(s.host)) sites.push(s.host);
   if (site && !sites.includes(site)) sites.push(site);
+  // The busiest first, with everything under one domain added up.
+  sites.sort((a, b) => (caught.get(b) || 0) - (caught.get(a) || 0));
   const manySites = sites.length > 1;
   const siteNav = manySites
     ? `<nav class="seg" aria-label="Site">` +
@@ -622,7 +633,7 @@ export function render({ key, range, site, results }, { base, botPage = "", mark
   const ofBusiest = (rows, what) => (rows.length >= FOLD_LIMIT ? ` Covers the ${fmt(FOLD_LIMIT)} busiest ${what}.` : "");
   const file = `${key}${site ? `-${site}` : ""}`;
   // One line in the box about behavior, until there is somebody to list.
-  const visitors = results.noted && results.followed ? luresCard(results.noted, results.followed, results.issued, rules, file, botPage, marks) : "";
+  const visitors = results.noted && results.followed ? luresCard(results.noted, results.followed, results.issued, rules, file, botPage, marks, verdicts) : "";
   const quiet = visitors && !results.followed.rows.length;
 
   return (
@@ -661,7 +672,7 @@ export function render({ key, range, site, results }, { base, botPage = "", mark
       guarded(results.clients, (rows) =>
         rows.length
           ? bars(fold(rows, (r) => shownAs(r.tool, r.ua, rules, text(r.sig), text(r.stack))).slice(0, 12)) +
-            note(`By fingerprint, by the names you have approved, then by user agent, which a bot can fake. "Says" is a bot's own claim, from the link in its user agent.${ofBusiest(rows, "clients")}`)
+            note(`By fingerprint, by the names you have approved, then by user agent, which a bot can fake. "Says" is a bot's own claim, from its user agent.${ofBusiest(rows, "clients")}`)
           : empty
       )
     ) +
@@ -677,7 +688,7 @@ export function render({ key, range, site, results }, { base, botPage = "", mark
     card("Countries", guarded(results.countries, () => bars(topRows(countries.slice(0, 12))) || empty)) +
     card("Top paths", guarded(results.paths, (rows) => bars(topRows(rows.slice(0, 12))) || empty)) +
     (visitors && !quiet ? card(VISITORS, visitors, "full") : "") +
-    card("Latest probes", guarded(results.recent, (rows) => recentTable(rows, rules, (manySites && !site) || rows.some((r) => isName(text(r.site))), file, names, botPage, marks)), "full") +
+    card("Latest probes", guarded(results.recent, (rows) => recentTable(rows, rules, (manySites && !site) || rows.some((r) => isName(text(r.site))), file, names, botPage, marks, verdicts)), "full") +
     card(
       "Busiest IPs",
       guarded(results.sources, (rows) =>
@@ -761,7 +772,7 @@ export const REPORT_CSS =
   `#tip b{display:block;color:var(--text)}` +
   `.lead{margin:0 0 .5rem}.raw{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem;padding:.75rem 0;border-top:1px solid var(--line)}` +
   `.raw .what{flex:1 1 16rem;min-width:0}.raw .what b{display:block;font-weight:600}.raw .what span,.raw .status{color:var(--dim);font-size:15px}.raw .status{flex-basis:100%}.raw .status:empty{display:none}` +
-  `.card h2.next{margin-top:1.75rem}.ip{display:inline-flex;align-items:baseline;gap:.2rem .9rem}.ip .badge{margin:0}.badge{display:inline-block;margin-left:.35rem;padding:0 .45em;border:1px solid var(--warn);border-radius:4px;line-height:1.45;color:var(--warn);font-size:.85em;white-space:nowrap}` +
+  `.card h2.next{margin-top:1.75rem}.ip{display:inline-flex;align-items:baseline;gap:.2rem .9rem}.ip .badge{margin:0}.badge.sure{color:var(--green);border-color:var(--green)}.badge.false{color:var(--bad);border-color:var(--bad)}.badge{display:inline-block;margin-left:.35rem;padding:0 .45em;border:1px solid var(--warn);border-radius:4px;line-height:1.45;color:var(--warn);font-size:.85em;white-space:nowrap}` +
   `td details summary{display:list-item;min-height:24px;cursor:pointer;color:var(--dim)}td details[open] summary{margin:0}tr.open td,tr.more td{background:var(--raised)}` +
   `code{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:0 .3em}` +
   // On a big screen: four boxes beside each other, and the long list of probes
@@ -894,4 +905,74 @@ if (picks().length) {
   ahead();
 }
 wire();
+`;
+
+// On the Activity page: resting on an address shows its score, who it is and the
+// first reason (peek() in bot.js), and so does reaching it with the keyboard. Each
+// is asked for once in ten minutes, and only when somebody rests there.
+export const PEEK_JS = `
+{
+const HELD = 600000;
+const peeks = new Map();
+let over = null;
+let timer = 0;
+const box = () => document.getElementById("tip");
+const close = () => {
+  clearTimeout(timer);
+  if (!over) return;
+  over.removeAttribute("aria-describedby");
+  over = null;
+  const tip = box();
+  tip.hidden = true;
+  tip.classList.remove("peek");
+};
+const place = (link, nodes) => {
+  const tip = box();
+  const at = link.getBoundingClientRect();
+  tip.classList.add("peek");
+  tip.replaceChildren(...nodes);
+  tip.hidden = false;
+  tip.style.left = Math.max(8, Math.min(at.left, innerWidth - tip.offsetWidth - 8)) + "px";
+  const above = at.top - tip.offsetHeight - 8;
+  tip.style.top = (above >= 8 ? above : at.bottom + 8) + "px";
+};
+const ask = (href) => {
+  const had = peeks.get(href);
+  if (had && Date.now() - had.at < HELD) return had.answer;
+  const answer = fetch(href + "&peek=1", { credentials: "same-origin" }).then(async (res) => {
+    if (res.redirected || !res.ok) throw new Error("no answer");
+    return new DOMParser().parseFromString(await res.text(), "text/html").body;
+  });
+  const kept = { at: Date.now(), answer };
+  peeks.set(href, kept);
+  answer.catch(() => { if (peeks.get(href) === kept) peeks.delete(href); });
+  return answer;
+};
+const open = (link) => {
+  if (link === over) return;
+  close();
+  over = link;
+  timer = setTimeout(async () => {
+    place(link, ["One moment..."]);
+    link.setAttribute("aria-describedby", "tip");
+    let nodes;
+    try { nodes = [...document.importNode(await ask(link.href), true).childNodes]; } catch { nodes = ["No answer just now."]; }
+    if (over === link && link.isConnected) place(link, nodes);
+  }, 300);
+};
+const address = (e) => e.target.closest && e.target.closest('td a[href*="/bot?ip="]');
+document.addEventListener("pointerover", (e) => {
+  if (e.pointerType === "touch") return;
+  const link = address(e);
+  if (link) open(link); else if (over && over !== document.activeElement) close();
+});
+document.addEventListener("focusin", (e) => {
+  const link = address(e);
+  if (link && link.matches(":focus-visible")) open(link); else close();
+});
+document.addEventListener("focusout", close);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+document.addEventListener("click", close, true);
+addEventListener("scroll", close, { passive: true, capture: true });
+}
 `;

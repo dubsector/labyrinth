@@ -74,9 +74,9 @@ test("a few at a time, never the owner's address, never what is no address", asy
 });
 
 test("answers are kept for days, not asked for twice, and dropped when switched off", async () => {
-  const others = { v: 1, ips: { "192.0.2.7": { shodan: { at: S - 2 * 86400, ports: [22] }, abuse: { at: S - 2 * 86400, score: 5, reports: 1 } } } };
+  const others = { v: 1, ips: { "192.0.2.7": { shodan: { at: S, ports: [22] }, abuse: { at: S - 2 * 86400, score: 0, reports: 0 } } } };
   assert.equal((await run({ on: { shodan: true, abuse: true }, others })).asked.length, 0);
-  const later = await run({ on: { shodan: true, abuse: true }, others, now: NOW + 3 * 86400000 });
+  const later = await run({ on: { shodan: true, abuse: true }, others, now: NOW + 29 * 86400000 });
   assert.deepEqual(later.asked.map(([host]) => host), ["api.abuseipdb.com"]);
   assert.deepEqual(Object.keys((await run({ on: { shodan: true }, others })).saved.ips["192.0.2.7"]), ["shodan"]);
   assert.deepEqual((await run({ others })).saved.ips, {});
@@ -168,4 +168,21 @@ test("Look up now cannot use up the day", async () => {
   assert.match(full.said.error, /enough for today/);
   assert.equal(full.asked.length, 0);
   assert.equal((await run({ on: { shodan: true }, press: {}, ips: many, others: others(OUTSIDE_LIMITS.perDay, "2026-12-24") })).asked.length, OUTSIDE_LIMITS.perPress, "a new day");
+});
+
+test("the worst that are still about are asked about once a day, and only in the room that is left", async () => {
+  const old = S - 2 * 86400;
+  const ips = Array.from({ length: 60 }, (_, i) => `198.51.100.${i + 1}`);
+  const had = (at) => Object.fromEntries(ips.map((ip, i) => [ip, { abuse: { at, score: i + 1, reports: 3 } }]));
+  const asked = async (how) => (await run({ on: { abuse: true }, ips, ...how })).asked.map(([, url]) => new URL(url).searchParams.get("ipAddress"));
+  const most = OUTSIDE_LIMITS.perRun[new Date(NOW).getUTCHours() % 3];
+  assert.deepEqual(await asked({ others: { v: 1, ips: had(old) } }), ips.slice(-most).reverse());
+  assert.deepEqual(await asked({ others: { v: 1, ips: had(S - 3600) } }), []);
+  // Those nobody asked about yet come first, and a press of the button asks about them alone.
+  assert.ok((await asked({ others: { v: 1, ips: Object.fromEntries(Object.entries(had(old)).slice(10)) } })).every((ip) => ips.indexOf(ip) < 10));
+  assert.deepEqual(await asked({ press: {}, others: { v: 1, ips: had(old) } }), []);
+  // The ten below the fifty worst are left alone.
+  const fresh = had(S - 3600);
+  for (const ip of ips.slice(0, 10)) fresh[ip].abuse.at = old;
+  assert.deepEqual(await asked({ others: { v: 1, ips: fresh } }), []);
 });

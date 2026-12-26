@@ -169,6 +169,11 @@ test("Activity offers every site on the list, also before it has caught anything
   assert.match(nav, /site=new\.test">New &lt;one&gt; <span class="n">0<\/span>/);
   assert.ok(!nav.includes(seen[0]), "one taken off the list is not offered");
   assert.ok(seen.length < 2 || nav.includes(`${seen[1]} <span class="n">`));
+  // The busiest first, with what counts as one site added up.
+  results.sites.rows = [{ k: "one.test", n: 50 }, { k: "www.two.test", n: 40 }, { k: "two.test", n: 30 }];
+  const sorted = render({ key: "7d", range: { label: "7 days", days: 7, bucket: 21600, per: "6 hours" }, site: "", results }, { base: "/", now, names: siteNames(listed), listed });
+  const order = [...sorted.split('aria-label="Site">')[1].split("</nav>")[0].matchAll(/site=([a-z.]+)">[^<]*(?:&lt;[^<]*)? <span class="n">(\d+)</g)].map((m) => [m[1], m[2]]);
+  assert.deepEqual(order, [["two.test", "70"], ["one.test", "50"], ["new.test", "0"]]);
 });
 
 test("a check carries on when the page is loaded again", async () => {

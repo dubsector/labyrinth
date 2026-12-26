@@ -401,7 +401,7 @@ function hooks(request, env, ctx, rules, policy, said) {
       if (own) return;
       // Who else knows this one, if the owner has that switched on. Not only the
       // dashboard's Worker: a site with one of its own binds the same database.
-      if (env.LABYRINTH_DB) ctx.waitUntil(import("./arrive.js").then(({ arrived }) => arrived(env, hit.ip)).catch((err) => console.log("labyrinth", "not looked up on arrival:", String(err && err.message).slice(0, 120))));
+      if (env.LABYRINTH_DB) ctx.waitUntil(import("./arrive.js").then(({ arrived }) => arrived(env, hit.ip, { ua: c.userAgent, org: (request.cf && request.cf.asOrganization) || "" })).catch((err) => console.log("labyrinth", "not looked up on arrival:", String(err && err.message).slice(0, 120))));
       // Stored once the scanner has left, so the row says how long it stayed.
       ctx.waitUntil(
         stay.then((how) => {
@@ -556,6 +556,12 @@ export async function labyrinthScheduled(controller, rawEnv, ctx) {
     console.log("labyrinth", "newer version:", await checkRelease(env, { now }));
   } catch (err) {
     console.log("labyrinth", "version check failed:", String(err && err.message));
+  }
+  try {
+    const { noteSaid } = await import("./names.js");
+    console.log("labyrinth", "names bots go by:", await noteSaid(env, { now }));
+  } catch (err) {
+    console.log("labyrinth", "names bots go by failed:", String(err && err.message));
   }
   try {
     const { noteNames } = await import("./names.js");

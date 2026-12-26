@@ -1,10 +1,12 @@
 // Known bots: the search engines, AI crawlers and scanning services that say
-// who they are. The hourly run lists them and checks whether they are, and the
-// Known bots page shows them. Nothing here changes what is trapped: a known bot
+// who they are. Whether that is true is checked as one arrives (arrive.js), and by
+// the hourly run, which lists them all for the Known bots page. Nothing here changes what is trapped: a known bot
 // that asks for bait gets it like any other.
 //
-// A user agent is a claim, and anybody can write "Googlebot" there. Two things
-// can prove it:
+// A user agent is a claim, and anybody can write "Googlebot" there. Any
+// of these proves it:
+//   owner  the network is registered to the operator itself, which Cloudflare says
+//          with every request, and the operator rents none of it out (makers.js)
 //   list   the operator publishes the addresses its bot uses, and this is one
 //   name   the address has a name under the operator's own domain, and that name
 //          leads back to the same address, which only the operator can arrange
@@ -14,43 +16,15 @@ import { esc, page, htmlResponse, secure, heading, freshNonce } from "./shell.js
 import { sql, canQuery, readDoc, writeDoc, withoutIgnored, datasetOf, KEYS } from "./store.js";
 import { addressCell, card, note, table, cell, numCell, when, fmt, duration, REPORT_CSS, REPORT_JS } from "./report.js";
 import { serviceFor } from "./classify.js";
+import { BOTS, makerIn } from "./makers.js";
 
 const DAY = 86400;
 export const KNOWN_WINDOW = 30;
 export const KNOWN_LIMITS = { bots: 60, addresses: 80, hidden: 300, names: 8, lists: 3 };
 const ADDRESS = /^[0-9a-f:.]{3,45}$/;
 
-const SEARCH = "Search engine";
-const AI = "AI crawler";
 const SCAN = "Scanning service";
-const LINKS = "Link previews";
-const SEO = "Search marketing";
-const UP = "Site monitoring";
-const GOOGLE = ["https://developers.google.com/static/search/apis/ipranges/googlebot.json", "https://developers.google.com/static/search/apis/ipranges/special-crawlers.json"];
-// First match wins. `at` is the operator's own domains.
-const BOTS = [
-  { name: "Google", kind: SEARCH, re: /googlebot|google-inspectiontool|googleother|google-extended|storebot-google|apis-google|adsbot-google|mediapartners-google/i, about: "Reads pages for Google search and ads", at: ["googlebot.com", "google.com"], lists: GOOGLE, strict: true },
-  { name: "Bing", kind: SEARCH, re: /bingbot|bingpreview|msnbot|adidxbot/i, about: "Reads pages for Microsoft's search", at: ["search.msn.com"], lists: ["https://www.bing.com/toolbox/bingbot.json"], strict: true },
-  { name: "DuckDuckGo", kind: SEARCH, re: /duckduckbot|duckassistbot/i, about: "Reads pages for DuckDuckGo", at: ["duckduckgo.com"], lists: ["https://duckduckgo.com/duckduckbot.json"] },
-  { name: "Apple", kind: SEARCH, re: /applebot/i, about: "Reads pages for Siri and Spotlight", at: ["applebot.apple.com"], lists: ["https://search.developer.apple.com/applebot.json"], strict: true },
-  { name: "Yandex", kind: SEARCH, re: /yandex(bot|images|mobilebot|accessibilitybot)/i, about: "Reads pages for a Russian search engine", at: ["yandex.ru", "yandex.net", "yandex.com"], strict: true },
-  { name: "Baidu", kind: SEARCH, re: /baiduspider/i, about: "Reads pages for a Chinese search engine", at: ["baidu.com", "baidu.jp"], strict: true },
-  { name: "Petal", kind: SEARCH, re: /petalbot/i, about: "Reads pages for Huawei's search", at: ["petalsearch.com"] },
-  { name: "Other search engine", kind: SEARCH, re: /slurp|sogou|seznambot|qwant|naverbot|yeti\//i, about: "A smaller search engine", at: [] },
-  { name: "OpenAI", kind: AI, re: /gptbot|chatgpt-user|oai-searchbot/i, about: "Reads pages for ChatGPT", at: ["openai.com"], lists: ["https://openai.com/gptbot.json", "https://openai.com/searchbot.json", "https://openai.com/chatgpt-user.json"], strict: true },
-  { name: "Anthropic", kind: AI, re: /claudebot|claude-user|claude-searchbot|anthropic-ai/i, about: "Reads pages for Claude", at: ["anthropic.com"], lists: ["https://claude.com/crawling/bots.json"] },
-  { name: "Perplexity", kind: AI, re: /perplexitybot|perplexity-user/i, about: "Reads pages for an AI search engine", at: ["perplexity.ai"], lists: ["https://www.perplexity.com/perplexitybot.json"] },
-  { name: "Common Crawl", kind: AI, re: /ccbot/i, about: "Copies the web for research and AI training", at: ["commoncrawl.org"], lists: ["https://index.commoncrawl.org/ccbot.json"] },
-  { name: "Amazon", kind: AI, re: /amazonbot/i, about: "Reads pages for Alexa and Amazon's AI", at: ["amazonbot.amazon"] },
-  { name: "ByteDance", kind: AI, re: /bytespider/i, about: "Reads pages for the makers of TikTok", at: ["bytedance.com"] },
-  { name: "Meta", kind: LINKS, re: /meta-externalagent|facebookexternalhit|facebookbot|whatsapp/i, about: "Looks at links shared on Facebook, Instagram and WhatsApp", at: ["facebook.com", "fbsv.net"] },
-  { name: "Link preview", kind: LINKS, re: /twitterbot|linkedinbot|slackbot|slack-imgproxy|discordbot|telegrambot|pinterestbot|redditbot/i, about: "Looks at a link somebody shared in a chat or a post", at: [] },
-  { name: "Ahrefs", kind: SEO, re: /ahrefsbot/i, about: "Maps who links to whom, and sells it", at: ["ahrefs.com", "ahrefs.net"], lists: ["https://api.ahrefs.com/v3/public/crawler-ip-ranges"] },
-  { name: "Semrush", kind: SEO, re: /semrushbot/i, about: "Maps search results and links, and sells it", at: ["semrush.com"] },
-  { name: "Other marketing bot", kind: SEO, re: /mj12bot|dotbot|rogerbot|blexbot|dataforseobot/i, about: "Collects links for a marketing tool", at: [] },
-  { name: "Internet Archive", kind: SEARCH, re: /archive\.org_bot|ia_archiver/i, about: "Keeps old copies of pages", at: ["archive.org"] },
-  { name: "Uptime check", kind: UP, re: /uptimerobot|pingdom|statuscake|site24x7|better ?uptime|hetrixtools|freshping|cloudflare-healthchecks/i, about: "Checks that a site is up", at: [] },
-];
+const OWN_ADDRESS = "Gives its own address";
 const SCANNERS = {
   LeakIX: ["Looks for data that was left open, and tells the owner", "leakix.org", "leakix.net"],
   Censys: ["Keeps a searchable map of everything on the internet", "censys-scanner.com", "censys.io"],
@@ -72,7 +46,7 @@ const SCANNERS = {
 export function knownBot(userAgent) {
   const ua = String(userAgent || "").slice(0, 400);
   if (!ua) return null;
-  const bot = BOTS.find((b) => b.re.test(ua));
+  const bot = makerIn(ua);
   if (bot) return bot;
   const service = serviceFor(ua);
   if (!service) return null;
@@ -80,8 +54,15 @@ export function knownBot(userAgent) {
     const [about, ...at] = SCANNERS[service];
     return { name: service, kind: SCAN, about, at };
   }
-  return { name: service, kind: "Gives its own address", about: "", at: service.includes("/") ? [] : [service] };
+  return { name: service, kind: OWN_ADDRESS, about: "", at: service.includes("/") ? [] : [registered(service)] };
 }
+// The part of a host that somebody registered: example.org for bots.example.org.
+// Three parts are kept where the second is as short as the one of example.co.uk.
+function registered(host) {
+  const parts = host.split(".");
+  return parts.slice(-1 - (parts.at(-2).length > 3 ? 1 : 2)).join(".");
+}
+const kindOf = (name) => (BOTS.find((b) => b.name === name) || (Object.hasOwn(SCANNERS, name) ? { kind: SCAN } : { kind: OWN_ADDRESS })).kind;
 
 // ---- real or fake -----------------------------------------------------------
 
@@ -135,26 +116,107 @@ async function published(url) {
   return prefixes.map((p) => p.ipv4Prefix || p.ipv6Prefix).filter(Boolean);
 }
 
-// "real", "fake" or "open" for one address. Throws when something that was
+// [verdict, how] for one address: "real", "fake" or "open", and what proved it. org is
+// who its network is registered to. Throws when something that was
 // asked did not answer: then nothing is concluded, and it is tried again.
-async function verdictOf(ip, bot, listOf) {
-  if (!numberOf(ip)) return "open";
+async function verdictOf(ip, bot, listOf, org = "") {
+  if (!numberOf(ip)) return ["open", ""];
+  if (bot.own && bot.own.test(org)) return ["real", "owner"];
   // A list that cannot be read proves nothing against anybody.
   let sure = bot.strict === true;
   for (const url of bot.lists || []) {
     const ranges = await listOf(url);
     if (!ranges) sure = false;
-    else if (ranges.some((range) => inRange(ip, range))) return "real";
+    else if (ranges.some((range) => inRange(ip, range))) return ["real", "list"];
   }
   if (bot.at.length) {
     for (const name of (await dns(reversed(ip), "PTR")).slice(0, 2)) {
       if (!HOST.test(name) || !under(name, bot.at)) continue;
       const back = await dns(name, ip.includes(":") ? "AAAA" : "A");
       const mine = numberOf(ip)[1];
-      if (back.some((a) => numberOf(a) && numberOf(a)[1] === mine)) return "real";
+      if (back.some((a) => numberOf(a) && numberOf(a)[1] === mine)) return ["real", "name"];
     }
   }
-  return sure ? "fake" : "open";
+  return [sure ? "fake" : "open", ""];
+}
+
+// The lists operators publish, as last read: { url: { at, ranges } }. The hourly run
+// reads them anew once a day, and whoever arrives is compared with what is kept.
+function normalizeMakers(doc, now) {
+  const lists = {};
+  const had = doc && typeof doc === "object" && doc.lists && typeof doc.lists === "object" ? doc.lists : {};
+  for (const url of LISTS) {
+    const one = Object.hasOwn(had, url) ? had[url] : null;
+    if (one && Array.isArray(one.ranges) && now / 1000 - count(one.at) < 7 * DAY) lists[url] = { at: count(one.at), ranges: one.ranges.filter((r) => typeof r === "string").slice(0, 3000) };
+  }
+  return { v: 1, lists };
+}
+const LISTS = BOTS.flatMap((b) => b.lists || []);
+
+// ---- as one arrives ---------------------------------------------------------
+
+// Many copies of the Worker write here at once, so it is a table. The hourly run
+// puts what it says into the document, and rows go after a month.
+export const CLAIMS = "CREATE TABLE IF NOT EXISTS claims (ip TEXT PRIMARY KEY, at INTEGER NOT NULL, name TEXT NOT NULL, verdict TEXT NOT NULL, proof TEXT NOT NULL) STRICT, WITHOUT ROWID";
+let makers = { doc: null, at: 0 };
+export const forgetMakers = () => void (makers = { doc: null, at: 0 });
+
+// Checks what a new bot says it is, and writes it down. No list is read from its
+// operator here. One that would be a fake, but for a list that is not kept, waits
+// for the hourly run.
+export async function checkClaim(env, bot, ip, org, now = Date.now()) {
+  if (!makers.doc || now - makers.at > 3600000) makers = { doc: normalizeMakers(await env.LABYRINTH_KV.get(KEYS.makers, { type: "json", cacheTtl: 3600 }), now), at: now };
+  let missing = false;
+  const listOf = (url) => {
+    const one = makers.doc.lists[url];
+    if (!one) missing = true;
+    return one ? one.ranges : null;
+  };
+  let found = ["", ""];
+  try {
+    found = await verdictOf(ip, bot, listOf, org);
+    if (missing && found[0] !== "real") found = ["", ""];
+  } catch {
+    // Nobody answered, so nothing is known yet.
+  }
+  await env.LABYRINTH_DB.prepare("INSERT OR REPLACE INTO claims (ip, at, name, verdict, proof) VALUES (?, ?, ?, ?, ?)").bind(ip, Math.floor(now / 1000), bot.name, ...found).run();
+  return found[0];
+}
+
+// The document, with who was checked on arrival since.
+export async function readKnown(env) {
+  const [had, rows] = await Promise.all([
+    readDoc(env, KEYS.known),
+    // No table yet means nobody arrived.
+    env.LABYRINTH_DB ? env.LABYRINTH_DB.prepare("SELECT ip, at, name, verdict, proof FROM claims ORDER BY at DESC LIMIT 500").all().then((r) => r.results || [], () => []) : [],
+  ]);
+  if (!rows.length) return had;
+  const doc = normalizeKnown(had);
+  for (const r of rows) {
+    const [ip, at, name] = [String(r.ip), count(r.at), clean(r.name, 60)];
+    if (!ADDRESS.test(ip) || !name) continue;
+    let bot = doc.bots.find((b) => b.name === name);
+    if (!bot) {
+      if (doc.bots.length >= KNOWN_LIMITS.bots) continue;
+      doc.bots.push((bot = { name, kind: kindOf(name), about: "", addresses: 0, probes: 0, ms: 0, last: at, ips: {} }));
+    }
+    const mine = bot.ips[ip];
+    if (mine && mine[0] && mine[1] >= at) continue;
+    if (!mine && at > doc.at) {
+      bot.addresses++;
+      bot.probes++;
+      bot.last = Math.max(bot.last, at);
+    }
+    bot.ips[ip] = [VERDICTS.has(r.verdict) ? r.verdict : "", at, PROOFS.has(r.proof) ? r.proof : ""];
+  }
+  return doc;
+}
+
+// What was found out about each address, for a page that lists them.
+export function verdictsOf(doc) {
+  const out = new Map();
+  for (const b of normalizeKnown(doc).bots) for (const [ip, [verdict]] of Object.entries(b.ips)) if (verdict) out.set(ip, { name: b.name, verdict });
+  return out;
 }
 
 // ---- the hourly run ---------------------------------------------------------
@@ -162,6 +224,7 @@ async function verdictOf(ip, bot, listOf) {
 const clean = (value, max) => String(value === undefined || value === null ? "" : value).replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max);
 const count = (value) => Math.max(0, Math.round(Number(value) || 0));
 const VERDICTS = new Set(["real", "fake", "open"]);
+const PROOFS = new Set(["owner", "list", "name"]);
 
 export function normalizeKnown(doc) {
   const out = { v: 1, at: 0, bots: [] };
@@ -171,7 +234,7 @@ export function normalizeKnown(doc) {
     if (!b || typeof b !== "object" || !clean(b.name, 60)) continue;
     const ips = {};
     for (const [ip, had] of Object.entries(b.ips && typeof b.ips === "object" ? b.ips : {}).slice(0, KNOWN_LIMITS.addresses)) {
-      if (ADDRESS.test(ip)) ips[ip] = Array.isArray(had) && VERDICTS.has(had[0]) ? [had[0], count(had[1])] : ["", 0];
+      if (ADDRESS.test(ip)) ips[ip] = Array.isArray(had) && VERDICTS.has(had[0]) ? [had[0], count(had[1]), PROOFS.has(had[2]) ? had[2] : ""] : ["", 0, ""];
     }
     out.bots.push({ name: clean(b.name, 60), kind: clean(b.kind, 40), about: clean(b.about, 120), addresses: count(b.addresses), probes: count(b.probes), ms: count(b.ms), last: count(b.last), ips });
   }
@@ -195,12 +258,12 @@ export function withoutKnown(doc) {
 
 export async function noteKnown(env, { now = Date.now() } = {}) {
   if (!env.LABYRINTH_KV || !canQuery(env)) return "skipped";
-  const before = await readDoc(env, KEYS.known);
+  const before = await readKnown(env);
   if (before && new Date(now).getUTCHours() % 3 !== 0 && !normalizeKnown(before).bots.some((b) => Object.values(b.ips).some(([v]) => !v))) return "not due";
   const seconds = Math.floor(now / 1000);
   const rows = await sql(
     env,
-    `SELECT index1 AS ip, blob4 AS ua, sum(_sample_interval) AS n, sum(double2 * _sample_interval) AS ms, max(toUnixTimestamp(timestamp)) AS last ` +
+    `SELECT index1 AS ip, blob4 AS ua, max(blob6) AS org, sum(_sample_interval) AS n, sum(double2 * _sample_interval) AS ms, max(toUnixTimestamp(timestamp)) AS last ` +
       `FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${KNOWN_WINDOW}' DAY AND blob4 != ''${withoutIgnored(env)} GROUP BY ip, ua ORDER BY n DESC LIMIT 1500`
   );
   const was = new Map(normalizeKnown(before).bots.map((b) => [b.name, b.ips]));
@@ -208,12 +271,12 @@ export async function noteKnown(env, { now = Date.now() } = {}) {
   for (const r of rows) {
     const bot = ADDRESS.test(String(r.ip)) ? knownBot(r.ua) : null;
     if (!bot) continue;
-    if (!bots.has(bot.name)) bots.set(bot.name, { bot, probes: 0, ms: 0, last: 0, ips: new Set() });
+    if (!bots.has(bot.name)) bots.set(bot.name, { bot, probes: 0, ms: 0, last: 0, ips: new Map() });
     const b = bots.get(bot.name);
     b.probes += count(r.n);
     b.ms += count(r.ms);
     b.last = Math.max(b.last, count(r.last));
-    b.ips.add(String(r.ip));
+    b.ips.set(String(r.ip), String(r.org || ""));
   }
   const listed = [...bots.values()].sort((a, b) => b.probes - a.probes).slice(0, KNOWN_LIMITS.bots);
 
@@ -221,10 +284,18 @@ export async function noteKnown(env, { now = Date.now() } = {}) {
   // addresses are checked each time and the answers are kept: what was proved
   // for a month, the rest for three days.
   const lists = new Map();
+  const kept = normalizeMakers(await readDoc(env, KEYS.makers), now);
+  let read = 0;
   const listOf = (url) => {
     if (!lists.has(url)) {
-      if (lists.size >= KNOWN_LIMITS.lists) throw new Error("enough for this run");
-      lists.set(url, published(url).catch(() => null));
+      const had = kept.lists[url];
+      if (had && seconds - had.at < DAY) return had.ranges;
+      if (read >= KNOWN_LIMITS.lists) {
+        if (had) return had.ranges;
+        throw new Error("enough for this run");
+      }
+      read++;
+      lists.set(url, published(url).then((ranges) => ((kept.lists[url] = { at: seconds, ranges }), ranges), () => (had ? had.ranges : null)));
     }
     return lists.get(url);
   };
@@ -232,27 +303,33 @@ export async function noteKnown(env, { now = Date.now() } = {}) {
   let checked = 0;
   const out = [];
   for (const { bot, probes, ms, last, ips } of listed) {
-    const kept = {};
+    const said = {};
     const had = was.get(bot.name) || {};
-    for (const ip of [...ips].slice(0, KNOWN_LIMITS.addresses)) {
-      const [verdict, at] = had[ip] || ["", 0];
-      kept[ip] = [verdict, at];
+    for (const [ip, org] of [...ips].slice(0, KNOWN_LIMITS.addresses)) {
+      const [verdict, at, how] = had[ip] || ["", 0, ""];
+      said[ip] = [verdict, at, how];
       if (verdict && seconds - at < (verdict === "real" ? 30 : 3) * DAY) continue;
       if (!bot.at.length && !bot.lists) {
-        kept[ip] = ["open", seconds];
+        said[ip] = ["open", seconds, ""];
         continue;
       }
       if (left <= 0) continue;
       left--;
       try {
-        kept[ip] = [await verdictOf(ip, bot, listOf), seconds];
+        const [now, proof] = await verdictOf(ip, bot, listOf, org);
+        said[ip] = [now, seconds, proof];
         checked++;
       } catch {
         // No answer is not an answer: what was known stands.
       }
     }
-    out.push({ name: bot.name, kind: bot.kind, about: bot.about, addresses: ips.size, probes, ms, last, ips: kept });
+    out.push({ name: bot.name, kind: bot.kind, about: bot.about, addresses: ips.size, probes, ms, last, ips: said });
   }
+  // Whatever room is left goes to the lists that are a day old, so that they are
+  // here when somebody arrives.
+  if (env.LABYRINTH_DB) await Promise.all(LISTS.filter((url) => !kept.lists[url] || seconds - kept.lists[url].at >= DAY).slice(0, Math.max(0, KNOWN_LIMITS.lists - read)).map((url) => listOf(url)));
+  if (read) await writeDoc(env, KEYS.makers, kept);
+  if (env.LABYRINTH_DB) await env.LABYRINTH_DB.prepare("DELETE FROM claims WHERE at < ?").bind(seconds - 30 * DAY).run().catch(() => null);
   await writeDoc(env, KEYS.known, { v: 1, at: seconds, bots: out });
   return `${out.length} bots, ${checked} addresses checked`;
 }
@@ -263,12 +340,12 @@ function realness(ips) {
   const all = Object.values(ips).map(([v]) => v);
   const [real, fake] = ["real", "fake"].map((v) => all.filter((x) => x === v).length);
   const parts = [];
-  if (real) parts.push(`<span class="real">${fake || real < all.length ? `${fmt(real)} real` : "Real"}</span>`);
-  if (fake) parts.push(`<span class="fake">${fake < all.length ? `${fmt(fake)} fake` : "Fake"}</span>`);
+  if (real) parts.push(`<span class="real">${fake || real < all.length ? `${fmt(real)} confirmed` : "Confirmed"}</span>`);
+  if (fake) parts.push(`<span class="fake">${fake < all.length ? `${fmt(fake)} false` : "False claim"}</span>`);
   if (!parts.length) parts.push(`<span class="open">${all.some((v) => !v) ? "Being checked" : "Cannot be checked"}</span>`);
   return { html: parts.join(", "), sort: fake ? 2 : real ? 0 : 1 };
 }
-const SAYS = { real: "real", fake: "fake", open: "cannot be checked", "": "being checked" };
+const SAYS = { real: "confirmed", fake: "false claim", open: "cannot be checked", "": "being checked" };
 
 export function drawKnown(doc, bot = "", marks = null) {
   const { bots, at } = normalizeKnown(doc);
@@ -285,7 +362,7 @@ export function drawKnown(doc, bot = "", marks = null) {
           { name: "Name" },
           { name: "What it is" },
           { name: "What it does", wide: true },
-          { name: "Real or fake" },
+          { name: "Is it true" },
           { name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true },
           { name: "Addresses", num: true },
           { name: "Probes", num: true, sorted: true },
@@ -303,8 +380,8 @@ export function drawKnown(doc, bot = "", marks = null) {
         ])
       ) +
         note(
-          `Anybody can call a bot Googlebot. <b>Real</b> means the address is on the list its owner publishes, or has a name that only the owner can give it. ` +
-            `<b>Fake</b> means it is neither, for an owner whose own bots always pass. The rest cannot be told either way.${at ? ` Last looked at ${when(at)}.` : ""}`
+          `Anybody can call a bot Googlebot. <b>Confirmed</b> means its network belongs to the owner, or the address is on the list the owner publishes, or has a name that only the owner can give it. ` +
+            `<b>False claim</b> means it is none of these, for an owner whose own bots always pass. The rest cannot be told either way.${at ? ` Last looked at ${when(at)}.` : ""}`
         ),
       "full"
     )
@@ -315,7 +392,7 @@ export const KNOWN_CSS = `.real{color:var(--green)}.fake{color:var(--bad);font-w
 
 export async function known(request, env, ctx) {
   const { marksOf, readBadges } = await import("./badges.js");
-  const [doc, badges] = await Promise.all([readDoc(env, KEYS.known), readBadges(env)]);
+  const [doc, badges] = await Promise.all([readKnown(env), readBadges(env)]);
   const body = heading(ctx.session, ctx.base, "known") + drawKnown(doc, `${ctx.base}/bot`, marksOf(badges)) + `<div id="tip" hidden></div>`;
   const nonce = freshNonce();
   return htmlResponse(page("Labyrinth: known bots", body, { css: REPORT_CSS + KNOWN_CSS, script: REPORT_JS, nonce }), 200, [secure(nonce)]);

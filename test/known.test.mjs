@@ -13,6 +13,9 @@ test("a bot is known by what it says, and a program anybody can run is not one",
   assert.equal(knownBot(G).name, "Google");
   assert.equal(knownBot(L).name, "LeakIX");
   assert.equal(knownBot("Mozilla/5.0 (compatible; +https://probe.example/about)").name, "probe.example");
+  assert.equal(knownBot("ExampleBot/1.0; +bot@crawl.probe.example").at[0], "probe.example");
+  assert.equal(knownBot("ExampleBot/1.0 (+https://bots.shop.co.example)").at[0], "shop.co.example", "never as wide as co.example");
+  assert.equal(knownBot("mybot/1.0 somebody@gmail.com"), null, "a mailbox anybody can have says nothing");
   for (const ua of ["", null, "curl/8", "nuclei", "Mozilla/5.0 zgrab/0.x", "Mozilla/5.0 (Windows NT 10.0) Chrome/131"]) assert.equal(knownBot(ua), null, String(ua));
 });
 
@@ -61,7 +64,7 @@ test("the real one, the one that pretends, and the one nobody can tell", async (
   const clause = withoutKnown(doc);
   assert.ok(clause.startsWith(" AND index1 NOT IN (") && !clause.includes("198.51.100.7") && clause.includes("'203.0.113.5'"), "a fake is not hidden");
   const html = drawKnown(doc);
-  assert.match(html, /1 real<\/span>, <span class="fake">1 fake/);
+  assert.match(html, /1 confirmed<\/span>, <span class="fake">1 false/);
 });
 
 test("no answer proves nothing, and what was found out is not asked again", async () => {
@@ -83,6 +86,6 @@ test("one run never asks for more than the free plan allows", async () => {
 test("a stored list that was tampered with is made safe", () => {
   const doc = { bots: [null, 5, { name: "<b>x</b>", kind: "<i>", about: "<script>", probes: "z", ips: { "1' OR '1": ["real", 1], "192.0.2.1": ["odd", 1], "192.0.2.2": 7 } }] };
   assert.deepEqual(knownAddresses(doc), ["192.0.2.1", "192.0.2.2"]);
-  assert.ok(!/<script>|<b>x|<i>/.test(drawKnown(doc)));
+  assert.ok(!/<script|<b>x|<i>/i.test(drawKnown(doc)));
   for (const bad of [null, 7, "x", { bots: 5 }]) assert.equal(withoutKnown(bad), "");
 });

@@ -1,10 +1,12 @@
 // Asking the services that are switched on (outside.js) about a bot the moment
 // it first hits a trap, and comparing it with the lists that are kept here
-// (badges.js), instead of at the next hourly run.
+// (badges.js), instead of at the next hourly run. One that says who it is, like
+// "Googlebot", is checked too (known.js).
 //
 // Many copies of this Worker run at once and none knows what the others did,
 // so who asks is settled in D1: the first to write an address down asks about
-// it, and nobody else does for three days. Without a LABYRINTH_DB binding
+// it, and nobody else does for a day. One that comes back after that is asked about
+// again, as others may have reported it since. Without a LABYRINTH_DB binding
 // nothing happens here, and the hourly run does it all as before.
 //
 // Whoever has many addresses could make this ask a lot, so there is an end to
@@ -18,35 +20,39 @@
 // The answers are put with the others by the hourly run (lookUp). Until then
 // only that bot's own page reads them here.
 import { KEYS, isIgnored } from "./store.js";
-import { numberOf } from "./known.js";
+import { CLAIMS, checkClaim, knownBot, numberOf } from "./known.js";
 import { loadMine } from "./mine.js";
 import { withFresh } from "./fresh.js";
 import { COMPARED, keptLists, noteCompared } from "./badges.js";
 import { ask, askingOf, askThere, CLEAN, hasKey, switchesOf } from "./outside.js";
 
-export const ARRIVE = { perDay: 600, perMinute: 20, days: 3, switchesFor: 60000, listsFor: 3600000, remember: 5000 };
 const DAY = 86400;
+export const ARRIVE = { perDay: 600, perMinute: 20, again: DAY, days: 3, switchesFor: 60000, listsFor: 3600000, remember: 5000 };
 const ADDRESS = /^[0-9a-f:.]{3,45}$/;
 const TABLES = [
   "CREATE TABLE IF NOT EXISTS arrived (ip TEXT PRIMARY KEY, at INTEGER NOT NULL, body TEXT NOT NULL) STRICT, WITHOUT ROWID",
   "CREATE INDEX IF NOT EXISTS arrived_at ON arrived (at)",
   COMPARED,
+  CLAIMS,
 ];
 const midnight = (seconds) => seconds - (seconds % DAY);
 
 // What this copy of the Worker remembers, so that a bot asking for its
 // hundredth file costs nothing here.
-const fresh = () => ({ seen: new Set(), full: 0, minute: 0, inMinute: 0, on: null, onAt: 0, lists: null, listsAt: 0, tables: false });
+const fresh = () => ({ seen: new Set(), day: 0, full: 0, minute: 0, inMinute: 0, on: null, onAt: 0, lists: null, listsAt: 0, tables: false });
 let held = fresh();
 export const forget = () => void (held = fresh());
 
-export async function arrived(env, address, { now = Date.now() } = {}) {
+// ua and org: its user agent, and who its network is registered to.
+export async function arrived(env, address, { now = Date.now(), ua = "", org = "" } = {}) {
   const ip = String(address || "").toLowerCase();
   const db = env.LABYRINTH_DB;
   const mine = held;
-  if (!db || !env.LABYRINTH_KV || mine.seen.has(ip) || !ADDRESS.test(ip) || !numberOf(ip) || isIgnored(env, ip)) return "skipped";
   const seconds = Math.floor(now / 1000);
   const today = midnight(seconds);
+  if (mine.day !== today) mine.seen.clear();
+  mine.day = today;
+  if (!db || !env.LABYRINTH_KV || mine.seen.has(ip) || !ADDRESS.test(ip) || !numberOf(ip) || isIgnored(env, ip)) return "skipped";
   if (mine.full === today) return "enough for today";
   if (!mine.on || now - mine.onAt > ARRIVE.switchesFor) {
     mine.on = switchesOf(await env.LABYRINTH_KV.get(KEYS.outside, { type: "json", cacheTtl: 300 }), env);
@@ -56,7 +62,9 @@ export async function arrived(env, address, { now = Date.now() } = {}) {
   const there = !hasKey(env) && env.LABYRINTH_LOOKUPS;
   const asking = askingOf(env, mine.on, Boolean(there));
   const listed = mine.on.tor || mine.on.drop;
-  if (!asking.length && !listed) return "switched off";
+  const bot = knownBot(ua);
+  const claims = bot && (bot.at.length || bot.lists) ? bot : null;
+  if (!asking.length && !listed && !claims) return "switched off";
   const minute = Math.floor(seconds / 60);
   if (mine.minute !== minute) Object.assign(mine, { minute, inMinute: 0 });
   if (mine.inMinute >= ARRIVE.perMinute) return "enough for this minute";
@@ -72,7 +80,7 @@ export async function arrived(env, address, { now = Date.now() } = {}) {
   }
   const claim = await db
     .prepare("INSERT INTO arrived (ip, at, body) SELECT ?1, ?2, '' WHERE (SELECT count(*) FROM arrived WHERE at >= ?3) < ?4 ON CONFLICT (ip) DO UPDATE SET at = excluded.at, body = '' WHERE arrived.at < ?5")
-    .bind(ip, seconds, today, ARRIVE.perDay, seconds - ARRIVE.days * DAY)
+    .bind(ip, seconds, today, ARRIVE.perDay, seconds - ARRIVE.again)
     .run();
   if (!claim.meta.changes) {
     if ((await arrivedToday(env, now)) >= ARRIVE.perDay) mine.full = today;
@@ -89,7 +97,7 @@ export async function arrived(env, address, { now = Date.now() } = {}) {
     }
     if (mine.lists) await noteCompared(env, ip, seconds, mine.lists.marks(ip));
   };
-  const answers = await Promise.allSettled([...(listed ? [compare()] : []), ...asking.map(async (what) => void (said[what] = await (what === "abuse" && there ? askThere(there, ip) : ask(what, ip, seconds, key))))]);
+  const answers = await Promise.allSettled([...(listed ? [compare()] : []), ...(claims ? [checkClaim(env, claims, ip, String(org || ""), now)] : []), ...asking.map(async (what) => void (said[what] = await (what === "abuse" && there ? askThere(there, ip) : ask(what, ip, seconds, key))))]);
   // Who did not answer is asked again by the hourly run.
   if (Object.keys(said).length) await db.prepare("UPDATE arrived SET body = ? WHERE ip = ?").bind(JSON.stringify(said), ip).run();
   return answers.every((a) => a.status === "fulfilled") ? "asked" : "asked, and not all answered";

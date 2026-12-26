@@ -65,6 +65,11 @@ export function headline({ level, score, reasons }, { abuse, mark, known, used, 
   return score >= 25 ? "Looks suspicious" : reasons.length ? "Little against it" : "Nothing against it";
 }
 
+// Whether the address may be many people's, in which case what is said of it counts less.
+const manyOn = ({ mark, shodan, abuse, network }) => sharedBy({ tor: Boolean(mark & 1), shodan, abuse, network }) < 1;
+
+const PROOF = { owner: "its network, which belongs to its maker", list: "the list of addresses its maker publishes", name: "its host name, which only its maker can give" };
+
 // The full circle is a hundred. A number of nothing is still a dot.
 export const ring = ({ score, level }) =>
   `<svg class="ring" viewBox="0 0 100 100" role="img" aria-label="Score ${score} of 100"><circle cx="50" cy="50" r="43"/><circle class="part" cx="50" cy="50" r="43" pathLength="100" stroke-dasharray="${Math.max(0.01, level === "critical" && score >= 99 ? 100 : score)} 100" transform="rotate(-90 50 50)"/>` +
@@ -90,7 +95,7 @@ export function othersPanel({ ip, gang, who, mark = 0, listed, known, verdictWor
 
   let top = "";
   if (rated && !gang) {
-    const shared = sharedBy({ tor: Boolean(mark & 1), shodan: asked.shodan, abuse: asked.abuse, network: who.network }) < 1;
+    const shared = manyOn({ mark, ...asked, network: who.network });
     const sub = asked.abuse
       ? abuse.reports ? `${times(abuse.people, "person", "people")} reported it ${times(abuse.reports, "time", "times")} in 30 days.` : "Nobody has reported it in 30 days."
       : on.abuse ? "Not looked up yet, so this is only what Labyrinth saw." : rated.reasons.some((r) => r.from !== OWN) ? "From what Labyrinth saw and what others know." : "This is only what Labyrinth saw.";
@@ -105,6 +110,7 @@ export function othersPanel({ ip, gang, who, mark = 0, listed, known, verdictWor
       line("Registered to", who.registered) +
       line("Shodan's tags", tags.join(", ")) +
       line("Says it is", known && !["real", "fake"].includes(known.verdict) ? `${esc(known.name)}, which ${verdictWord}` : "") +
+      line("Confirmed by", known && known.verdict === "real" && Object.hasOwn(PROOF, known.proof) ? PROOF[known.proof] : "") +
       line("Seen but not counted", `${asked.shodan && shodan.ports.length ? "open ports, " : ""}the country, the network's name`) +
       line("Checked and clean", clean.join(", ")) +
       line("Not checked yet", waiting.length ? `${waiting.join(", ")}${names(null).length ? `. Lists are compared around ${when(nextLists(now))}` : ""}` : "") +
@@ -147,11 +153,23 @@ export function othersPanel({ ip, gang, who, mark = 0, listed, known, verdictWor
   return `${top}<div class="tiles">${tiles}</div>${gang ? "" : `<div class="sources"><div class="chips">${chips}</div>${look(at ? when(at, "minute") : "", Boolean(at))}</div>`}`;
 }
 
-export const OTHERS_CSS =
+// What shows over an address in Activity: the top of the same panel, with who it is
+// and the first reason. who is text.
+export function peekOf({ rated, on, said, mark = 0, known, used = false, network = "", who }) {
+  const { shodan, abuse } = said || {};
+  const asked = { shodan: on.shodan && shodan, abuse: on.abuse && abuse };
+  const [main] = rated.reasons;
+  return `<div class="rated ${rated.level}">${ring(rated)}<span class="say"><span class="level">${LEVELS[rated.level]}</span><strong>${esc(headline(rated, { abuse: asked.abuse, mark, known, used, shared: manyOn({ mark, ...asked, network }) }))}</strong><span>${esc(who)}.</span>${main ? `<span class="told">${esc(main.text)}</span>` : ""}</span></div>`;
+}
+
+export const RATED_CSS =
   `.rated{--tone:var(--dim)}.rated.critical,.rated.high{--tone:var(--bad)}.rated.medium{--tone:var(--warn)}.rated.known{--tone:var(--link)}.rated summary{display:flex;align-items:center;gap:1.25rem;min-height:0;color:var(--text);list-style:none}.rated summary::-webkit-details-marker{display:none}.rated[open] summary{margin:0}` +
   `.ring{flex:0 0 7rem;width:7rem;height:7rem}.ring circle{fill:none;stroke:var(--raised);stroke-width:9}.ring .part{stroke:var(--tone);stroke-linecap:round}.ring text{text-anchor:middle;fill:var(--tone)}.ring .n{font-size:27px;font-weight:700}.ring .of{font-size:10px;fill:var(--dim)}` +
   `.say{display:flex;flex-direction:column;align-items:flex-start;min-width:0}.say strong{font-size:1.3rem;line-height:1.3;margin:.4rem 0 .15rem;overflow-wrap:anywhere}.say .told{color:var(--dim)}.why{color:var(--link);text-decoration:underline;text-underline-offset:.2em;margin-top:.25rem}.rated[open] .shut,.rated:not([open]) .open{display:none}` +
-  `.level{border:1px solid var(--tone);border-radius:999px;color:var(--tone);padding:.1rem .8rem;font-size:.85rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em}.level::before{content:"";display:inline-block;width:.5rem;height:.5rem;border-radius:50%;background:var(--tone);margin-right:.5rem;vertical-align:.06em}.critical .level{background:color-mix(in srgb,var(--bad) 20%,transparent)}` +
+  `.level{border:1px solid var(--tone);border-radius:999px;color:var(--tone);padding:.1rem .8rem;font-size:.85rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em}.level::before{content:"";display:inline-block;width:.5rem;height:.5rem;border-radius:50%;background:var(--tone);margin-right:.5rem;vertical-align:.06em}.critical .level{background:color-mix(in srgb,var(--bad) 20%,transparent)}`;
+export const PEEK_CSS = `#tip.peek{max-width:min(26rem,calc(100vw - 1rem));padding:.8rem 1rem}#tip .rated{display:flex;align-items:center;gap:1rem;color:var(--text)}#tip .ring{flex-basis:5rem;width:5rem;height:5rem}#tip .say{overflow-wrap:anywhere}`;
+export const OTHERS_CSS =
+  RATED_CSS +
   `.reasons,.tile{border:1px solid var(--line);border-radius:6px;background:var(--bg);padding:.8rem 1rem}.reasons{margin-top:1rem}.reasons h3,.tile h3{font-size:.8rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--dim);margin:0 0 .35rem}.reasons ul{list-style:none;margin:0 0 .75rem;padding:0}.reasons li{display:flex;gap:1rem;padding:.55rem 0;border-top:1px solid var(--line)}.reasons li:first-child{border-top:0}.reasons li small,.tile small{display:block;font-size:.9rem;color:var(--dim)}.reasons p{margin:.3rem 0 0;color:var(--dim);overflow-wrap:anywhere}.reasons p b{color:var(--text);font-weight:600}` +
   `.bars{flex:none;display:flex;gap:4px;padding-top:.6rem}.bars i{width:18px;height:6px;border-radius:3px;background:var(--raised)}.bars.strong .on{background:var(--bad)}.bars.medium .on{background:var(--warn)}.bars.weak .on{background:var(--edge)}` +
   `.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));gap:.75rem;margin-top:1rem}@media (max-width:640px){.tiles{grid-template-columns:1fr}.ring{flex-basis:6rem;width:6rem;height:6rem}}.tile{min-width:0;overflow-wrap:anywhere}.tile b{display:block;font-weight:600;line-height:1.4}` +
