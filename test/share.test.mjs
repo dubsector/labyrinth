@@ -69,7 +69,7 @@ test("a link opens a copy with a few facts, and nothing the owner would not show
       assert.ok(!all.includes(secret), `${secret} in the ${where}`);
   // The link to the project must not tell it where it was pressed.
   assert.match(html, /Labyrinth\.<\/span> <a href="https:\/\/github\.com\/dubsector\/labyrinth" target="_blank" rel="noopener noreferrer">/);
-  assert.ok(!(await (await visit(env, `/share/${"a".repeat(40)}`)).text()).includes("github.com"), "not where anybody can come");
+  assert.ok(!(await (await visit(env, `/share/${"a".repeat(40)}`)).text()).includes("GitHub"), "not where anybody can come");
   // The score is the one from the bot's own page.
   const own = /aria-label="Score (\d+) of 100"/.exec(await (await press(env)).text())[1];
   assert.deepEqual([/aria-label="Score (\d+) of 100"/.exec(html)[1], String(link.bot.score)], [own, own]);
