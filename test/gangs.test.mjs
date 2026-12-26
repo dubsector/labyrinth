@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { findGangs, findTools, reasonFor, mergeGangs, normalizeGangs, noteGangs, gangs, drawGangs, nickname, gangName, nameTesters, testersIn, GANG_LIMITS } from "../src/gangs.js";
+import { namesSince } from "../src/together.js";
 import { emptyRules } from "../src/rules.js";
 import { KEYS } from "../src/store.js";
 
@@ -181,16 +182,103 @@ test("the run reads, stores and says what it did; the page names a gang", async 
   assert.match(drawGangs(null, { here: "/gangs", token: "t" }), /No campaigns yet/);
 });
 
+// Everybody asks for the first three, and nobody but A and B for the rare one.
+const COMMON = ["/.env", "/.git/config", "/config.json"];
+const step = (ip, list, at, site = "shop.test", gap = 20) => list.map((path, i) => ({ ip, site, path, at: at + i * gap }));
+let common = null;
+const rush = (more = {}) => {
+  const world = (common ||= crowd(COMMON));
+  const { asn = ["1", "1"], lists = [COMMON, COMMON], times = [[0], [30]], sites = ["shop.test"], ...rest } = more;
+  const nets = [A, B].map((ip, i) => alone(ip, { asn: asn[i], first: NOW - 90000 - i * 50000, last: NOW - 80000 - i * 5000 }));
+  const rows = [A, B].flatMap((ip, i) => times[i].flatMap((at, k) => step(ip, lists[i], NOW - 90000 + at, sites[k] || sites[0], 20 + i * 9)));
+  return { nets: [...world.nets.map((r) => ({ ...r, asn: "9" })), ...nets], paths: [...world.paths, ...rows.map((r) => ({ ip: r.ip, path: r.path, n: 1, first: r.at }))], steps: rows, ...rest };
+};
+const both = (found) => short(found).filter(([ips]) => ips.includes(A) && ips.includes(B));
+
+test("the same things in the same minutes need one thing more", () => {
+  const [one] = both(findGangs(rush()));
+  assert.deepEqual([one[1].slice(0, 2), one[2]], [["together", "provider"], "possible"]);
+  assert.deepEqual(both(findGangs(rush({ asn: ["1", "2"] }))), [], "what everybody asks for, from two providers");
+  assert.deepEqual(both(findGangs(rush({ times: [[0], [300]] }))), [], "minutes apart");
+  assert.deepEqual(both(findGangs(rush({ lists: [COMMON, COMMON.slice(0, 2)] }))), [], "two paths are too few");
+  assert.deepEqual(both(findGangs(rush({ lists: [[...COMMON, "/a1", "/a2", "/a3"], [...COMMON, "/b1", "/b2", "/b3"]] }))), [], "and so is half a list");
+  const rare = [...COMMON.slice(0, 2), "/odd-one"];
+  assert.equal(both(findGangs(rush({ asn: ["1", "2"], lists: [rare, rare] })))[0][2], "likely");
+});
+
+test("being together a second time, or in step, is a sign by itself", () => {
+  const asn = ["1", "2"];
+  for (const more of [{ times: [[0, 7300], [30, 7330]] }, { times: [[0, 7300], [30, 7330]], sites: ["shop.test", "blog.test"] }]) {
+    const ties = [];
+    const found = findGangs({ ...rush({ asn, ...more }), ties });
+    assert.equal(both(found)[0][2], "likely");
+    assert.equal(ties[0].times, 2);
+    assert.match(reasonFor(found.find((g) => g.ips.includes(A))), /^3 of the same paths, typically \d+ seconds apart, seen together twice/);
+  }
+  const inStep = rush({ asn });
+  inStep.steps = [...step(A, COMMON, NOW - 90000), ...step(B, COMMON, NOW - 89950)];
+  assert.equal(both(findGangs(inStep))[0][2], "likely");
+  // Everything at once is always in step.
+  inStep.steps = [...step(A, COMMON, NOW - 90000, "shop.test", 1), ...step(B, COMMON, NOW - 89950, "shop.test", 1)];
+  assert.deepEqual(both(findGangs(inStep)), []);
+});
+
+test("four that were all together are likely, and rotating names do not hide them", () => {
+  const ips = ["203.0.113.1", "198.51.100.2", "192.0.2.3", "10.250.0.4"];
+  const nets = ips.map((ip) => alone(ip, { asn: "7" }));
+  const steps = ips.flatMap((ip, i) => step(ip, COMMON, NOW - 5000 + i * 15));
+  const found = findGangs({ nets, steps, paths: steps.map((r) => ({ ip: r.ip, path: r.path, first: r.at })) });
+  assert.deepEqual([found.length, found[0].ips.length, found[0].level], [1, 4, "likely"]);
+  const known = nets.map((r) => ({ ...r, ua: "Mozilla/5.0 (compatible; Googlebot/2.1)" }));
+  assert.deepEqual(findGangs({ nets: known, steps, paths: [] }), [], "a known service is in none");
+});
+
+test("on a name that is new, being there with the same provider is not enough", () => {
+  const at = (minutes) => new Map([["shop.test", NOW - 90000 - minutes * 60]]);
+  assert.deepEqual(both(findGangs(rush({ since: at(20) }))), []);
+  assert.equal(both(findGangs(rush({ since: at(61) }))).length, 1);
+  const rare = [...COMMON.slice(0, 2), "/odd-one"];
+  assert.equal(both(findGangs(rush({ since: at(20), lists: [rare, rare] }))).length, 1, "two things are");
+  const names = namesSince({ v: 1, sites: [{ host: "firm.test", at: 5000, minotaur: true, api: true, names: [{ name: "api", at: 9000 }] }] });
+  assert.deepEqual([...names], [["firm.test", 5], ["api.firm.test", 9]]);
+});
+
+test("one that came on two days is on a wave with one that came on the second", () => {
+  const list = ["/q1", "/q2", "/q3", "/q4"];
+  const nets = [alone(A, { first: NOW - 86400, last: NOW - 100 }), alone(B, { first: NOW - 300, last: NOW - 90 })];
+  const steps = [...step(A, ["/x"], NOW - 86400), ...step(A, list, NOW - 300), ...step(B, list, NOW - 290)];
+  assert.ok(findGangs({ nets, steps, paths: [...asked(A, list), ...asked(B, list)] })[0].why.includes("wave"));
+});
+
+test("a campaign found by who was together stays when those two days are over", () => {
+  const first = rush();
+  const ties = [];
+  const doc = mergeGangs(null, findGangs({ ...first, ties }), { nets: first.nets, paths: first.paths, used: [], ties }, emptyRules(), NOW);
+  const stored = normalizeGangs(JSON.parse(JSON.stringify(doc)));
+  assert.deepEqual(stored.gangs[0].met, { paths: 3, apart: 39, times: 1 });
+  assert.ok(stored.ties.some((t) => t.ok));
+  const later = { ...first, steps: [], held: stored.ties };
+  assert.equal(both(findGangs(later)).length, 1);
+  // The same meeting seen again by the next run is not a second one.
+  const again = [];
+  findGangs({ ...first, held: stored.ties, ties: again });
+  assert.equal(again.find((t) => t.ok).times, 1);
+  assert.deepEqual(normalizeGangs(mergeGangs(stored, [], { nets: [], paths: [], used: [], ties: stored.ties }, emptyRules(), NOW + 15 * 86400)).ties, [], "and it is forgotten in the end");
+  assert.deepEqual(normalizeGangs({ ties: [{ pair: "<b>|x", at: 1 }, null, { pair: `${A}|${B}`, at: "x" }] }).ties, []);
+});
+
 test("two that test for a trap with the same kind of name are one, from any address", () => {
   const seen = testersIn([{ ip: A, path: "/.hg/reconx-0a1b2c3d4e5f" }, { ip: B, path: "/RECONX-ffffffffffff.php" }, { ip: C, path: "/zzcanary-0123456789abcdef.sql" }, { ip: D, path: "/zzcanary-0123.sql" }, { ip: "10.1.1.1", path: "/reconx-tools" }, { ip: "10.1.1.2", path: "/my-reconx-0a1b2c3d4e5f" }, { ip: "'; DROP", path: "/reconx-0a1b2c3d4e5f" }]);
   assert.deepEqual(seen, { [A]: "reconx", [B]: "reconx", [C]: "zzcanary" });
+  const strangers = [alone(A, { asn: "1" }), alone(B, { asn: "2" })];
+  assert.deepEqual(findGangs({ nets: strangers, testers: seen }), [], "many use the same scanner");
   const nets = [alone(A), alone(B), alone(C), alone(D)];
   const found = findGangs({ nets, testers: seen });
-  assert.deepEqual(short(found), [[[B, A], ["test"], "possible"]]);
+  assert.deepEqual(short(found), [[[B, A], ["provider", "test"], "likely"]]);
   assert.equal(findGangs({ nets: [net(A), net(B)], testers: seen })[0].level, "likely", "with one more sign");
   const doc = normalizeGangs(JSON.parse(JSON.stringify(mergeGangs(null, found, { nets, paths: [], used: [], testers: seen }, emptyRules(), NOW))));
   assert.equal(gangName(doc.gangs[0]), "The reconx scanners");
-  assert.equal(reasonFor(doc.gangs[0]), "The same kind of test name, reconx- and random digits");
+  assert.equal(reasonFor(doc.gangs[0]), "Same provider, the same kind of test name, reconx- and random digits");
   assert.equal(gangName({ ...doc.gangs[0], name: "Mine" }), "Mine");
   // Each of them is called that wherever nothing else says which tool it is.
   const rows = [{ ip: A, tool: "" }, { ip: C, tool: "" }, { ip: B, tool: "artex" }, { ip: D, tool: "" }];
