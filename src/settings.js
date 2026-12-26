@@ -182,7 +182,7 @@ export function drawSettings(env, { mine = { on: true, count: 1 }, options, on, 
         row(
           "Your own visits",
           mine.on
-            ? `Left out of everything: ${mine.count === 1 ? "1 address" : `${mine.count} addresses`} you signed in from. Each one stops 30 days after your last visit from it.`
+            ? `Leaves out ${mine.count === 1 ? "the address" : `${mine.count} addresses`} you signed in from, for 30 days after your last visit.`
             : "Your own hits are counted like a bot's. Switched on, the addresses you sign in from are left out.",
           (mine.on && mine.count > 1 ? `<form method="post" action="${here}">${hidden({ do: "others" })}<button type="submit" title="Keeps only the address you are on now">Remove the others</button></form>` : "") + onOff({ do: "mine" }, mine.on, "Your own visits")
         ) +
