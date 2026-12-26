@@ -65,6 +65,12 @@ const COOKIE = "staff_session";
 const HOUR = 3600;
 const cookieIn = (request) => (new RegExp(`(?:^|;\\s*)${COOKIE}=([^;\\s]{1,80})`).exec(request.headers.get("cookie") || "") || [])[1];
 
+// Who is signed in: the pass, or null (inside.js).
+export function passOf(request, secret, host, seconds) {
+  const cookie = cookieIn(request);
+  return readPass(secret, host, "session", cookie, seconds) ? cookie : null;
+}
+
 // ---- how often somebody has been wrong ----------------------------------------------------
 
 // Kept by each copy of the Worker for itself.
@@ -89,24 +95,27 @@ function wasWrong(who, seconds) {
 
 // ---- the pages ------------------------------------------------------------------------------
 
-const STYLE = "body{margin:0;background:#f3f4f6;color:#1f2933;font:16px/1.5 system-ui,sans-serif}main{max-width:22rem;margin:12vh auto;padding:2rem;background:#fff;border:1px solid #d5dae0;border-radius:6px}main.wide{max-width:40rem}h1{font-size:1.3rem;margin:0}h2{font-size:1rem;margin:1.5rem 0 .3rem}p{margin:.4rem 0 1rem}label{display:block;margin:1rem 0 .3rem}input{box-sizing:border-box;width:100%;font:inherit;padding:.5rem;border:1px solid #9aa5b1;border-radius:4px}button{margin-top:1.4rem;width:100%;font:inherit;padding:.6rem;border:0;border-radius:4px;background:#334e68;color:#fff}.bad{color:#a61b1b}a{color:#334e68}code{overflow-wrap:anywhere}";
-const page = (title, inside, wide = false) =>
+const STYLE = "body{margin:0;background:#f3f4f6;color:#1f2933;font:16px/1.5 system-ui,sans-serif}main{max-width:22rem;margin:12vh auto;padding:2rem;background:#fff;border:1px solid #d5dae0;border-radius:6px}main.wide{max-width:40rem}td,th{padding:.2rem 1rem .2rem 0;vertical-align:top}h1{font-size:1.3rem;margin:0}h2{font-size:1rem;margin:1.5rem 0 .3rem}p{margin:.4rem 0 1rem}label{display:block;margin:1rem 0 .3rem}input{box-sizing:border-box;width:100%;font:inherit;padding:.5rem;border:1px solid #9aa5b1;border-radius:4px}button{margin-top:1.4rem;width:100%;font:inherit;padding:.6rem;border:0;border-radius:4px;background:#334e68;color:#fff}.bad{color:#a61b1b}a{color:#334e68}code{overflow-wrap:anywhere}";
+export const staffPage = (title, inside, wide = false) =>
   `<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<meta name="robots" content="noindex, nofollow">\n<title>${title} - ${escapeHtml(world.name)}</title>\n<style>${STYLE}</style>\n</head>\n<body>\n<main${wide ? ' class="wide"' : ""}>\n<h1>${escapeHtml(world.name)}</h1>\n${inside}\n</main>\n</body>\n</html>\n`;
-const answer = (body, more = {}) => ({ kind: "login", type: HTML, styled: true, form: true, body, family: "signin", ...more });
+export const HTML_ANSWER = { type: HTML, styled: true };
+const answer = (body, more = {}) => ({ ...HTML_ANSWER, kind: "login", form: true, body, family: "signin", ...more });
 const said = (line) => (line ? `<p class="bad">${line}</p>\n` : "");
-const firstPage = (line = "") => page("Staff sign-in", `<p>Staff sign-in</p>\n${said(line)}<form method="post" action="/login">\n<label for="u">Name</label>\n<input id="u" name="username" autocomplete="off">\n<label for="p">Password</label>\n<input id="p" name="password" type="password" autocomplete="off">\n<button type="submit">Sign in</button>\n</form>`);
-const secondPage = (ticket, line = "") => page("Second step", `<p>Second step</p>\n${said(line)}<form method="post" action="${SECOND}">\n<input type="hidden" name="ticket" value="${ticket}">\n<label for="c">Backup code</label>\n<input id="c" name="code" autocomplete="off">\n<button type="submit">Continue</button>\n</form>`);
-const goTo = (status, where, action, headers = {}) => answer(page("Moved", `<p><a href="${where}">Continue</a></p>`), { status, quick: true, action, headers: { location: where, ...headers } });
+const firstPage = (line = "") => staffPage("Staff sign-in", `<p>Staff sign-in</p>\n${said(line)}<form method="post" action="/login">\n<label for="u">Name</label>\n<input id="u" name="username" autocomplete="off">\n<label for="p">Password</label>\n<input id="p" name="password" type="password" autocomplete="off">\n<button type="submit">Sign in</button>\n</form>`);
+const secondPage = (ticket, line = "") => staffPage("Second step", `<p>Second step</p>\n${said(line)}<form method="post" action="${SECOND}">\n<input type="hidden" name="ticket" value="${ticket}">\n<label for="c">Backup code</label>\n<input id="c" name="code" autocomplete="off">\n<button type="submit">Continue</button>\n</form>`);
+export const goTo = (status, where, action, headers = {}) => answer(staffPage("Moved", `<p><a href="${where}">Continue</a></p>`), { status, quick: true, action, headers: { location: where, ...headers } });
 
 function home(login, planting) {
   const key = planting ? planting.lures.password(null, planting.who) : null;
   const rows = [
+    ["/mail/", "Mail", "the shared mailbox of operations"],
+    ["/files/", "Files", "what everybody shares"],
     ["/intranet/", "Intranet", "people, servers and tickets"],
     ["/docs/overview.md", "Documents", "for everybody who works on the application"],
     ["/swagger/", "API", "customers, orders, invoices and the export"],
   ].map(([to, name, about]) => `<li><a href="${to}">${name}</a>: ${about}</li>`);
   return answer(
-    page("Start", `<p>Signed in as ${login.name}, a service account.</p>\n<h2>Where things are</h2>\n<ul>\n${rows.join("\n")}\n</ul>\n${key ? `<h2>Key of this account</h2>\n<p><code>${key}</code></p>\n<p>For the API, in the header X-API-Key. It may read and start an export.</p>` : ""}`, true),
+    staffPage("Start", `<p>Signed in as ${login.name}, a service account.</p>\n<h2>Where things are</h2>\n<ul>\n${rows.join("\n")}\n</ul>\n${key ? `<h2>Key of this account</h2>\n<p><code>${key}</code></p>\n<p>For the API, in the header X-API-Key. It may read and start an export.</p>` : ""}`, true),
     { leads: true, action: `inside with the login from ${login.place}`, ...(key ? { lure: { shown: ["P1"], note: "" } } : {}) }
   );
 }

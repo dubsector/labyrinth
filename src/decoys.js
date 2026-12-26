@@ -746,8 +746,8 @@ const remote = () => `https://git.example.com/${world.app}`;
 // One more line a week since then, for the latest half a year: the deploy job
 // setting the copy back to what it already is.
 const MOST_LINES = 26;
-function reflog() {
-  const { tip, cloned } = world;
+function reflog({ tip }) {
+  const { cloned } = world;
   let out = `${ZEROS} ${tip} deploy <deploy@example.com> ${cloned} +0000\tclone: from ${remote()}.git\n`;
   for (let n = Math.max(1, week - MOST_LINES + 1); n <= week; n++) {
     out += `${tip} ${tip} deploy <deploy@example.com> ${BEGAN + n * WEEK + 100 + (hash(`deploy ${n}`, 0x811c9dc5) % 1700)} +0000\treset: moving to HEAD\n`;
@@ -790,15 +790,15 @@ const GIT_FILES = new Map([
   ["config", gitConfig],
   ["description", "Unnamed repository; edit this file 'description' to name the repository.\n"],
   ["commit_editmsg", () => `release ${dayOf(thisWeek() + 3 * DAY).slice(0, 7).replace("-", ".")}\n`],
-  ["orig_head", () => `${world.orig}\n`],
-  ["fetch_head", () => `${world.tip}\t\tbranch 'main' of ${remote()}\n`],
-  ["packed-refs", () => `# pack-refs with: peeled fully-peeled sorted \n${world.tip} refs/remotes/origin/main\n`],
-  ["refs/heads/main", () => `${world.tip}\n`],
-  ["refs/remotes/origin/main", () => `${world.tip}\n`],
+  ["orig_head", ({ orig }) => `${orig}\n`],
+  ["fetch_head", ({ tip }) => `${tip}\t\tbranch 'main' of ${remote()}\n`],
+  ["packed-refs", ({ tip }) => `# pack-refs with: peeled fully-peeled sorted \n${tip} refs/remotes/origin/main\n`],
+  ["refs/heads/main", ({ tip }) => `${tip}\n`],
+  ["refs/remotes/origin/main", ({ tip }) => `${tip}\n`],
   ["refs/remotes/origin/head", "ref: refs/remotes/origin/main\n"],
   ["logs/head", reflog],
   ["logs/refs/heads/main", reflog],
-  ["info/refs", () => `${world.tip}\trefs/heads/main\n`],
+  ["info/refs", ({ tip }) => `${tip}\trefs/heads/main\n`],
   ["info/exclude", GIT_EXCLUDE],
   ["objects/info/packs", "\n"],
 ]);
@@ -833,10 +833,11 @@ export const shutFolder = (note) => FORBIDDEN.replace("</center>\r\n", () => `</
 // page: the tools that copy a repository throw away anything that calls
 // itself HTML. Whatever is not in the tables gets null, and so the site's own
 // 404: objects, packs, hooks, the index. A server where every object id
-// exists is not a server anyone has seen.
-export function gitDecoy(inside) {
+// exists is not a server anyone has seen. `ids` are those of a repository that is
+// whole (repository.js).
+export function gitDecoy(inside, ids = world) {
   const file = GIT_FILES.get(inside);
-  if (file !== undefined) return { kind: "git", type: BINARY, body: typeof file === "function" ? file() : file };
+  if (file !== undefined) return { kind: "git", type: BINARY, body: typeof file === "function" ? file(ids) : file };
   if (GIT_FOLDERS.has(inside.endsWith("/") ? inside.slice(0, -1) : inside)) return { kind: "git", type: HTML, status: 403, body: FORBIDDEN };
   return null;
 }
