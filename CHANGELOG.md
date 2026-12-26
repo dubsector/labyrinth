@@ -7,6 +7,18 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## dashboard-v0.22.0
+
+- Sharing has a switch in Settings and is off until you turn it on. Off, there is
+  no Share button and links show nothing. If you have links already, it stays on
+  until you choose.
+- A shared page has the same threat score panel as the bot's own page, with what
+  every outside source said. AbuseIPDB's terms ask for permission to pass its
+  data on, so think about that before you turn it on.
+- Carries Maze 0.5.3.
+
+**Sites:** nothing to do.
+
 ## dashboard-v0.21.0
 
 - Two more outside sources for the threat score, both off until you switch them

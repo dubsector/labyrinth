@@ -16,7 +16,7 @@ import { setupState, noteKey } from "./setup.js";
 import { DASHBOARD_VERSION, TRAP_VERSION } from "./version.js";
 import { HOW } from "./update.js";
 import { NAME_LIMITS, lookUpNames, namesWaiting } from "./names.js";
-import { normalizeShares, stopSharing, linkOf, copyButton, COPY_JS } from "./share.js";
+import { normalizeShares, sharingOn, stopSharing, linkOf, copyButton, COPY_JS } from "./share.js";
 
 const WIKI = "https://github.com/dubsector/labyrinth/wiki";
 const NEWS = "https://github.com/dubsector/labyrinth/releases";
@@ -80,7 +80,7 @@ export async function settings(request, env, ctx) {
   const [optionsDoc, switches, alertsDoc, feedDoc, sharesDoc, asked, active] = await Promise.all([readDoc(env, KEYS.settings), readDoc(env, KEYS.outside), readDoc(env, KEYS.alerts), readDoc(env, KEYS.feed), readDoc(env, KEYS.shares), askedToday(env), activity(env)]);
   const [bots, names] = await Promise.all([botsWaiting(env).catch(() => 0), namesWaiting(env).catch(() => ({ today: 0, waiting: 0 }))]);
   const state = setupState(env, { email: ctx.session.email, host: ctx.url.host, active, switches });
-  const view = { options: normalizeOptions(optionsDoc), on: switchesOf(switches, env), alerts: normalizeAlerts(alertsDoc), read: Number(feedDoc && feedDoc.at) || 0, asked, state, bots, names, shares: normalizeShares(sharesDoc), origin: ctx.url.origin };
+  const view = { options: normalizeOptions(optionsDoc), on: switchesOf(switches, env), alerts: normalizeAlerts(alertsDoc), read: Number(feedDoc && feedDoc.at) || 0, asked, state, bots, names, shares: normalizeShares(sharesDoc), sharing: sharingOn(switches, normalizeShares(sharesDoc)), origin: ctx.url.origin };
   const body = heading({ ...ctx.session, font: view.options.font, theme: view.options.theme }, ctx.base, "settings") + flashOf(failure, ctx.url.searchParams.get("done")) + drawSettings(env, view, { here, token: ctx.token, pages: ctx.pages, newer: ctx.session.newer });
   const nonce = freshNonce();
   return htmlResponse(page("Labyrinth: settings", body, { css: REPORT_CSS + SETTINGS_CSS, script: TIME_JS + LOOK_JS + COPY_JS, nonce }), failure ? 400 : 200, [secure(nonce, true)]);
@@ -96,7 +96,7 @@ function ago(at, now = Math.floor(Date.now() / 1000)) {
   return minutes < 2880 ? `${Math.round(minutes / 60)} hours ago` : `${Math.round(minutes / 1440)} days ago`;
 }
 
-export function drawSettings(env, { options, on, alerts, read, asked, state, bots = 0, names = { today: 0, waiting: 0 }, shares = [], origin = "" }, { here, token, pages, newer = "" }) {
+export function drawSettings(env, { options, on, alerts, read, asked, state, bots = 0, names = { today: 0, waiting: 0 }, shares = [], sharing = false, origin = "" }, { here, token, pages, newer = "" }) {
   const hidden = (fields) => Object.entries({ token, ...fields }).map(([k, v]) => `<input type="hidden" name="${k}" value="${esc(v)}">`).join("");
   // Two buttons, of which one is pressed.
   const pick = (fields, name, choices, now, label) =>
@@ -176,7 +176,8 @@ export function drawSettings(env, { options, on, alerts, read, asked, state, bot
     ) +
     card(
       "Shared links",
-      `<p class="lead">${shares.length ? "Whoever has one of these can read the facts about that bot, kept up to date, without a login." : "None right now. The Share button on a bot's page makes a link to the facts about it, for somebody without a login."}</p>` +
+      row("Sharing", "Lets you share a bot's page by link, without a login. It shows what AbuseIPDB says too, and their terms ask for permission.", onOff({ do: "outside", what: "share" }, sharing, "Sharing")) +
+        (shares.length && !sharing ? `<p class="note">These links show nothing until sharing is on again.</p>` : "") +
         shares.map((l) => row(`<a href="${pages.bot}?ip=${encodeURIComponent(l.bot.ip)}">${esc(l.bot.ip)}</a>`, `Made ${when(l.at)}. Stops ${when(l.until)}.`, `${out(linkOf(origin, pages, l), "Open")}${copyButton(linkOf(origin, pages, l))}<form method="post" action="${here}">${hidden({ do: "unshare", key: l.key })}<button type="submit">Turn off</button></form>`)).join(""),
       "full"
     ) +

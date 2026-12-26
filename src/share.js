@@ -7,16 +7,18 @@
 // in many hands costs no more than in one. That reads only what is recorded here.
 //
 // The copy holds only what the page shows. What is left out (the owner's sites
-// and login, which traps caught it, what was planted, what AbuseIPDB
-// said, whose terms forbid passing it on) is never saved here, so no mistake in
-// drawing the page can show it. The score is the one from the bot's own page.
+// and login, which traps caught it, what was planted) is never saved here, so no
+// mistake in drawing the page can show it. The score and its panel are those of
+// the bot's own page, with what the outside services said. AbuseIPDB's terms ask
+// for permission to pass that on, so all of it is off until the owner switches
+// it on in the Settings.
 import { esc, page, plain, htmlResponse, secure, freshNonce, LOGO, TIME_JS } from "./shell.js";
 import { readDoc, readDocForChange, writeDoc, KEYS } from "./store.js";
 import { card, when, fmt, duration, REPORT_CSS } from "./report.js";
 import { othersPanel, ring, LEVELS } from "./others.js";
-import { cleanShodan } from "./outside.js";
+import { cleanShodan, cleanAbuse, cleanSans, switchesOf } from "./outside.js";
 import { OWN } from "./score.js";
-import { BOT_CSS, factsNow } from "./bot.js";
+import { BOT_CSS, VERDICT, few, factsNow } from "./bot.js";
 
 export const SHARE = { days: [1, 7, 30], usual: 7, most: 30, paths: 100, minutes: 15 };
 const DAY = 86400;
@@ -27,13 +29,18 @@ const word = (value, max = 100) => String(value === undefined || value === null 
 const now = () => Math.floor(Date.now() / 1000);
 
 // The rest of the threat score. Links from before it was copied have none.
-const FROM = [OWN, "Shodan", "SANS", "IPsum", "Spamhaus", "Tor", "Others"];
+const FROM = [OWN, "AbuseIPDB", "Shodan", "SANS", "IPsum", "Spamhaus", "Tor", "Others"];
 function cleanPanel(p) {
   if (!p || typeof p !== "object") return null;
   const known = (is) => (is === true || is === false ? is : null);
+  const list = (names) => (Array.isArray(names) ? names : []).slice(0, 10).map((name) => word(name));
+  const on = switchesOf(p.on);
   return {
     reasons: (Array.isArray(p.reasons) ? p.reasons : []).filter((r) => r && FROM.includes(r.from) && ["strong", "medium", "weak"].includes(r.strength)).slice(0, 30).map((r) => ({ from: r.from, text: word(r.text, 200), strength: r.strength })),
-    held: p.held === true, city: word(p.city), tor: known(p.tor), drop: known(p.drop), shodan: cleanShodan(p.shodan),
+    held: p.held === true, city: word(p.city), tor: known(p.tor), drop: known(p.drop),
+    open: Math.min(100, num(p.open)), used: p.used === true, known: p.known && Object.hasOwn(VERDICT, p.known.verdict || "") ? { name: word(p.known.name), verdict: p.known.verdict || "" } : null,
+    registered: list(p.registered), hosts: list(p.hosts),
+    on, shodan: cleanShodan(p.shodan), abuse: cleanAbuse(p.abuse), sans: cleanSans(p.sans), ipsum: Number.isInteger(p.ipsum) ? num(p.ipsum) : null,
   };
 }
 
@@ -50,6 +57,9 @@ function cleanCopy(bot) {
     more: b.more === true,
   };
 }
+// Off until the owner switches it on. Where links were made before there was a
+// switch, it is on until the owner chooses.
+export const sharingOn = (switches, links) => (switches && typeof switches.share === "boolean" ? switches.share : links.length > 0);
 // The links that still work, the newest first.
 export function normalizeShares(doc, at = now()) {
   const list = doc && doc.v === 1 && Array.isArray(doc.links) ? doc.links : [];
@@ -74,7 +84,7 @@ export async function shareBot(env, bot, days, { at = now(), email = "" } = {}) 
     const had = await readDocForChange(env, KEYS.sharer);
     await writeDoc(env, KEYS.sharer, { v: 1, emails: [...new Set([word(email), ...((had && had.emails) || [])])].slice(0, 5) }, { expirationTtl: 32 * DAY });
   }
-  await writeDoc(env, copyOf(key), { v: 1, updated: at, checked: at, bot: cleanCopy(bot) }, { expirationTtl: long * DAY });
+  await writeDoc(env, copyOf(key), { v: 2, updated: at, checked: at, bot: cleanCopy(bot) }, { expirationTtl: long * DAY });
   await save(env, [{ key, at, until: at + long * DAY, bot: { ip: bot.ip } }, ...links], at);
   return "";
 }
@@ -94,9 +104,10 @@ const tried = new Map();
 async function latest(env, link, host, links, at = now()) {
   const doc = await readDoc(env, copyOf(link.key));
   // Links from before 0.20.0 have theirs in the list.
-  const had = doc && doc.v === 1 && doc.bot && doc.bot.ip === link.bot.ip ? { updated: num(doc.updated), checked: num(doc.checked), bot: cleanCopy(doc.bot) } : link.bot.n ? { updated: link.at, checked: link.at, bot: link.bot } : null;
+  const had = doc && doc.v >= 1 && doc.bot && doc.bot.ip === link.bot.ip ? { updated: num(doc.updated), checked: num(doc.checked), bot: cleanCopy(doc.bot) } : link.bot.n ? { updated: link.at, checked: link.at, bot: link.bot } : null;
   // The more links, the less often each: KV has only so many writes a day.
-  if (had && at - had.checked < Math.max(SHARE.minutes, links * 2) * 60) return had;
+  // One from before 0.22.0 lacks what the panel is drawn from now.
+  if (had && doc && doc.v === 2 && at - had.checked < Math.max(SHARE.minutes, links * 2) * 60) return had;
   if (at - (tried.get(link.key) || 0) < 300) return had;
   // Without knowing who shared it, their name could not be kept out.
   if (!(await readDoc(env, KEYS.sharer)) && !String(env.LABYRINTH_ALLOWED_EMAILS || "").trim()) return had;
@@ -105,9 +116,11 @@ async function latest(env, link, host, links, at = now()) {
   let timer;
   try {
     const bot = await Promise.race([factsNow(env, link.bot.ip, { host }), new Promise((_, no) => (timer = setTimeout(() => no(new Error("took too long")), 8000)))]);
+    // The host name is asked for only when the owner looks.
+    if (bot && had && had.bot.panel) bot.panel.hosts = had.bot.panel.hosts;
     // Nothing left in the records: the last copy stays.
     const fresh = bot ? { updated: at, checked: at, bot: cleanCopy(bot) } : had && { ...had, checked: at };
-    if (fresh) await writeDoc(env, copyOf(link.key), { v: 1, ...fresh }, { expirationTtl: Math.max(60, link.until - at) });
+    if (fresh) await writeDoc(env, copyOf(link.key), { v: 2, ...fresh }, { expirationTtl: Math.max(60, link.until - at) });
     return fresh;
   } catch (err) {
     console.log("labyrinth", "shared page not brought up to date:", String(err && err.message));
@@ -181,7 +194,7 @@ export function shareMenu({ link, origin, pages, ip, token, failure = "", made =
     ? `<p>The link is made, and takes a moment to show up here.</p><a class="btn" href="${pages.bot}?ip=${encodeURIComponent(ip)}&amp;done=shared">Show it</a>`
     : form(
         input("do", "share"),
-        `<p>Makes a link to a page with the facts about this bot, which keeps itself up to date. Whoever has the link needs no login. Your sites, your traps and what AbuseIPDB said are not in it.</p>${failure ? `<p class="person" role="alert">${esc(failure)}</p>` : ""}` +
+        `<p>Makes a link to a page with the facts about this bot, which keeps itself up to date. Whoever has the link needs no login. Your sites and your traps are not in it.</p>${failure ? `<p class="person" role="alert">${esc(failure)}</p>` : ""}` +
           `<label>Stops after <select name="days">${SHARE.days.map((d) => `<option value="${d}"${d === SHARE.usual ? " selected" : ""}>${d === 1 ? "1 day" : `${d} days`}</option>`).join("")}</select></label><button type="submit" class="btn" data-busy="Making the link...">Make the link</button>`
       );
   return `<details class="columns share"${failure || made ? " open" : ""}><summary class="btn">${link ? "Shared" : "Share"}</summary><div>${inner}</div></details>`;
@@ -220,8 +233,10 @@ function threat(b) {
   const p = b.panel;
   if (!p) return `<div class="rated ${b.level}"><div class="scored">${ring(b)}<span class="say"><span class="level">${LEVELS[b.level]}</span>${b.says ? `<strong>${esc(b.says)}</strong>` : ""}</span></div></div><div class="sources">${MAYBE}<a href="https://www.abuseipdb.com/check/${encodeURIComponent(b.ip)}" target="_blank" rel="noopener noreferrer">Look it up on AbuseIPDB</a></div>`;
   return othersPanel({
-    copy: true, ip: b.ip, who: { network: b.network, city: p.city, country: b.country, asn: b.asn }, mark: (p.tor ? 1 : 0) | (p.drop ? 2 : 0), listed: (bit) => (bit === 1 ? p.tor : p.drop),
-    on: { shodan: Boolean(p.shodan), tor: p.tor !== null, drop: p.drop !== null }, said: { shodan: p.shodan }, rated: { score: b.score, level: b.level, says: b.says, reasons: p.reasons, held: p.held },
+    ip: b.ip, who: { network: b.network, city: p.city, country: b.country, asn: b.asn, registered: few(p.registered), hosts: p.hosts },
+    mark: (p.tor ? 1 : 0) | (p.drop ? 2 : 0), listed: (bit) => (bit === 1 ? p.tor : p.drop), known: p.known, verdictWord: p.known ? VERDICT[p.known.verdict] : "",
+    on: p.on, said: { shodan: p.shodan, abuse: p.abuse, sans: p.sans }, ipsum: p.ipsum, used: p.used,
+    rated: { score: b.score, level: b.level, reasons: p.reasons, held: p.held, open: p.open },
   }) + MAYBE;
 }
 
@@ -258,7 +273,9 @@ export const SHARED_CSS = `.scored{display:flex;align-items:center;gap:1.25rem}`
 // same answer. Nobody is asked who they are, and nothing is told about it.
 export async function shared(request, env, key) {
   const links = KEY.test(key) ? normalizeShares(await readDoc(env, KEYS.shares)) : [];
-  const link = links.find((l) => l.key === key);
+  // If the switch cannot be read, it counts as off.
+  const on = links.length > 0 && (await readDocForChange(env, KEYS.outside).then((switches) => sharingOn(switches, links), () => false));
+  const link = on && links.find((l) => l.key === key);
   const copy = link && (await latest(env, link, new URL(request.url).hostname, links.length));
   const nonce = freshNonce();
   const res = copy

@@ -69,7 +69,7 @@ function reasonsFor({ seen, known, gang, tor, drop, abuse, shodan, sans, ipsum, 
   const less = share < 1 ? ", counted less because others may use this address" : "";
   if (abuse && abuse.score) {
     const few = abuse.people < 3 ? 0.5 : 1;
-    told.push({ w: 0.9 * (Math.min(100, abuse.score) / 100) * few * share, from: "AbuseIPDB", text: `Reported ${times(abuse.reports, "time", "times")} by ${times(abuse.people, "person", "people")}${less}`, tell: "Outside sources also know this address" });
+    told.push({ w: 0.9 * (Math.min(100, abuse.score) / 100) * few * share, from: "AbuseIPDB", text: `Reported ${times(abuse.reports, "time", "times")} by ${times(abuse.people, "person", "people")}${less}` });
   }
   if (sans && sans.targets) {
     const age = now - count(sans.last);

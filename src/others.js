@@ -78,10 +78,9 @@ const first = (word) => word.charAt(0).toUpperCase() + word.slice(1);
 // who: { network, networks, registered, place, city, country, asn, hosts } in
 // words; only networks is markup already, and hosts is null where nobody asked.
 // listed(bit) is true, false or null for not looked at yet. look(when, again) is
-// the button. copy: this is a shared page, which holds no word from AbuseIPDB and
-// only what was copied for it. rated is what score() gave, or null for a gang. used says that it
+// the button. A shared page draws the same panel, from its copy. rated is what score() gave, or null for a gang. used says that it
 // used a marked password. verdictWord says whether a known bot is who it says.
-export function othersPanel({ ip, gang, who, mark = 0, listed, known, verdictWord, on, said, ipsum = null, rated = null, used = false, look = () => "", copy = false, now = Date.now() / 1000 }) {
+export function othersPanel({ ip, gang, who, mark = 0, listed, known, verdictWord, on, said, ipsum = null, rated = null, used = false, look = () => "", now = Date.now() / 1000 }) {
   const { shodan, abuse, sans } = said || {};
   const asked = { shodan: on.shodan && shodan, abuse: on.abuse && abuse, sans: on.sans && sans };
   const compared = [[1, "Tor", on.tor !== false], [2, "Spamhaus", on.drop !== false]];
@@ -100,9 +99,8 @@ export function othersPanel({ ip, gang, who, mark = 0, listed, known, verdictWor
     const off = [["AbuseIPDB", on.abuse], ["Shodan", on.shodan], ["SANS", on.sans], ["IPsum", on.ipsum], ...compared.map(([, name, is]) => [name, is])].filter(([, is]) => !is).map(([name]) => name);
     const tags = asked.shodan ? shodan.tags.map((t) => worded(TAGS, t, (w) => `${w} (${esc(t)})`)) : [];
     const line = (name, html) => (html ? `<p><b>${name}:</b> ${html}.</p>` : "");
-    const more = copy
-      ? line("Shodan's tags", tags.join(", ")) + line("Checked and clean", clean.join(", "))
-      : line("Host name", who.hosts && who.hosts.length ? who.hosts.slice(0, 2).map(esc).join(", ") : "") +
+    const more =
+      line("Host name", who.hosts && who.hosts.length ? who.hosts.slice(0, 2).map(esc).join(", ") : "") +
       line("Registered to", who.registered) +
       line("Shodan's tags", tags.join(", ")) +
       line("Says it is", known && !["real", "fake"].includes(known.verdict) ? `${esc(known.name)}, which ${verdictWord}` : "") +
@@ -112,7 +110,7 @@ export function othersPanel({ ip, gang, who, mark = 0, listed, known, verdictWor
       line("Switched off", off.join(", ")) +
       line("From Labyrinth's own findings alone", `${rated.open} of 100`);
     top =
-      `<details class="rated ${rated.level}"><summary>${ring(rated)}<span class="say"><span class="level">${LEVELS[rated.level]}</span><strong>${esc(copy ? rated.says : headline(rated, { abuse: asked.abuse, mark, known, used, shared }))}</strong>${copy ? "" : `<span class="told">${sub}</span>`}<span class="why"><span class="shut">Why ${rated.score}?</span><span class="open">Close</span></span></span></summary>` +
+      `<details class="rated ${rated.level}"><summary>${ring(rated)}<span class="say"><span class="level">${LEVELS[rated.level]}</span><strong>${esc(headline(rated, { abuse: asked.abuse, mark, known, used, shared }))}</strong><span class="told">${sub}</span><span class="why"><span class="shut">Why ${rated.score}?</span><span class="open">Close</span></span></span></summary>` +
       `<div class="reasons"><h3>Why ${rated.score}</h3>${rated.reasons.length ? `<ul>${rated.reasons.map(reason).join("")}</ul>` : ""}${rated.held ? "<p>It is who it says it is, so its score is held at 15 or less.</p>" : ""}${rated.level === "unknown" ? "<p>Unknown is not the same as harmless: there is just too little to go on.</p>" : ""}${more}</div></details>`;
   }
 
@@ -140,8 +138,7 @@ export function othersPanel({ ip, gang, who, mark = 0, listed, known, verdictWor
   };
   const chips = gang
     ? ""
-    : (copy ? chip("AbuseIPDB", "look up", false, "https://www.abuseipdb.com/check/") + (on.shodan ? "" : chip("Shodan", "look up", false, "https://www.shodan.io/host/")) : "") +
-      (on.abuse ? chip("AbuseIPDB", asked.abuse ? abuse.score : "?", asked.abuse && abuse.score >= 75, "https://www.abuseipdb.com/check/") : "") +
+    : (on.abuse ? chip("AbuseIPDB", asked.abuse ? abuse.score : "?", asked.abuse && abuse.score >= 75, "https://www.abuseipdb.com/check/") : "") +
       (on.shodan ? chip("Shodan", asked.shodan ? (shodan.ports.length ? times(shodan.ports.length, "port", "ports") : "none") : "?", false, "https://www.shodan.io/host/") : "") +
       (on.sans ? chip("SANS", asked.sans ? (sans.targets ? times(sans.targets, "target", "targets") : "none") : "?", asked.sans && sans.targets >= 10, "https://isc.sans.edu/ipinfo/") : "") +
       (on.ipsum ? chip("IPsum", ipsum === null ? "?" : ipsum ? `${ipsum}+ lists` : "no", Boolean(ipsum), "") : "") +

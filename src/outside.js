@@ -56,10 +56,13 @@ export function switchesOf(doc, env = {}) {
 export const askingOf = (env, on) => Object.keys(OUTSIDE).filter((what) => on[what] && (what !== "abuse" || hasKey(env)));
 const fits = (most, asking) => Math.max(1, Math.floor((most * 2) / Math.max(2, asking.length)));
 export async function setSwitch(env, what, on) {
-  if (!Object.hasOwn(switchesOf(null), what)) return "There is no such service.";
+  if (!Object.hasOwn(switchesOf(null), what) && what !== "share") return "There is no such service.";
   if (on && what === "abuse" && !hasKey(env)) return "AbuseIPDB needs your own free key first, in the secret ABUSEIPDB_API_KEY.";
   if (on && what === "names" && !env.LABYRINTH_CLAUDE_KEY) return "This needs your own Claude key first, in the secret LABYRINTH_CLAUDE_KEY.";
-  await writeDoc(env, KEYS.outside, { v: 1, ...switchesOf(await readDocForChange(env, KEYS.outside)), [what]: Boolean(on) });
+  const had = await readDocForChange(env, KEYS.outside);
+  // share.js: until the owner chose, it says nothing.
+  const share = had && typeof had.share === "boolean" ? { share: had.share } : {};
+  await writeDoc(env, KEYS.outside, { v: 1, ...switchesOf(had), ...share, [what]: Boolean(on) });
   // The lists come and go with their switch.
   try {
     if (what === "tor" || what === "drop") await (await import("./badges.js")).relist(env);

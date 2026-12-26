@@ -17,7 +17,7 @@ import { headline, othersPanel, OTHERS_CSS } from "./others.js";
 import { score } from "./score.js";
 import { normalizeKnown, numberOf, hostNames, knownBot } from "./known.js";
 import { nameIn, normalizeNames } from "./names.js";
-import { shareMenu, normalizeShares, shareBot, stopSharing, ownPaths, ownWords, mentions, COPY_JS } from "./share.js";
+import { shareMenu, sharingOn, normalizeShares, shareBot, stopSharing, ownPaths, ownWords, mentions, COPY_JS } from "./share.js";
 import { answersHeld } from "./arrive.js";
 import { normalizeOutside, switchesOf, askingOf, lookUp } from "./outside.js";
 import { onIpsum } from "./ipsum.js";
@@ -88,7 +88,7 @@ function ranked(rows, wordOf, value) {
   }
   return [...sums].sort((a, b) => b[1] - a[1]).map(([word]) => word);
 }
-const few = (words, most = 3) => words.slice(0, most).map(esc).join(", ") + (words.length > most ? ` and ${fmt(words.length - most)} more` : "");
+export const few = (words, most = 3) => words.slice(0, most).map(esc).join(", ") + (words.length > most ? ` and ${fmt(words.length - most)} more` : "");
 const networkName = (r) => {
   const p = providerFor(r.asn, r.org);
   return p ? p.name : text(r.org) || (num(r.asn) ? `AS${num(r.asn)}` : "");
@@ -164,16 +164,18 @@ function looksLike(clients) {
   return few(words);
 }
 
+export const VERDICT = { real: "yes, checked", fake: `<span class="fake">no, it only pretends</span>`, open: "cannot be checked", "": "is being checked" };
+const registeredTo = (who) => ranked(who, (r) => (text(r.org) === networkName(r) ? "" : text(r.org)), "n");
+
 // The few facts a shared link shows (share.js), from the same records.
-export function factsToShare(data, { ip, known = null, inGang = null, rules = null, words = [], worn = null, outside = null }) {
+export function factsToShare(data, { ip, known = null, inGang = null, rules = null, words = [], worn = null, outside = null, hosts = null }) {
   const { steps, who, did, totals } = data;
   const clients = ranked(who, (r) => shownAs(r.tool, r.ua, rules, text(r.sig), text(r.stack)), "n");
   const networks = ranked(who, networkName, "n");
   const after = ranked(did, (r) => targetFor(r.path), "n");
-  // The same score as on the bot's own page. The words beside it come from what
-  // was seen here, and from those who let theirs be passed on.
-  const is = (what) => !outside || outside.on[what] !== false;
-  const { rated, listed } = ratingOf(data, { ip, known, inGang, worn, outside, clients, network: networks[0] || "" });
+  // The same score as on the bot's own page, and all its panel is drawn from.
+  const { on = {}, said = null, ipsum = null } = outside || {};
+  const { rated, listed, seen } = ratingOf(data, { ip, known, inGang, worn, outside, clients, network: networks[0] || "" });
   const client = clients[0] === "Generic script" ? "A script" : clients[0] === "Claims to be a browser" ? "A bot dressed up as a browser" : !clients[0] || VAGUE.has(clients[0]) || mentions(clients[0], words) ? "A bot" : saysOf(clients[0]) ? `A bot that calls itself ${saysOf(clients[0])}` : clients[0];
   return {
     ip, client, network: networks[0] || "", asn: who.length ? num(who[0].asn) : 0,
@@ -183,10 +185,12 @@ export function factsToShare(data, { ip, known = null, inGang = null, rules = nu
     n: num(totals.n), ms: num(totals.ms), visits: visitsOf(steps).length, first: num(totals.first), last: num(totals.last),
     score: rated.score, level: rated.level, says: headline(rated, { abuse: null, mark: worn && worn.ips[ip] ? num(worn.ips[ip][0]) : 0, known, used: rated.reasons.some((r) => r.tell === "Used a stolen password"), shared: false }),
     panel: {
-      // What AbuseIPDB answered may not be passed on, not even its name.
-      reasons: rated.reasons.map((r) => ({ from: r.from === "AbuseIPDB" ? "Others" : r.from, text: r.tell || r.text, strength: r.strength })),
-      held: rated.held, city: ranked(who, (r) => text(r.city), "n")[0] || "", tor: is("tor") ? listed(1) : null, drop: is("drop") ? listed(2) : null,
-      shodan: outside && outside.on.shodan && outside.said ? outside.said.shodan || null : null,
+      // Words that would give a trap away are put another way.
+      reasons: rated.reasons.map((r) => ({ from: r.from, text: r.tell || r.text, strength: r.strength })),
+      held: rated.held, city: ranked(who, (r) => text(r.city), "n")[0] || "", tor: listed(1), drop: listed(2),
+      open: rated.open, used: Boolean(seen.marked), known: known && { name: known.name, verdict: known.verdict },
+      registered: registeredTo(who).filter((name) => !mentions(name, words)), hosts: (hosts || []).filter((name) => !mentions(name, words)),
+      on, shodan: on.shodan && said ? said.shodan : null, abuse: on.abuse && said ? said.abuse : null, sans: on.sans && said ? said.sans : null, ipsum: on.ipsum ? ipsum : null,
     },
     ...ownPaths(did, words, did.length >= BOT_LIMITS.groups),
   };
@@ -292,7 +296,6 @@ export function drawBot(data, { ip = "", gang = null, inGang = null, known = nul
     ["Campaign", inGang ? `<a href="${bot}?campaign=${inGang.id}">${esc(gangName(inGang))}</a>` : ""],
     ["Tied together by", gang ? reasonFor(gang) : ""], ["How sure", gang ? LEVELS[gang.level] : ""],
   ]);
-  const VERDICT = { real: "yes, checked", fake: `<span class="fake">no, it only pretends</span>`, open: "cannot be checked", "": "is being checked" };
   const city = few(ranked(who, (r) => text(r.city), "n"), 1);
   const { on = {}, said = null, ipsum = null } = outside || {};
   const { listed, seen, rated } = ratingOf(data, { ip, known, inGang, worn, outside, clients, network: networks[0] || "" });
@@ -302,7 +305,7 @@ export function drawBot(data, { ip = "", gang = null, inGang = null, known = nul
     who: {
       network: networks[0] || "",
       networks: few(ranked(who, (r) => [networkName(r), num(r.asn) ? `AS${num(r.asn)}` : ""].filter(Boolean).join(", "), "n")),
-      registered: few(ranked(who, (r) => (text(r.org) === networkName(r) ? "" : text(r.org)), "n")),
+      registered: few(registeredTo(who)),
       place: gang ? few(countries) : [city, countries[0]].filter(Boolean).join(", "),
       city: gang ? "" : text(ranked(who, (r) => text(r.city), "n")[0]),
       country: countries[0] || "",
@@ -465,12 +468,13 @@ export async function bot(request, env, ctx) {
     const on = switchesOf(switches, env);
     const worn = normalizeBadges(badgesDoc);
     const outside = { on, ipsum: on.ipsum && !gang ? await onIpsum(env, ip).catch(() => null) : null, said: saidOf(normalizeOutside(others).ips[ip], held[ip]) };
-    if (act === "share" && !gang && num(data.totals.n)) {
+    const sharing = sharingOn(switches, normalizeShares(sharesDoc));
+    if (act === "share" && sharing && !gang && num(data.totals.n)) {
       const words = await wordsOf(env, { sites, steps: data.steps, host: url.hostname, email: ctx.session.email });
-      unshared = await shareBot(env, factsToShare(data, { ip, known, inGang, rules, words, worn, outside }), ctx.form.get("days"), { email: ctx.session.email }).catch(() => "The link could not be saved just now. Try again in a moment.");
+      unshared = await shareBot(env, factsToShare(data, { ip, known, inGang, rules, words, worn, outside, hosts }), ctx.form.get("days"), { email: ctx.session.email }).catch(() => "The link could not be saved just now. Try again in a moment.");
       if (!unshared) return again("&done=shared");
     }
-    const share = gang || !env.LABYRINTH_KV || !num(data.totals.n) ? "" : shareMenu({ link: normalizeShares(sharesDoc).find((l) => l.bot.ip === ip), origin: url.origin, pages, ip, token: ctx.token, failure: unshared, made: url.searchParams.get("done") === "shared" });
+    const share = gang || !sharing || !env.LABYRINTH_KV || !num(data.totals.n) ? "" : shareMenu({ link: normalizeShares(sharesDoc).find((l) => l.bot.ip === ip), origin: url.origin, pages, ip, token: ctx.token, failure: unshared, made: url.searchParams.get("done") === "shared" });
     const done = text(url.searchParams.get("done"));
     // When it was last asked says that it worked, so a word of its own is only
     // for when that is not shown, or when nobody was asked again. `last` comes
