@@ -5,7 +5,7 @@
 // visitor. Only the wizard (wizard.js) loads this. Pure logic; what it makes is
 // saved, so a later version of these tables changes nothing that exists.
 import { hmac, utf8 } from "./hmac.js";
-import { NAMES, numbers } from "./world.js";
+import { NAMES, numbers, readStory } from "./world.js";
 import { esc } from "./shell.js";
 import { LAYOUTS as FULL_LAYOUTS, TEXTS, makeSite, pastOf, siteFaults } from "./company-site.js";
 
@@ -130,8 +130,10 @@ const SERVER_ROLES = [[["db", "sql", "data"], "Main database"], [["db", "sql", "
 // Each has numbers of its own, so asking for one leaves the others as they are.
 // `site`: "full" for the big one (company-site.js), which has a past counted back
 // from the day it was `made`. `off`: parts of the maze it does without. `texts`: what
-// the owner wrote.
-export function makeStory(seed, host, { name, kind, draw = {}, site = "small", made = 0, off = [], texts = {} }) {
+// the owner wrote. `given`: facts that a company had before it came here, which
+// take the place of what would be picked.
+export function makeStory(seed, host, { name, kind, draw = {}, site = "small", made = 0, off = [], texts = {}, given = null }) {
+  const { look: hadLook, past: hadPast, ...had } = given || {};
   const table = KIND_TABLES[kind];
   const from = (part, times = 0) => {
     const b = hmac(seed, utf8(`company|${host}|${kind}|${part}|${times}`));
@@ -157,7 +159,7 @@ export function makeStory(seed, host, { name, kind, draw = {}, site = "small", m
     return { name: scheme(app, word, seen[word]), use };
   });
   const l = from("look", draw.look);
-  const look = { layout: l.between(1, LAYOUTS), palette: l.next(PALETTES.length), font: l.next(FONTS.length), words: l.next(1e9) };
+  const look = { layout: l.between(1, LAYOUTS), palette: l.next(PALETTES.length), font: l.next(FONTS.length), words: l.next(1e9), ...hadLook };
   const full = site === "full" && made > 0;
   if (full) look.layout = 1 + (look.words % FULL_LAYOUTS);
   return {
@@ -168,10 +170,33 @@ export function makeStory(seed, host, { name, kind, draw = {}, site = "small", m
     servers,
     products,
     numbers: { order: `${order.prefix}-${order.start}`, invoice: `${invoice.prefix}-${invoice.start}` },
+    ...had,
     look,
     off,
     texts,
-    ...(full && { site, ...pastOf(from("past"), made) }),
+    ...(full && { site, ...(hadPast || pastOf(from("past"), made)) }),
+  };
+}
+// Facts from outside, or null when any of them cannot be used. A look and a past
+// may come with them; without those they are picked as for any other.
+const FACTS = ["app", "people", "servers", "products", "numbers"];
+export function givenOf(facts) {
+  if (!facts || typeof facts !== "object" || !FACTS.every((id) => facts[id])) return null;
+  const lines = Array.isArray(facts.products) && facts.products.every((p) => p && typeof p.line === "string" && /^[A-Za-z][\x20-\x7e]{2,159}$/.test(p.line) && !pageFaults(`<meta name="robots" content="noindex, nofollow"><p>${esc(p.line)}</p>`).length);
+  const { look = null, past = null } = facts;
+  const { releases, incidents } = past || {};
+  if (!lines || !readStory({ name: "A company", app: facts.app, people: facts.people, servers: facts.servers, products: facts.products.map((p) => p.name), numbers: facts.numbers, ...(past && { releases, incidents }) })) return null;
+  const whole = (n, least, most) => Number.isInteger(n) && n >= least && n <= most;
+  if (look && !(whole(look.layout, 1, LAYOUTS) && whole(look.palette, 0, PALETTES.length - 1) && whole(look.font, 0, FONTS.length - 1) && whole(look.words, 0, 1e9))) return null;
+  if (past && !(releases && incidents && whole(past.founded, 1900, 2100) && whole(past.planned, 1e9, 1e10))) return null;
+  return {
+    ...(look && { look: { layout: look.layout, palette: look.palette, font: look.font, words: look.words } }),
+    ...(past && { past: { founded: past.founded, planned: past.planned, releases: releases.map(({ version, at }) => ({ version, at })), incidents: incidents.map(({ at, what }) => ({ at, what })) } }),
+    app: facts.app,
+    people: facts.people.map(({ name, role }) => ({ name, role })),
+    servers: facts.servers.map(({ name, use }) => ({ name, use })),
+    products: facts.products.map(({ name, line }) => ({ name, line })),
+    numbers: { order: facts.numbers.order, invoice: facts.numbers.invoice },
   };
 }
 // The part of it that the traps tell (readStory in world.js).
@@ -284,7 +309,7 @@ export function pageFaults(html) {
   say(/\+?\(?\d{2,4}\)?[ .-]\d{3}[ .-]\d{3,4}\b/.test(words), "a phone number");
   say(/\b\d{1,5} [A-Z][a-z]+ (Street|St|Road|Rd|Avenue|Ave|Lane|Drive|Boulevard|Blvd|Way)\b/.test(words), "a street address");
   say(/[$€£]\s?\d|\b\d+([.,]\d\d)? ?(USD|EUR|GBP|dollars|euros)\b/i.test(words), "a price");
-  say(/\b(buy|purchase|sign ?up|subscribe|apply now|donate|checkout|add to cart|free trial|log ?in|password)\b/i.test(words), "words that ask a visitor to do something");
+  say(/\b(buy|purchase(?! orders?\b)|sign ?up|subscribe|apply now|donate|checkout|add to cart|free trial|log ?in|password)\b/i.test(words), "words that ask a visitor to do something");
   say(!/<meta name="robots" content="noindex, nofollow">/.test(html), "no line that keeps search engines away");
   return out;
 }

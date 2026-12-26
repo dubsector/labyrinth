@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { withLabyrinth, forget } from "../src/index.js";
 import { KEYS, dashboardPages } from "../src/store.js";
 import { companyKey, readCompany } from "../src/daedalus.js";
-import { KINDS, TEXTS, allFaults, lookOf, makePages, makeStory, realNameIn, textFault, toldOf } from "../src/company-kit.js";
+import { KINDS, TEXTS, allFaults, givenOf, lookOf, makePages, makeStory, realNameIn, textFault, toldOf } from "../src/company-kit.js";
 import { wizard } from "../src/wizard.js";
 import { isBait } from "../src/trap.js";
 
@@ -176,4 +176,22 @@ test("one that was begun before there were two sizes stays as it was", async () 
 test("a real name is found where it stands for a company, and a word is left alone", () => {
   for (const text of ["We use Oracle here", "made with GitHub", "for NVIDIA"]) assert.ok(realNameIn(text), text);
   for (const text of ["The target is a square box", "Zoom in", "Every brother and sister", ""]) assert.equal(realNameIn(text), "", text);
+});
+
+test("a company that comes with facts of its own keeps them, whatever is changed", async () => {
+  const from = story("another");
+  const { founded, planned, releases, incidents, app, people, servers, products, numbers, look } = from;
+  const facts = { app, people, servers, products, numbers, look, past: { founded, planned, releases, incidents } };
+  assert.deepEqual(givenOf(facts), facts);
+  assert.deepEqual(story("any", { given: givenOf(facts) }), { ...from });
+  for (const wrong of [null, {}, { ...facts, people: [] }, { ...facts, app: "No Good" }, { ...facts, look: { ...look, palette: 99 } }, { ...facts, past: { ...facts.past, founded: 1 } }, { ...facts, past: { founded, planned } }, { ...facts, products: [{ name: "Thing", line: "for $5 each" }] }, { ...facts, products: [{ name: "Thing", line: "<b>bold</b> \u0007" }] }])
+    assert.equal(givenOf(wrong), null, JSON.stringify(wrong));
+
+  const { kv, env, saved } = await company();
+  const doc = JSON.parse(kv.kept.get(KEYS.companies));
+  doc.companies[HOST].given = facts;
+  kv.kept.set(KEYS.companies, JSON.stringify(doc));
+  assert.equal((await show(env, "", { do: "texts", "t-headline": "Kept as it was" })).status, 303);
+  assert.deepEqual([saved().story.people, saved().story.releases, saved().story.numbers], [people, releases, numbers]);
+  assert.ok(JSON.parse(kv.kept.get(KEYS.companies)).companies[HOST].given, "and they are still there");
 });

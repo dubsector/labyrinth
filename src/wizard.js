@@ -9,7 +9,7 @@ import { readDoc, readDocForChange, writeDoc, onDashboardHost, KEYS } from "./st
 import { cleanHost, normalizeSites, oneSite, LIMITS } from "./sites-list.js";
 import { SWITCHED, companyHosts, usableSeed } from "./world.js";
 import { cleanContact, companyKey, readCompany, researchNote } from "./daedalus.js";
-import { KINDS, NAME_MAX, nameFault, makeStory, makePages, allFaults, textFault, TEXTS, lookOf, thingsOf, toldOf } from "./company-kit.js";
+import { KINDS, NAME_MAX, nameFault, makeStory, makePages, givenOf, allFaults, textFault, TEXTS, lookOf, thingsOf, toldOf } from "./company-kit.js";
 import { doorFor, goodReceipt } from "./check.js";
 
 export const WIZARD_LIMITS = { companies: 10 };
@@ -42,6 +42,7 @@ export function normalizeDrafts(doc) {
       site: d.site === "small" || !count(d.made) ? "small" : "full",
       off: SWITCHED.filter((id) => Array.isArray(d.off) && d.off.includes(id)),
       texts: textsOf(d.texts),
+      ...(givenOf(d.given) && { given: givenOf(d.given) }),
       draw: { people: count(draw.people), products: count(draw.products), look: count(draw.look) },
       kept,
       contact: cleanContact(d.contact),
@@ -279,7 +280,7 @@ export async function press(env, form, { now = Date.now(), dashboard = "", chose
   if (act === "draw") {
     const what = String(form.get("what"));
     if (done[2]) return refuse("This one is kept already.");
-    if (!Object.hasOwn(d.draw, what)) return refuse("There is nothing like that to change.");
+    if (!Object.hasOwn(d.draw, what) || (d.given && (what !== "look" || d.given.look))) return refuse("There is nothing like that to change.");
     return save({ draw: { ...d.draw, [what]: d.draw[what] + 1 } });
   }
   if (act === "keep") {
@@ -482,7 +483,7 @@ export function draw(env, { host, d, site, doors = [], typed = () => "", open = 
     },
     () =>
       story
-        ? `<p>Made from this Labyrinth's own secret, so no other Labyrinth has the same one. Every trap on the domain will tell this one story.</p><dl class="facts">` +
+        ? `<p>${d.given ? "The people, products, servers and numbers are the ones it had before." : "Made from this Labyrinth's own secret, so no other Labyrinth has the same one."} Every trap on the domain will tell this one story.</p><dl class="facts">` +
           fact("People", "", few(story.people.slice(0, 3).map((p) => `${p.name} (${p.role})`), story.people.length)) +
           fact(cap(thingsOf(d.kind)), "", few(story.products.slice(0, 3).map((p) => p.name), story.products.length)) +
           fact("Numbers", "", `Orders like ${esc(story.numbers.order)}, invoices like ${esc(story.numbers.invoice)}`) +
@@ -491,7 +492,7 @@ export function draw(env, { host, d, site, doors = [], typed = () => "", open = 
           fact("Site", "", `${story.site === "full" ? "Full" : "Small"}: ${made.titles.length} pages. ${cap(few(made.titles.slice(0, 7), made.titles.length))}`) +
           fact("Maze", "", `API, staff sign-in, mail, files, code${PARTS.filter(([id]) => !d.off.includes(id)).map(([, name]) => `, ${name.toLowerCase()}`).join("")}. Backups and builds wait for the names <code>backup</code> and <code>ci</code>`) +
           (story.site === "full" ? fact("History", "", `Founded ${story.founded}, version ${story.releases.at(-1).version}, ${story.releases.length} releases, ${story.incidents.length} past incidents`) : "") +
-          `</dl><div class="acts">${[["people", "New people"], ["products", `New ${thingsOf(d.kind)}`], ["look", "New look"]].map(([what, label]) => form(button("draw", label), { what })).join("")}${changes}<a class="btn" href="${esc(`${here}?host=${encodeURIComponent(d.host)}&page=/`)}" target="_blank" rel="noopener">Open the pages</a></div>${more}` +
+          `</dl><div class="acts">${[["people", "New people"], ["products", `New ${thingsOf(d.kind)}`], ["look", "New look"]].filter(([what]) => !d.given || (what === "look" && !d.given.look)).map(([what, label]) => form(button("draw", label), { what })).join("")}${changes}<a class="btn" href="${esc(`${here}?host=${encodeURIComponent(d.host)}&page=/`)}" target="_blank" rel="noopener">Open the pages</a></div>${more}` +
           `<p>The pages open here, behind your sign-in. They are not on the domain yet.</p><div class="acts">${form(button("keep", "Keep this one", true))}</div>`
         : "",
     () =>

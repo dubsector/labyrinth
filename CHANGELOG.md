@@ -7,6 +7,12 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Dashboard 0.43.1 (dashboard-v0.43.1)
+
+- A company that had facts before it came to Daedalus mode keeps them: its people, products, servers,
+  numbers, look and history.
+- "Purchase order" is no longer taken for words that ask a visitor to buy something.
+
 ## Maze 0.21.0 (trap-v0.21.0)
 
 - A made-up company can have a portal for its customers: a sign-in that only a planted login opens, and
