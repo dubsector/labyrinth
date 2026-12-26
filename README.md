@@ -14,16 +14,20 @@ in front of your sites, and the **Dashboard**. It runs on Cloudflare Workers and
 - **Your site comes first.** Labyrinth only looks at what your site has already answered with a 404.
 - **A trap, not a weapon.** Everything it sends is inert: placeholders, made-up people, files that lead nowhere.
 - **It learns.** It works out what holds each kind of bot the longest, and every decision can be undone.
+- **It tells bots apart.** Campaigns puts addresses that look like the same people together, Known bots tells the real Google from a fake one, and every bot gets a score from 0 to 100.
+- **It works with your other tools.** A block list for your firewall, a feed for Wazuh, alerts to your phone through ntfy, and lookups at Shodan and AbuseIPDB. All off until you switch them on.
 
 ## Quick start
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/dubsector/labyrinth/tree/main/labyrinth-dashboard)
 
 1. Press the button. It sets up a dashboard of your own.
-2. Set up the login: see [After you deploy](#after-you-deploy).
+2. Set up the login, with Cloudflare Access (free for up to 50 people) or a login
+   server of your own: see [After you deploy](#after-you-deploy).
 3. In Cloudflare, open your site, then **Workers Routes**, then **Add route**.
    Route `example.com/*`, your new Worker, and **Fail open**.
-4. On the dashboard's Sites page, press **Check connection**.
+4. On the dashboard's Sites page, press **Check connection**. The Setup page shows
+   what is still missing, and is gone once everything works.
 
 Other ways, for sites that are not on Cloudflare too:
 [Add it to a site](https://github.com/dubsector/labyrinth/wiki/Add-it-to-a-site).
@@ -46,6 +50,7 @@ Change the version number in your copy's `package.json`.
 - [The dashboard](https://github.com/dubsector/labyrinth/wiki/The-dashboard): setting it up, updating it, what it shows
 - [What it does to your site](https://github.com/dubsector/labyrinth/wiki/What-it-does-to-your-site): what it touches, records and sends, and what it never does
 - [Settings](https://github.com/dubsector/labyrinth/wiki/Settings): every setting and switch
+- [Feed and alerts](https://github.com/dubsector/labyrinth/wiki/Feed-and-alerts): the feed for Wazuh and other log tools, the block list, alerts to your phone
 - [Traps](https://github.com/dubsector/labyrinth/wiki/Traps): what it answers, and what it never touches
 - [Learning](https://github.com/dubsector/labyrinth/wiki/Learning): how it tunes itself, and what it asks you
 - [Keeping the data](https://github.com/dubsector/labyrinth/wiki/Keeping-the-data): history, the raw copy, export
