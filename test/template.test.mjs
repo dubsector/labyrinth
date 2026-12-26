@@ -79,7 +79,7 @@ test("the template's Worker is the one this package exports", async () => {
   const entry = template.config.main;
   assert.ok(existsSync(at(`${FOLDER}/${entry}`)), `${FOLDER}/${entry} is there`);
   const code = read(`${FOLDER}/${entry}`).replace(/^\s*\/\/.*$/gm, "").replace(/\s+/g, " ").trim();
-  assert.equal(code, 'import worker from "@dubsector/labyrinth/worker"; export default worker;');
+  assert.equal(code, 'import worker from "@dubsector/labyrinth/worker"; export { lookups } from "@dubsector/labyrinth/worker"; export default worker;');
   // The package it asks for is this one, and the path is one the package
   // gives out: a file that is there, and that a packed release carries.
   const [, name, subpath] = /from "(@[^/"]+\/[^/"]+)(\/[^"]*)?"/.exec(code);

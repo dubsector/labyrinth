@@ -11,6 +11,10 @@
 // it: so many a day in all, and so many from one copy of the Worker a minute.
 // Those beyond that wait for the hourly run, which goes by how busy they were.
 //
+// A site with a Worker of its own has no key for AbuseIPDB and is not to have
+// one. Where it is tied to the dashboard's Worker (LABYRINTH_LOOKUPS, a service
+// binding), that one is asked to ask (lookups in outside.js).
+//
 // The answers are put with the others by the hourly run (lookUp). Until then
 // only that bot's own page reads them here.
 import { KEYS, isIgnored } from "./store.js";
@@ -18,9 +22,9 @@ import { numberOf } from "./known.js";
 import { loadMine } from "./mine.js";
 import { withFresh } from "./fresh.js";
 import { COMPARED, keptLists, noteCompared } from "./badges.js";
-import { ask, askingOf, CLEAN, switchesOf } from "./outside.js";
+import { ask, askingOf, askThere, CLEAN, hasKey, switchesOf } from "./outside.js";
 
-export const ARRIVE = { perDay: 300, perMinute: 20, days: 3, switchesFor: 60000, listsFor: 3600000, remember: 5000 };
+export const ARRIVE = { perDay: 600, perMinute: 20, days: 3, switchesFor: 60000, listsFor: 3600000, remember: 5000 };
 const DAY = 86400;
 const ADDRESS = /^[0-9a-f:.]{3,45}$/;
 const TABLES = [
@@ -49,7 +53,8 @@ export async function arrived(env, address, { now = Date.now() } = {}) {
     mine.onAt = now;
   }
   const key = String(env.ABUSEIPDB_API_KEY || "").trim();
-  const asking = askingOf(env, mine.on);
+  const there = !hasKey(env) && env.LABYRINTH_LOOKUPS;
+  const asking = askingOf(env, mine.on, Boolean(there));
   const listed = mine.on.tor || mine.on.drop;
   if (!asking.length && !listed) return "switched off";
   const minute = Math.floor(seconds / 60);
@@ -84,7 +89,7 @@ export async function arrived(env, address, { now = Date.now() } = {}) {
     }
     if (mine.lists) await noteCompared(env, ip, seconds, mine.lists.marks(ip));
   };
-  const answers = await Promise.allSettled([...(listed ? [compare()] : []), ...asking.map(async (what) => void (said[what] = await ask(what, ip, seconds, key)))]);
+  const answers = await Promise.allSettled([...(listed ? [compare()] : []), ...asking.map(async (what) => void (said[what] = await (what === "abuse" && there ? askThere(there, ip) : ask(what, ip, seconds, key))))]);
   // Who did not answer is asked again by the hourly run.
   if (Object.keys(said).length) await db.prepare("UPDATE arrived SET body = ? WHERE ip = ?").bind(JSON.stringify(said), ip).run();
   return answers.every((a) => a.status === "fulfilled") ? "asked" : "asked, and not all answered";

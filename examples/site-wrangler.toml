@@ -27,3 +27,11 @@ dataset = "<the dashboard's dataset for misses>"
 [[kv_namespaces]]
 binding = "LABYRINTH_KV"
 id = "<the dashboard's KV namespace id>"
+
+# Optional: who else reported a bot (AbuseIPDB), looked up as it arrives. The key
+# stays with the dashboard's Worker, which does the asking. It takes the
+# LABYRINTH_DB binding of the dashboard as well.
+# [[services]]
+# binding = "LABYRINTH_LOOKUPS"
+# service = "<the name of the dashboard's Worker>"
+# entrypoint = "lookups"

@@ -7,6 +7,23 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Dashboard 0.34.1 (dashboard-v0.34.1)
+
+- A site with a Worker of its own can have the dashboard ask AbuseIPDB about a bot
+  as it arrives. Until now such a bot waited for the hourly run or for a press of
+  the button, because the site has no key. The key stays with the dashboard.
+- Up to 600 bots a day are looked up as they arrive, before 300, and 900 in all,
+  before 400. AbuseIPDB allows 1,000 for free.
+
+**Sites:** nothing to do, unless a site carries the Maze itself: see Maze 0.14.1.
+
+## Maze 0.14.1 (trap-v0.14.1)
+
+- With the service binding `LABYRINTH_LOOKUPS`, the dashboard's Worker looks up a new
+  bot at AbuseIPDB for this site. `examples/site-wrangler.toml` shows it.
+
+**Sites:** optional. Update the tag to `trap-v0.14.1` and add the binding.
+
 ## Maze 0.14.0 (trap-v0.14.0)
 
 - A made-up company has a sign-in for its staff, in two steps. Guessing never works:
