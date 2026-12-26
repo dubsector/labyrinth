@@ -27,7 +27,7 @@ const word = (value, max = 100) => String(value === undefined || value === null 
 const now = () => Math.floor(Date.now() / 1000);
 
 // The rest of the threat score. Links from before it was copied have none.
-const FROM = [OWN, "Shodan", "Spamhaus", "Tor", "Others"];
+const FROM = [OWN, "Shodan", "SANS", "IPsum", "Spamhaus", "Tor", "Others"];
 function cleanPanel(p) {
   if (!p || typeof p !== "object") return null;
   const known = (is) => (is === true || is === false ? is : null);
@@ -221,7 +221,7 @@ function threat(b) {
   if (!p) return `<div class="rated ${b.level}"><div class="scored">${ring(b)}<span class="say"><span class="level">${LEVELS[b.level]}</span>${b.says ? `<strong>${esc(b.says)}</strong>` : ""}</span></div></div><div class="sources">${MAYBE}<a href="https://www.abuseipdb.com/check/${encodeURIComponent(b.ip)}" target="_blank" rel="noopener noreferrer">Look it up on AbuseIPDB</a></div>`;
   return othersPanel({
     copy: true, ip: b.ip, who: { network: b.network, city: p.city, country: b.country, asn: b.asn }, mark: (p.tor ? 1 : 0) | (p.drop ? 2 : 0), listed: (bit) => (bit === 1 ? p.tor : p.drop),
-    on: { shodan: Boolean(p.shodan) }, said: { shodan: p.shodan }, rated: { score: b.score, level: b.level, says: b.says, reasons: p.reasons, held: p.held },
+    on: { shodan: Boolean(p.shodan), tor: p.tor !== null, drop: p.drop !== null }, said: { shodan: p.shodan }, rated: { score: b.score, level: b.level, says: b.says, reasons: p.reasons, held: p.held },
   }) + MAYBE;
 }
 

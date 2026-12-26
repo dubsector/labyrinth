@@ -19,7 +19,8 @@ import { normalizeKnown, numberOf, hostNames, knownBot } from "./known.js";
 import { nameIn, normalizeNames } from "./names.js";
 import { shareMenu, normalizeShares, shareBot, stopSharing, ownPaths, ownWords, mentions, COPY_JS } from "./share.js";
 import { answersHeld } from "./arrive.js";
-import { normalizeOutside, switchesOf, hasKey, lookUp } from "./outside.js";
+import { normalizeOutside, switchesOf, askingOf, lookUp } from "./outside.js";
+import { onIpsum } from "./ipsum.js";
 
 const ADDRESS = /^[0-9a-f:.]{3,45}$/;
 const TOKEN = /^[0-9a-f]{20}$/;
@@ -171,6 +172,7 @@ export function factsToShare(data, { ip, known = null, inGang = null, rules = nu
   const after = ranked(did, (r) => targetFor(r.path), "n");
   // The same score as on the bot's own page. The words beside it come from what
   // was seen here, and from those who let theirs be passed on.
+  const is = (what) => !outside || outside.on[what] !== false;
   const { rated, listed } = ratingOf(data, { ip, known, inGang, worn, outside, clients, network: networks[0] || "" });
   const client = clients[0] === "Generic script" ? "A script" : clients[0] === "Claims to be a browser" ? "A bot dressed up as a browser" : !clients[0] || VAGUE.has(clients[0]) || mentions(clients[0], words) ? "A bot" : saysOf(clients[0]) ? `A bot that calls itself ${saysOf(clients[0])}` : clients[0];
   return {
@@ -183,7 +185,7 @@ export function factsToShare(data, { ip, known = null, inGang = null, rules = nu
     panel: {
       // What AbuseIPDB answered may not be passed on, not even its name.
       reasons: rated.reasons.map((r) => ({ from: r.from === "AbuseIPDB" ? "Others" : r.from, text: r.tell || r.text, strength: r.strength })),
-      held: rated.held, city: ranked(who, (r) => text(r.city), "n")[0] || "", tor: listed(1), drop: listed(2),
+      held: rated.held, city: ranked(who, (r) => text(r.city), "n")[0] || "", tor: is("tor") ? listed(1) : null, drop: is("drop") ? listed(2) : null,
       shodan: outside && outside.on.shodan && outside.said ? outside.said.shodan || null : null,
     },
     ...ownPaths(did, words, did.length >= BOT_LIMITS.groups),
@@ -214,10 +216,11 @@ export async function factsNow(env, ip, { host }) {
   ]);
   if (!num(data.totals.n)) return null;
   const [gangsDoc, knownDoc, rulesDoc, decisions, sites, badges, switches, others] = docs;
+  const on = switchesOf(switches, env);
   return factsToShare(data, {
     ip, known: knownAs(knownDoc, ip), inGang: normalizeGangs(gangsDoc).gangs.find((g) => Object.hasOwn(g.members, ip)) || null,
     rules: withDecisions(normalizeRules(rulesDoc), decisions), words: await wordsOf(env, { sites, steps: data.steps, host }),
-    worn: normalizeBadges(badges), outside: { on: switchesOf(switches), said: saidOf(normalizeOutside(others).ips[ip], held[ip]) },
+    worn: normalizeBadges(badges), outside: { on, ipsum: on.ipsum ? await onIpsum(env, ip).catch(() => null) : null, said: saidOf(normalizeOutside(others).ips[ip], held[ip]) },
   });
 }
 
@@ -227,10 +230,10 @@ export async function factsNow(env, ip, { host }) {
 function ratingOf(data, { ip, known, inGang, worn, outside, clients, network }) {
   const last = num(data.totals.last);
   const mark = worn && worn.ips[ip] ? num(worn.ips[ip][0]) : 0;
-  const listed = (bit) => (!worn ? false : mark & bit ? true : (last <= worn.at && last >= worn.since) || last <= num((worn.one || {})[ip]) + 86400 ? false : null);
-  const { on = {}, said = null } = outside || {};
+  const { on = {}, said = null, ipsum = null } = outside || {};
+  const listed = (bit) => (!worn || on[bit === 1 ? "tor" : "drop"] === false ? false : mark & bit ? true : (last <= worn.at && last >= worn.since) || last <= num((worn.one || {})[ip]) + 86400 ? false : null);
   const seen = seenHere(data, clients);
-  return { listed, seen, rated: score({ seen, known, gang: inGang, network, tor: listed(1), drop: listed(2), abuse: (on.abuse && said && said.abuse) || null, shodan: (on.shodan && said && said.shodan) || null }) };
+  return { listed, seen, rated: score({ seen, known, gang: inGang, network, tor: listed(1), drop: listed(2), abuse: (on.abuse && said && said.abuse) || null, shodan: (on.shodan && said && said.shodan) || null, sans: (on.sans && said && said.sans) || null, ipsum: on.ipsum ? ipsum : null }) };
 }
 
 // ---- the page ---------------------------------------------------------------
@@ -291,10 +294,10 @@ export function drawBot(data, { ip = "", gang = null, inGang = null, known = nul
   ]);
   const VERDICT = { real: "yes, checked", fake: `<span class="fake">no, it only pretends</span>`, open: "cannot be checked", "": "is being checked" };
   const city = few(ranked(who, (r) => text(r.city), "n"), 1);
-  const { on = {}, said = null } = outside || {};
+  const { on = {}, said = null, ipsum = null } = outside || {};
   const { listed, seen, rated } = ratingOf(data, { ip, known, inGang, worn, outside, clients, network: networks[0] || "" });
   const others = othersPanel({
-    ip, gang, known, look, mark, on, said, rated: gang ? null : rated,
+    ip, gang, known, look, mark, on, said, ipsum, rated: gang ? null : rated,
     used: Boolean(seen.marked),
     who: {
       network: networks[0] || "",
@@ -408,7 +411,7 @@ function saidOf(kept, held) {
 async function lookUpAll(env, ip) {
   const [asked, compared] = await Promise.all([lookUp(env, { only: ip }), badgeOne(env, ip).catch(() => "failed")]);
   const failed = [...(asked.failed || []), ...(compared === "failed" ? ["the lists of Tor and Spamhaus"] : [])];
-  // With both services off, the lists are all there is to look at.
+  // With every service off, the lists are all there is to look at.
   if (asked.error && !(asked.note === "switched off" && compared !== "skipped")) return { error: asked.error };
   return { looked: asked.looked || compared === "compared", failed };
 }
@@ -459,9 +462,9 @@ export async function bot(request, env, ctx) {
     ]);
     const inGang = gang ? null : gangs.find((g) => Object.hasOwn(g.members, ip)) || null;
     const rules = withDecisions(normalizeRules(rulesDoc), decisions);
-    const on = switchesOf(switches);
+    const on = switchesOf(switches, env);
     const worn = normalizeBadges(badgesDoc);
-    const outside = { on, said: saidOf(normalizeOutside(others).ips[ip], held[ip]) };
+    const outside = { on, ipsum: on.ipsum && !gang ? await onIpsum(env, ip).catch(() => null) : null, said: saidOf(normalizeOutside(others).ips[ip], held[ip]) };
     if (act === "share" && !gang && num(data.totals.n)) {
       const words = await wordsOf(env, { sites, steps: data.steps, host: url.hostname, email: ctx.session.email });
       unshared = await shareBot(env, factsToShare(data, { ip, known, inGang, rules, words, worn, outside }), ctx.form.get("days"), { email: ctx.session.email }).catch(() => "The link could not be saved just now. Try again in a moment.");
@@ -474,7 +477,7 @@ export async function bot(request, env, ctx) {
     // from the panel as markup; what went wrong is text.
     const look = (last, again) => {
       const said = failure ? esc(failure) : [last, Object.hasOwn(LOOKED, done) && (!last || done === "fresh") ? LOOKED[done] : ""].filter(Boolean).join(" ");
-      return on.shodan || (on.abuse && hasKey(env)) || !env.LABYRINTH_LISTS_OFF ? `<form method="post" action="${pages.bot}" class="look"><input type="hidden" name="token" value="${esc(ctx.token)}"><input type="hidden" name="ip" value="${esc(ip)}">${said ? `<span role="status"${failure ? ` class="person"` : ""}>${said}</span>` : ""}<button type="submit" data-busy="Looking it up..."${again ? ` class="again"` : ""}>${again ? "Refresh" : "Look up now"}</button></form>` : "";
+      return askingOf(env, on).length || on.tor || on.drop ? `<form method="post" action="${pages.bot}" class="look"><input type="hidden" name="token" value="${esc(ctx.token)}"><input type="hidden" name="ip" value="${esc(ip)}">${said ? `<span role="status"${failure ? ` class="person"` : ""}>${said}</span>` : ""}<button type="submit" data-busy="Looking it up..."${again ? ` class="again"` : ""}>${again ? "Refresh" : "Look up now"}</button></form>` : "";
     };
     const looked = normalizeNames(namesDoc).names;
     // What Claude found for the name it goes by. No answer, no line.

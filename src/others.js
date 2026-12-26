@@ -5,7 +5,7 @@
 // and an unknown word is shown as it is.
 import { esc } from "./shell.js";
 import { fmt, when } from "./report.js";
-import { sharedBy } from "./score.js";
+import { OWN, sharedBy } from "./score.js";
 
 const times = (n, one, many) => `${fmt(n)} ${n === 1 ? one : many}`;
 
@@ -81,10 +81,11 @@ const first = (word) => word.charAt(0).toUpperCase() + word.slice(1);
 // the button. copy: this is a shared page, which holds no word from AbuseIPDB and
 // only what was copied for it. rated is what score() gave, or null for a gang. used says that it
 // used a marked password. verdictWord says whether a known bot is who it says.
-export function othersPanel({ ip, gang, who, mark = 0, listed, known, verdictWord, on, said, rated = null, used = false, look = () => "", copy = false, now = Date.now() / 1000 }) {
-  const { shodan, abuse } = said || {};
-  const asked = { shodan: on.shodan && shodan, abuse: on.abuse && abuse };
-  const lists = gang ? [] : [[1, "Tor"], [2, "Spamhaus"]].map(([bit, name]) => [name, listed(bit)]);
+export function othersPanel({ ip, gang, who, mark = 0, listed, known, verdictWord, on, said, ipsum = null, rated = null, used = false, look = () => "", copy = false, now = Date.now() / 1000 }) {
+  const { shodan, abuse, sans } = said || {};
+  const asked = { shodan: on.shodan && shodan, abuse: on.abuse && abuse, sans: on.sans && sans };
+  const compared = [[1, "Tor", on.tor !== false], [2, "Spamhaus", on.drop !== false]];
+  const lists = gang ? [] : compared.filter(([, , is]) => is).map(([bit, name]) => [name, listed(bit)]);
   const kind = asked.abuse ? usedAs(abuse.usage) || String(abuse.usage || "") : "";
 
   let top = "";
@@ -92,11 +93,11 @@ export function othersPanel({ ip, gang, who, mark = 0, listed, known, verdictWor
     const shared = sharedBy({ tor: Boolean(mark & 1), shodan: asked.shodan, abuse: asked.abuse, network: who.network }) < 1;
     const sub = asked.abuse
       ? abuse.reports ? `${times(abuse.people, "person", "people")} reported it ${times(abuse.reports, "time", "times")} in 30 days.` : "Nobody has reported it in 30 days."
-      : on.abuse ? "Not looked up yet, so this is only what Labyrinth saw." : "This is only what Labyrinth saw.";
+      : on.abuse ? "Not looked up yet, so this is only what Labyrinth saw." : rated.reasons.some((r) => r.from !== OWN) ? "From what Labyrinth saw and what others know." : "This is only what Labyrinth saw.";
     const names = (state) => [...lists.filter(([, is]) => is === state).map(([name]) => name)];
-    const clean = names(false);
-    const waiting = [...(on.abuse && !asked.abuse ? ["AbuseIPDB"] : []), ...(on.shodan && !asked.shodan ? ["Shodan"] : []), ...names(null)];
-    const off = [["AbuseIPDB", on.abuse], ["Shodan", on.shodan]].filter(([, is]) => !is).map(([name]) => name);
+    const clean = [...(asked.sans && !sans.targets ? ["SANS"] : []), ...(on.ipsum && ipsum === 0 ? ["IPsum"] : []), ...names(false)];
+    const waiting = [...(on.abuse && !asked.abuse ? ["AbuseIPDB"] : []), ...(on.shodan && !asked.shodan ? ["Shodan"] : []), ...(on.sans && !asked.sans ? ["SANS"] : []), ...(on.ipsum && ipsum === null ? ["IPsum"] : []), ...names(null)];
+    const off = [["AbuseIPDB", on.abuse], ["Shodan", on.shodan], ["SANS", on.sans], ["IPsum", on.ipsum], ...compared.map(([, name, is]) => [name, is])].filter(([, is]) => !is).map(([name]) => name);
     const tags = asked.shodan ? shodan.tags.map((t) => worded(TAGS, t, (w) => `${w} (${esc(t)})`)) : [];
     const line = (name, html) => (html ? `<p><b>${name}:</b> ${html}.</p>` : "");
     const more = copy
@@ -107,7 +108,7 @@ export function othersPanel({ ip, gang, who, mark = 0, listed, known, verdictWor
       line("Says it is", known && !["real", "fake"].includes(known.verdict) ? `${esc(known.name)}, which ${verdictWord}` : "") +
       line("Seen but not counted", `${asked.shodan && shodan.ports.length ? "open ports, " : ""}the country, the network's name`) +
       line("Checked and clean", clean.join(", ")) +
-      line("Not checked yet", waiting.length ? `${waiting.join(", ")}${names(null).length ? `. The lists of Tor and Spamhaus are compared around ${when(nextLists(now))}` : ""}` : "") +
+      line("Not checked yet", waiting.length ? `${waiting.join(", ")}${names(null).length ? `. Lists are compared around ${when(nextLists(now))}` : ""}` : "") +
       line("Switched off", off.join(", ")) +
       line("From Labyrinth's own findings alone", `${rated.open} of 100`);
     top =
@@ -142,8 +143,10 @@ export function othersPanel({ ip, gang, who, mark = 0, listed, known, verdictWor
     : (copy ? chip("AbuseIPDB", "look up", false, "https://www.abuseipdb.com/check/") + (on.shodan ? "" : chip("Shodan", "look up", false, "https://www.shodan.io/host/")) : "") +
       (on.abuse ? chip("AbuseIPDB", asked.abuse ? abuse.score : "?", asked.abuse && abuse.score >= 75, "https://www.abuseipdb.com/check/") : "") +
       (on.shodan ? chip("Shodan", asked.shodan ? (shodan.ports.length ? times(shodan.ports.length, "port", "ports") : "none") : "?", false, "https://www.shodan.io/host/") : "") +
+      (on.sans ? chip("SANS", asked.sans ? (sans.targets ? times(sans.targets, "target", "targets") : "none") : "?", asked.sans && sans.targets >= 10, "https://isc.sans.edu/ipinfo/") : "") +
+      (on.ipsum ? chip("IPsum", ipsum === null ? "?" : ipsum ? `${ipsum}+ lists` : "no", Boolean(ipsum), "") : "") +
       lists.map(([name, is]) => chip(name, is === null ? "?" : is ? "yes" : "no", is === true)).join("");
-  const at = Math.max(asked.shodan ? shodan.at : 0, asked.abuse ? abuse.at : 0);
+  const at = Math.max(asked.shodan ? shodan.at : 0, asked.abuse ? abuse.at : 0, asked.sans ? sans.at : 0);
   return `${top}${tiles ? `<div class="tiles">${tiles}</div>` : ""}${gang ? "" : `<div class="sources"><div class="chips">${chips}</div>${look(at ? when(at, "minute") : "", Boolean(at))}</div>`}`;
 }
 

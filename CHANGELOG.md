@@ -7,6 +7,17 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## dashboard-v0.21.0
+
+- Two more outside sources for the threat score, both off until you switch them
+  on: SANS (attacks recorded by volunteers) and IPsum (addresses on several
+  public block lists). Sources that tell of the same attacks do not add up.
+- Every source has its own On and Off in Settings, now also Spamhaus and Tor.
+  The score works with any of them off, or all.
+- Carries Maze 0.5.3.
+
+**Sites:** nothing to do.
+
 ## dashboard-v0.20.0
 
 - A shared page keeps itself up to date until its link stops, and lists up to
