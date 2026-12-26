@@ -266,6 +266,7 @@ export async function factsNow(env, ip, { host, hosts = [] }) {
   const on = switchesOf(switches, env);
   const said = saidOf(normalizeOutside(others).ips[ip], held[ip]);
   fillWho(data.who, networks, on.abuse && said ? said.abuse : null);
+  nameTesters(data.who, gangsDoc);
   return factsToShare(data, {
     ip, known: knownAs(knownDoc, ip), inGang: normalizeGangs(gangsDoc).gangs.find((g) => Object.hasOwn(g.members, ip)) || null,
     hosts: named, whatItIs: foundOf(names, rulesDoc),
@@ -518,13 +519,12 @@ export async function bot(request, env, ctx) {
     const outside = { on, ipsum: on.ipsum && !gang ? await onIpsum(env, ip).catch(() => null) : null, said: saidOf(normalizeOutside(others).ips[ip], held[ip]) };
     const sharing = sharingOn(switches, normalizeShares(sharesDoc));
     fillWho(data.who, networksDoc, !gang && on.abuse && outside.said ? outside.said.abuse : null);
+    nameTesters(data.who, gangsDoc);
     if (act === "share" && sharing && !gang && num(data.totals.n)) {
       const words = await wordsOf(env, { sites, steps: data.steps, host: url.hostname, email: ctx.session.email });
       unshared = await shareBot(env, factsToShare(data, { ip, known, inGang, rules, words, worn, outside, hosts, whatItIs: foundOf(namesDoc, rulesDoc) }), ctx.form.get("days"), { email: ctx.session.email }).catch(() => "The link could not be saved just now. Try again in a moment.");
       if (!unshared) return again("&done=shared");
     }
-    // Not on a shared page, where it would tell them what gives them away.
-    nameTesters(data.who, gangsDoc);
     const share = gang || !sharing || !env.LABYRINTH_KV || !num(data.totals.n) ? "" : shareMenu({ link: normalizeShares(sharesDoc).find((l) => l.bot.ip === ip), origin: url.origin, pages, ip, token: ctx.token, failure: unshared, made: url.searchParams.get("done") === "shared" });
     const done = text(url.searchParams.get("done"));
     // When it was last asked says that it worked, so a word of its own is only

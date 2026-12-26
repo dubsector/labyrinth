@@ -189,13 +189,13 @@ test("two that test for a trap with the same kind of name are one, from any addr
   assert.deepEqual(short(found), [[[B, A], ["test"], "possible"]]);
   assert.equal(findGangs({ nets: [net(A), net(B)], testers: seen })[0].level, "likely", "with one more sign");
   const doc = normalizeGangs(JSON.parse(JSON.stringify(mergeGangs(null, found, { nets, paths: [], used: [], testers: seen }, emptyRules(), NOW))));
-  assert.equal(gangName(doc.gangs[0]), "The reconx- scanners");
+  assert.equal(gangName(doc.gangs[0]), "The reconx scanners");
   assert.equal(reasonFor(doc.gangs[0]), "The same kind of test name, reconx- and random digits");
   assert.equal(gangName({ ...doc.gangs[0], name: "Mine" }), "Mine");
   // Each of them is called that wherever nothing else says which tool it is.
   const rows = [{ ip: A, tool: "" }, { ip: C, tool: "" }, { ip: B, tool: "artex" }, { ip: D, tool: "" }];
   nameTesters(rows, doc);
-  assert.deepEqual(rows.map((r) => r.tool), ["reconx- scanner", "zzcanary- scanner", "artex", ""]);
+  assert.deepEqual(rows.map((r) => r.tool), ["reconx", "zzcanary", "artex", ""]);
   nameTesters(rows, null);
   assert.deepEqual(normalizeGangs({ testers: { [A]: "<b>", x: "reconx" }, gangs: [{ id: 1, mark: "<b>" }] }).testers, {});
 });

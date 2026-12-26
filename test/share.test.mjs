@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { withFresh } from "../src/fresh.js";
 import { bot } from "../src/bot.js";
 import { labyrinthFetch } from "../src/index.js";
-import { cleanCopy, drawShared, normalizeShares, shareBot, sharingOn, ledTo, ownWords, mentions, SHARE } from "../src/share.js";
+import { shared, cleanCopy, drawShared, normalizeShares, shareBot, sharingOn, ledTo, ownWords, mentions, SHARE } from "../src/share.js";
 import { setSwitch } from "../src/outside.js";
 import { dashboardPages, KEYS } from "../src/store.js";
 
@@ -290,4 +290,17 @@ test("sharing is off until it is switched on, and off means nothing is shown", a
   env.LABYRINTH_KV.get = async (key, how) => { if (key === KEYS.outside) throw new Error("down"); return get(key, how); };
   assert.equal((await visit(env, path)).status, 404);
   assert.deepEqual([sharingOn(null, []), sharingOn(null, [1]), sharingOn({ share: false }, [1]), sharingOn({ share: true }, [])], [false, true, false, true]);
+});
+
+test("a scanner told by its test names is called the same on both pages, and made anew too", async () => {
+  const env = envOf({ ...DOCS, [KEYS.gangs]: { v: 1, next: 1, at: T, gangs: [], tools: [], testers: { [IP]: "reconx" } } });
+  assert.match(await (await press(env)).text(), /reconx/);
+  assert.equal((await press(env, { do: "share", days: "7" })).status, 303);
+  const [link] = links(env);
+  const kept = () => JSON.parse(env.LABYRINTH_KV.store.get(copyKey(link)));
+  assert.deepEqual(kept().bot.clients, ["reconx"]);
+  const page = () => during(records(STEPS), async () => (await shared(new Request("https://lab.secretshop.test/share/x"), env, link.key)).text());
+  assert.match(await page(), /reconx/);
+  env.LABYRINTH_KV.store.set(copyKey(link), JSON.stringify({ ...kept(), checked: 1, bot: { ...kept().bot, clients: ["curl"] } }));
+  assert.match(await page(), /reconx/);
 });
