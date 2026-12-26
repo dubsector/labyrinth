@@ -301,7 +301,7 @@ const steps = [
 ].reverse();
 const total = steps.reduce((sum, s) => sum + s.ms, 0);
 const client = { ip: "203.0.113.47", tool: "", ua: "python-requests/2.32.3", sig: sig("ab12"), stack: sig("cd34"), asn: "64500", org: "Example Broadband", country: "BR", city: "Sao Paulo", n: steps.length, ms: total, first: steps.at(-1).t, last: steps[0].t };
-const { shareMenu, normalizeShares, drawShared, SHARED_CSS } = await import("../src/share.js");
+const { shareMenu, normalizeShares, drawShared, aboutShared, SHARED_CSS } = await import("../src/share.js");
 const { TIME_JS: TIME } = await import("../src/shell.js");
 const sharePages = { bot: "/lab/bot", share: "/lab/share" };
 const whatItIs = () => `<b>ureq (Rust HTTP library)</b>. A small library that programs written in Rust use to fetch web pages. <a href="https://github.com/algesten/ureq" rel="noopener noreferrer">Source</a>`;
@@ -316,7 +316,7 @@ const botPage = page(
 );
 const facts = factsToShare({ steps, who: [client], did: steps.map((s) => ({ ...s, n: 1 })), totals: { n: steps.length, ms: total, first: client.first, last: client.last } }, { ip: client.ip, inGang: { id: 3, name: "" }, words: ["example"] });
 const shares = normalizeShares({ v: 1, links: [{ key: "5e".repeat(20), at: now, until: now + 7 * 86400, bot: facts }, { key: "7a".repeat(20), at: now - 86400, until: now + 2 * 86400, bot: { ...facts, ip: "198.51.100.9" } }] }, now);
-const sharedPage = page("Labyrinth: shared", drawShared(shares[0]), { css: REPORT_CSS + BOT_CSS + SHARED_CSS, script: TIME, nonce: "preview" });
+const sharedPage = page("Labyrinth: shared", drawShared(shares[0]), { css: REPORT_CSS + BOT_CSS + SHARED_CSS, script: TIME, nonce: "preview", about: aboutShared(shares[0]) });
 // Settings, and Setup part way through and done.
 const { drawSettings, drawSetup, SETTINGS_CSS } = await import("../src/settings.js");
 const { setupState } = await import("../src/setup.js");

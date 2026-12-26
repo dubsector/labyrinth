@@ -61,6 +61,7 @@ test("a link opens a copy with a few facts, and nothing the owner would not show
   assert.equal(res.status, 200);
   for (const part of [IP, "Example Net", "Germany", "/.env", "/files/", "of 100", "AbuseIPDB"]) assert.ok(html.toLowerCase().includes(part.toLowerCase()), part);
   assert.ok(!html.includes("<script>alert"));
+  assert.match(html, /<meta property="og:description" content="[^"<>]*Example Net in Germany\. It lost 1m 24s in a trap over 12 requests\.">/);
   // Neither on the page nor in what was saved for it.
   for (const [where, all] of [["page", html], ["copy", env.LABYRINTH_KV.store.get(KEYS.shares)]])
     for (const secret of ["secretshop", "%73ecret", "Corner Bakery", "janedoe", "mailhost", "planted-list", "vault-", "led-here", "/staff", "wp-login", "0123456789abcdef0123", "5277", "Fake", "marked password", "Sign out", 'href="/'])

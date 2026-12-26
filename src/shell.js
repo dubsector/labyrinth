@@ -126,13 +126,15 @@ const inter = (pages) =>
 // anything the trap sends.
 const TAGLINE = `.wrap::after{content:"Those who dare enter the Labyrinth";display:block;margin:2.5rem 0 .5rem;text-align:center;color:var(--green);letter-spacing:.08em}`;
 
-// options: { css, script, nonce } - script only runs with a nonce, which the
+// options: { css, script, nonce, about } - about is what a chat app shows of a
+// link to the page; script only runs with a nonce, which the
 // response's Content-Security-Policy must carry too (see secure()).
 export function page(title, bodyHtml, options = {}) {
   return (
     `<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">` +
     `<meta name="viewport" content="width=device-width, initial-scale=1">` +
     `<meta name="robots" content="noindex, nofollow"><link rel="icon" href="${FAVICON}"><title>${esc(title)}</title>` +
+    (options.about ? `<meta name="description" content="${esc(options.about)}"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(options.about)}">` : "") +
     `<style>${BASE_CSS}${options.css ? options.css + TAGLINE : ""}</style></head><body><div class="wrap">` +
     bodyHtml +
     `</div>` +

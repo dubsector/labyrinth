@@ -138,12 +138,14 @@ for (const button of document.querySelectorAll("button[data-copy]")) {
 const times = (n, one, many) => `${fmt(n)} ${n === 1 ? one : many}`;
 const list = (rows) => `<dl class="facts">${rows.filter(([, html]) => html).map(([name, html]) => `<dt>${name}</dt><dd>${html}</dd>`).join("")}</dl>`;
 
+const summary = (b) => `${b.client || "A bot"}${b.network ? `, from ${b.network}` : ""}${b.country ? ` in ${b.country}` : ""}`;
+export const aboutShared = ({ bot: b }) => `${summary(b)}. It lost ${duration(b.ms)} in a trap over ${times(b.n, "request", "requests")}.`;
+
 export function drawShared({ at, until, bot: b }) {
-  const from = `${b.network ? `, from ${esc(b.network)}` : ""}${b.country ? ` in ${esc(b.country)}` : ""}`;
   return (
     `<header class="top"><h1 class="brand">${LOGO}Labyrinth</h1><p class="who"><span>Shared page</span></p></header>` +
     `<div class="whois"><h2>${esc(b.ip)}</h2></div>` +
-    `<p class="card sum">${esc(b.client) || "A bot"}${from}. It went looking for things that should not be on a website, and lost <b class="big-word">${duration(b.ms)}</b> in a trap over ${times(b.n, "request", "requests")}.</p>` +
+    `<p class="card sum">${esc(summary(b))}. It went looking for things that should not be on a website, and lost <b class="big-word">${duration(b.ms)}</b> in a trap over ${times(b.n, "request", "requests")}.</p>` +
     `<div class="grid two">` +
     card("What it did", list([
       ["Time wasted", duration(b.ms)],
@@ -175,7 +177,7 @@ export async function shared(request, env, key) {
   const link = KEY.test(key) ? normalizeShares(await readDoc(env, KEYS.shares)).find((l) => l.key === key) : null;
   const nonce = freshNonce();
   const res = link
-    ? htmlResponse(page(`Labyrinth: ${link.bot.ip}`, drawShared(link), { css: REPORT_CSS + BOT_CSS + SHARED_CSS, script: TIME_JS, nonce }), 200, [secure(nonce)])
+    ? htmlResponse(page(`Labyrinth: ${link.bot.ip}`, drawShared(link), { css: REPORT_CSS + BOT_CSS + SHARED_CSS, script: TIME_JS, nonce, about: aboutShared(link) }), 200, [secure(nonce)])
     : htmlResponse(plain("There is nothing here. The link may be wrong, or it has stopped working."), 404);
   res.headers.set("referrer-policy", "no-referrer");
   res.headers.set("x-robots-tag", "noindex, nofollow, noarchive");
