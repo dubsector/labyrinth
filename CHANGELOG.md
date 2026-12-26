@@ -7,6 +7,22 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Dashboard 0.34.2 (dashboard-v0.34.2)
+
+- A bot that comes back after a day is looked up again, as others may have reported
+  it since. The 50 worst of the last week are looked up once a day even if they stay
+  away, in whatever room the hourly run has left.
+- What Shodan and AbuseIPDB said is kept for 30 days, so that a bot that stays away
+  keeps its score. Before, it was three days and a week.
+
+**Sites:** nothing to do, unless a site carries the Maze itself: see Maze 0.14.2.
+
+## Maze 0.14.2 (trap-v0.14.2)
+
+- A bot that comes back after a day is looked up again as it arrives.
+
+**Sites:** optional. Update the tag to `trap-v0.14.2`.
+
 ## Dashboard 0.34.1 (dashboard-v0.34.1)
 
 - A site with a Worker of its own can have the dashboard ask AbuseIPDB about a bot

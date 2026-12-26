@@ -62,9 +62,13 @@ test("a new bot is asked about once, whichever copy of the Worker sees it", asyn
   });
   assert.equal(w.asked.length, 4);
   assert.ok(w.asked.every((url) => !url.includes("SECRET")));
-  // After three days it is somebody new.
-  forget();
-  await w.run(async () => assert.equal(await arrived(w.env, "192.0.2.7", { now: NOW + 4 * 86400000 }), "asked"));
+  // One that comes back a day later is asked about again, even by the same copy.
+  await w.run(async () => {
+    await arrived(w.env, "192.0.2.7", { now: NOW });
+    assert.equal(await arrived(w.env, "192.0.2.7", { now: NOW + 23 * 3600000 }), new Date(NOW).getUTCHours() ? "not now" : "skipped");
+    forget();
+    assert.equal(await arrived(w.env, "192.0.2.7", { now: NOW + 25 * 3600000 }), "asked");
+  });
 });
 
 test("nobody is asked when it is off, for the owner, or without a database", async () => {
