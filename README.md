@@ -44,13 +44,14 @@ Change the version number in your copy's `package.json`.
 
 - [Add it to a site](https://github.com/dubsector/labyrinth/wiki/Add-it-to-a-site): every way to put it in front of a site, on Cloudflare or not
 - [The dashboard](https://github.com/dubsector/labyrinth/wiki/The-dashboard): setting it up, updating it, what it shows
+- [What it does to your site](https://github.com/dubsector/labyrinth/wiki/What-it-does-to-your-site): what it touches, records and sends, and what it never does
 - [Settings](https://github.com/dubsector/labyrinth/wiki/Settings): every setting and switch
 - [Traps](https://github.com/dubsector/labyrinth/wiki/Traps): what it answers, and what it never touches
 - [Learning](https://github.com/dubsector/labyrinth/wiki/Learning): how it tunes itself, and what it asks you
 - [Keeping the data](https://github.com/dubsector/labyrinth/wiki/Keeping-the-data): history, the raw copy, export
 - [Development](https://github.com/dubsector/labyrinth/wiki/Development): what is in the repository, previews and tests
 
-Found a security hole? [SECURITY.md](SECURITY.md).
+Found a security hole? [SECURITY.md](SECURITY.md). Want to help? [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

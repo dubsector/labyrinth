@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: A security hole
+    url: https://github.com/dubsector/labyrinth/security/advisories/new
+    about: Report it privately. Only the maintainer sees it.
+  - name: How to set it up
+    url: https://github.com/dubsector/labyrinth/wiki
+    about: The wiki has every step and every setting.

@@ -1,0 +1,11 @@
+name: An idea
+description: A new trap, a bot it should know, or anything it should do.
+labels: [idea]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What should it do, and what for?
+      description: Everything it sends has to stay harmless. The contributor guide says what that rules out.
+    validations:
+      required: true
