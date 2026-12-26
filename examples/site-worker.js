@@ -1,6 +1,6 @@
 // A site that already has a Worker: wrap what it exports.
 //
-//   npm install https://github.com/dubsector/labyrinth/archive/refs/tags/trap-v0.5.3.tar.gz
+//   npm install https://github.com/dubsector/labyrinth/archive/refs/tags/trap-v0.6.0.tar.gz
 //
 // Labyrinth only looks at requests this handler answers with a 404, so nothing
 // the site really serves can be shadowed or slowed.

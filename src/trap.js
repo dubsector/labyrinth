@@ -227,7 +227,7 @@ const VARY = 0.3;
 // least PIECES[0] of them and, so that a long delay does not become a stream
 // of single bytes, at most PIECES[1].
 const GAP_MS = 2000;
-const PIECES = [16, 64];
+const PIECES = [16, 128];
 // Under .git no pause is planned longer than this, however many pieces that
 // takes. The tools that copy a repository give up on a file when three seconds
 // pass with nothing read, and they ask for many small files, so there every

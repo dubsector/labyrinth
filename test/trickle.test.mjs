@@ -32,8 +32,8 @@ function seeded(seed) {
 const sum = (list) => list.reduce((a, b) => a + b, 0);
 // How many pieces a decoy that is not under .git is sent in, give or take the
 // one that depends on when its first piece left.
-const wanted = (delayMs) => Math.max(16, Math.min(64, Math.ceil(((delayMs - 400) * 1.3) / 2000) + 1));
-const about = (count, delayMs, length) => count === length || (count <= length && Math.abs(count - wanted(delayMs)) <= 1 && count >= 16 && count <= 64);
+const wanted = (delayMs) => Math.max(16, Math.min(128, Math.ceil(((delayMs - 400) * 1.3) / 2000) + 1));
+const about = (count, delayMs, length) => count === length || (count <= length && Math.abs(count - wanted(delayMs)) <= 1 && count >= 16 && count <= 128);
 // Bytes with a line end every `line` bytes (none at all when line is 0).
 const body = (length, line = 0) => Uint8Array.from({ length }, (_, i) => (line && (i + 1) % line === 0 ? 10 : 97));
 
@@ -89,7 +89,7 @@ async function clocked(work) {
 
 test("a plan spreads the body over the delay in uneven pieces", () => {
   for (const length of [42, 252, 720, 1091, 3000]) {
-    for (const delayMs of [1000, 4200, 7000, 20000, 60000, 120000]) {
+    for (const delayMs of [1000, 4200, 7000, 20000, 60000, 120000, 180000]) {
       const spreads = [];
       for (let seed = 1; seed <= 200; seed++) {
         const bytes = body(length, 24);
@@ -104,9 +104,9 @@ test("a plan spreads the body over the delay in uneven pieces", () => {
         assert.ok(plan.waits.every((wait) => Number.isInteger(wait) && wait >= 0), where);
         assert.deepEqual([sum(plan.waits), plan.totalMs], [delayMs, delayMs], where);
         // Sixteen pieces at the least, and enough that no pause passes two seconds
-        // (up to sixty-four pieces, which covers a delay of a minute and a half).
+        // (up to 128 pieces, which covers a delay of three minutes).
         assert.ok(about(plan.ends.length, delayMs, length), `${where}: ${plan.ends.length} pieces`);
-        if (delayMs <= 60000 && plan.ends.length < length) assert.ok(Math.max(...plan.waits) <= 2001, `${where}: a pause of ${Math.max(...plan.waits)} ms`);
+        if (plan.ends.length < length) assert.ok(Math.max(...plan.waits) <= 2001, `${where}: a pause of ${Math.max(...plan.waits)} ms`);
         // The pauses differ, each within three tenths of the average one.
         const rest = plan.waits.slice(1);
         const average = sum(rest) / rest.length;

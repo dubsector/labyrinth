@@ -7,6 +7,24 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## dashboard-v0.24.0
+
+- Carries Maze 0.6.0, which may hold a bot for up to three minutes.
+
+**Sites:** nothing depends on it.
+
+## Maze 0.6.0 (trap-v0.6.0)
+
+- The longest a decoy may take is three minutes, up from one. In a day of real
+  visits a third of those planned to take a whole minute were sat through to the
+  end. A bot that hangs up sooner is still held for less the next time.
+  `LABYRINTH_MAX_DELAY_MS` sets it, as before.
+- One network may draw 600 decoys in ten minutes and 5,000 in a day, up from 300
+  and 2,000 (`LABYRINTH_NET_BURST`, `LABYRINTH_NET_DAY`).
+- A long answer is sent in more pieces, so that the pauses stay short.
+
+**Sites:** a site that has set these limits itself keeps its own.
+
 ## dashboard-v0.23.0
 
 - A new bot gets its Tor exit and Criminal network badges the moment it arrives,
