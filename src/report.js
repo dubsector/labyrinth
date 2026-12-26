@@ -46,6 +46,7 @@ export const TRAPS = {
   sql: "Fake database dump",
   yml: "Fake settings file",
   toml: "Fake settings file",
+  settings: "Fake settings file",
   api: "Fake server",
   stream: "Fake tool server",
   call: "Fake tool server call",

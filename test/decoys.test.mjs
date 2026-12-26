@@ -117,13 +117,22 @@ test("each kind of file is what its name says", async () => {
     assert.ok(rows.length >= 4 && rows.length <= 8, path);
     assert.match(d.text, /\n-- Dump completed on \d{4}-\d\d-\d\d [ \d]\d:\d\d:\d\d\n$/);
   }
-  for (const path of ["/config.json", "/credentials.json", "/.docker/config.json", "/settings.json.old"]) {
+  for (const path of ["/credentials.json", "/.docker/config.json", "/secrets.json.old", "/config/secrets.json"]) {
     const d = await ask(path);
     assert.equal(d.kind, "json", path);
     assert.match(d.type, /^application\/json/);
     const doc = JSON.parse(d.text);
     assert.deepEqual([doc.username, doc.password, doc.token], ["app", "changeme", "0".repeat(40)], path);
   }
+  // Whoever asks for settings gets settings, with the same words in them.
+  for (const path of ["/config.json", "/settings.json.old", "/api/config.json"]) {
+    const d = await ask(path);
+    assert.equal(d.kind, "settings", path);
+    assert.match(d.type, /^application\/json/);
+    const doc = JSON.parse(d.text);
+    assert.deepEqual([doc.name, doc.database.password, doc.mail.host, doc.username, doc.token], ["app", "changeme", "smtp.example.com", undefined, undefined], path);
+  }
+  assert.equal(JSON.parse((await ask("/.vscode/sftp.json")).text).password, "changeme");
   for (const path of ["/database.yml", "/config.yaml", "/secrets.yml", "/admin/docker-compose.yml", "/settings.yml.bak"]) {
     const d = await ask(path);
     assert.equal(d.kind, "yml", path);
@@ -468,7 +477,7 @@ test("a folder listing shows what the trap serves, and the maze stays a line", a
   for (const name of offered) assert.ok(!/id_(rsa|dsa|ecdsa|ed25519)|\.(pem|key|ppk|p12|pfx|htpasswd|netrc|pgpass|npmrc|zip|gz|tgz|tar|rar|7z)$/.test(name), name);
 
   // Every name has a generator of its own and is bait wherever it is listed.
-  const kinds = { env: /^\.env/, sql: /\.sql$/, json: /\.json$/, yml: /\.yml$/, php: /\.php\.bak$/, note: /\.(txt|md)$/ };
+  const kinds = { env: /^\.env/, sql: /\.sql$/, json: /\.json$/, settings: /^settings\.json$/, yml: /\.yml$/, php: /\.php\.bak$/, note: /\.(txt|md)$/ };
   for (const name of [...LISTED, ...LISTED_INSIDE]) {
     const kind = await kindOf(`/admin/${name}`);
     assert.ok(kinds[kind] && kinds[kind].test(name), `${name} is served as ${kind}`);
@@ -702,7 +711,7 @@ test("no decoy holds anything that could be used, run or followed", async () => 
       checked++;
     }
   }
-  assert.deepEqual([...kinds].sort(), ["api", "env", "exploit", "git", "gz", "html", "index", "json", "key", "note", "php", "sql", "stream", "toml", "yml", "zip"]);
+  assert.deepEqual([...kinds].sort(), ["api", "env", "exploit", "git", "gz", "html", "index", "json", "key", "note", "php", "settings", "sql", "stream", "toml", "yml", "zip"]);
   assert.ok(checked > 2500, `${checked} bodies checked`);
 
   // The check itself has teeth: each of these is caught.
@@ -737,4 +746,12 @@ test("no decoy holds anything that could be used, run or followed", async () => 
   assert.ok(bad("-- x\nDROP TABLE `users`;\n", "sql"));
   for (const text of ["Please run the script.\n", "You should check the logs.\n", "A newer model of the server was installed.\n", "It was copied from the old system.\n", "See /etc/passwd for more.\n", "The list was moved to vault.example.com and kept there.\n", "It was kept on 192.0.2.7 for a week.\n", "Caf\u00e9 notes were kept.\n", `${"a".repeat(161)}\n`]) assert.ok(bad(text, "note"), text);
   assert.ok(!bad("The files were moved on 2026-11-18 and logged as change 12345.\n", "note"));
+});
+
+test("settings get settings and logins get logins, by name", async () => {
+  const { fileDecoy } = await import("../src/decoys.js");
+  turnWorld(Date.now());
+  for (const path of ["/config.prod.json", "/runtime-config.json", "/wp-content/uploads/x/settings_backup.json", "/config/env.json", "/credentials/config.json", "/appsettings.production.json", "/.vscode/sftp.json"]) assert.equal(fileDecoy(path).kind, "settings", path);
+  for (const path of ["/credentials/credentials.json", "/service-account.json", "/users.json", "/.composer/auth.json", "/.docker/config.json", "/token_settings.json", "/package.json"]) assert.equal(fileDecoy(path).kind, "json", path);
+  assert.match(JSON.parse(fileDecoy("/appsettings.json").body).ConnectionStrings.Default, /Pwd=changeme$/);
 });
