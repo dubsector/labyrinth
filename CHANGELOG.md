@@ -17,6 +17,7 @@ added at the end, never moved or reused.
 
 - A bot that is held for as long as allowed and hangs up is given an answer that
   ends just before that point from the next visit on. It took two hang-ups before.
+- `ureq` and about twenty more HTTP libraries are recognised as scripts.
 
 **Sites:** worth updating, nothing depends on it.
 

@@ -441,6 +441,8 @@ test("a bot is named by what its user agent says, and that is shown as its own c
   assert.equal(shownAs(null, leakix), "LeakIX");
   assert.equal(shownAs("artex", leakix), "Artex");
   assert.equal(shownAs(null, "curl/8.4.0"), "Generic script");
+  for (const ua of ["ureq/2.12.1", "hyper/1.4", "Dart/3.5 (dart:io)", "RestSharp/112.0", "Apache-HttpClient/4.5 (x)"]) assert.equal(shownAs(null, ua), "Generic script", ua);
+  for (const ua of ["Gotham/1.0", "SurferBot/2", "Request-Watcher/1"]) assert.notEqual(shownAs(null, ua), "Generic script", ua);
   const rules = normalizeRules({ v: 1, labels: [{ name: "Example scanner", ua: "example.org" }] });
   assert.equal(shownAs(null, "Mozilla/5.0 (compatible; ExampleBot/1.0; +https://example.org/bot)", rules, "", ""), "Example scanner");
   // hostile text costs nothing and yields nothing but a plain host
