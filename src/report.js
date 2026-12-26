@@ -20,7 +20,7 @@ import { esc } from "./shell.js";
 import { EXPORT_LIB, TABLE_JS, tableTools } from "./tables.js";
 import { providerFor } from "./providers.js";
 import { targetFor, shownAs, behaviorFor } from "./classify.js";
-import { oneSite, nameOf, placeOf, isName, addressesOf } from "./sites-list.js";
+import { oneSite, nameOf, addressesOf } from "./sites-list.js";
 
 const HOUR = 3600;
 const DAY = 24 * HOUR;
@@ -366,7 +366,7 @@ const recentTable = (rows, rules, manySites, file, names, bot, marks, name = nam
     ],
     rows.map((r) => [
       timeCell(r.t),
-      ...(manySites ? [cell(placeOf(names, r.site))] : []),
+      ...(manySites ? [cell(nameOf(names, r.site))] : []),
       addressCell(r.ip, bot, marks),
       ...networkCells(r),
       cell(r.country),
@@ -676,7 +676,7 @@ export function render({ key, range, site, results }, { base, botPage = "", mark
     card("Countries", guarded(results.countries, () => bars(topRows(countries.slice(0, 12))) || empty)) +
     card("Top paths", guarded(results.paths, (rows) => bars(topRows(rows.slice(0, 12))) || empty)) +
     (visitors && !quiet ? card(VISITORS, visitors, "full") : "") +
-    card("Latest probes", guarded(results.recent, (rows) => recentTable(rows, rules, (manySites && !site) || rows.some((r) => isName(text(r.site))), file, names, botPage, marks)), "full") +
+    card("Latest probes", guarded(results.recent, (rows) => recentTable(rows, rules, manySites && !site, file, names, botPage, marks)), "full") +
     card(
       "Busiest IPs",
       guarded(results.sources, (rows) =>

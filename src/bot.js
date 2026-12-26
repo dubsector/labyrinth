@@ -9,7 +9,7 @@ import { card, note, table, cell, numCell, when, fmt, duration, trapName, lureTe
 import { targetFor, shownAs } from "./classify.js";
 import { providerFor } from "./providers.js";
 import { normalizeRules, saysId } from "./rules.js";
-import { siteNames, normalizeSites, nameOf, placeOf, isName, oneSite } from "./sites-list.js";
+import { siteNames, normalizeSites, nameOf, oneSite } from "./sites-list.js";
 import { withDecisions } from "./decide.js";
 import { normalizeGangs, gangName, nameTesters, reasonFor, LEVELS } from "./gangs.js";
 import { readBadges, badgeOne } from "./badges.js";
@@ -345,9 +345,6 @@ export function drawModel(m, { gang = null, look = () => "", share = "", names =
   const visits = visitsOf(steps);
   const cut = steps.length >= BOT_LIMITS.steps;
   const sites = [...new Set(steps.map((s) => oneSite(text(s.site))).filter(Boolean))];
-  // A page that is shared says no more than the site.
-  const place = shared ? nameOf : placeOf;
-  const placed = sites.length > 1 || (!shared && steps.some((s) => isName(text(s.site))));
   const line =
     `${esc(whoItIs(m, gang))}. ` +
     `It lost <b class="big-word">${duration(totals.ms)}</b> here over ${times(num(totals.n), "request", "requests")} in ${cut ? "at least " : ""}${times(visits.length, "visit", "visits")}` +
@@ -388,7 +385,7 @@ export function drawModel(m, { gang = null, look = () => "", share = "", names =
       [
         { name: "Time", key: "Time (UTC)", x: "t", sorted: "ascending" },
         ...(gang ? [{ name: "IP" }] : []),
-        ...(placed ? [{ name: "Site" }] : []),
+        ...(sites.length > 1 ? [{ name: "Site" }] : []),
         { name: "It asked for", wide: true },
         ...(shared ? [] : [{ name: "Labyrinth answered" }]),
         { name: "Held for", key: "Held for (ms)", num: true },
@@ -397,7 +394,7 @@ export function drawModel(m, { gang = null, look = () => "", share = "", names =
       visit.map((s) => [
         { html: when(s.t), sort: num(s.t) },
         ...(gang ? [addressCell(s.ip, bot, marks)] : []),
-        ...(placed ? [cell(place(names, text(s.site)))] : []),
+        ...(sites.length > 1 ? [cell(nameOf(names, s.site))] : []),
         { html: asked(s) },
         ...(shared ? [] : [cell(trapName(text(s.kind)))]),
         { html: num(s.ms) ? duration(s.ms) : "", sort: num(s.ms) || "" },

@@ -8,10 +8,6 @@ import { DOCUMENTS, trailPaths } from "../src/trail.js";
 import { marked } from "../src/parts.js";
 import { exportQuery } from "../src/export.js";
 import { sites as sitesPage } from "../src/sites.js";
-import { bot } from "../src/bot.js";
-import { render, RANGES } from "../src/report.js";
-import { dashboardPages } from "../src/store.js";
-import { world, answers } from "../tools/fixtures.mjs";
 
 const SEED = "0123456789abcdef".repeat(4);
 const STORY = {
@@ -204,40 +200,6 @@ test("the Sites page shows the names of a company and what to do for the next on
     assert.match(html, /<code>dev\.firm\.test<\/code>/);
     assert.match(res.headers.get("content-security-policy"), /connect-src [^;]*https:\/\/dev\.firm\.test/);
     assert.equal([...html.matchAll(/name="name" value="Firm"/g)].length, 1, "one row for the site");
-  } finally {
-    globalThis.fetch = real;
-  }
-});
-
-test("a single hit says which name it came in by, and every total is the site's", async () => {
-  const now = Math.floor(Date.now() / 1000);
-  const names = new Map([["firm.test", "Firm"]]);
-  const probes = world({ now, probes: 40 });
-  const activity = (hosts, site = "") => {
-    probes.forEach((p, i) => (p.site = hosts[i % hosts.length]));
-    return render({ key: "7d", range: RANGES["7d"], site, results: answers(probes) }, { base: "", exportBase: "/e", now, names });
-  };
-  const count = (html, name) => html.split(`<td>${name}</td>`).length - 1;
-  normalizeSites(LIST);
-  for (const site of ["", "firm.test"]) {
-    const html = activity(["firm.test", "www.firm.test", "api.firm.test", "docs.firm.test"], site);
-    assert.deepEqual([count(html, "Firm"), count(html, "api.firm.test"), count(html, "docs.firm.test")], [20, 10, 10]);
-    assert.doesNotMatch(html, /site=(api|docs)\./, "the filter has the site only");
-  }
-  assert.equal(count(activity(["firm.test", "www.firm.test"]), "Firm"), 0, "no column where it would say the same on every row");
-
-  const real = globalThis.fetch;
-  globalThis.fetch = async (url, init) => {
-    if (new URL(url).host !== "api.cloudflare.com") return Response.json({ Status: 0 });
-    const step = (site) => ({ t: now - 60, ip: "192.0.2.7", path: "/.env", kind: "env", ms: 7000, stayed: 1, site, sent: "", lure: 0, flags: 0, token: "" });
-    const q = init.body;
-    return Response.json({ data: /AS longest/.test(q) ? [{ n: 2, ms: 14000, stayed: 1, timed: 2, longest: 9000, first: now - 60, last: now }] : /AS ua/.test(q) ? [{ ip: "192.0.2.7", tool: "", ua: "curl/8", sig: "", stack: "", asn: "64500", org: "Example Net", country: "DE", city: "", n: 2, ms: 14000, first: now - 60, last: now }] : /AS stayed, blob9/.test(q) ? [step("firm.test"), step("api.firm.test")] : [] });
-  };
-  try {
-    const url = new URL("https://lab.test/bot?ip=192.0.2.7");
-    const env = { CF_ACCOUNT_ID: "a", LABYRINTH_AE_TOKEN: "t", LABYRINTH_KV: { get: async (key) => (key === KEYS.sites ? LIST : null) } };
-    const html = await (await bot(new Request(url), env, { url, base: "", home: "/", pages: dashboardPages(""), session: { email: "owner@example.com" }, token: "t" })).text();
-    assert.deepEqual([count(html, "Firm"), count(html, "api.firm.test")], [1, 1]);
   } finally {
     globalThis.fetch = real;
   }

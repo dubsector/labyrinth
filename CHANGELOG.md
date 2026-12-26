@@ -12,8 +12,7 @@ added at the end, never moved or reused.
 - New on the Sites page: **Subdomains** for a made-up company. Each new name is
   published within minutes and brings new visitors. The page names the next one,
   says what to do at Cloudflare, and shows how long each took to get its first
-  hit. All of them count as one site, and each hit in a list says which name it
-  came in by.
+  hit. All of them count as one site.
 
 **Sites:** needs Maze 0.11.0 on a site with a Worker of its own.
 
