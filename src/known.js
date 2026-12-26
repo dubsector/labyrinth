@@ -263,8 +263,8 @@ export async function noteKnown(env, { now = Date.now() } = {}) {
   const seconds = Math.floor(now / 1000);
   const rows = await sql(
     env,
-    `SELECT index1 AS ip, blob4 AS ua, max(blob6) AS org, sum(_sample_interval) AS n, sum(double2 * _sample_interval) AS ms, max(toUnixTimestamp(timestamp)) AS last ` +
-      `FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${KNOWN_WINDOW}' DAY AND blob4 != ''${withoutIgnored(env)} GROUP BY ip, ua ORDER BY n DESC LIMIT 1500`
+    `SELECT index1 AS ip, blob4 AS ua, blob6 AS org, sum(_sample_interval) AS n, sum(double2 * _sample_interval) AS ms, max(toUnixTimestamp(timestamp)) AS last ` +
+      `FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${KNOWN_WINDOW}' DAY AND blob4 != ''${withoutIgnored(env)} GROUP BY ip, ua, org ORDER BY n DESC LIMIT 1500`
   );
   const was = new Map(normalizeKnown(before).bots.map((b) => [b.name, b.ips]));
   const bots = new Map();
@@ -276,7 +276,7 @@ export async function noteKnown(env, { now = Date.now() } = {}) {
     b.probes += count(r.n);
     b.ms += count(r.ms);
     b.last = Math.max(b.last, count(r.last));
-    b.ips.set(String(r.ip), String(r.org || ""));
+    b.ips.set(String(r.ip), String(r.org || "") || b.ips.get(String(r.ip)) || "");
   }
   const listed = [...bots.values()].sort((a, b) => b.probes - a.probes).slice(0, KNOWN_LIMITS.bots);
 

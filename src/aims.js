@@ -1,7 +1,7 @@
 // What a disguised bot goes for, how it is dressed, and how far each address got.
 // A tool's own name is only ever given on a real match (classify.js). Everything
 // here is read off what an address did, and the Bot page shows from what.
-import { EXPLORING, afterFor, shownAs, wantedAs } from "./classify.js";
+import { EXPLORING, afterFor, isScript, shownAs, wantedAs } from "./classify.js";
 
 const num = (v) => Number(v) || 0;
 const text = (v) => (v == null ? "" : String(v));
@@ -10,7 +10,7 @@ const text = (v) => (v == null ? "" : String(v));
 
 export const BROWSER = "Claims to be a browser";
 export const AIM = { least: 3, share: 0.6 };
-export const TOO_LITTLE = "Too little to tell";
+export const TOO_LITTLE = "Passing by";
 export const SWEEP = "Wide sweep";
 const HUNTERS = {
   WordPress: "WordPress scanner", "Passwords and keys": "Secrets hunter", "Source code": "Source code hunter", "Config files": "Config hunter",
@@ -95,7 +95,7 @@ export function namesFor({ clients = [], asks = [], campaigns = null, verdicts =
   const name = (r) => {
     const kind = shown(r);
     const ip = text(r.ip);
-    if (!OPEN.has(kind)) return kind;
+    if (!OPEN.has(kind) && !isScript(kind)) return kind;
     return (campaigns && campaigns.get(ip)) || (kind === BROWSER ? aims.get(ip) || TOO_LITTLE : kind);
   };
   const tool = (r) => {
@@ -119,7 +119,7 @@ export function namesFor({ clients = [], asks = [], campaigns = null, verdicts =
   return { name, tool, dress: (ip) => dressed.get(text(ip)) || "", of: (ip) => (most.has(text(ip)) ? tool(most.get(text(ip))) : "") };
 }
 // Kinds that say nothing about who it is.
-const OPEN = new Set([BROWSER, "Generic script", "Unknown", "No user agent", "Other self-named bot"]);
+const OPEN = new Set([BROWSER, "Unknown", "No user agent", "Other self-named bot"]);
 
 // ---- how far it got ----------------------------------------------------------
 

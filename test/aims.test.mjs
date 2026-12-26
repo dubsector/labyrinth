@@ -66,7 +66,7 @@ test("the same name with all of its headers, walking the fake intranet", () => {
 });
 
 test("two asks are too little, and many kinds of things are a sweep", () => {
-  assert.equal(aimOf([["WordPress", 2]]).name, "Too little to tell");
+  assert.equal(aimOf([["WordPress", 2]]).name, "Passing by");
   assert.equal(aimOf([["WordPress", 3], ["Source code", 3], ["Other", 1]]).name, "Wide sweep");
   assert.equal(aimOf([["Other", 9]]).name, "Wide sweep");
   assert.equal(aimOf([["Fake company", 2], ["Mail server", 2]]).name, "Site walker", "one walk over two kinds of pages");
@@ -99,8 +99,8 @@ test("a campaign, a checked name and a real tool all come before what it goes fo
   // No name of a program without a match: those from here say what it does.
   const alone = namesFor({ clients: [client()], asks: rows });
   assert.equal(alone.tool(client()), "Secrets hunter");
-  assert.equal(alone.tool(client({ ua: "python-requests/2.31" })), "Generic script");
-  assert.equal(alone.tool(client({ ip: "192.0.2.99" })), "Too little to tell");
+  assert.equal(alone.tool(client({ ua: "python-requests/2.31" })), "Python script");
+  assert.equal(alone.tool(client({ ip: "192.0.2.99" })), "Passing by");
 });
 
 test("one that lies about its name is counted for that once", () => {

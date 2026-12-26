@@ -7,6 +7,15 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Dashboard 0.37.2 (dashboard-v0.37.2)
+
+- A script is called by the tool it was written with: curl, Python script, Go program and
+  so on, on every page. Where they are counted together it says Scripts.
+- A bot that asked for next to nothing is **Passing by**.
+- The regular check of the Known bots page runs again. The database refused its question.
+
+**Sites:** nothing to do.
+
 ## Maze 0.15.0 (trap-v0.15.0)
 
 - For a made-up company, there is more behind the staff sign-in: a mailbox, shared files, and

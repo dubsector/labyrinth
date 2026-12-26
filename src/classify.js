@@ -168,6 +168,27 @@ export function declared(userAgent) {
   return parts.length === 3 && parts[1] && parts[2] && host.length + repo.length <= 60 ? host + repo : "";
 }
 
+// Which tool a script was written with, by the name that tool gives by itself. How
+// long scripts are held is learned for all of them together, as "Generic script".
+const SCRIPTS = [
+  [/curl/i, "curl"], [/wget/i, "wget"],
+  [/python|aiohttp|httpx|scrapy|^urllib|^httpie/i, "Python script"],
+  [/go-http-client|^fasthttp|^go-resty|^req\b/i, "Go program"],
+  [/axios|node|undici|^(got|needle|superagent|unirest)\b/i, "Node.js script"],
+  [/php|guzzle/i, "PHP script"],
+  [/okhttp|java|^(apache-httpclient|jersey)\b/i, "Java program"],
+  [/perl|libwww|^(lwp|mojolicious)\b/i, "Perl script"],
+  [/ruby|^(http\.rb|faraday|typhoeus|mechanize)\b/i, "Ruby script"],
+  [/rust|reqwest|^(ureq|hyper|isahc|attohttpc|surf)\b/i, "Rust program"],
+  [/^powershell\b/i, "PowerShell script"], [/^restsharp\b/i, ".NET program"], [/^dart\b/i, "Dart program"],
+];
+const ANY_SCRIPT = "Generic script";
+const OTHER_SCRIPT = "Other script";
+const scriptIn = (ua) => (SCRIPTS.find(([re]) => re.test(ua)) || [0, OTHER_SCRIPT])[1];
+export const isScript = (label) => label === ANY_SCRIPT || label === OTHER_SCRIPT || SCRIPTS.some(([, name]) => name === label);
+// What a kind of bot is called on a page, where all scripts are taken together.
+export const kindLabel = (kind) => (kind === ANY_SCRIPT ? "Scripts" : kind);
+
 // For showing a probe: like clientFor, but a bot nothing else names, whose
 // user agent has a maker's name or carries a link, is shown as what it says it is.
 export function shownAs(tool, userAgent, rules, sig, stack) {
@@ -176,7 +197,7 @@ export function shownAs(tool, userAgent, rules, sig, stack) {
   const ua = String(userAgent || "").slice(0, KEPT);
   const maker = makerIn(ua);
   const says = maker && maker.at.length ? maker.name : declared(ua);
-  return says ? `Says: ${says}` : kind;
+  return says ? `Says: ${says}` : kind === ANY_SCRIPT ? scriptIn(ua) : kind;
 }
 
 // Search engines and other crawlers that say who they are. A path one of them

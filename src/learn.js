@@ -6,6 +6,7 @@
 //
 // Almost everything shown here began as text a scanner sent, or as text a
 // model wrote after reading such text, so all of it goes through esc().
+import { kindLabel } from "./classify.js";
 import { NAME_LIMITS, normalizeNames } from "./names.js";
 import { esc, page, htmlResponse, secure, heading, freshNonce, BUSY_JS } from "./shell.js";
 import { EXPORT_LIB, TABLE_JS, tableTools } from "./tables.js";
@@ -101,7 +102,7 @@ function labelCard(ctx, s) {
 
 function baitCard(ctx, s) {
   const { caught, ips, needed } = caughtOf(s);
-  const clients = (s.clients || []).map((c) => `${esc(c.name)} (${Number(c.n)})`).join(", ");
+  const clients = (s.clients || []).map((c) => `${esc(kindLabel(c.name))} (${Number(c.n)})`).join(", ");
   const options = TARGETS.map((t) => `<option${t === s.target ? " selected" : ""}>${esc(t)}</option>`).join("");
   return (
     `<article class="card"><h2>A path worth trapping</h2><dl>` +
@@ -172,14 +173,14 @@ function pacingSection(ctx, policy, rules, bound) {
     .sort((a, b) => (a[0] === ANY ? -1 : b[0] === ANY ? 1 : b[1].bots - a[1].bots))
     .map(
       ([type, e]) =>
-        `<tr><td>${type === ANY ? "Everyone else" : esc(type)}</td><td class="num" data-v="${Number(e.bots)}">${Number(e.bots)}</td>` +
+        `<tr><td>${type === ANY ? "Everyone else" : esc(kindLabel(type))}</td><td class="num" data-v="${Number(e.bots)}">${Number(e.bots)}</td>` +
         `<td class="mix" data-v="${esc(mixText(e.door, DOORS))}">${mix(e.door, e.stats && e.stats.door, DOORS)}</td>` +
         `<td class="mix" data-v="${esc(mixText(e.file, FILES))}">${mix(e.file, e.stats && e.stats.file, FILES)}</td>` +
         `<td class="mix" data-v="${esc(mixText(e.voice, VOICES))}">${mix(e.voice, e.stats && e.stats.voice, VOICES)}</td>` +
         `<td class="num" data-v="${Number(e.underMs)}">${seconds(e.underMs)}${e.patience && e.patience.known ? "" : ` <span class="note-inline">(a guess so far)</span>`}</td></tr>`
     )
     .join("");
-  const log = (policy.log || []).slice(0, 8).map((l) => `<li>${esc(date(Number(l.at) * 1000))}: ${esc(l.text)}</li>`).join("");
+  const log = (policy.log || []).slice(0, 8).map((l) => `<li>${esc(date(Number(l.at) * 1000))}: ${esc(String(l.text).replace(/^Generic script(?=:)/, kindLabel))}</li>`).join("");
   return (
     `<section class="card full"><h2>Pacing</h2>` +
     `<p>Each bot is given one way of pacing doors (fake folders), one for files, and one kind of answer to what it sends, and the time it stays is measured. ` +

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { labyrinth, mazeSteps } from "../src/trap.js";
 import { pace, patience, learn, defaultPolicy, normalizePolicy, hashUnit, voiceFor, DOORS, FILES, VOICES } from "../src/pacing.js";
 import { applyAction, normalizeRules, emptyRules, cleanBait, cleanName, neverBait, labelFor, learnedBait, baitId } from "../src/rules.js";
-import { clientFor, shownAs, declared, signatures, isCrawler } from "../src/classify.js";
+import { clientFor, shownAs, isScript, declared, signatures, isCrawler } from "../src/classify.js";
 import { labelSuggestions, baitSuggestions, waiting } from "../src/suggest.js";
 import { buildRequest, patternsFrom, readAnswer, costUsd, research } from "../src/research.js";
 import { literal, ignoredIps, isIgnored, withoutIgnored } from "../src/store.js";
@@ -440,11 +440,11 @@ test("a bot is named by what its user agent says, and that is shown as its own c
   assert.equal(shownAs(null, "Mozilla/5.0 (compatible; ExampleBot/1.0; +https://example.org/bot)"), "Says: example.org");
   assert.equal(shownAs(null, leakix), "LeakIX");
   assert.equal(shownAs("artex", leakix), "Artex");
-  assert.equal(shownAs(null, "curl/8.4.0"), "Generic script");
-  for (const ua of ["ureq/2.12.1", "hyper/1.4", "Dart/3.5 (dart:io)", "RestSharp/112.0", "Apache-HttpClient/4.5 (x)"]) assert.equal(shownAs(null, ua), "Generic script", ua);
+  const tools = { "curl/8.4.0": "curl", "ureq/2.12.1": "Rust program", "hyper/1.4": "Rust program", "Dart/3.5 (dart:io)": "Dart program", "RestSharp/112.0": ".NET program", "Apache-HttpClient/4.5 (x)": "Java program", "python-requests/2.31": "Python script", "Go-http-client/2.0": "Go program", "axios/1.7": "Node.js script", "GuzzleHttp/7": "PHP script", "libsoup/3": "Other script" };
+  for (const [ua, name] of Object.entries(tools)) assert.deepEqual([shownAs(null, ua), clientFor(null, ua)], [name, "Generic script"], ua);
   assert.equal(shownAs(null, "Mozilla/5.0 (Knoppix; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36"), "Nuclei-style fake browser");
   assert.equal(shownAs(null, "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"), "Claims to be a browser");
-  for (const ua of ["Gotham/1.0", "SurferBot/2", "Request-Watcher/1"]) assert.notEqual(shownAs(null, ua), "Generic script", ua);
+  for (const ua of ["Gotham/1.0", "SurferBot/2", "Request-Watcher/1"]) assert.ok(!isScript(shownAs(null, ua)), ua);
   const rules = normalizeRules({ v: 1, labels: [{ name: "Example scanner", ua: "example.org" }] });
   assert.equal(shownAs(null, "Mozilla/5.0 (compatible; ExampleBot/1.0; +https://example.org/bot)", rules, "", ""), "Example scanner");
   // hostile text costs nothing and yields nothing but a plain host

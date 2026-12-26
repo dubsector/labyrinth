@@ -1,6 +1,7 @@
 // The History page: everything since the first day that was saved, from the
 // daily sums keep.js puts in D1. The Activity page shows the probes
 // themselves, for as long as Analytics Engine has them.
+import { kindLabel } from "./classify.js";
 import { page, htmlResponse, secure, heading, freshNonce } from "./shell.js";
 import { readDoc, KEYS, sql, canQuery, withoutIgnored, datasetOf } from "./store.js";
 import { normalizeGangs, gangName } from "./gangs.js";
@@ -92,7 +93,7 @@ export function bestOf({ longest = [], lures = [], sent = [], gangs = null, deci
   const flag = (r, bit) => (Number(r.flags) & bit) > 0;
   const addresses = (list) => new Set(list.map((r) => String(r.ip))).size;
   const [top] = longest;
-  if (top && Number(top.ms) > 0) lines.push(`Longest single stay: ${bold(duration(top.ms))}, ${cell(top.bot || "an unknown bot").html} on <code>${cell(top.path).html}</code>.`);
+  if (top && Number(top.ms) > 0) lines.push(`Longest single stay: ${bold(duration(top.ms))}, ${cell(kindLabel(top.bot) || "an unknown bot").html} on <code>${cell(top.path).html}</code>.`);
   const passwords = lures.filter((r) => Number(r.lure) === 20);
   const used = addresses(passwords);
   if (used) {
@@ -184,7 +185,7 @@ export function draw([[total], days, sites, bots, providers, countries, decoys, 
     card("The last week", `<ul>${recap(days, week).map((line) => `<li>${line}</li>`).join("")}</ul>`, "full") +
     (best.length ? card("Highlights of the last seven days", `<ul>${best.map((line) => `<li>${line}</li>`).join("")}</ul>`, "full") : "") +
     card(`Probes per ${weekly ? "week" : "day"}`, timeline([...sums].map(([t, n]) => ({ t, n })), { days: Math.max(span, 1), bucket, per: weekly ? "week" : "day" }, stamp(newest)), "full") +
-    card("Kinds of bot", bars(labelled(bots))) +
+    card("Kinds of bot", bars(labelled(bots, (k) => kindLabel(k || "(none)")))) +
     card("Providers", bars(labelled(providers))) +
     card("Countries", bars(labelled(countries))) +
     card("Time wasted by trap", bars(labelled(decoys, trapName), duration)) +
