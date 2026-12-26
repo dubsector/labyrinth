@@ -7,6 +7,19 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## dashboard-v0.10.1
+
+- Carries Maze 0.5.2, for the sites that run through the dashboard's Worker.
+
+**Sites:** nothing to do.
+
+## Maze 0.5.2 (trap-v0.5.2)
+
+- A bot that is held for as long as allowed and hangs up is given an answer that
+  ends just before that point from the next visit on. It took two hang-ups before.
+
+**Sites:** worth updating, nothing depends on it.
+
 ## dashboard-v0.10.0
 
 - Sign in with Cloudflare Access: no login server needed, two settings
