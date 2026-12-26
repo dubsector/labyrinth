@@ -14,7 +14,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { page, plain, heading } from "../src/shell.js";
 import { render, RANGES, REPORT_CSS, REPORT_JS } from "../src/report.js";
 import { learn } from "../src/learn.js";
-import { drawGangs, GANGS_CSS } from "../src/gangs.js";
+import { drawGangs, GANGS_CSS, RENAME_JS } from "../src/gangs.js";
 import { drawKnown, KNOWN_CSS } from "../src/known.js";
 import { drawBot, BOT_CSS } from "../src/bot.js";
 import { normalizeRules } from "../src/rules.js";
@@ -261,7 +261,7 @@ const gangsPage = page(
       },
       { here: "/lab/campaigns", token: "preview", bot: "/lab/bot", marks }
     ),
-  { css: REPORT_CSS + GANGS_CSS, script: REPORT_JS, nonce: "preview" }
+  { css: REPORT_CSS + GANGS_CSS, script: REPORT_JS + RENAME_JS, nonce: "preview" }
 );
 const knownPage = page(
   "Labyrinth: known bots",

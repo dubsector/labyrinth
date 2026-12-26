@@ -36,7 +36,7 @@ test("Settings says which secrets are there, and never what they hold", async ()
   const html = await withFetch(one, nothing, async () => (await open(settings, env, "/settings")).text());
   for (const [name, value] of Object.entries(SECRETS)) assert.ok(!html.includes(value), name);
   assert.ok(!html.includes("<img"));
-  for (const part of ["https://ntfy.test", "Set, as a Worker secret", "0 of 400 used today", "In front of 1 site<", "/feed?what=block&amp;format=ipset"]) assert.ok(html.includes(part), part);
+  for (const part of ["https://ntfy.test", "Your access token is set, as a Worker secret", "0 of 400 lookups used today", "in front of 1 site.", "/feed?what=block&amp;format=ipset"]) assert.ok(html.includes(part), part);
   const bare = await withFetch(one, nothing, async () => (await open(settings, envOf({}, { LABYRINTH_FEED_KEY: "", ABUSEIPDB_API_KEY: "", LABYRINTH_NTFY_TOKEN: "" }), "/settings")).text());
   for (const part of ["LABYRINTH_FEED_KEY", "ABUSEIPDB_API_KEY", "LABYRINTH_NTFY_TOKEN"]) assert.ok(bare.includes(`<code>${part}</code>`), part);
   assert.ok(!bare.includes(`aria-label="Data feed"`), "no switch without a key");

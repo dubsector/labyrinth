@@ -489,7 +489,7 @@ const afterOf = (g) => {
 
 export function drawGangs(doc, { here, token, bot = "", marks = null }) {
   const { gangs, tools, at } = normalizeGangs(doc);
-  const lead = `<p class="lead">Addresses on different networks that look like the same people at work, from the probes of the last ${WINDOW} days.</p>`;
+  const lead = `<p class="lead">Addresses on different networks that look like the same people at work, from the probes of the last ${WINDOW} days. Press a name to see why.</p>`;
   const row = (g) => {
     const ips = Object.keys(g.members);
     const networks = new Set(ips.map(networkOf)).size;
@@ -502,7 +502,7 @@ export function drawGangs(doc, { here, token, bot = "", marks = null }) {
       `<span class="ips">${ips.map((ip) => `<span>${addressCell(ip, bot, marks).html}</span>`).join(" ")}</span>`,
     ];
     const cells = [
-      { html: `<details><summary>${esc(gangName(g))}</summary></details>`, sort: gangName(g) },
+      { html: `<div class="named"><details><summary>${esc(gangName(g))}</summary></details><button type="button" class="rename" aria-label="Rename ${esc(gangName(g))}">Rename</button></div>`, sort: gangName(g) },
       cell(LEVELS[g.level]),
       cell(afterOf(g)),
       numCell(ips.length),
@@ -514,7 +514,7 @@ export function drawGangs(doc, { here, token, bot = "", marks = null }) {
       `<div>` +
       lines.filter(Boolean).map((line) => `<p>${line}</p>`).join("") +
       `<form method="post" action="${here}" class="line"><input type="hidden" name="token" value="${esc(token)}"><input type="hidden" name="id" value="${g.id}">` +
-      `<input name="name" value="${esc(g.name)}" placeholder="${nickname(g.id)}" maxlength="${GANG_LIMITS.name}" aria-label="Name for ${nickname(g.id)}"><button type="submit" class="quiet">Save</button>${bot ? `<a href="${bot}?campaign=${g.id}">Open</a>` : ""}</form></div>`;
+      `<label>Its name <input name="name" value="${esc(gangName(g))}" maxlength="${GANG_LIMITS.name}"></label><button type="submit">Save the name</button>${bot ? `<a href="${bot}?campaign=${g.id}">Open</a>` : ""}</form></div>`;
     return cells;
   };
   const looked = at ? ` Last looked at ${when(at)}.` : "";
@@ -578,7 +578,18 @@ export function drawGangs(doc, { here, token, bot = "", marks = null }) {
   );
 }
 
-export const GANGS_CSS = `.line{display:flex;align-items:center;gap:.5rem;margin:0}.line input{min-width:17rem}.more p{margin:0 0 .6rem;white-space:normal}.more td>div{position:sticky;left:.9rem;max-width:calc(100vw - 6.5rem)}.more .line{flex-wrap:wrap}.more input{min-width:0;width:17rem;max-width:100%}.ips{display:flex;flex-wrap:wrap;gap:.3rem 1.5rem}.flash{border:1px solid var(--bad);border-left-width:3px;border-radius:4px;padding:.6rem .9rem}`;
+export const GANGS_CSS = `.line{display:flex;align-items:center;gap:.5rem;margin:0}.line label{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;color:var(--dim)}.line input{color:var(--text)}.named{display:flex;justify-content:space-between;gap:1.25rem}.rename{padding:0;border:0;background:none;color:var(--link);cursor:pointer;text-decoration:underline;text-underline-offset:.2em}.rename:hover{color:var(--green)}.more p{margin:0 0 .6rem;white-space:normal}.more td>div{position:sticky;left:.9rem;max-width:calc(100vw - 6.5rem)}.more .line{flex-wrap:wrap}.more input{min-width:0;width:17rem;max-width:100%}.ips{display:flex;flex-wrap:wrap;gap:.3rem 1.5rem}.flash{border:1px solid var(--bad);border-left-width:3px;border-radius:4px;padding:.6rem .9rem}`;
+
+// Rename opens the row and puts the cursor in the box with its name.
+export const RENAME_JS = String.raw`
+for (const button of document.querySelectorAll("button.rename")) button.addEventListener("click", () => {
+  const row = button.closest("tr");
+  row.querySelector("details").open = true;
+  row.classList.add("open");
+  row.nextElementSibling.hidden = false;
+  row.nextElementSibling.querySelector("input[name=name]").select();
+});
+`;
 
 export async function gangs(request, env, ctx) {
   const here = dashboardPages(ctx.base).gangs;
@@ -588,7 +599,14 @@ export async function gangs(request, env, ctx) {
       const doc = normalizeGangs(await readDocForChange(env, KEYS.gangs));
       const gang = doc.gangs.find((g) => String(g.id) === String(ctx.form.get("id")));
       if (gang) {
+        // Left empty, or as it was, it goes by its nickname.
         gang.name = clean(ctx.form.get("name"), GANG_LIMITS.name);
+        if (gang.name === nickname(gang.id)) gang.name = "";
+        // One of the old rules stays one until the next run has looked at it.
+        for (const g of doc.gangs) {
+          if (g.old) delete g.level;
+          delete g.old;
+        }
         await writeDoc(env, KEYS.gangs, doc);
         return new Response(null, { status: 303, headers: { location: here, "cache-control": "no-store", "x-robots-tag": "noindex" } });
       }
@@ -599,5 +617,5 @@ export async function gangs(request, env, ctx) {
   }
   const body = heading(ctx.session, ctx.base, "gangs") + (failure ? `<p class="flash">${esc(failure)}</p>` : "") + drawGangs(await readDoc(env, KEYS.gangs), { here, token: ctx.token, bot: `${ctx.base}/bot`, marks: marksOf(await readDoc(env, KEYS.badges)) }) + `<div id="tip" hidden></div>`;
   const nonce = freshNonce();
-  return htmlResponse(page("Labyrinth: campaigns", body, { css: REPORT_CSS + GANGS_CSS, script: REPORT_JS, nonce }), failure ? 400 : 200, [secure(nonce)]);
+  return htmlResponse(page("Labyrinth: campaigns", body, { css: REPORT_CSS + GANGS_CSS, script: REPORT_JS + RENAME_JS, nonce }), failure ? 400 : 200, [secure(nonce)]);
 }

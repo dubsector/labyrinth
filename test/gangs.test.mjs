@@ -168,5 +168,15 @@ test("the run reads, stores and says what it did; the page names a gang", async 
   assert.equal(JSON.parse(store.get(KEYS.gangs)).gangs[0].name.length, GANG_LIMITS.name);
   assert.ok(!(await (await show()).text()).includes("<b>x"));
   assert.equal((await show({ id: "99", name: "z" })).status, 400);
+  assert.match(await (await show()).text(), /<label>Its name <input name="name"/);
+  // Its own nickname is no name, and naming one leaves an old one an old one.
+  const doc = JSON.parse(store.get(KEYS.gangs));
+  doc.gangs.push({ id: 7, last: NOW, why: ["paths"], members: { "10.8.1.1": NOW, "10.9.1.1": NOW } });
+  store.set(KEYS.gangs, JSON.stringify(doc));
+  assert.equal((await show({ id: "1", name: nickname(1) })).status, 303);
+  const [one, old] = JSON.parse(store.get(KEYS.gangs)).gangs;
+  assert.deepEqual([one.name, one.level, old.id, old.level], ["", "likely", 7, undefined]);
+  assert.equal((await show({ id: "7", name: "Mine" })).status, 303);
+  assert.equal(JSON.parse(store.get(KEYS.gangs)).gangs[1].name, "Mine");
   assert.match(drawGangs(null, { here: "/gangs", token: "t" }), /No campaigns yet/);
 });
