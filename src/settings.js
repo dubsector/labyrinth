@@ -25,7 +25,7 @@ const NEWS = "https://github.com/dubsector/labyrinth/releases";
 // Cloudflare's own page for making a key, with the one permission filled in.
 const KEY_PAGE = `https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=${encodeURIComponent('[{"key":"account_analytics","type":"read"}]')}&accountId=*&zoneId=all&name=Labyrinth`;
 const workerPage = (env) => `https://dash.cloudflare.com/${/^[0-9a-f]{32}$/.test(env.CF_ACCOUNT_ID || "") ? `${env.CF_ACCOUNT_ID}/workers-and-pages` : "?to=/:account/workers-and-pages"}`;
-const out = (href, label, cls = "btn") => `<a class="${cls}" href="${esc(href)}" rel="noopener noreferrer" target="_blank">${label}</a>`;
+export const out = (href, label, cls = "btn") => `<a class="${cls}" href="${esc(href)}" rel="noopener noreferrer" target="_blank">${label}</a>`;
 const JSON_HEADERS = { "cache-control": "no-store", "x-robots-tag": "noindex" };
 
 const MESSAGES = {
@@ -137,7 +137,7 @@ const whoWaits = (bots, names) => {
 };
 
 // A card with a word at the right of its title: On, All done.
-const titled = (title, said, inner, cls = "", tone = "good") => `<section class="card${cls ? ` ${cls}` : ""}"><h2 class="split">${title}${said ? `<span class="${tone}">${said}</span>` : ""}</h2>${inner}</section>`;
+export const titled = (title, said, inner, cls = "", tone = "good") => `<section class="card${cls ? ` ${cls}` : ""}"><h2 class="split">${title}${said ? `<span class="${tone}">${said}</span>` : ""}</h2>${inner}</section>`;
 
 function ago(at, now = Math.floor(Date.now() / 1000)) {
   const minutes = Math.max(0, Math.round((now - at) / 60));

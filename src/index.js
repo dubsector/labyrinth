@@ -60,13 +60,14 @@ import { clientOf, recordHit, recordMiss } from "./record.js";
 import { KEYS, isIgnored, normalizeMine, isDashboardRole, dashboardBase, dashboardPages, onDashboardHost, trimSlash } from "./store.js";
 import { createBudget } from "./budget.js";
 import { exploitOf } from "./exploits.js";
-import { isCheck, answerCheck } from "./check.js";
+import { isCheck, answerCheck, isDoor, answerDoor } from "./check.js";
 import { takeCopy, dropCopy, sentDecoy } from "./sent.js";
 import { isRelay, relayed } from "./relay.js";
 import { createLures, tokenless } from "./lures.js";
 import { spotTest, isTest } from "./selftest.js";
 import { stagesOf, limitsOf } from "./returning.js";
 import { createPatience, isHeldOut, waitFor, probeFor } from "./patience.js";
+import { companyAt, answerFor, hidden, forgetCompanies } from "./daedalus.js";
 import { wildSites, oneSite } from "./sites-list.js";
 import { worldOf } from "./world.js";
 import { turnWorld } from "./decoys.js";
@@ -142,6 +143,7 @@ const isOwn = (env, request, ip) => isTest(request) || isIgnored({ LABYRINTH_IGN
 // After the dashboard changes the rules, this isolate should use them at once.
 export function forget() {
   held = { at: 0, kv: null, rules: null, policy: null, stages: new Map(), wild: new Set() };
+  forgetCompanies();
 }
 
 // Whether a request is for one of the dashboard's own pages, on the Worker
@@ -556,42 +558,64 @@ export function withLabyrinth(site, { story = null } = {}) {
       }
       const visit = await relay(request, env, url, ctx);
       if (visit) return visit;
-      // Nearly always null (sent.js): only a request that sends something, to
-      // an address on its short list, is copied before the site is asked.
-      const taken = takeCopy(request, url, env);
-      let response;
-      try {
-        response = await handler.fetch(request, rawEnv, ctx);
-      } finally {
-        // Unless the site said that nothing is there, the copy goes unread.
-        if (!response || response.status !== 404) dropCopy(taken);
-      }
-      if (response && isCheck(url.pathname)) {
-        try {
-          const answer = await answerCheck(request, env, url, response.status);
-          if (answer) return answer;
-        } catch (err) {
-          console.log("labyrinth", "check failed:", String(err && err.message));
+      // The dashboard's own Worker may be the whole of a site: a made-up company
+      // (daedalus.js). No site is asked for then.
+      let company = null;
+      if (isDashboardRole(env) && !onDashboardHost(env, url.hostname)) {
+        if (isDoor(url.pathname)) {
+          const opened = await answerDoor(request, env, url);
+          if (opened) return opened;
+        }
+        company = await companyAt(env, url.hostname, ctx);
+        if (company && company.story) {
+          env[STORY] = company.story;
+          env.LABYRINTH_COMPANY_HOSTS = `${company.host},www.${company.host}`;
         }
       }
-      if (!response || response.status !== 404) return response;
-      let trapped = null;
-      try {
-        trapped = await (taken ? trapSent(request, env, url, ctx, taken) : trap(request, env, url, ctx));
-      } catch (err) {
-        // Whatever goes wrong in here, the site still answers as it would have.
-        console.log("labyrinth", "skipped:", String(err && err.message));
-      }
-      if (!trapped) {
-        labyrinthMiss(request, rawEnv);
-        return response;
-      }
-      if (response.body) ctx.waitUntil(response.body.cancel().catch(() => {}));
-      return trapped;
+      if (company && company.off) return answerFor(company, request, url);
+      const site = company ? { fetch: async () => answerFor(company, request, url) } : handler;
+      const answer = await inFront(site, request, rawEnv, env, url, ctx);
+      return company && answer ? hidden(answer) : answer;
     },
     async scheduled(controller, env, ctx) {
       if (typeof handler.scheduled === "function") await handler.scheduled(controller, env, ctx);
       await labyrinthScheduled(controller, env, ctx);
     },
   };
+}
+
+// The site first, and the trap where the site has nothing.
+async function inFront(site, request, rawEnv, env, url, ctx) {
+  // Nearly always null (sent.js): only a request that sends something, to
+  // an address on its short list, is copied before the site is asked.
+  const taken = takeCopy(request, url, env);
+  let response;
+  try {
+    response = await site.fetch(request, rawEnv, ctx);
+  } finally {
+    // Unless the site said that nothing is there, the copy goes unread.
+    if (!response || response.status !== 404) dropCopy(taken);
+  }
+  if (response && isCheck(url.pathname)) {
+    try {
+      const answer = await answerCheck(request, env, url, response.status);
+      if (answer) return answer;
+    } catch (err) {
+      console.log("labyrinth", "check failed:", String(err && err.message));
+    }
+  }
+  if (!response || response.status !== 404) return response;
+  let trapped = null;
+  try {
+    trapped = await (taken ? trapSent(request, env, url, ctx, taken) : trap(request, env, url, ctx));
+  } catch (err) {
+    // Whatever goes wrong in here, the site still answers as it would have.
+    console.log("labyrinth", "skipped:", String(err && err.message));
+  }
+  if (!trapped) {
+    labyrinthMiss(request, rawEnv);
+    return response;
+  }
+  if (response.body) ctx.waitUntil(response.body.cancel().catch(() => {}));
+  return trapped;
 }

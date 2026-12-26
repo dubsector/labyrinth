@@ -94,7 +94,7 @@ export const PLAIN = {
 // ---- what a seed picks from -----------------------------------------------------
 
 const list = (text) => text.split(" ");
-const NAMES = list(
+export const NAMES = list(
   "Alice Amir Anita Arjun Astrid Beatriz Benoit Bernard Bianca Bruno Camille Carlos Carmen Cedric Celia Chandra Claire Connor Daniela Darius Deborah Dennis Diana Dmitri Edith Elena Elias Emeka Esther Fabian Farah Felix Fiona Gareth Gemma Gerard Gloria Goran Gustav Hamid Hanna Harold Helen Hugo Ibrahim Ines Ingrid Isabel Jerome Joanna Jonas Joyce Julia Kamal Karen Keith Kenji Kerstin Lars Laura Leila Leon Linda Lorenzo Lucia Magnus Marcel Maria Marta Martin Megan Miguel Milan Monica Nadia Naomi Neil Nina Norbert Olga Oliver Omar Oscar Pamela Patrick Paula Pedro Petra Philip Priya Rachel Ramon Rebecca Renate Ricardo Robert Rosa Ruben Ruth Samir Sandra Sergio Sheila Silvia Simon Sofia Stefan Susan Tariq Teresa Theo Tobias Tomas Ursula Valerie Vera Victor Vincent Walter Wanda Yusuf Yvonne Zoe",
 );
 const ROLES = ["Operations", "Support", "Finance", "Development", "Sales", "Purchasing", "Personnel", "Planning", "Quality", "Logistics", "Training", "Design"];
@@ -172,7 +172,7 @@ export const PHRASES = [
 // ---- making one -------------------------------------------------------------------
 
 // A generator of numbers for one site: the same ones each time, in order.
-function numbers(start) {
+export function numbers(start) {
   let state = start >>> 0 || 1;
   const next = (below) => {
     state ^= state << 13;

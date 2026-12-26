@@ -31,7 +31,7 @@ export function normalizeSites(doc) {
     seen.add(asked);
     const host = oneSite(asked);
     const key = typeof s.key === "string" && /^[0-9a-f]{64}$/.test(s.key) ? s.key : "";
-    const site = { host, ...(s.www === true || asked !== host ? { www: true } : {}), name: cleanLabel(s.name), at: Math.max(0, Number(s.at) || 0), ...(s.minotaur === true ? { minotaur: true } : {}), ...(key ? { key, keyAt: Math.max(0, Number(s.keyAt) || 0), paused: s.paused === true } : {}) };
+    const site = { host, ...(s.www === true || asked !== host ? { www: true } : {}), name: cleanLabel(s.name), at: Math.max(0, Number(s.at) || 0), ...(s.minotaur === true ? { minotaur: true } : {}), ...(Number(s.daedalus) > 0 ? { daedalus: Math.floor(Number(s.daedalus)) } : {}), ...(key ? { key, keyAt: Math.max(0, Number(s.keyAt) || 0), paused: s.paused === true } : {}) };
     const twin = out.sites.find((other) => other.host === host);
     if (twin && !(twin.key && key)) merge(twin, site);
     // Two web servers with a key each: neither may stop working.
@@ -52,9 +52,12 @@ function merge(into, other) {
   into.name ||= other.name;
   into.at = Math.min(into.at, other.at);
   if (!other.minotaur) delete into.minotaur;
+  if (other.daedalus) into.daedalus ||= other.daedalus;
   if (!other.www) delete into.www;
   if (other.key) Object.assign(into, { key: other.key, keyAt: other.keyAt, paused: other.paused });
 }
+// daedalus is when a made-up company was put on a site (daedalus.js). It is on
+// for as long as Minotaur mode is.
 // The sites with Minotaur mode on: every trap with a real chance of getting a
 // site flagged as dangerous asks for this first. Nothing turns it on but the
 // owner, site by site. Ask it with oneSite().
@@ -81,6 +84,7 @@ export function applySite(current, action, now = 0) {
     return { doc };
   }
   if (action.do === "remove") {
+    if (held && held.daedalus) return { error: "That is a fake company. Remove it on its own page, under Manage." };
     doc.sites = doc.sites.filter((s) => s.host !== host);
     doc.gone = [host, ...doc.gone.filter((h) => h !== host)].slice(0, LIMITS.gone);
     return { doc };
