@@ -363,6 +363,8 @@ const PAGES = {
   known: { back: true, show: async (request, env, context) => (await import("./known.js")).known(request, env, context) },
   bot: { post: true, show: async (request, env, context) => (await import("./bot.js")).bot(request, env, context) },
   gangs: { post: true, back: true, show: async (request, env, context) => (await import("./gangs.js")).gangs(request, env, context) },
+  inter: { refuse: true, show: async (request) => (await import("./fonts.js")).font(request, "inter") },
+  mono: { refuse: true, show: async (request) => (await import("./fonts.js")).font(request, "mono") },
   export: { refuse: true, show: async (request, env, context) => (await import("./export.js")).exportPage(request, env, context) },
 };
 

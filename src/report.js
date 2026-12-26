@@ -158,7 +158,7 @@ export function bars(rows, show = fmt) {
   return rows
     .map(
       (r) =>
-        `<div class="row"><span class="lbl" title="${esc(r.label)}">${esc(r.label)}</span>` +
+        `<div class="row"><span class="lbl${String(r.label)[0] === "/" ? " m" : ""}" title="${esc(r.label)}">${esc(r.label)}</span>` +
         `<span class="bar"><span style="width:${Math.max(1, (r.n / max) * 100).toFixed(1)}%"></span></span>` +
         `<span class="n">${show(r.n)}</span></div>`
     )
@@ -268,7 +268,7 @@ export function table(id, file, columns, rows, cut = "") {
     body += "<tr>";
     for (let i = 0; i < cells.length; i++) {
       const c = cells[i];
-      body += c.sort === undefined ? `${open[i]}>${c.html}</td>` : `${open[i]} data-v="${esc(c.sort)}">${c.html}</td>`;
+      body += `${open[i]}${c.sort === undefined ? "" : ` data-v="${esc(c.sort)}"`}${c.title ? ` title="${c.title}"` : ""}>${c.html}</td>`;
     }
     body += "</tr>";
   }
@@ -289,6 +289,11 @@ export function table(id, file, columns, rows, cut = "") {
   );
 }
 export const cell = (v) => ({ html: esc(text(v)) });
+// For a "line" column: what may not fit is there in full when pointed at.
+export const longCell = (v) => {
+  const html = esc(text(v));
+  return html.length > 30 ? { html, title: html } : { html };
+};
 export const numCell = (n) => ({ html: fmt(n), sort: Number(n) });
 // An address, as a link to everything it did (bot.js) when the page has that.
 // marks says which of them have a badge (badges.js).
@@ -340,16 +345,16 @@ const recentTable = (rows, rules, manySites, file, names, bot, marks, name = nam
       ...(manySites ? [{ name: "Site" }] : []),
       { name: "IP" },
       { name: "Provider" },
-      { name: "Network" },
+      { name: "Network", wide: "m" },
       { name: "Country" },
       { name: "City" },
-      { name: "Path", wide: true },
+      { name: "Path", wide: "line m" },
       { name: "After" },
       { name: "Trap" },
       { name: "Delay", key: "Delay (ms)", num: true },
       { name: "Held for", key: "Held for (ms)", num: true },
       { name: "Tool" },
-      { name: "User agent", wide: "wider" },
+      { name: "User agent", wide: "line" },
     ],
     rows.map((r) => [
       timeCell(r.t),
@@ -358,13 +363,13 @@ const recentTable = (rows, rules, manySites, file, names, bot, marks, name = nam
       ...networkCells(r),
       cell(r.country),
       cell(r.city),
-      cell(r.path),
+      longCell(r.path),
       cell(targetFor(r.path)),
       cell(trapName(text(r.kind))),
       paceCell(r),
       heldCell(r.ms),
       cell(name(r)),
-      cell(r.ua),
+      longCell(r.ua),
     ]),
     rows.length >= RECENT_LIMIT ? `Only the latest ${fmt(RECENT_LIMIT)} probes are listed here. The raw data below has them all.` : ""
   );
@@ -402,10 +407,10 @@ function luresCard(noted, followed, issued, rules, file, bot, marks) {
       ? table(
           "lures",
           `lures-${file}`,
-          [{ name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true, sorted: true }, { name: "What it did" }, { name: "By" }, { name: "IP" }, { name: "Tool" }, { name: "Provider" }, { name: "First shown to" }, { name: "Times", num: true }, { name: "User agent", wide: "wider" }],
+          [{ name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true, sorted: true }, { name: "What it did" }, { name: "By" }, { name: "IP" }, { name: "Tool" }, { name: "Provider" }, { name: "First shown to" }, { name: "Times", num: true }, { name: "User agent", wide: "line" }],
           rows.map((r) => {
             const provider = providerFor(r.asn, r.org);
-            return [{ html: when(r.last), sort: Number(r.last) }, cell(lureText(r)), cell(has(r, 8) ? "Probably a person" : "A program"), addressCell(r.ip, bot, marks), cell(shownAs(r.tool, r.ua, rules, text(r.sig), text(r.stack))), cell(provider ? provider.name : ""), origin(r), numCell(r.n), cell(r.ua)];
+            return [{ html: when(r.last), sort: Number(r.last) }, cell(lureText(r)), cell(has(r, 8) ? "Probably a person" : "A program"), addressCell(r.ip, bot, marks), cell(shownAs(r.tool, r.ua, rules, text(r.sig), text(r.stack))), cell(provider ? provider.name : ""), origin(r), numCell(r.n), longCell(r.ua)];
           })
         )
       : "") +
@@ -424,7 +429,7 @@ const sourceTable = (rows, file, bot, marks, cut) =>
       { name: "Paths tried", num: true },
       { name: "Behavior" },
       { name: "Provider" },
-      { name: "Network" },
+      { name: "Network", wide: "m" },
       { name: "Country" },
       { name: "First seen", key: "First seen (UTC)", x: "t", desc: true },
       { name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true },
@@ -719,7 +724,7 @@ export const REPORT_CSS =
   // Ranked bars: one colour, square where they start and rounded where they
   // end, the number at the end of each row.
   `.row{display:flex;align-items:center;gap:.75rem;min-height:28px}` +
-  `.row .lbl{flex:0 0 40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}` +
+  `.row .lbl{flex:0 0 46%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}` +
   `.bar{flex:1;min-width:0;height:10px}.bar>span{display:block;height:100%;background:var(--mark);border-radius:0 4px 4px 0}` +
   `.row .n{flex:0 0 auto;min-width:4.5em;text-align:right;font-variant-numeric:tabular-nums}` +
   // Probes over time: thin columns with a gap between them, on two hairlines.

@@ -21,6 +21,7 @@ import { normalizeRules } from "../src/rules.js";
 import { forOwner } from "../src/suggest.js";
 import { withDecisions } from "../src/decide.js";
 import { KEYS } from "../src/store.js";
+import { FONTS } from "../src/fonts.js";
 import { world, answers } from "./fixtures.mjs";
 
 const out = new URL("../preview-out/", import.meta.url);
@@ -312,7 +313,8 @@ const files = {
   "plain-error.html": plain("Sign-in failed: token 503. ", `<a href="/lab">Try again</a>.`),
 };
 await mkdir(out, { recursive: true });
+for (const [name, data] of Object.entries(FONTS)) await writeFile(new URL(`${name}.woff2`, out), Buffer.from(data, "base64"));
 for (const [name, html] of Object.entries(files)) {
-  await writeFile(new URL(name, out), html);
+  await writeFile(new URL(name, out), html.replace(/url\([^)]*?(\w+\.woff2)\)/g, "url($1)"));
   console.log(`preview-out/${name}  ${html.length} characters`);
 }
