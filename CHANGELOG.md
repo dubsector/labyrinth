@@ -7,6 +7,17 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## dashboard-v0.15.0
+
+- The dashboard uses the whole window on a big screen, and a list is as tall as
+  the window, so more of it shows at once.
+- Names in the boxes on Activity get the room they need before the bars do.
+- In the latest probes, room that was empty goes to the user agent.
+- Settings and Learning use two columns on a big screen.
+- Carries Maze 0.5.3.
+
+**Sites:** nothing to do.
+
 ## dashboard-v0.14.0
 
 - With a Claude key set, a name no bot used before is looked up within the hour,
