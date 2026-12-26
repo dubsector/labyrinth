@@ -12,8 +12,9 @@ added at the end, never moved or reused.
 - Sharing has a switch in Settings and is off until you turn it on. Off, there is
   no Share button and links show nothing. If you have links already, it stays on
   until you choose.
-- A shared page has the same threat score panel as the bot's own page, with what
-  every outside source said. AbuseIPDB's terms ask for permission to pass its
+- A shared page is now the bot's own page, visits step by step included. Left out
+  are your sites, which trap answered, what was planted and the addresses of
+  other bots. It shows what every outside source said, and AbuseIPDB's terms ask for permission to pass its
   data on, so think about that before you turn it on.
 - New bots get their Tor exit and Criminal network badges within the hour. Tor's
   list is downloaded every six hours and Spamhaus's once a day, and kept until

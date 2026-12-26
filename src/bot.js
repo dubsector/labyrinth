@@ -6,18 +6,18 @@
 import { esc, page, htmlResponse, secure, heading, freshNonce, BUSY_JS } from "./shell.js";
 import { sql, canQuery, readDoc, withoutIgnored, isIgnored, ignoredIps, datasetOf, KEYS } from "./store.js";
 import { card, note, table, cell, numCell, when, fmt, duration, trapName, lureText, addressCell, badges, REPORT_CSS, REPORT_JS } from "./report.js";
-import { targetFor, shownAs, VAGUE } from "./classify.js";
+import { targetFor, shownAs } from "./classify.js";
 import { providerFor } from "./providers.js";
 import { normalizeRules, saysId } from "./rules.js";
 import { siteNames, normalizeSites } from "./sites-list.js";
 import { withDecisions } from "./decide.js";
 import { normalizeGangs, gangName, reasonFor, LEVELS } from "./gangs.js";
 import { normalizeBadges, badgeOne } from "./badges.js";
-import { headline, othersPanel, OTHERS_CSS } from "./others.js";
+import { othersPanel, OTHERS_CSS } from "./others.js";
 import { score } from "./score.js";
 import { normalizeKnown, numberOf, hostNames, knownBot } from "./known.js";
 import { nameIn, normalizeNames } from "./names.js";
-import { shareMenu, sharingOn, normalizeShares, shareBot, stopSharing, ownPaths, ownWords, mentions, COPY_JS } from "./share.js";
+import { shareMenu, sharingOn, normalizeShares, shareBot, stopSharing, ledTo, ownWords, mentions, COPY_JS } from "./share.js";
 import { answersHeld } from "./arrive.js";
 import { normalizeOutside, switchesOf, askingOf, lookUp } from "./outside.js";
 import { onIpsum } from "./ipsum.js";
@@ -142,6 +142,7 @@ const SENT = {
 function asked(s) {
   const [method, , action] = text(s.sent).split("|");
   const path = `<code>${esc(s.path)}</code>`;
+  if (s.hidden) return `<span class="faint">Not shown here</span>`;
   if (!method) return path;
   const said = text(action)
     .split(",")
@@ -183,32 +184,54 @@ function looksLike(clients) {
 export const VERDICT = { real: "yes, checked", fake: `<span class="fake">no, it only pretends</span>`, open: "cannot be checked", "": "is being checked" };
 const registeredTo = (who) => ranked(who, (r) => (text(r.org) === networkName(r) ? "" : text(r.org)), "n");
 
-// The few facts a shared link shows (share.js), from the same records.
-export function factsToShare(data, { ip, known = null, inGang = null, rules = null, words = [], worn = null, outside = null, hosts = null }) {
-  const { steps, who, did, totals } = data;
+// Everything the page of one bot (or of a campaign) is drawn from. A shared page
+// is drawn from the same, once factsToShare has taken out what is the owner's.
+function modelOf(data, { ip = "", gang = null, inGang = null, known = null, hosts = null, worn = null, outside = null, whatItIs = () => null, rules = null }) {
+  const { steps, who, did, totals, twins = [] } = data;
   const clients = ranked(who, (r) => shownAs(r.tool, r.ua, rules, text(r.sig), text(r.stack)), "n");
   const networks = ranked(who, networkName, "n");
-  const after = ranked(did, (r) => targetFor(r.path), "n");
-  // The same score as on the bot's own page, and all its panel is drawn from.
+  const all = ranked(did, (r) => targetFor(r.path), "n");
   const { on = {}, said = null, ipsum = null } = outside || {};
-  const { rated, listed, seen } = ratingOf(data, { ip, known, inGang, worn, outside, clients, network: networks[0] || "" });
-  const client = clients[0] === "Generic script" ? "A script" : clients[0] === "Claims to be a browser" ? "A bot dressed up as a browser" : !clients[0] || VAGUE.has(clients[0]) || mentions(clients[0], words) ? "A bot" : saysOf(clients[0]) ? `A bot that calls itself ${saysOf(clients[0])}` : clients[0];
+  const { listed, seen, rated } = ratingOf(data, { ip, known, inGang, worn, outside, clients, network: networks[0] || "" });
   return {
-    ip, client, network: networks[0] || "", asn: who.length ? num(who[0].asn) : 0,
-    country: ranked(who, (r) => countryName(text(r.country)), "n")[0] || "",
+    ip, clients, networks, steps, totals, twins, known,
+    countries: ranked(who, (r) => countryName(text(r.country)), "n"), cities: ranked(who, (r) => text(r.city), "n"),
+    asn: gang || !who.length ? 0 : num(who[0].asn), registered: registeredTo(who),
+    after: all.length > 1 ? all.filter((word) => word !== "Other") : all,
+    traps: ranked(did, (r) => (num(r.ms) ? trapName(text(r.kind)) : ""), "ms"),
+    person: steps.some((s) => num(s.lure) && num(s.flags) & 8),
     campaign: inGang ? gangName(inGang) : "",
-    after: after.length > 1 ? after.filter((what) => what !== "Other") : after,
-    n: num(totals.n), ms: num(totals.ms), visits: visitsOf(steps).length, first: num(totals.first), last: num(totals.last),
-    score: rated.score, level: rated.level, says: headline(rated, { abuse: null, mark: worn && worn.ips[ip] ? num(worn.ips[ip][0]) : 0, known, used: rated.reasons.some((r) => r.tell === "Used a stolen password"), shared: false }),
+    what: gang ? null : whatItIs(ranked(who, (r) => (nameIn(r.ua) || {}).key || "", "n")[0]),
+    mark: worn && worn.ips[ip] ? num(worn.ips[ip][0]) : 0,
+    panel: { rated, used: Boolean(seen.marked), tor: listed(1), drop: listed(2), on, said, ipsum, hosts },
+  };
+}
+
+// What a shared link shows (share.js): the same page, without what is the
+// owner's. Which trap answered, what was planted, other bots' addresses and
+// anything with a word of the owner's in it stay behind.
+export function factsToShare(data, { words = [], ...more }) {
+  const m = modelOf(data, more);
+  const clean = (list) => (list || []).filter((name) => !mentions(name, words));
+  const led = ledTo([...data.did, ...data.steps]);
+  const { rated, on, said, ipsum, hosts } = m.panel;
+  return {
+    ...m, traps: [], clients: clean(m.clients), registered: clean(m.registered), networks: clean(m.networks), campaign: clean([m.campaign])[0] || "", twins: m.twins.length,
+    what: m.what && !mentions(Object.values(m.what).join(" "), words) ? m.what : null,
+    steps: m.steps.map((s) => {
+      const base = { t: s.t, ms: s.ms, stayed: s.stayed };
+      if (led(s) || mentions(s.path, words)) return { ...base, hidden: true };
+      const [method, , action] = text(s.sent).split("|");
+      // What our own answers are called would tell what they are.
+      const told = text(action).split(",").filter((a) => a === "login refused" || a.startsWith("break-in ")).join(",");
+      return { ...base, path: s.path, sent: method ? `${method}||${told}` : "" };
+    }),
     panel: {
+      ...m.panel, hosts: hosts && clean(hosts),
       // Words that would give a trap away are put another way.
-      reasons: rated.reasons.map((r) => ({ from: r.from, text: r.tell || r.text, strength: r.strength })),
-      held: rated.held, city: ranked(who, (r) => text(r.city), "n")[0] || "", tor: listed(1), drop: listed(2),
-      open: rated.open, used: Boolean(seen.marked), known: known && { name: known.name, verdict: known.verdict },
-      registered: registeredTo(who).filter((name) => !mentions(name, words)), hosts: (hosts || []).filter((name) => !mentions(name, words)),
-      on, shodan: on.shodan && said ? said.shodan : null, abuse: on.abuse && said ? said.abuse : null, ipsum: on.ipsum ? ipsum : null,
+      rated: { ...rated, reasons: rated.reasons.map((r) => ({ from: r.from, text: r.tell || r.text, strength: r.strength })) },
+      said: said && { shodan: on.shodan ? said.shodan : null, abuse: on.abuse ? said.abuse : null }, ipsum: on.ipsum ? ipsum : null,
     },
-    ...ownPaths(did, words, did.length >= BOT_LIMITS.groups),
   };
 }
 
@@ -226,25 +249,36 @@ async function wordsOf(env, { sites, steps, host, email = "" }) {
 const knownAs = (doc, ip) => normalizeKnown(doc).bots.filter((b) => Object.hasOwn(b.ips, ip)).map((b) => ({ name: b.name, kind: b.kind, verdict: b.ips[ip][0] })).at(-1) || null;
 
 // What a shared page says of one address as of now, or null if nothing is left
-// of it. Read from what is recorded here: nobody else is asked.
-export async function factsNow(env, ip, { host }) {
+// of it. Read from what is recorded here: nobody else is asked, but for the
+// address's host name where that is not known yet.
+export async function factsNow(env, ip, { host, hosts = [] }) {
   if (!canQuery(env) || !ADDRESS.test(ip) || !numberOf(ip) || isIgnored(env, ip)) return null;
-  const [docs, data, held] = await Promise.all([
-    Promise.all([KEYS.gangs, KEYS.known, KEYS.rules, KEYS.decisions, KEYS.sites, KEYS.badges, KEYS.outside, KEYS.others, KEYS.networks].map((key) => readDoc(env, key))),
+  const [docs, data, held, named] = await Promise.all([
+    Promise.all([KEYS.gangs, KEYS.known, KEYS.rules, KEYS.decisions, KEYS.sites, KEYS.badges, KEYS.outside, KEYS.others, KEYS.networks, KEYS.names].map((key) => readDoc(env, key))),
     collectBot((query) => sql(env, query), { ips: [ip], dataset: datasetOf(env), except: withoutIgnored(env) }),
     answersHeld(env, ip),
+    hosts.length || env.LABYRINTH_LOOKUP_OFF ? hosts : hostNames(ip).catch(() => []),
   ]);
   if (!num(data.totals.n)) return null;
-  const [gangsDoc, knownDoc, rulesDoc, decisions, sites, badges, switches, others, networks] = docs;
+  const [gangsDoc, knownDoc, rulesDoc, decisions, sites, badges, switches, others, networks, names] = docs;
   const on = switchesOf(switches, env);
   const said = saidOf(normalizeOutside(others).ips[ip], held[ip]);
   fillWho(data.who, networks, on.abuse && said ? said.abuse : null);
   return factsToShare(data, {
     ip, known: knownAs(knownDoc, ip), inGang: normalizeGangs(gangsDoc).gangs.find((g) => Object.hasOwn(g.members, ip)) || null,
+    hosts: named, whatItIs: foundOf(names, rulesDoc),
     rules: withDecisions(normalizeRules(rulesDoc), decisions), words: await wordsOf(env, { sites, steps: data.steps, host }),
     worn: normalizeBadges(badges), outside: { on, ipsum: on.ipsum ? await onIpsum(env, ip).catch(() => null) : null, said },
   });
 }
+
+// What Claude found for the name a bot goes by: { label, what, url }, or null.
+const foundOf = (namesDoc, rulesDoc) => (key) => {
+  const looked = normalizeNames(namesDoc).names;
+  const found = key && Object.hasOwn(looked, key) ? looked[key] : null;
+  if (!found || found.state !== "clear" || [key, `${key}/`].some((match) => normalizeRules(rulesDoc).dismissed.includes(saysId(match)))) return null;
+  return { label: found.label, what: found.what, url: found.url };
+};
 
 // The score of one address, from what was seen here and what others say.
 // listed(bit) is true, false or null for nobody looked: a "no" only counts for a
@@ -262,75 +296,83 @@ function ratingOf(data, { ip, known, inGang, worn, outside, clients, network }) 
 
 const facts = (rows) => `<dl class="facts">${rows.filter(([, html]) => html).map(([name, html]) => `<dt>${name}</dt><dd>${html}</dd>`).join("")}</dl>`;
 
-// who: { title, sub } of what is shown; gang and known are the documents'
-// entries for it, if there are any.
-export function drawBot(data, { ip = "", gang = null, inGang = null, known = null, hosts = null, worn = null, outside = null, look = () => "", whatItIs = () => "", share = "", rules = null, names = new Map(), bot, home, gangsPage }) {
-  const { steps, who, did, totals, origins, twins } = data;
-  const marks = worn && new Map(Object.entries(worn.ips).map(([address, [n]]) => [address, n]));
-  const mark = (marks && marks.get(ip)) || 0;
-  const title = `<div class="whois"><h2>${gang ? esc(gangName(gang)) : esc(ip)}</h2>`;
-  if (!num(totals.n)) return `${title}</div>` + card("Nothing recorded", `<p>Nothing from ${gang ? "these addresses" : "this address"} in the last ${DAYS} days. <a href="${home}">Back to Activity</a></p>`, "full");
-  const visits = visitsOf(steps);
-  const cut = steps.length >= BOT_LIMITS.steps;
-  const nameOf = (r) => shownAs(r.tool, r.ua, rules, text(r.sig), text(r.stack));
-  const clients = ranked(who, nameOf, "n");
-  const networks = ranked(who, networkName, "n");
-  const countries = ranked(who, (r) => countryName(text(r.country)), "n");
-  const all = ranked(did, (r) => targetFor(r.path), "n");
-  const after = all.length > 1 ? all.filter((word) => word !== "Other") : all;
-  const traps = ranked(did, (r) => (num(r.ms) ? trapName(text(r.kind)) : ""), "ms");
-  const sites = [...new Set(steps.map((s) => text(s.site)).filter(Boolean))];
-  const lured = steps.filter((s) => num(s.lure));
-  const person = lured.some((s) => num(s.flags) & 8);
-  const wasted = `<b class="big-word">${duration(totals.ms)}</b>`;
-  const visitCount = `${cut ? "at least " : ""}${times(visits.length, "visit", "visits")}`;
+const words = (list, most = 1) => list.slice(0, most).join(", ") + (list.length > most ? ` and ${fmt(list.length - most)} more` : "");
+// Who it is, as the start of a sentence and as text.
+function whoItIs(m, gang = null) {
+  const { known, clients: [client] } = m;
+  const is = known && !gang ? (known.verdict === "fake" ? `Something pretending to be ${known.name}` : `${known.name}${known.kind ? ` (${known.kind.toLowerCase()})` : ""}`)
+    : gang ? `${times(Object.keys(gang.members).length, "address", "addresses")} that look like the same people`
+    : client === "Generic script" ? "A script" : client === "Unknown" || !client ? "A bot" : client === "No user agent" ? "A bot that gives no name" : client === "Claims to be a browser" ? "A bot dressed up as a browser" : saysOf(client) ? `A bot that calls itself ${saysOf(client)}` : client;
+  return `${is}${m.networks.length ? `, from ${words(m.networks)}` : ""}${m.countries.length ? ` in ${words(m.countries)}` : ""}`;
+}
+export const aboutBot = (m) => `${whoItIs(m)}. It lost ${duration(m.totals.ms)} in a trap over ${times(num(m.totals.n), "request", "requests")}.`;
 
-  // Who was first shown the thing it used, if that was somebody else.
+// Who was first shown the things it used, if that was somebody else.
+function handedBy({ steps, who, origins }) {
   const first = new Map();
   for (const o of origins) if (!first.has(o.token)) first.set(o.token, text(o.ip));
   const mine = new Set(who.map((r) => text(r.ip)));
-  const handed = [...new Set(lured.map((s) => first.get(text(s.token))).filter((from) => from && !mine.has(from)))];
+  return [...new Set(steps.filter((s) => num(s.lure)).map((s) => first.get(text(s.token))).filter((from) => from && !mine.has(from)))];
+}
 
-  const verdict = known && !gang ? (known.verdict === "fake" ? `Something pretending to be ${esc(known.name)}` : `${esc(known.name)}${known.kind ? ` (${esc(known.kind.toLowerCase())})` : ""}`) : "";
+// gang and known are the documents' entries for it, if there are any.
+export function drawBot(data, options) {
+  const { ip = "", gang = null, inGang = null, worn = null, rules = null, bot, home } = options;
+  const marks = worn && new Map(Object.entries(worn.ips).map(([address, [n]]) => [address, n]));
+  if (!num(data.totals.n)) return `<div class="whois"><h2>${gang ? esc(gangName(gang)) : esc(ip)}</h2></div>` + card("Nothing recorded", `<p>Nothing from ${gang ? "these addresses" : "this address"} in the last ${DAYS} days. <a href="${home}">Back to Activity</a></p>`, "full");
+  const members = gang
+    ? card(
+        "Its addresses",
+        table(
+          "members",
+          "campaign-addresses",
+          [{ name: "IP" }, { name: "Network" }, { name: "Country" }, { name: "Looks like" }, { name: "Probes", num: true, sorted: true }, { name: "Time wasted", key: "Time wasted (ms)", num: true }, { name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true }],
+          byAddress(data.who).map((m) => [addressCell(m.ip, bot, marks), cell(networkName(m)), cell(countryName(text(m.country))), cell(shownAs(m.tool, m.ua, rules, text(m.sig), text(m.stack))), numCell(m.n), { html: duration(m.ms), sort: m.ms }, { html: when(m.last), sort: m.last }])
+        ),
+        "full"
+      )
+    : "";
+  const places = few(ranked(data.who, (r) => [networkName(r), num(r.asn) ? `AS${num(r.asn)}` : ""].filter(Boolean).join(", "), "n"));
+  return drawModel(modelOf(data, options), { ...options, marks, members, places, handed: handedBy(data), campaign: inGang && inGang.id });
+}
+
+// The page, from a model (modelOf). shared: { updated, until } on a page for
+// somebody without a login, which links to nothing on the dashboard.
+export function drawModel(m, { gang = null, look = () => "", share = "", names = new Map(), bot = "", home = "", gangsPage = "", worn = null, marks = null, members = "", places = "", handed = [], campaign = 0, shared = null }) {
+  const { ip, steps, totals, known, twins, person, clients, networks, countries, after, mark, what } = m;
+  const visits = visitsOf(steps);
+  const cut = steps.length >= BOT_LIMITS.steps;
+  const sites = [...new Set(steps.map((s) => text(s.site)).filter(Boolean))];
   const line =
-    `${verdict || (gang ? `${times(Object.keys(gang.members).length, "address", "addresses")} that look like the same people` : clients[0] === "Generic script" ? "A script" : clients[0] === "Unknown" || !clients[0] ? "A bot" : clients[0] === "No user agent" ? "A bot that gives no name" : clients[0] === "Claims to be a browser" ? "A bot dressed up as a browser" : saysOf(clients[0]) ? `A bot that calls itself ${esc(saysOf(clients[0]))}` : esc(clients[0]))}` +
-    `${networks.length ? `, from ${few(networks, 1)}` : ""}${countries.length ? ` in ${few(countries, 1)}` : ""}. ` +
-    `It lost ${wasted} here over ${times(num(totals.n), "request", "requests")} in ${visitCount}` +
+    `${esc(whoItIs(m, gang))}. ` +
+    `It lost <b class="big-word">${duration(totals.ms)}</b> here over ${times(num(totals.n), "request", "requests")} in ${cut ? "at least " : ""}${times(visits.length, "visit", "visits")}` +
     `${after.length && after[0] !== "Other" ? `, mostly after ${esc(/^(A[IP]|Word)/.test(after[0]) ? after[0] : after[0].toLowerCase())}` : ""}.` +
     (person ? ` <span class="person">A person probably looked too.</span>` : "");
 
+  const others = Array.isArray(twins) ? twins.length : num(twins);
   const saw = facts([
     ["Time wasted", `${duration(totals.ms)} over ${times(num(totals.n), "request", "requests")}`],
     ["Stayed to the end", num(totals.timed) ? `${Math.round((num(totals.stayed) / num(totals.timed)) * 100)}% of the time` : ""],
     ["Longest wait", num(totals.longest) ? duration(totals.longest) : ""],
     ["Seen", `${when(totals.first)} to ${when(totals.last)}`],
     ["Went after", few(after, 4)],
-    ["Held longest by", few(traps)],
+    ["Held longest by", few(m.traps)],
     ["Looks like", looksLike(clients)],
-    ["What it is", gang ? "" : whatItIs(ranked(who, (r) => (nameIn(r.ua) || {}).key || "", "n")[0])],
-    ["Same tool", !gang && twins.length ? `${twins.length === 1 ? "1 other address seems" : `${fmt(twins.length)} other addresses seem`} to run the same program: ${twins.slice(0, 3).map((other) => addressCell(other, bot, marks).html).join(", ")}${twins.length > 3 ? ` and ${fmt(twins.length - 3)} more` : ""}` : ""],
+    ["What it is", what ? `<b>${esc(what.label)}</b>. ${esc(what.what)} <a href="${esc(what.url)}" rel="noopener noreferrer" target="_blank">Source</a>` : ""],
+    ["Same tool", !gang && others ? `${others === 1 ? "1 other address seems" : `${fmt(others)} other addresses seem`} to run the same program${shared ? "." : `: ${twins.slice(0, 3).map((other) => addressCell(other, bot, marks).html).join(", ")}${others > 3 ? ` and ${fmt(others - 3)} more` : ""}`}` : ""],
     ["Used what was shown to", handed.length ? handed.slice(0, 3).map((from) => addressCell(from, bot, marks).html).join(", ") : ""],
-    ["Person", person ? `<span class="person">Probably. A planted address was opened in what looks like an ordinary browser.</span>` : ""],
-    ["Campaign", inGang ? `<a href="${bot}?campaign=${inGang.id}">${esc(gangName(inGang))}</a>` : ""],
+    ["Person", person ? `<span class="person">Probably.${shared ? "" : " A planted address was opened in what looks like an ordinary browser."}</span>` : ""],
+    ["Campaign", campaign ? `<a href="${bot}?campaign=${campaign}">${esc(m.campaign)}</a>` : esc(m.campaign)],
     ["Tied together by", gang ? reasonFor(gang) : ""], ["How sure", gang ? LEVELS[gang.level] : ""],
   ]);
-  const city = few(ranked(who, (r) => text(r.city), "n"), 1);
-  const { on = {}, said = null, ipsum = null } = outside || {};
-  const { listed, seen, rated } = ratingOf(data, { ip, known, inGang, worn, outside, clients, network: networks[0] || "" });
-  const others = othersPanel({
-    ip, gang, known, look, mark, on, said, ipsum, rated: gang ? null : rated,
-    used: Boolean(seen.marked),
+  const { rated, on, said, ipsum, hosts, used, tor, drop } = m.panel;
+  const panel = othersPanel({
+    ip, gang, known, look, mark, on, said, ipsum, used, rated: gang ? null : rated,
     who: {
-      network: networks[0] || "",
-      networks: few(ranked(who, (r) => [networkName(r), num(r.asn) ? `AS${num(r.asn)}` : ""].filter(Boolean).join(", "), "n")),
-      registered: few(registeredTo(who)),
-      place: gang ? few(countries) : [city, countries[0]].filter(Boolean).join(", "),
-      city: gang ? "" : text(ranked(who, (r) => text(r.city), "n")[0]),
-      country: countries[0] || "",
-      asn: gang || !who.length ? 0 : num(who[0].asn),
-      hosts,
+      network: networks[0] || "", networks: places, registered: few(m.registered), hosts, asn: m.asn,
+      place: few(countries), city: gang ? "" : m.cities[0] || "", country: countries[0] || "",
     },
-    listed,
+    listed: (bit) => (bit === 1 ? tor : drop),
     verdictWord: known ? VERDICT[known.verdict] : "",
   });
 
@@ -343,7 +385,7 @@ export function drawBot(data, { ip = "", gang = null, inGang = null, known = nul
         ...(gang ? [{ name: "IP" }] : []),
         ...(sites.length > 1 ? [{ name: "Site" }] : []),
         { name: "It asked for", wide: true },
-        { name: "Labyrinth answered" },
+        ...(shared ? [] : [{ name: "Labyrinth answered" }]),
         { name: "Held for", key: "Held for (ms)", num: true },
         { name: "Worth knowing", wide: true },
       ],
@@ -352,7 +394,7 @@ export function drawBot(data, { ip = "", gang = null, inGang = null, known = nul
         ...(gang ? [addressCell(s.ip, bot, marks)] : []),
         ...(sites.length > 1 ? [cell(names.get(s.site) || s.site)] : []),
         { html: asked(s) },
-        cell(trapName(text(s.kind))),
+        ...(shared ? [] : [cell(trapName(text(s.kind)))]),
         { html: num(s.ms) ? duration(s.ms) : "", sort: num(s.ms) || "" },
         cell([num(s.lure) ? lureText(s) : "", num(s.flags) & 8 ? "Probably a person" : "", num(s.stayed) ? "Stayed to the end" : num(s.ms) ? "Hung up" : ""].filter(Boolean).join(". ")),
       ])
@@ -364,31 +406,18 @@ export function drawBot(data, { ip = "", gang = null, inGang = null, known = nul
   };
   const older = visits.slice(1, BOT_LIMITS.visits);
 
-  const members = gang
-    ? card(
-        "Its addresses",
-        table(
-          "members",
-          "campaign-addresses",
-          [{ name: "IP" }, { name: "Network" }, { name: "Country" }, { name: "Looks like" }, { name: "Probes", num: true, sorted: true }, { name: "Time wasted", key: "Time wasted (ms)", num: true }, { name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true }],
-          byAddress(who).map((m) => [addressCell(m.ip, bot, marks), cell(networkName(m)), cell(countryName(text(m.country))), cell(nameOf(m)), numCell(m.n), { html: duration(m.ms), sort: m.ms }, { html: when(m.last), sort: m.last }])
-        ),
-        "full"
-      )
-    : "";
-
   return (
-    `${title.replace("</h2>", `${badges(mark)}</h2>`)}<div class="ways">${share}<a href="${gang ? gangsPage : home}">${gang ? "All campaigns" : "Back to Activity"}</a></div></div>` +
+    `<div class="whois"><h2>${gang ? esc(gangName(gang)) : esc(ip)}${badges(mark)}</h2>${shared ? "" : `<div class="ways">${share}<a href="${gang ? gangsPage : home}">${gang ? "All campaigns" : "Back to Activity"}</a></div>`}</div>` +
     `<p class="card sum">${line}</p><div class="grid two">` +
     card("What Labyrinth saw", saw) +
-    card(gang ? "Who and where" : "Threat score", others) +
+    card(gang ? "Who and where" : "Threat score", panel) +
     `</div><div class="grid">` +
     members +
-    card("Its last visit, step by step", visitCard(visits[0], 0), "full") +
+    (visits.length ? card("Its last visit, step by step", visitCard(visits[0], 0), "full") : "") +
     (older.length ? card("Earlier visits", older.map((v, i) => visitCard(v, i + 1)).join(""), "full") : "") +
     `</div>` +
     note(
-      `${!gang && outside && outside.said ? "Reports by AbuseIPDB and open ports by Shodan, where shown. " : ""}${worn && !gang ? "Tor exits as listed by the Tor Project, criminal networks by The Spamhaus Project. " : ""}From the last ${DAYS} days. A pause of more than half an hour starts a new visit.` +
+      `${shared ? `Last updated ${when(shared.updated)}. This page keeps itself up to date until ${when(shared.until)}, when the link stops. This address did this, and whoever owns it may not know: the computer may be hacked, or shared by many. ` : ""}${!gang && said ? "Reports by AbuseIPDB and open ports by Shodan, where shown. " : ""}${(worn || shared) && !gang ? "Tor exits as listed by the Tor Project, criminal networks by The Spamhaus Project. " : ""}From the last ${DAYS} days. A pause of more than half an hour starts a new visit.` +
         (cut || visits.length > BOT_LIMITS.visits ? ` Only the latest ${fmt(BOT_LIMITS.steps)} steps and ${BOT_LIMITS.visits} visits are listed; the numbers above count everything.` : "")
     )
   );
@@ -490,7 +519,7 @@ export async function bot(request, env, ctx) {
     fillWho(data.who, networksDoc, !gang && on.abuse && outside.said ? outside.said.abuse : null);
     if (act === "share" && sharing && !gang && num(data.totals.n)) {
       const words = await wordsOf(env, { sites, steps: data.steps, host: url.hostname, email: ctx.session.email });
-      unshared = await shareBot(env, factsToShare(data, { ip, known, inGang, rules, words, worn, outside, hosts }), ctx.form.get("days"), { email: ctx.session.email }).catch(() => "The link could not be saved just now. Try again in a moment.");
+      unshared = await shareBot(env, factsToShare(data, { ip, known, inGang, rules, words, worn, outside, hosts, whatItIs: foundOf(namesDoc, rulesDoc) }), ctx.form.get("days"), { email: ctx.session.email }).catch(() => "The link could not be saved just now. Try again in a moment.");
       if (!unshared) return again("&done=shared");
     }
     const share = gang || !sharing || !env.LABYRINTH_KV || !num(data.totals.n) ? "" : shareMenu({ link: normalizeShares(sharesDoc).find((l) => l.bot.ip === ip), origin: url.origin, pages, ip, token: ctx.token, failure: unshared, made: url.searchParams.get("done") === "shared" });
@@ -502,17 +531,9 @@ export async function bot(request, env, ctx) {
       const said = failure ? esc(failure) : [last, Object.hasOwn(LOOKED, done) && (!last || done === "fresh") ? LOOKED[done] : ""].filter(Boolean).join(" ");
       return askingOf(env, on).length || on.tor || on.drop ? `<form method="post" action="${pages.bot}" class="look"><input type="hidden" name="token" value="${esc(ctx.token)}"><input type="hidden" name="ip" value="${esc(ip)}">${said ? `<span role="status"${failure ? ` class="person"` : ""}>${said}</span>` : ""}<button type="submit" data-busy="Looking it up..."${again ? ` class="again"` : ""}>${again ? "Refresh" : "Look up now"}</button></form>` : "";
     };
-    const looked = normalizeNames(namesDoc).names;
-    // What Claude found for the name it goes by. No answer, no line.
-    const whatItIs = (key) => {
-      const found = key && Object.hasOwn(looked, key) ? looked[key] : null;
-      if (found && found.state === "clear" && [key, `${key}/`].some((match) => normalizeRules(rulesDoc).dismissed.includes(saysId(match)))) return "";
-      if (found && found.state === "clear") return `<b>${esc(found.label)}</b>. ${esc(found.what)} <a href="${esc(found.url)}" rel="noopener noreferrer" target="_blank">Source</a>`;
-      return "";
-    };
     return show(
       drawBot(data, {
-        look, whatItIs, share, inGang, rules,
+        look, whatItIs: foundOf(namesDoc, rulesDoc), share, inGang, rules,
         ip, gang, known, hosts, home,
         worn, outside,
         names: siteNames(sites),

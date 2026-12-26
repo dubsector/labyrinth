@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { withFresh } from "../src/fresh.js";
 import { bot } from "../src/bot.js";
 import { labyrinthFetch } from "../src/index.js";
-import { normalizeShares, shareBot, sharingOn, ownPaths, ownWords, mentions, SHARE } from "../src/share.js";
+import { cleanCopy, drawShared, normalizeShares, shareBot, sharingOn, ledTo, ownWords, mentions, SHARE } from "../src/share.js";
 import { setSwitch } from "../src/outside.js";
 import { dashboardPages, KEYS } from "../src/store.js";
 
@@ -33,9 +33,9 @@ const records = (steps, ua = "curl/8", asked = []) => async (url, init) => {
   const q = init.body;
   asked.push(q);
   const data = /AS longest/.test(q) ? (steps.length ? [{ n: steps.length, ms: steps.length * 7000, stayed: 1, timed: 2, longest: 9000, first: T, last: T + 60 }] : [{ n: 0 }])
-    : /AS ua/.test(q) ? [{ ip: IP, tool: "", ua, sig: "", stack: "", asn: "64500", org: "Example Net", country: "DE", city: "Berlin", n: 3, ms: 21000, first: T, last: T }]
+    : /AS ua/.test(q) ? [{ ip: IP, tool: "", ua, sig: "0123456789abcdef", stack: "", asn: "64500", org: "Example Net", country: "DE", city: "Berlin", n: 3, ms: 21000, first: T, last: T }]
     : /AS stayed, blob9/.test(q) ? steps.slice(0, 300)
-    : /GROUP BY path, kind/.test(q) ? (assert.match(q, /max\(double6\) AS lure/), steps.map((s) => ({ path: s.path, kind: s.kind, lure: s.lure, n: 1, ms: 7000, last: T }))) : [];
+    : /AS n FROM .* blob12 = /.test(q) ? [{ ip: "192.0.2.8", n: 1 }] : /GROUP BY path, kind/.test(q) ? (assert.match(q, /max\(double6\) AS lure/), steps.map((s) => ({ path: s.path, kind: s.kind, lure: s.lure, n: 1, ms: 7000, last: T }))) : [];
   return Response.json({ data });
 };
 async function during(fetch, work) {
@@ -74,19 +74,19 @@ test("a link opens a copy with a few facts, and nothing the owner would not show
   assert.match(html, /<meta property="og:description" content="[^"<>]*Example Net in Germany\. It lost 1m 24s in a trap over 12 requests\.">/);
   // Neither on the page nor in what was saved for it.
   for (const [where, all] of [["page", html], ["list", env.LABYRINTH_KV.store.get(KEYS.shares)], ["copy", env.LABYRINTH_KV.store.get(copyKey(link))]])
-    for (const secret of ["secretshop", "%73ecret", "Corner Bakery", "janedoe", "mailhost", "planted-list", "vault-", "led-here", "/staff", "wp-login", "0123456789abcdef0123", "fake login", "written hint", "Fake", "marked password", "Sign out", 'href="/'])
+    for (const secret of ["secretshop", "%73ecret", "Corner Bakery", "janedoe", "mailhost", "planted-list", "vault-", "led-here", "/staff", "wp-login", "0123456789abcdef0123", "fake login", "written hint", "Fake", "marked password", "Sign out", "POST|login|", "planted", "Labyrinth answered", "Held longest by", 'href="/', "192.0.2.8"])
       assert.ok(!all.includes(secret), `${secret} in the ${where}`);
   // The link to the project must not tell it where it was pressed.
   assert.match(html, /Labyrinth\.<\/span> <a href="https:\/\/github\.com\/dubsector\/labyrinth" target="_blank" rel="noopener noreferrer">/);
   assert.ok(!(await (await visit(env, `/share/${"a".repeat(40)}`)).text()).includes("GitHub"), "not where anybody can come");
   // The whole panel, with AbuseIPDB for a link and no more, and the click told to nobody.
-  for (const part of ["Why ", "Labyrinth saw", "Reported 5,277 times by 90 people", "90 people reported it 5,277 times in 30 days.", "AbuseIPDB <b>100</b>", "Rented server", "Known to scan the internet", "Tried to log in where it has no account", "Berlin", "Remote login (SSH)", "4 known holes", `href="https://www.abuseipdb.com/check/${IP}" target="_blank" rel="noopener noreferrer"`, `href="https://www.shodan.io/host/${IP}" target="_blank" rel="noopener noreferrer"`]) assert.ok(html.includes(part), part);
+  for (const part of ["Why ", "Labyrinth saw", "Reported 5,277 times by 90 people", "90 people reported it 5,277 times in 30 days.", "AbuseIPDB <b>100</b>", "Rented server", "Known to scan the internet", "Tried to log in where it has no account", "Berlin", "Remote login (SSH)", "4 known holes", "Not shown here", "What Labyrinth saw", "Its last visit, step by step", "1 other address seems to run the same program.", `href="https://www.abuseipdb.com/check/${IP}" target="_blank" rel="noopener noreferrer"`, `href="https://www.shodan.io/host/${IP}" target="_blank" rel="noopener noreferrer"`]) assert.ok(html.includes(part), part);
   // The score is the one from the bot's own page.
   const own = /aria-label="Score (\d+) of 100"/.exec(await (await press(env)).text())[1];
-  assert.deepEqual([/aria-label="Score (\d+) of 100"/.exec(html)[1], String(copy(env, link).bot.score)], [own, own]);
+  assert.deepEqual([/aria-label="Score (\d+) of 100"/.exec(html)[1], String(copy(env, link).bot.panel.rated.score)], [own, own]);
   const without = envOf({ [KEYS.sites]: DOCS[KEYS.sites], [KEYS.outside]: { v: 1, share: true } });
   await press(without, { do: "share", days: "7" });
-  assert.ok(copy(without, links(without)[0]).bot.score < copy(env, link).bot.score, "what others said counts in it");
+  assert.ok(copy(without, links(without)[0]).bot.panel.rated.score < copy(env, link).bot.panel.rated.score, "what others said counts in it");
   assert.equal(res.headers.get("cache-control"), "no-store");
   assert.equal(res.headers.get("referrer-policy"), "no-referrer");
   assert.match(res.headers.get("x-robots-tag"), /noindex/);
@@ -170,26 +170,23 @@ test("words of the owner are found however they are written", () => {
   const words = ownWords({ hosts: ["grand-shop.example", "www.b.example"], names: ["My Site"], emails: ["me.too@x.example"], addresses: ["2001:db8::7"] });
   for (const path of ["/grand-shop.zip", "/GRANDSHOP.tar", "/%2567rand_shop.sql", "/mysite/", "/metoo.pem", "/log?ip=2001:db8::7"]) assert.ok(mentions(path, words), path);
   for (const path of ["/.env", "/wp-login.php", "/www/config"]) assert.ok(!mentions(path, words), path);
-  assert.deepEqual(ownPaths([step("/a/", { kind: "index" }), step("/a/b/", { kind: "index" }), step("/ab")], []).paths.map((p) => p.path), ["/a/", "/ab"]);
+  const all = [step("/a/", { kind: "index" }), step("/a/b/", { kind: "index" }), step("/ab"), step("/c", { lure: 1 })];
+  assert.deepEqual(all.filter((s) => !ledTo(all)(s)).map((s) => s.path), ["/a/", "/ab"]);
 });
 
-test("a link from before the whole panel was copied still opens", async () => {
-  const env = envOf(DOCS);
+test("a copy from before it was the bot's own page is made anew, once it is known whose name to leave out", async () => {
+  const env = envOf(DOCS, { LABYRINTH_ALLOWED_EMAILS: "" });
   await press(env, { do: "share", days: "7" });
-  const doc = JSON.parse(env.LABYRINTH_KV.store.get(KEYS.shares));
-  const { panel: _, says: __, ...before } = copy(env, doc.links[0]).bot;
-  doc.links[0].bot = before;
-  env.LABYRINTH_KV.store.delete(copyKey(doc.links[0]));
-  env.LABYRINTH_KV.store.set(KEYS.shares, JSON.stringify(doc));
-  // It is brought up to date once it is known whose name to leave out.
-  const old = { ...env, LABYRINTH_ALLOWED_EMAILS: "" };
+  const [link] = links(env);
+  const now = Math.floor(Date.now() / 1000);
+  env.LABYRINTH_KV.store.set(copyKey(link), JSON.stringify({ v: 1, updated: now, checked: now, bot: { ip: IP, client: "OLD", n: 3 } }));
   const sharer = env.LABYRINTH_KV.store.get(KEYS.sharer);
   env.LABYRINTH_KV.store.delete(KEYS.sharer);
-  const see = () => during(records(STEPS), async () => (await visit(old, `/share/${doc.links[0].key}`)).text());
-  const html = await see();
+  const see = () => during(records(STEPS), () => visit(env, `/share/${link.key}`));
+  assert.equal((await see()).status, 404);
   env.LABYRINTH_KV.store.set(KEYS.sharer, sharer);
-  assert.ok((await see()).includes("Why "));
-  assert.ok(html.includes("of 100") && html.includes("Look it up on AbuseIPDB") && !html.includes("Why "));
+  const html = await (await see()).text();
+  assert.ok(html.includes("Why ") && html.includes("step by step") && !html.includes("OLD") && !html.includes("janedoe"));
 });
 
 test("a visit brings the page up to date, now and then, and through the same filter", async () => {
@@ -204,8 +201,8 @@ test("a visit brings the page up to date, now and then, and through the same fil
   assert.ok(!(await see()).includes("/new-one.php") && !asked.length, "just made, so nothing is read");
   age(3600);
   const html = await see();
-  assert.ok(html.includes("/new-one.php") && html.includes("The latest ones, not all of them."));
-  assert.equal(copy(env, link).bot.paths.length, SHARE.paths);
+  assert.ok(html.includes("/new-one.php") && html.includes("/many-119.php"));
+  assert.equal(copy(env, link).bot.steps.length, later.length);
   for (const secret of ["janedoe", "new-led", "secretshop", "vault-"]) assert.ok(!html.includes(secret) && !env.LABYRINTH_KV.store.get(copyKey(link)).includes(secret), secret);
   const { length } = asked;
   await Promise.all([see(), see(), see()]);
@@ -232,17 +229,41 @@ test("a fault or an empty record leaves the last copy, and a link turned off sta
   }
 });
 
-test("the threat score on a shared page is the one of the bot's own page, to the letter", async () => {
-  const panel = (html) => /<details class="rated.*?<div class="chips">.*?<\/div>/s.exec(html)[0];
-  // Only what would tell of a trap is put another way.
-  const told = (html) => html.replace("Tried to log in at a fake login", "Tried to log in where it has no account").replace(/Used a marked password (it found here|that was shown to somebody else)/, "Used a stolen password").replace(/Followed a written hint[^<]*/, "");
+test("a shared page is the bot's own page, to the letter, without what is the owner's", async () => {
+  // From the address down to the note at the end.
+  const body = (html) => /<div class="whois">.*<p class="note">/s.exec(html)[0];
+  // What is the owner's, taken out of their own page by hand.
+  const told = (html) =>
+    html
+      .replace(/<div class="ways">.*?<\/details>.*?<\/div>/s, "")
+      .replace(/<form method="post" action="\/bot" class="look">.*?<\/form>/s, "")
+      .replace(/<dt>Held longest by<\/dt><dd>.*?<\/dd>/, "")
+      .replace(/(run the same program): .*?<\/dd>/, "$1.</dd>")
+      .replace('<th><button type="button">Labyrinth answered</button></th>', "")
+      .replace("Tried to log in at a fake login", "Tried to log in where it has no account")
+      .replace(/Used a marked password (it found here|that was shown to somebody else)/, "Used a stolen password")
+      .replace(/<tbody>.*<\/tbody>/s, (rows) => rows.replace(/<tr>.*?<\/tr>/gs, (row) => {
+        const cells = row.split("</td>");
+        cells.splice(2, 1);
+        if (/ecretshop|janedoe|planted-list|vault-|led-here|\/staff|wp-login/.test(row)) cells[1] = '<td class="wide"><span class="faint">Not shown here</span>';
+        cells[3] = '<td class="wide">Stayed to the end';
+        return cells.join("</td>");
+      }));
+  const same = (html) => html.replace(/Followed a written hint[^<]*|Read and understood text[^<]*/, "HINT").replace(/ data-as="[^"]*"/g, "");
   for (const more of [{}, { ipsum: true }, { abuse: false, tor: false }, { shodan: false, drop: false }]) {
     const env = envOf({ ...DOCS, [KEYS.outside]: { ...DOCS[KEYS.outside], ...more } });
     await press(env, { do: "share", days: "7" });
-    const own = panel(await (await press(env)).text());
-    const theirs = panel(await (await visit(env, `/share/${links(env)[0].key}`)).text());
-    assert.equal(theirs.replace(/Followed a written hint[^<]*/, ""), told(own), JSON.stringify(more));
+    const own = body(await (await press(env)).text());
+    const theirs = body(await (await visit(env, `/share/${links(env)[0].key}`)).text());
+    assert.equal(same(theirs), same(told(own)), JSON.stringify(more));
   }
+});
+
+test("nothing but what the page shows can be in a copy", () => {
+  const odd = cleanCopy({ ip: "x", secret: 1, clients: [EVIL, 7], known: { name: "a", verdict: "constructor" }, what: { label: "a", what: "b", url: "javascript:alert(1)" }, steps: [{ t: 1, path: "/a", sent: "POST|mcp|tools/call read_file|call", kind: "mcp", token: "s" }, { hidden: true, path: "/b" }, null].filter(Boolean), panel: { rated: { level: "__proto__", score: 900, reasons: [{ from: "SANS", text: "x", strength: "weak" }] } } });
+  assert.deepEqual([odd.ip, odd.secret, odd.known, odd.what, odd.panel.rated.level, odd.panel.rated.score, odd.panel.rated.reasons], ["", undefined, null, null, "unknown", 100, []]);
+  assert.deepEqual(odd.steps, [{ t: 1, ms: 0, stayed: 0, path: "/a", sent: "" }, { t: 0, ms: 0, stayed: 0, hidden: true }]);
+  for (const junk of [null, 7, "x", [], {}, { panel: 3, steps: {} }]) assert.ok(drawShared({ updated: 1, until: 2, bot: cleanCopy(junk) }).includes("Shared page"));
 });
 
 test("sharing is off until it is switched on, and off means nothing is shown", async () => {
