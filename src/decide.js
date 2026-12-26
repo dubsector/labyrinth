@@ -169,7 +169,7 @@ export function normalizeDecisions(doc) {
     const id = sig ? labelId(sig) : ua ? saysId(ua) : "";
     if (!id || seen.has(id)) continue;
     seen.add(id);
-    out.labels.push({ id, name, ...(sig ? { sig } : { ua }), at: count(item.at), why: why(item.why) });
+    out.labels.push({ id, name, ...(sig ? { sig } : { ua }), at: count(item.at), why: why(item.why), ...(/^https:\/\/[^\s"'<>]{4,190}$/.test(item.url) ? { url: item.url } : {}) });
   }
   return out;
 }

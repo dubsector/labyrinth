@@ -7,6 +7,20 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## dashboard-v0.14.0
+
+- With a Claude key set, a name no bot used before is looked up within the hour,
+  once. A sure answer with a source becomes the bot's name, with the link and an
+  Undo on the Learning page. It never changes what is trapped.
+- A bot's page says what the name is, or has a "What is this?" button that asks.
+- At most 12 names and 2 dollars a day, within the same monthly budget as before.
+  Random-looking names are passed over, and no IP addresses are sent.
+- The Dashboard box is at the top of Settings.
+- The badge "Spamhaus" now says what it means: "Criminal network".
+- Carries Maze 0.5.3.
+
+**Sites:** nothing to do.
+
 ## dashboard-v0.13.0
 
 - A new bot is looked up on Shodan and AbuseIPDB the moment it first hits a trap,
