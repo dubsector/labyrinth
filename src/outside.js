@@ -87,7 +87,7 @@ export function cleanShodan(had) {
 }
 export function cleanAbuse(had) {
   if (!had || typeof had !== "object") return null;
-  return { at: count(had.at), score: Math.min(100, count(had.score)), reports: count(had.reports), people: count(had.people), last: count(had.last), usage: plain(had.usage, 60) };
+  return { at: count(had.at), score: Math.min(100, count(had.score)), reports: count(had.reports), people: count(had.people), last: count(had.last), usage: plain(had.usage, 60), isp: plain(had.isp, 80), country: /^[A-Z]{2}$/.test(had.country) ? had.country : "" };
 }
 export const CLEAN = { shodan: cleanShodan, abuse: cleanAbuse };
 export function normalizeOutside(doc, now = Date.now()) {
@@ -169,7 +169,7 @@ async function askAbuse(ip, at, key) {
   if (!res.ok) throw new Error(`answered ${res.status}`);
   const { data } = await jsonOf(res);
   if (!data || typeof data !== "object") throw new Error(NO_ANSWER);
-  return cleanAbuse({ at, score: data.abuseConfidenceScore, reports: data.totalReports, people: data.numDistinctUsers, last: Date.parse(data.lastReportedAt) / 1000, usage: data.usageType });
+  return cleanAbuse({ at, score: data.abuseConfidenceScore, reports: data.totalReports, people: data.numDistinctUsers, last: Date.parse(data.lastReportedAt) / 1000, usage: data.usageType, isp: data.isp, country: data.countryCode });
 }
 
 export async function noteOutside(env, { now = Date.now() } = {}) {

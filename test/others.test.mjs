@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { othersPanel, usedAs, nextLists } from "../src/others.js";
 import { score } from "../src/score.js";
+import { fillWho } from "../src/bot.js";
 import { badgeOne, normalizeBadges } from "../src/badges.js";
 import { KEYS } from "../src/store.js";
 
@@ -89,4 +90,17 @@ test("one address is compared with the lists at once, and remembered for a while
   } finally {
     globalThis.fetch = real;
   }
+});
+
+test("visits from before the network was recorded get it from elsewhere, and the panel keeps its shape", () => {
+  const none = () => ({ ip: "192.0.2.7", asn: "", org: "", country: "", city: "", n: 3 });
+  const fill = (rows, networks, said) => (fillWho(rows, networks, said), rows.map((r) => [r.asn, r.org, r.country, r.city].join("|")));
+  const registry = { v: 1, ips: { "192.0.2.7": { a: 64500, o: "Example Hosting", t: 1 }, "192.0.2.8": { a: 0, o: "", t: 1 } } };
+  const recorded = { ...none(), asn: "64501", org: "Other Net", country: "DE", city: "Berlin" };
+  assert.deepEqual(fill([none(), recorded], registry, null), ["64501|Other Net|DE|Berlin", "64501|Other Net|DE|Berlin"]);
+  assert.deepEqual(fill([none()], registry, { isp: "Example ISP", country: "NL" }), ["64500|Example Hosting|NL|"]);
+  assert.deepEqual(fill([{ ...none(), ip: "192.0.2.8" }], registry, { isp: "Example ISP", country: "NL" }), ["|Example ISP|NL|"]);
+  assert.deepEqual(fill([{ ...none(), ip: "__proto__" }], registry, null), ["|||"]);
+  for (const doc of [null, 7, { ips: 3 }]) assert.deepEqual(fill([none()], doc, null), ["|||"]);
+  assert.equal((panel({ who: { ...who, network: "", city: "", country: "", asn: 0 }, said: null, on: {} }).match(/<b>Unknown<\/b>/g) || []).length, 2);
 });

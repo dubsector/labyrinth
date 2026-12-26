@@ -72,7 +72,8 @@ export const ring = ({ score, level }) =>
 
 const BARS = { strong: 3, medium: 2, weak: 1 };
 const reason = (r) => `<li><span class="bars ${r.strength}" aria-hidden="true">${[1, 2, 3].map((n) => `<i${n <= BARS[r.strength] ? ' class="on"' : ""}></i>`).join("")}</span><div>${esc(r.text)}<small>${esc(r.from)} · ${r.strength}</small></div></li>`;
-const tile = (name, big, small) => (big ? `<div class="tile"><h3>${name}</h3><b>${big}</b>${small.filter(Boolean).length ? `<small>${small.filter(Boolean).join(" · ")}</small>` : ""}</div>` : "");
+// What nobody knows is said, so that the panel is always the same shape.
+const tile = (name, big, small) => `<div class="tile"><h3>${name}</h3><b>${big || "Unknown"}</b>${small.filter(Boolean).length ? `<small>${small.filter(Boolean).join(" · ")}</small>` : ""}</div>`;
 const first = (word) => word.charAt(0).toUpperCase() + word.slice(1);
 
 // who: { network, networks, registered, place, city, country, asn, hosts } in
@@ -143,7 +144,7 @@ export function othersPanel({ ip, gang, who, mark = 0, listed, known, verdictWor
       (on.ipsum ? chip("IPsum", ipsum === null ? "?" : ipsum ? `${ipsum}+ lists` : "no", Boolean(ipsum), "") : "") +
       lists.map(([name, is]) => chip(name, is === null ? "?" : is ? "yes" : "no", is === true)).join("");
   const at = Math.max(asked.shodan ? shodan.at : 0, asked.abuse ? abuse.at : 0);
-  return `${top}${tiles ? `<div class="tiles">${tiles}</div>` : ""}${gang ? "" : `<div class="sources"><div class="chips">${chips}</div>${look(at ? when(at, "minute") : "", Boolean(at))}</div>`}`;
+  return `${top}<div class="tiles">${tiles}</div>${gang ? "" : `<div class="sources"><div class="chips">${chips}</div>${look(at ? when(at, "minute") : "", Boolean(at))}</div>`}`;
 }
 
 export const OTHERS_CSS =

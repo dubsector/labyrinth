@@ -22,6 +22,8 @@ added at the end, never moved or reused.
   says what it did.
 - SANS is gone again: it blocks the address that all Cloudflare Workers share.
 - When a source does not answer, it says so in plain words.
+- A bot's page shows the provider of older visits too, as Activity does. Who and
+  Where are always there, and say Unknown when nobody knows.
 - Carries Maze 0.5.3.
 
 **Sites:** nothing to do.

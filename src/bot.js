@@ -68,6 +68,22 @@ export async function collectBot(run, { ips, dataset, except = "" }) {
   return { steps, who, did, totals, origins, twins: twins.map((r) => text(r.ip)).filter((other) => ADDRESS.test(other)) };
 }
 
+// Visits from before the network was recorded have none. It is filled in from
+// the address's other visits, or as the Activity page does, from what the public
+// registry said (daily.js), or else from what AbuseIPDB said.
+export function fillWho(who, networks, abuse = null) {
+  const known = new Map();
+  for (const r of who) if ((text(r.asn) || text(r.org)) && !known.has(text(r.ip))) known.set(text(r.ip), r);
+  const registry = networks && networks.ips && typeof networks.ips === "object" ? networks.ips : {};
+  for (const r of who) {
+    if (text(r.asn) || text(r.org)) continue;
+    const ip = text(r.ip);
+    const e = Object.hasOwn(registry, ip) ? registry[ip] : null;
+    const from = known.get(ip) || (e && num(e.a) ? { asn: String(num(e.a)), org: text(e.o) } : { asn: "", org: abuse ? abuse.isp : "" });
+    Object.assign(r, { asn: text(from.asn), org: text(from.org), country: text(r.country) || text(from.country) || (abuse ? abuse.country : ""), city: text(r.city) || text(from.city) });
+  }
+}
+
 // ---- words ------------------------------------------------------------------
 
 const COUNTRIES = new Intl.DisplayNames(["en"], { type: "region" });
@@ -214,17 +230,19 @@ const knownAs = (doc, ip) => normalizeKnown(doc).bots.filter((b) => Object.hasOw
 export async function factsNow(env, ip, { host }) {
   if (!canQuery(env) || !ADDRESS.test(ip) || !numberOf(ip) || isIgnored(env, ip)) return null;
   const [docs, data, held] = await Promise.all([
-    Promise.all([KEYS.gangs, KEYS.known, KEYS.rules, KEYS.decisions, KEYS.sites, KEYS.badges, KEYS.outside, KEYS.others].map((key) => readDoc(env, key))),
+    Promise.all([KEYS.gangs, KEYS.known, KEYS.rules, KEYS.decisions, KEYS.sites, KEYS.badges, KEYS.outside, KEYS.others, KEYS.networks].map((key) => readDoc(env, key))),
     collectBot((query) => sql(env, query), { ips: [ip], dataset: datasetOf(env), except: withoutIgnored(env) }),
     answersHeld(env, ip),
   ]);
   if (!num(data.totals.n)) return null;
-  const [gangsDoc, knownDoc, rulesDoc, decisions, sites, badges, switches, others] = docs;
+  const [gangsDoc, knownDoc, rulesDoc, decisions, sites, badges, switches, others, networks] = docs;
   const on = switchesOf(switches, env);
+  const said = saidOf(normalizeOutside(others).ips[ip], held[ip]);
+  fillWho(data.who, networks, on.abuse && said ? said.abuse : null);
   return factsToShare(data, {
     ip, known: knownAs(knownDoc, ip), inGang: normalizeGangs(gangsDoc).gangs.find((g) => Object.hasOwn(g.members, ip)) || null,
     rules: withDecisions(normalizeRules(rulesDoc), decisions), words: await wordsOf(env, { sites, steps: data.steps, host }),
-    worn: normalizeBadges(badges), outside: { on, ipsum: on.ipsum ? await onIpsum(env, ip).catch(() => null) : null, said: saidOf(normalizeOutside(others).ips[ip], held[ip]) },
+    worn: normalizeBadges(badges), outside: { on, ipsum: on.ipsum ? await onIpsum(env, ip).catch(() => null) : null, said },
   });
 }
 
@@ -448,7 +466,7 @@ export async function bot(request, env, ctx) {
     if (!failure) return new Response(null, { status: 303, headers: { location: `${pages.bot}?ip=${encodeURIComponent(ip)}&done=${result.looked ? "looked" : "fresh"}`, "cache-control": "no-store", "x-robots-tag": "noindex" } });
   }
   const wanted = Number(url.searchParams.get("campaign") || url.searchParams.get("gang"));
-  const [gangsDoc, knownDoc, rulesDoc, decisions, sites, badgesDoc, switches, others, namesDoc, sharesDoc] = await Promise.all([KEYS.gangs, KEYS.known, KEYS.rules, KEYS.decisions, KEYS.sites, KEYS.badges, KEYS.outside, KEYS.others, KEYS.names, KEYS.shares].map((key) => readDoc(env, key)));
+  const [gangsDoc, knownDoc, rulesDoc, decisions, sites, badgesDoc, switches, others, namesDoc, sharesDoc, networksDoc] = await Promise.all([KEYS.gangs, KEYS.known, KEYS.rules, KEYS.decisions, KEYS.sites, KEYS.badges, KEYS.outside, KEYS.others, KEYS.names, KEYS.shares, KEYS.networks].map((key) => readDoc(env, key)));
   const { gangs } = normalizeGangs(gangsDoc);
   const gang = !ip && wanted ? gangs.find((g) => g.id === wanted) : null;
   if (!gang && !(ADDRESS.test(ip) && numberOf(ip))) return show(card("Which bot?", `<p>${wanted && !ip ? "That campaign is not on the list any more." : "Press an address or a campaign to see everything it did."} ${back}</p>`, "full"), 404);
@@ -469,6 +487,7 @@ export async function bot(request, env, ctx) {
     const worn = normalizeBadges(badgesDoc);
     const outside = { on, ipsum: on.ipsum && !gang ? await onIpsum(env, ip).catch(() => null) : null, said: saidOf(normalizeOutside(others).ips[ip], held[ip]) };
     const sharing = sharingOn(switches, normalizeShares(sharesDoc));
+    fillWho(data.who, networksDoc, !gang && on.abuse && outside.said ? outside.said.abuse : null);
     if (act === "share" && sharing && !gang && num(data.totals.n)) {
       const words = await wordsOf(env, { sites, steps: data.steps, host: url.hostname, email: ctx.session.email });
       unshared = await shareBot(env, factsToShare(data, { ip, known, inGang, rules, words, worn, outside, hosts }), ctx.form.get("days"), { email: ctx.session.email }).catch(() => "The link could not be saved just now. Try again in a moment.");
