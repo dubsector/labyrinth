@@ -13,7 +13,7 @@ added at the end, never moved or reused.
   100 of the paths the bot asked for.
 - It has the whole threat score: the reasons, who and where, and the
   open ports. What AbuseIPDB said is not passed on, as its terms ask; there is a
-  link to look the address up. Links made before keep what they hold.
+  link to look the address up. Links made before keep working.
 - Carries Maze 0.5.3.
 
 **Sites:** nothing to do.
