@@ -23,6 +23,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export const BUDGET = {
   burst: 600, //    decoys for one network in ten minutes (LABYRINTH_NET_BURST)
   day: 5000, //     decoys for one network in a day (LABYRINTH_NET_DAY)
+  deep: 400, //     of those, from inside a made-up company (LABYRINTH_DEEP_DAY)
   misses: 600, //   miss rows written for one network in ten minutes
   networks: 4096, // networks remembered at once
 };

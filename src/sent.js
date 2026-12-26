@@ -16,6 +16,7 @@ import { exploitOf, exploitDecoy } from "./exploits.js";
 import { turnWorld } from "./decoys.js";
 import { graphqlReply, GRAPHQL_PATHS } from "./graphql.js";
 import { apiReply, API_SENDS } from "./api.js";
+import { signinReply, SIGNIN_SENDS } from "./signin.js";
 import { mcpReply, modelReply, loginReply, MODEL_PATHS, LOGIN_PATHS } from "./replies.js";
 
 // What is trapped, one entry a kind of server being played:
@@ -43,6 +44,10 @@ export const FAMILIES = [
   // switched it on. What is sent is read for a sign-in and for nothing else.
   { name: "api", path: /^\/api\/v1\/auth\/login\/?$/, api: true, answer: apiReply },
   { name: "api", path: API_SENDS, api: true, blind: true, answer: apiReply },
+  // The made-up company's sign-in (signin.js). `company`: only on a host that
+  // is all made up. No page there is anybody's own, so its form may be sent
+  // with a browser too.
+  { name: "signin", path: SIGNIN_SENDS, api: true, company: true, answer: signinReply },
   // The made-up company's mail server (exchange.js). `company`: only on a host
   // that is all made up. No page there is anybody's own, so its form may be sent
   // with a browser too. What is typed is not read.

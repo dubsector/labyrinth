@@ -7,6 +7,23 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Maze 0.14.0 (trap-v0.14.0)
+
+- A made-up company has a sign-in for its staff, in two steps. Guessing never works:
+  the logins and the codes that do are lying about in its other decoys. What is typed
+  is compared and dropped, and the record says only what sort of thing was tried.
+- Its API has a customer export that takes about ten minutes to be ready.
+- One network gets 400 answers a day from inside a made-up company at most.
+  `LABYRINTH_DEEP_DAY` changes that.
+
+**Sites:** update the tag to `trap-v0.14.0`. Only a made-up company can use this.
+
+## Dashboard 0.34.0 (dashboard-v0.34.0)
+
+- The dashboard's own Worker carries Maze 0.14.0.
+
+**Sites:** nothing to do.
+
 ## Maze 0.13.0 (trap-v0.13.0)
 
 - A made-up company can have a mail server, on its own name `mail`: to a scanner it

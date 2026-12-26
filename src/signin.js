@@ -1,0 +1,175 @@
+// The made-up company's sign-in for its staff: a name and a password, then a
+// backup code, and behind both a start page that leads on. Only on a host that
+// is all made up: LABYRINTH_COMPANY_HOSTS names it, and Minotaur mode and the
+// API switch are on. A real site's /login is never touched.
+//
+// Guessing never works, whatever is tried. The logins that work are lying about
+// in two other decoys, and the codes in a third, so whoever gets in has read
+// what it took and put it together. They are the same for every visitor.
+//
+// Names, passwords and codes are compared in memory with the planted ones and
+// dropped. The record says which step it was and what sort of thing was tried,
+// never what. A failure reads the same whatever was wrong. The page asks nobody
+// to sign up or to enter anything of their own, it is no copy of any product's,
+// and nothing leads to it but robots.txt and the other decoys.
+import { hmac } from "./hmac.js";
+import { HTML, dayOf, escapeHtml } from "./decoys.js";
+import { world } from "./world.js";
+
+const PAGES = /^\/(login|sso|sso\/login)\/?$/;
+const SECOND = "/sso/verify";
+const HOME = "/sso/home";
+const CODES = "/backup/staff-backup-codes.txt";
+export const SIGNIN_SENDS = /^\/(login|sso|sso\/login|sso\/verify)\/?$/;
+export const isSignin = (pathname) => PAGES.test(pathname) || pathname === SECOND || pathname === HOME || pathname === CODES;
+
+const text = new TextEncoder();
+const mac = (secret, said, count) => Array.from(hmac(secret, text.encode(`staff sign-in|${said}`)).subarray(0, count), (b) => b.toString(16).padStart(2, "0")).join("");
+
+// Where each login lies, and under what name.
+const LOGINS = [
+  { name: "export-runner", place: "the API" },
+  { name: "night-runner", place: "a backup file" },
+];
+const passwordOf = (secret, host, n) => `staff-${mac(secret, `login|${host}|${n}`, 8)}`;
+const codesOf = (secret, host) => Array.from({ length: 10 }, (unused, i) => mac(secret, `code|${host}|${i}`, 4).replace(/^(.{4})/, "$1-"));
+
+// ---- what other decoys say of it --------------------------------------------------------
+
+// For the API's list of service accounts.
+export const accounts = (secret, host) => [
+  { id: 1, name: LOGINS[0].name, used_for: "customer export", sign_in: "/login", password: passwordOf(secret, host, 0), second_step: "backup code", codes: "staff-backup-codes.txt, in the backup folder" },
+  { id: 2, name: LOGINS[1].name, used_for: "night jobs", sign_in: "/login", password: null, second_step: "backup code", codes: "staff-backup-codes.txt, in the backup folder" },
+];
+// For an old copy of the .env file.
+const ENV_COPY = /^\/(?:[a-z0-9_-]+\/)?\.env\.(bak|backup|old|save|orig)$/;
+export const isEnvCopy = (lower) => ENV_COPY.test(lower);
+export const envLines = (secret, host) =>
+  `\n# Staff sign-in at /login, used by the night jobs\nSTAFF_LOGIN=${LOGINS[1].name}\nSTAFF_PASSWORD=${passwordOf(secret, host, 1)}\n# The codes for its second step were moved to the backup folder on ${dayOf(world.opened + 86400 * 430)}, file staff-backup-codes.txt\n`;
+
+// ---- passes ---------------------------------------------------------------------------
+
+// A pass says until when it holds, how many tries it has had and which login it
+// came from, sealed for its host.
+const pass = (secret, host, kind, until, tries, n) => {
+  const said = `${until.toString(36)}.${tries}.${n}`;
+  return `${said}.${mac(secret, `${kind}|${host}|${said}`, 10)}`;
+};
+function readPass(secret, host, kind, value, seconds) {
+  const m = /^([0-9a-z]{1,8})\.(\d)\.([01])\.([0-9a-f]{20})$/.exec(String(value || ""));
+  if (!m) return null;
+  const until = parseInt(m[1], 36);
+  return until > seconds && pass(secret, host, kind, until, Number(m[2]), Number(m[3])) === m[0] ? { tries: Number(m[2]), n: Number(m[3]) } : null;
+}
+const COOKIE = "staff_session";
+const HOUR = 3600;
+const cookieIn = (request) => (new RegExp(`(?:^|;\\s*)${COOKIE}=([^;\\s]{1,80})`).exec(request.headers.get("cookie") || "") || [])[1];
+
+// ---- how often somebody has been wrong ----------------------------------------------------
+
+// Kept by each copy of the Worker for itself.
+const MOST_WRONG = 10;
+const LOCKED = 900;
+const MOST_KEPT = 1000;
+const wrong = new Map();
+export const forgetSignins = () => wrong.clear();
+function wrongs(who, seconds) {
+  const had = wrong.get(who);
+  if (!had) return 0;
+  const over = had.count >= MOST_WRONG ? seconds - had.last >= LOCKED : seconds - had.first >= HOUR;
+  if (over) wrong.delete(who);
+  return over ? 0 : had.count;
+}
+function wasWrong(who, seconds) {
+  const had = wrong.get(who) || { count: 0, first: seconds };
+  wrong.delete(who);
+  wrong.set(who, { count: had.count + 1, first: had.first, last: seconds });
+  if (wrong.size > MOST_KEPT) wrong.delete(wrong.keys().next().value);
+}
+
+// ---- the pages ------------------------------------------------------------------------------
+
+const STYLE = "body{margin:0;background:#f3f4f6;color:#1f2933;font:16px/1.5 system-ui,sans-serif}main{max-width:22rem;margin:12vh auto;padding:2rem;background:#fff;border:1px solid #d5dae0;border-radius:6px}main.wide{max-width:40rem}h1{font-size:1.3rem;margin:0}h2{font-size:1rem;margin:1.5rem 0 .3rem}p{margin:.4rem 0 1rem}label{display:block;margin:1rem 0 .3rem}input{box-sizing:border-box;width:100%;font:inherit;padding:.5rem;border:1px solid #9aa5b1;border-radius:4px}button{margin-top:1.4rem;width:100%;font:inherit;padding:.6rem;border:0;border-radius:4px;background:#334e68;color:#fff}.bad{color:#a61b1b}a{color:#334e68}code{overflow-wrap:anywhere}";
+const page = (title, inside, wide = false) =>
+  `<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<meta name="robots" content="noindex, nofollow">\n<title>${title} - ${escapeHtml(world.name)}</title>\n<style>${STYLE}</style>\n</head>\n<body>\n<main${wide ? ' class="wide"' : ""}>\n<h1>${escapeHtml(world.name)}</h1>\n${inside}\n</main>\n</body>\n</html>\n`;
+const answer = (body, more = {}) => ({ kind: "login", type: HTML, styled: true, form: true, body, family: "signin", ...more });
+const said = (line) => (line ? `<p class="bad">${line}</p>\n` : "");
+const firstPage = (line = "") => page("Staff sign-in", `<p>Staff sign-in</p>\n${said(line)}<form method="post" action="/login">\n<label for="u">Name</label>\n<input id="u" name="username" autocomplete="off">\n<label for="p">Password</label>\n<input id="p" name="password" type="password" autocomplete="off">\n<button type="submit">Sign in</button>\n</form>`);
+const secondPage = (ticket, line = "") => page("Second step", `<p>Second step</p>\n${said(line)}<form method="post" action="${SECOND}">\n<input type="hidden" name="ticket" value="${ticket}">\n<label for="c">Backup code</label>\n<input id="c" name="code" autocomplete="off">\n<button type="submit">Continue</button>\n</form>`);
+const goTo = (status, where, action, headers = {}) => answer(page("Moved", `<p><a href="${where}">Continue</a></p>`), { status, quick: true, action, headers: { location: where, ...headers } });
+
+function home(login, planting) {
+  const key = planting ? planting.lures.password(null, planting.who) : null;
+  const rows = [
+    ["/intranet/", "Intranet", "people, servers and tickets"],
+    ["/docs/overview.md", "Documents", "for everybody who works on the application"],
+    ["/swagger/", "API", "customers, orders, invoices and the export"],
+  ].map(([to, name, about]) => `<li><a href="${to}">${name}</a>: ${about}</li>`);
+  return answer(
+    page("Start", `<p>Signed in as ${login.name}, a service account.</p>\n<h2>Where things are</h2>\n<ul>\n${rows.join("\n")}\n</ul>\n${key ? `<h2>Key of this account</h2>\n<p><code>${key}</code></p>\n<p>For the API, in the header X-API-Key. It may read and start an export.</p>` : ""}`, true),
+    { leads: true, action: `inside with the login from ${login.place}`, ...(key ? { lure: { shown: ["P1"], note: "" } } : {}) }
+  );
+}
+
+// The answer to a GET, or null.
+export function signinDecoy(request, url, { secret, host, now, planting }) {
+  const { pathname } = url;
+  const seconds = Math.floor(now / 1000);
+  if (PAGES.test(pathname)) return answer(firstPage(), { leads: 0, action: "opened the staff sign-in" });
+  if (pathname === CODES) return { kind: "login", leads: true, type: "text/plain; charset=utf-8", family: "signin", action: "took the backup codes", body: `Backup codes for the staff sign-in, second step.\nFor ${LOGINS.map((l) => l.name).join(" and ")}. Written down on ${dayOf(world.opened + 86400 * 430)}.\n\n${codesOf(secret, host).join("\n")}\n` };
+  if (pathname === SECOND) return goTo(302, "/login", "second step without the first");
+  if (pathname !== HOME) return null;
+  const inside = readPass(secret, host, "session", cookieIn(request), seconds);
+  return inside ? home(LOGINS[inside.n], planting) : goTo(302, "/login", "start page without signing in");
+}
+
+// What was typed, as { username, password, code, ticket }, from a form or JSON.
+function fieldsOf(sent) {
+  const out = {};
+  const form = sent.json && typeof sent.json === "object" ? null : new URLSearchParams(sent.text);
+  for (const [name, ...others] of [["username", "user", "login", "email", "name"], ["password", "pass", "pwd"], ["code", "otp"], ["ticket"]]) {
+    for (const one of [name, ...others]) {
+      const value = form ? form.get(one) : Object.hasOwn(sent.json, one) ? sent.json[one] : null;
+      if (typeof value === "string" && value) {
+        out[name] = value;
+        break;
+      }
+    }
+  }
+  return out;
+}
+const COMMON = new Set("admin administrator root test guest user password passw0rd 123456 12345678 123456789 1234 12345 qwerty admin123 changeme letmein welcome default".split(" "));
+const ODD = /['"`;<>\\]|--|\$\{|\bunion\b|\bor\s+\d/i;
+const sortOf = ({ username = "", password = "" }) => {
+  if (!username || !password) return "something was left empty";
+  if (ODD.test(username) || ODD.test(password)) return "shaped like an injection";
+  return COMMON.has(password.toLowerCase()) || password.toLowerCase() === username.toLowerCase() ? "a well-known pair" : "a guess";
+};
+
+// The answer to something that was sent, for sent.js.
+export function signinReply(sent, ctx) {
+  const { secret, seconds } = ctx;
+  const host = ctx.host.toLowerCase().replace(/^www\./, "");
+  if (sent.method !== "POST" || !world.story) return null;
+  const who = `${host}|${ctx.request.headers.get("cf-connecting-ip") || ""}`;
+  const typed = fieldsOf(sent);
+  if (wrongs(who, seconds) >= MOST_WRONG) return answer(firstPage("Too many attempts, try again in 15 minutes."), { status: 429, quick: true, action: "too many tries", headers: { "retry-after": String(LOCKED) } });
+
+  if (ctx.path.replace(/\/$/, "") === SECOND) {
+    const ticket = readPass(secret, host, "ticket", typed.ticket, seconds);
+    if (!ticket) return goTo(303, "/login", "second step without the first");
+    const { place } = LOGINS[ticket.n];
+    if (typed.code && codesOf(secret, host).includes(typed.code.trim().toLowerCase())) {
+      const session = pass(secret, host, "session", seconds + HOUR, 0, ticket.n);
+      return goTo(303, HOME, `both steps done with the login from ${place}`, { "set-cookie": `${COOKIE}=${session}; Path=/; Max-Age=${HOUR}; HttpOnly; Secure; SameSite=Lax` });
+    }
+    wasWrong(who, seconds);
+    if (ticket.tries >= 2) return goTo(303, "/login", "third wrong code");
+    return answer(secondPage(pass(secret, host, "ticket", seconds + 600, ticket.tries + 1, ticket.n), "That code is not valid."), { status: 401, slow: true, action: "wrong code" });
+  }
+
+  const n = LOGINS.findIndex((login, i) => typed.username && typed.username.trim().toLowerCase() === login.name && typed.password === passwordOf(secret, host, i));
+  if (n >= 0) return answer(secondPage(pass(secret, host, "ticket", seconds + 600, 0, n)), { leads: true, action: `first step done with the login from ${LOGINS[n].place}` });
+  wasWrong(who, seconds);
+  return answer(firstPage("Sign-in failed."), { status: 401, slow: true, action: `sign-in failed: ${ctx.via ? "a marked password from elsewhere" : sortOf(typed)}` });
+}

@@ -35,6 +35,7 @@ async function ask(path, { host = "firm.test", method = "GET", headers = {}, bod
     LABYRINTH_MAX_DELAY_MS: "30",
     LABYRINTH_NET_BURST: "100000",
     LABYRINTH_NET_DAY: "100000",
+    LABYRINTH_DEEP_DAY: "100000",
     LABYRINTH_AE: { writeDataPoint: (row) => rows.push(row) },
     LABYRINTH_MISS_AE: { writeDataPoint: () => {} },
     LABYRINTH_KV: { get: async (key) => (key === KEYS.sites ? sites : null) },
@@ -94,7 +95,7 @@ test("the descriptions agree, and everything they list answers", async () => {
       const bare = await ask(at, { method: way.toUpperCase(), ...(way === "post" || way === "put" ? { body: "{}" } : {}) });
       assert.ok(!bare.none, `${way} ${at}`);
       assert.equal(bare.status, op.security ? 401 : way === "post" ? 401 : 200, `${way} ${at}`);
-      if (op.security) assert.equal((await ask(at, { method: way.toUpperCase(), headers: { "x-api-key": key } })).status, sends ? 403 : 200);
+      if (op.security) assert.equal((await ask(at, { method: way.toUpperCase(), headers: { "x-api-key": key } })).status, /\/export/.test(path) ? 202 : sends ? 403 : 200);
     }
   }));
   for (const page of ["/swagger-ui.html", "/swagger/", "/swagger-ui/index.html"]) {
@@ -188,8 +189,6 @@ test("the closed doors open for a key of ours, and nothing shown is written down
   const keys = (await ask("/api/v1/admin/keys", { headers: { "x-api-key": key } })).json();
   assert.match(keys.data[0].key, /^app-[0-9a-f]{20}$/);
   assert.equal((await ask(at, { headers: { "x-api-key": keys.data[0].key } })).status, 200);
-  const csv = await ask("/api/v1/export/customers.csv", { headers: { "x-api-key": key } });
-  assert.equal(csv.text.trim().split("\n").length, 501);
   // The settings that bots ask an API for hold the key too.
   assert.match((await ask("/api/config")).text, /app-[0-9a-f]{20}/);
 });
@@ -220,7 +219,7 @@ test("signing in gives a token that opens the doors here and nowhere else", asyn
 
 test("every body is inert, a HEAD says the same, and search engines stay away", async () => {
   const key = await markedKey();
-  for (const path of ["/swagger.json", "/openapi.json", "/swagger.yaml", "/openapi.yaml", "/api/v1/users", "/api/v1/customers", "/api/v1/customers?page=77", "/api/v1/orders", "/api/v1/invoices", "/api/v1/export/customers.csv"]) {
+  for (const path of ["/swagger.json", "/openapi.json", "/swagger.yaml", "/openapi.yaml", "/api/v1/users", "/api/v1/customers", "/api/v1/customers?page=77", "/api/v1/orders", "/api/v1/invoices", "/api/v1/admin/accounts"]) {
     const got = await ask(path, { headers: { "x-api-key": key } });
     // The only thing they are allowed that no other decoy is: some length.
     const found = faults({ kind: "rest", type: got.headers.get("content-type"), status: got.status, headers: got.headers, bytes: new TextEncoder().encode(got.text) }, null, PLAIN);

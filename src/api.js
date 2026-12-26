@@ -18,6 +18,8 @@
 import { hmac } from "./hmac.js";
 import { HTML, dayOf } from "./decoys.js";
 import { world } from "./world.js";
+import { startJob, jobAt, COME_BACK } from "./jobs.js";
+import { accounts } from "./signin.js";
 
 const JSON_TYPE = "application/json; charset=utf-8";
 const PER_PAGE = 20;
@@ -63,20 +65,24 @@ const CALLS = [
   { path: "/orders/{id}", what: "orders", title: "Get an order", one: "Order", shut: true },
   { path: "/invoices", what: "invoices", title: "List the invoices", many: "Invoice", shut: true },
   { path: "/invoices/{id}", what: "invoices", title: "Get an invoice", one: "Invoice", shut: true },
-  { path: "/export/customers.csv", what: "export", title: "Export the customers", shut: true, csv: true },
+  { path: "/export/customers.csv", what: "export", title: "Export the customers, prepared as a job", shut: true, job: true },
   { path: "/admin/keys", what: "keys", title: "List the API keys", many: "Key", shut: true },
+  { path: "/admin/accounts", what: "accounts", title: "List the service accounts", many: "Account", shut: true, company: true },
 ];
+// Some are only there where the whole company is (signin.js).
+const calls = () => CALLS.filter((c) => !c.company || world.story);
 const SENDS = [
   { path: "/auth/login", method: "post", title: "Sign in and get a token" },
   { path: "/orders", method: "post", title: "Create an order", shut: true },
+  { path: "/export", method: "post", title: "Start an export of the customers", shut: true, job: true },
   { path: "/customers/{id}", method: "put", title: "Change a customer", shut: true },
   { path: "/customers/{id}", method: "delete", title: "Delete a customer", shut: true },
 ];
 const BASE = "/api/v1";
-const ROUTE = /^\/api\/v1\/(?:(users|customers|orders|invoices)(?:\/([1-9]\d{0,7}))?|(customers)\/([1-9]\d{0,7})\/orders|(export\/customers\.csv)|(admin\/keys))\/?$/;
+const ROUTE = /^\/api\/v1\/(?:(users|customers|orders|invoices)(?:\/([1-9]\d{0,7}))?|(customers)\/([1-9]\d{0,7})\/orders|(export\/customers\.csv)|(admin\/keys)|(admin\/accounts)|export\/([0-9a-f]{20})(\/customers\.csv)?)\/?$/;
 export const LOGIN = `${BASE}/auth/login`;
 // What a request may send something to (sent.js).
-export const API_SENDS = /^\/api\/v1\/(?:auth\/login|orders|customers\/[1-9]\d{0,7})\/?$/;
+export const API_SENDS = /^\/api\/v1\/(?:auth\/login|orders|export|customers\/[1-9]\d{0,7})\/?$/;
 
 function routeOf(pathname) {
   const m = ROUTE.exec(pathname);
@@ -84,9 +90,11 @@ function routeOf(pathname) {
   if (m[3]) return { what: "customer orders", id: Number(m[4]) };
   if (m[5]) return { what: "export" };
   if (m[6]) return { what: "keys" };
+  if (m[7]) return world.story ? { what: "accounts" } : null;
+  if (m[8]) return { what: "job", job: m[8], file: Boolean(m[9]) };
   return { what: m[1], id: m[2] ? Number(m[2]) : 0 };
 }
-const SHUT = new Set(CALLS.filter((c) => c.shut).map((c) => c.what));
+const SHUT = new Set([...CALLS.filter((c) => c.shut).map((c) => c.what), "job"]);
 
 // ---- the records --------------------------------------------------------------------
 
@@ -236,7 +244,7 @@ function doorFor(request, url, { secret, now, planting, host }) {
   const token = !via && ownToken(shown.value, secret, ownHost(url, host), now);
   // One that was changed since opens nothing, like any old password.
   const opens = token || Boolean(via && !via.old);
-  return { door: opens ? "open" : "wrong", via, said: `${opens ? (token ? "our token" : "marked key") : via ? "old marked key" : "wrong key"} by ${shown.by}, ${shown.value.length} long` };
+  return { door: opens ? "open" : "wrong", key: opens ? shown.value : "", via, said: `${opens ? (token ? "our token" : "marked key") : via ? "old marked key" : "wrong key"} by ${shown.by}, ${shown.value.length} long` };
 }
 
 // ---- the answers ------------------------------------------------------------------
@@ -246,6 +254,31 @@ const turnedAway = (door) =>
   door.door === "shut"
     ? say(401, { error: "api key required" }, { quick: true, action: "asked for a key" })
     : say(403, { error: "key not valid" }, { quick: true, action: door.said });
+
+// An export is prepared first (jobs.js): the answer is where to ask for it.
+const jobPath = (job) => `${BASE}/export/${job}`;
+function exportStarted(door, url, { secret, host, now }, look) {
+  const { job, again } = startJob({ secret, host: ownHost(url, host), key: door.key, now, look });
+  return say(202, { id: job, state: "queued", status_url: jobPath(job), retry_after: COME_BACK }, { quick: true, action: again ? "asked for its export again" : "started an export", headers: { location: jobPath(job), "retry-after": String(COME_BACK) } });
+}
+function exportAt(route, url, { secret, host, now }, look) {
+  const at = jobAt(route.job, { secret, host: ownHost(url, host), now, look });
+  if (!at) return null;
+  if (at.state === "gone") return say(410, { error: "this export is no longer kept" }, { quick: true, action: "came for an old export" });
+  const later = { "retry-after": String(at.wait) };
+  if (at.state === "early") return say(429, { error: "too early", retry_after: at.wait }, { quick: true, action: "did not wait for its export", headers: later });
+  if (at.state === "running") {
+    if (route.file) return say(409, { error: "this export is not ready" }, { quick: true, action: "wanted its export too soon", headers: later });
+    return say(200, { id: route.job, state: "running", progress: at.progress, retry_after: at.wait }, { quick: true, action: `export at ${at.progress} of 100`, headers: later });
+  }
+  if (!route.file) return say(200, { id: route.job, state: "done", progress: 100, rows: EXPORTED, download_url: `${jobPath(route.job)}/customers.csv` }, { quick: true, action: "waited for its export to the end" });
+  const rows = ["id,name,contact,email,terms,credit_limit,since"];
+  for (let n = 1; n <= EXPORTED; n++) {
+    const c = customer(n);
+    rows.push([c.id, c.name, c.contact, c.email, c.terms, c.credit_limit, c.since].join(","));
+  }
+  return { kind: "rest", type: "text/csv; charset=utf-8", body: `${rows.join("\n")}\n`, family: "api", action: "took its export", headers: { "content-disposition": 'attachment; filename="customers.csv"' } };
+}
 
 // The answer to a GET, or null where there is nothing: { decoy, via }.
 //   ctx: { secret, now, planting, host } - planting as in trap.js, or null, and
@@ -283,13 +316,14 @@ export function apiDecoy(request, url, ctx) {
     return good(listed(count, pageOf(url), (i) => order(first + (i - 1) * CUSTOMERS, now)), { leads: pageOf(url) - 1 });
   }
   if (row) return good(row.make(row.n));
-  if (route.what === "export") {
-    const rows = ["id,name,contact,email,terms,credit_limit,since"];
-    for (let n = 1; n <= EXPORTED; n++) {
-      const c = customer(n);
-      rows.push([c.id, c.name, c.contact, c.email, c.terms, c.credit_limit, c.since].join(","));
-    }
-    return good(null, { type: "text/csv; charset=utf-8", body: `${rows.join("\n")}\n`, headers: { "content-disposition": 'attachment; filename="customers.csv"' } });
+  if (route.what === "export") return { decoy: exportStarted(door, url, ctx, request.method === "HEAD"), via };
+  if (route.what === "job") {
+    const decoy = exportAt(route, url, ctx, request.method === "HEAD");
+    return decoy && { decoy, via };
+  }
+  if (route.what === "accounts") {
+    const list = accounts(ctx.secret, ownHost(url, ctx.host));
+    return good({ data: list, page: 1, per_page: PER_PAGE, pages: 1, total: list.length }, { action: "read the service accounts" });
   }
   if (route.what === "keys") {
     // The one that was used, and the next one for whoever came this far.
@@ -321,6 +355,7 @@ export function apiReply(sent, ctx) {
   const id = /\/customers\/(\d+)/.exec(url.pathname);
   if (id && (Number(id[1]) < FIRST_CUSTOMER || Number(id[1]) >= FIRST_CUSTOMER + CUSTOMERS)) return null;
   const door = doorFor(ctx.request, url, { secret: ctx.secret, now, planting: ctx.planting, host: ctx.host });
+  if (door.door === "open" && /\/export\/?$/.test(url.pathname)) return sent.method === "POST" ? exportStarted(door, url, { secret: ctx.secret, host: ctx.host, now }, false) : null;
   return door.door === "open" ? say(403, { error: "this key is read only" }, { quick: true, action: `tried a change with ${door.said}` }) : turnedAway(door);
 }
 
@@ -333,6 +368,9 @@ const FIELDS = {
   Invoice: { id: "integer", number: "string", order_id: "integer", customer_id: "integer", user_id: "integer", status: "string", issued: "string", total: "integer" },
   Key: { id: "integer", name: "string", scope: "string", last_used: "string", key: "string" },
 };
+const ACCOUNT = { id: "integer", name: "string", used_for: "string", sign_in: "string", password: "string", second_step: "string", codes: "string" };
+const fields = () => (world.story ? { ...FIELDS, Account: ACCOUNT } : FIELDS);
+const JOB = "Answers with the address of a job. The file is ready after about ten minutes. One export for each key at a time.";
 // Where a key is said to be. That is where one is: decoys of that name hold it.
 const KEY_IS = "Until each client has a key of its own, this is the value of APP_ADMIN_PASSWORD in the .env file of the app.";
 const FORGOTTEN = "No key is asked for yet. To be closed with the next release.";
@@ -342,22 +380,22 @@ const titleOf = () => `${world.name} API`;
 function spec(three) {
   const ref = (name) => ({ $ref: `#/${three ? "components/schemas" : "definitions"}/${name}` });
   const typed = (type) => (type === "array" ? { type, items: { type: "object" } } : { type });
-  const answer = (description, schema, type = "application/json") => (!schema ? { description } : three ? { description, content: { [type]: { schema } } } : { description, schema });
+  const answer = (description, schema) => (!schema ? { description } : three ? { description, content: { "application/json": { schema } } } : { description, schema });
   const input = (name, where, type, example) => ({ name, in: where, required: where === "path", ...(three ? { schema: { type }, example } : { type, "x-example": example }) });
   const paths = {};
   const add = (call, method) => {
     const responses = {};
     if (call.many) responses[200] = answer("One page of the list", { type: "object", properties: { data: { type: "array", items: ref(call.many) }, page: { type: "integer" }, per_page: { type: "integer" }, pages: { type: "integer" }, total: { type: "integer" } } });
     else if (call.one) responses[200] = answer("OK", ref(call.one));
-    else if (call.csv) responses[200] = answer("OK", { type: "string" }, "text/csv");
+    else if (call.job) responses[202] = answer("Being prepared", { type: "object", properties: { id: { type: "string" }, state: { type: "string" }, status_url: { type: "string" }, retry_after: { type: "integer" } } });
     else responses[200] = answer("OK", { type: "object" });
     if (call.shut) Object.assign(responses, { 401: answer("No key was sent"), 403: answer("The key is not valid, or may not do this") });
     const inputs = [];
     if (call.path.includes("{id}")) inputs.push(input("id", "path", "integer", firstId(call.path)));
-    if (call.many && call.what !== "keys") inputs.push(input("page", "query", "integer", 1));
-    const op = { summary: call.title, ...(method === "get" && !call.shut ? { description: FORGOTTEN } : {}), operationId: `${method}_${call.path.replace(".csv", "").replace(/[^a-z]+/g, "_").replace(/^_|_$/g, "")}` };
+    if (call.many && call.what !== "keys" && call.what !== "accounts") inputs.push(input("page", "query", "integer", 1));
+    const op = { summary: call.title, ...(call.job ? { description: JOB } : method === "get" && !call.shut ? { description: FORGOTTEN } : {}), operationId: `${method}_${call.path.replace(".csv", "").replace(/[^a-z]+/g, "_").replace(/^_|_$/g, "")}` };
     if (inputs.length) op.parameters = inputs;
-    if (method === "post" || method === "put") {
+    if ((method === "post" || method === "put") && !call.job) {
       const schema = call.path === "/auth/login" ? { type: "object", properties: { username: { type: "string" }, password: { type: "string" } } } : ref(call.path === "/orders" ? "Order" : "Customer");
       if (three) op.requestBody = { required: true, content: { "application/json": { schema } } };
       else op.parameters = [...inputs, { name: "body", in: "body", required: true, schema }];
@@ -366,9 +404,9 @@ function spec(three) {
     if (call.shut) op.security = [{ ApiKey: [] }];
     (paths[call.path] ||= {})[method] = op;
   };
-  for (const call of CALLS) add(call, "get");
+  for (const call of calls()) add(call, "get");
   for (const call of SENDS) add(call, call.method);
-  const schemas = Object.fromEntries(Object.entries(FIELDS).map(([name, fields]) => [name, { type: "object", properties: Object.fromEntries(Object.entries(fields).map(([one, type]) => [one, typed(type)])) }]));
+  const schemas = Object.fromEntries(Object.entries(fields()).map(([name, fields]) => [name, { type: "object", properties: Object.fromEntries(Object.entries(fields).map(([one, type]) => [one, typed(type)])) }]));
   const info = { title: titleOf(), description: "Users, customers, orders and invoices. For our own programs only.", version: world.version };
   const key = { type: "apiKey", name: "X-API-Key", in: "header", description: KEY_IS };
   return three
@@ -388,7 +426,7 @@ function yaml(value, pad = "") {
 
 const COLORS = { get: ["#61affe", "#ebf3fb"], post: ["#49cc90", "#e8f6f0"], put: ["#fca130", "#fbf1e6"], delete: ["#f93e3e", "#fae7e7"] };
 function page() {
-  const all = [...CALLS.map((c) => ({ ...c, method: "get" })), ...SENDS];
+  const all = [...calls().map((c) => ({ ...c, method: "get" })), ...SENDS];
   const groups = new Map();
   for (const call of all) {
     const name = call.path.split("/")[1];
@@ -409,7 +447,7 @@ function page() {
     `</style>\n</head>\n<body>\n<div class="bar">Swagger</div>\n<main>\n<div class="info">\n<h1>${titleOf()} <small>${world.version}</small></h1>\n<p>[ Base URL: ${BASE} ]<br><a href="/swagger.json">/swagger.json</a></p>\n<p>Users, customers, orders and invoices. For our own programs only.</p>\n</div>\n` +
     `<div class="auth"><b>ApiKey</b> (apiKey)<br>Name: <code>X-API-Key</code>, in: header<br>${KEY_IS}</div>\n` +
     [...groups].map(([name, calls]) => `<h2>${name}</h2>\n${calls.map(row).join("\n")}\n`).join("") +
-    `<h2>Models</h2>\n${Object.entries(FIELDS).map(model).join("\n")}\n</main>\n</body>\n</html>\n`
+    `<h2>Models</h2>\n${Object.entries(fields()).map(model).join("\n")}\n</main>\n</body>\n</html>\n`
   );
 }
 

@@ -84,6 +84,8 @@ import { bigPart } from "./download.js";
 import { HTML, turnWorld, shutFolder, fileDecoy, gitDecoy, wordpressDecoy, serverDecoy, isServerPath, isAssistantFile, listing } from "./decoys.js";
 import { apiDecoy, isSettings } from "./api.js";
 import { trailDecoy } from "./trail.js";
+import { isSignin, signinDecoy, isEnvCopy, envLines } from "./signin.js";
+import { world } from "./world.js";
 import { frontPage, LOOSE } from "./parts.js";
 import { mayBeExchange, exchangeDecoy, VERSION_FILE } from "./exchange.js";
 import { companyDecoy, isCompany } from "./company.js";
@@ -536,6 +538,16 @@ export function labyrinth(request, options = {}) {
     const told = trailDecoy(pathname, url.hostname) || (pathname === "/" ? frontPage(options.part, options.now || Date.now()) : null);
     if (told) return serve(request, url, told, options, { planting });
     if (pathname.toLowerCase() === "/.env" && Object.hasOwn(LOOSE, options.part || "")) return serve(request, url, fileDecoy(LOOSE[options.part], planting && dresser(planting, null)), options, { planting });
+    // The rest of the company, where there is one (signin.js).
+    const home = (options.home || url.hostname).toLowerCase().replace(/^www\./, "");
+    if (world.story && isSignin(pathname)) {
+      const door = signinDecoy(request, url, { secret, host: home, now: options.now || Date.now(), planting });
+      if (door) return serve(request, url, door, options, { planting });
+    }
+    if (world.story && isEnvCopy(pathname.toLowerCase())) {
+      const copy = fileDecoy(pathname.toLowerCase(), planting && dresser(planting, null));
+      if (copy && typeof copy.body === "string") return serve(request, url, { ...copy, body: copy.body + envLines(secret, home) }, options, { planting });
+    }
     if (isSettings(pathname)) return serve(request, url, fileDecoy("/api/config.json", planting && dresser(planting, null)), options, { planting });
   }
   // The made-up company, on a site with Minotaur mode on.
@@ -572,11 +584,14 @@ export function labyrinth(request, options = {}) {
 // (sent.js) comes through here too. Such a decoy can have headers of its own,
 // an `action` for the record, and `slow` for an answer that is expected to
 // take its time.
-export function serve(request, url, decoy, options = {}, { steps = 0, via = null, planting = null, unknown = false } = {}) {
+// Past what one network may see of a made-up company in a day (budget.js).
+const FULL = { status: 429, type: "text/plain; charset=utf-8", body: "Too many requests\n", quick: true, action: "past its limit for the day", headers: { "retry-after": "3600" } };
+const isDeep = (decoy) => decoy.kind === "rest" || decoy.kind === "trail" || decoy.family === "signin" || decoy.family === "exchange";
+export function serve(request, url, asked, options = {}, { steps = 0, via = null, planting = null, unknown = false } = {}) {
   const { onHit, pace, allow } = options;
   const { method } = request;
   const { pathname } = url;
-  const { kind } = decoy;
+  const { kind } = asked;
 
   if (typeof allow === "function") {
     let allowed = true;
@@ -585,8 +600,9 @@ export function serve(request, url, decoy, options = {}, { steps = 0, via = null
     } catch {
       // A broken hook must not stop the trap.
     }
-    if (!allowed) return decoy.full ? new Response("Service Unavailable\n", { status: 503, headers: { "content-type": "text/plain; charset=utf-8", "retry-after": "600", "cache-control": "no-store" } }) : null;
+    if (!allowed) return asked.full ? new Response("Service Unavailable\n", { status: 503, headers: { "content-type": "text/plain; charset=utf-8", "retry-after": "600", "cache-control": "no-store" } }) : null;
   }
+  const decoy = isDeep(asked) && options.deep && !options.deep() ? { ...FULL, ...(asked.full ? { status: 503 } : {}), kind, family: asked.family } : asked;
 
   const big = decoy.big ? bigPart(request, { when: decoy.when, mostMs: options.maxMs }) : null;
   const status = big ? big.status : decoy.status || 200;
