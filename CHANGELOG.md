@@ -7,6 +7,28 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## dashboard-v0.26.0
+
+- A made-up name is never learned as bait, neither by itself nor as a suggestion.
+- The export has a column more, `unknown_name`: 1 where the name asked for was an
+  ordinary word that is on no list. `near_lure` also says when a request only
+  tested whether a site answers to anything.
+- Addresses of an API are listed as "API details" and no longer as "Other".
+- Carries Maze 0.7.0.
+
+**Sites:** nothing depends on it.
+
+## Maze 0.7.0 (trap-v0.7.0)
+
+- Names that nobody has, such as a run of random letters and digits, get the
+  site's own 404 again, in every folder and with every ending. Some scanners ask
+  for one first, and leave a site alone that says yes to it. Such a request is
+  noted once, as a test.
+- Folders that are bait as a whole answer to names that a server could have, and
+  no longer to anything at all. What was learned as bait goes on answering.
+
+**Sites:** update to get this. Nothing to set.
+
 ## dashboard-v0.25.1
 
 - Tests of your own can be left out wherever they come from, with Maze 0.6.1.

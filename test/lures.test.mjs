@@ -497,7 +497,7 @@ test("a decoy with lures in it says the same thing every time", async () => {
 
   // Every file of one client names the same folder, whatever kind it is.
   const named = new Set();
-  for (const path of ["/.env", "/.env.local", "/api/.env", "/.env.production", "/app/config/.env.bak", "/admin/", "/vendor/x/", "/admin/HANDOVER.md", "/admin/README.txt", "/admin/security-review-2026-12.md"]) {
+  for (const path of ["/.env", "/.env.local", "/api/.env", "/.env.production", "/app/config/.env.bak", "/admin/", "/vendor/lib/", "/admin/HANDOVER.md", "/admin/README.txt", "/admin/security-review-2026-12.md"]) {
     const page = await ask(path);
     assert.equal(page.note, W, path);
     assert.ok(page.text.includes(`handover-${W}`), path);
@@ -599,10 +599,9 @@ test("the three settings of the switch show what they should", async () => {
   assert.deepEqual([later.via.id, later.shown], ["L7", ["N2", "P1"]]);
   assert.equal(await ask(path, { ip: env.ip, lures: luresAt("off") }), null);
   assert.equal(await ask(`/ops/handover-${env.note}`, { ip: env.ip, lures: luresAt("off") }), null);
-  // Without a usable key a path shaped like a lure's is nothing, though the
-  // bait list alone would have answered it.
-  assert.ok(await ask("/backups/db-20261215-0123456789abcdef0123.sql", { lures: null }));
-  for (const lures of [createLures({}), luresOf({}), FULL]) assert.equal(await ask("/backups/db-20261215-0123456789abcdef0123.sql", { lures }), null);
+  // Without a usable key a path shaped like a lure's is nothing, and neither is
+  // it where there are no lures: it is a name that nobody has.
+  for (const lures of [null, createLures({}), luresOf({}), FULL]) assert.equal(await ask("/backups/db-20261215-0123456789abcdef0123.sql", { lures }), null);
 
   // The Worker's settings: no key is off, a key is notes, and the switch says the rest.
   const table = [[{}, "off"], [{ LABYRINTH_KEY: "short" }, "off"], [{ LABYRINTH_KEY: KEY }, "notes"], [{ LABYRINTH_KEY: KEY, LABYRINTH_LURES: "full" }, "full"], [{ LABYRINTH_KEY: KEY, LABYRINTH_LURES: " Full " }, "full"], [{ LABYRINTH_KEY: KEY, LABYRINTH_LURES: "off" }, "off"], [{ LABYRINTH_KEY: KEY, LABYRINTH_LURES: "notes" }, "notes"], [{ LABYRINTH_KEY: KEY, LABYRINTH_LURES: "everything" }, "notes"], [{ LABYRINTH_LURES: "full" }, "off"], [{ LABYRINTH_KEY_OLD: KEY, LABYRINTH_LURES: "full" }, "off"]];
@@ -862,7 +861,7 @@ test("what is recorded about a lure is its number, never anything that was sent"
     planned: point.doubles[3],
   }));
   for (const [i, point] of world.probes.entries()) {
-    assert.deepEqual([point.blobs.length, point.doubles.length, point.indexes.length], [20, 9, 1], "four more blobs and four more doubles, at the end");
+    assert.deepEqual([point.blobs.length, point.doubles.length, point.indexes.length], [20, 10, 1], "four more blobs and five more doubles, at the end");
     const row = rows[i];
     // No token is ever in a stored path.
     assert.ok(!tokensIn(row.path).length, row.path);
@@ -899,7 +898,7 @@ test("what is recorded about a lure is its number, never anything that was sent"
   const record = (lures, path = "/.env") => {
     recordHit(store, { path, kind: "env", ip: CLIENT, site: "site.test", delayMs: 7000, lures }, null, {});
     const point = points.pop();
-    return [point.blobs[0], point.blobs[16], point.blobs[17], point.blobs[18], ...point.doubles.slice(5)];
+    return [point.blobs[0], point.blobs[16], point.blobs[17], point.blobs[18], ...point.doubles.slice(5, 9)];
   };
   const none = ["", "", "", 0, 0, 0, 0];
   assert.deepEqual(record(null), ["/.env", ...none]);

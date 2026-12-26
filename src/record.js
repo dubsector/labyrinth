@@ -25,6 +25,7 @@
 //             + 8 if it was opened in what looks like a person's browser
 //     double8 how many lures deep that lure was
 //     double9 how many weeks old its token was
+//     double10 1 if the name is made of ordinary words and on no list (made-up.js)
 //     index1 IP
 //
 //   Misses (binding LABYRINTH_MISS_AE)
@@ -32,7 +33,8 @@
 //     blob2 method        blob6 AS organization   blob10 stack signature
 //     blob3 kind of bot   blob7 country           blob11 "1" if it says it is a crawler
 //     blob4 user agent    blob8 site              blob12 trap version
-//     blob13 "near" if the path held a note's token somewhere a note does not put it
+//     blob13 "near" if the path held a note's token somewhere a note does not put it,
+//            "tested" if it named a file nobody has where a trap might say yes (made-up.js)
 //     double1 1           index1 IP
 //
 // A path that is a lure's address is stored with its token replaced by {t},
@@ -146,6 +148,7 @@ export function recordHit(env, hit, request, client) {
         via ? (via.sameClient ? 1 : 0) + (via.reader ? 2 : 0) + (via.reader && via.second ? 4 : 0) + (request && byHand(request) ? 8 : 0) : 0,
         via ? small(via.hop, 7) : 0,
         via ? small(via.ageEpochs, 65535) : 0,
+        hit.unknown === true ? 1 : 0,
       ],
       indexes: [text(hit.ip || "unknown", 96)],
     });
@@ -155,7 +158,7 @@ export function recordHit(env, hit, request, client) {
 }
 
 // `lure` is what the lures made of the path, when it has the shape of a
-// lure's address: { path, near }.
+// lure's address: { path, near }. { tested } for a name that only tests the trap.
 export function recordMiss(env, request, client, type, lure) {
   if (!env || !env.LABYRINTH_MISS_AE) return;
   const cf = request.cf || {};
@@ -175,7 +178,7 @@ export function recordMiss(env, request, client, type, lure) {
         text(client.stack, 16),
         isCrawler(client.userAgent) ? "1" : "",
         TRAP_VERSION,
-        lure && lure.near === true ? "near" : "",
+        lure && lure.near === true ? "near" : lure && lure.tested === true ? "tested" : "",
       ],
       doubles: [1],
       indexes: [text(request.headers.get("cf-connecting-ip") || "unknown", 96)],

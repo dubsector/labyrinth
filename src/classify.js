@@ -19,6 +19,8 @@ const TARGETS = [
   [/(^|\/)(phpinfo|php_info|info|test|i|pi|status|server-status|server-info|nginx_status)(\.php\d?)$|(^|\/)(server-status|server-info|nginx_status|\.ds_store|actuator|debug|telescope|_profiler|trace\.axd|elmah\.axd|@vite|metrics)(\/|$)/, "Server details"],
   [/(^|\/)(web|app|application|config|configuration|settings|database|db|parameters)\.config$|(^|\/)(app-?settings|appconfig|(runtime|app|site|web)[-_.]?(config|settings)|config|configuration|settings|database|db|env|environment|parameters)([._-](dev|development|prod|production|local|staging|test|backup|default))?(\.(php|m?js|ts|ya?ml|toml|json|ini|xml|properties|conf|cfg))?$/, "Config files"],
   [/(^|\/)(administrator|admin|phpmyadmin|pma|adminer|dbadmin|mysql)(\/|$)/, "Admin logins"],
+  // Last, as an address under /api/ often says more about what it is after.
+  [/^\/(rest-?)?api([-_.]?v?\d+(beta|alpha)?)?(\/|$)|(^|\/)(rest|api)\/(v?\d+|latest)(\/|$)|^\/v\d+(beta|alpha)?\/./, "API details"],
 ];
 export function targetFor(path) {
   const p = String(path || "").toLowerCase();

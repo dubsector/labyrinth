@@ -62,6 +62,7 @@ import { spotTest, isTest } from "./selftest.js";
 import { stagesOf, limitsOf } from "./returning.js";
 import { createPatience, isHeldOut, waitFor, probeFor } from "./patience.js";
 import { wildSites } from "./sites-list.js";
+import { madeUpPath, testsTheTrap } from "./made-up.js";
 
 // Settings saved under the project's first spelling (LABRYNTH_...) still count,
 // so a secret set before the name was corrected does not have to be set again.
@@ -216,6 +217,14 @@ async function relay(request, env, url, ctx) {
   return new Response("Not found\n", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" } });
 }
 
+// Whether the owner or the daily job made bait of a path. One given in full
+// answers whatever it looks like; the start of one does not reach names that
+// nobody has (made-up.js).
+function settledBait(rules, pathname, host) {
+  if (!learnedBait(rules, pathname)) return false;
+  return !madeUpPath(pathname, host) || Boolean(learnedBait({ bait: rules.bait.filter((b) => !b.prefix) }, pathname));
+}
+
 // The trap alone: a decoy for a scanner's probe, null for anything else.
 async function trap(request, env, url, ctx) {
   await spotTest(request, env, url.hostname);
@@ -224,13 +233,13 @@ async function trap(request, env, url, ctx) {
 
   // Paths that browsers and crawlers ask for on their own can never be bait,
   // so the common misses (a favicon, robots.txt) cost no lookup at all.
-  const builtIn = isBait(url.pathname);
+  const builtIn = isBait(url.pathname, undefined, url.hostname);
   if (!builtIn && neverBait(url.pathname) && !markedTool(request) && !exploitOf(request, url)) return null;
 
   const { rules, policy } = await learned(env, { ctx });
   const answer = labyrinth(request, {
     ...hooks(request, env, ctx, rules, policy),
-    isBait: builtIn ? undefined : (pathname) => Boolean(learnedBait(rules, pathname)),
+    isBait: (pathname) => settledBait(rules, pathname, url.hostname),
     lures: luresOf(env),
   });
   // A HEAD answered here used to reach the site's 404 and be noted as a miss.
@@ -351,7 +360,7 @@ function noteMiss(request, env, known) {
     // A path shaped like a lure's address is written down without its token,
     // and one that carries a note's token in the wrong place is marked.
     const lure = luresOf(env).read(url.pathname, { host: url.hostname, ip, now: Date.now() });
-    recordMiss(env, request, client, clientFor(null, client.userAgent, rules, client.sig, client.stack), lure ? { path: lure.path, near: Boolean(lure.near) } : null);
+    recordMiss(env, request, client, clientFor(null, client.userAgent, rules, client.sig, client.stack), lure ? { path: lure.path, near: Boolean(lure.near) } : testsTheTrap(url.pathname, url.hostname) ? { tested: true } : null);
   } catch {
     // Bookkeeping must never break the site's own 404.
   }
