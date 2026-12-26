@@ -27,6 +27,11 @@
 //     double9 how many weeks old its token was
 //     double10 1 if the name is made of ordinary words and on no list (made-up.js)
 //     double11 a number for the values of accept, accept-language and accept-encoding (0: none)
+//     double12 where the key lies that this answer held, by its number in planted.js (0: none)
+//     double13 a number for the client's network, with a key shown or used (0: neither)
+//     double14 where the key was taken that was used here
+//     double15 the number of the network that key was shown to (0 with a place: not known)
+//     double16 what the page tests (reading.js): 1 it names a style sheet and a picture, + 2 it names three documents in three ways
 //     index1 IP
 //
 //   Misses (binding LABYRINTH_MISS_AE)
@@ -128,6 +133,8 @@ export function recordHit(env, hit, request, client) {
   const cf = (request && request.cf) || {};
   const c = client || {};
   const pace = hit.pace || {};
+  const keys = hit.keys || {};
+  const used = keys.used || {};
   // What is stored about lures is checked here against the catalog, so a
   // column holds a number or an id from it and never text from a request.
   const lures = hit.lures && typeof hit.lures === "object" ? hit.lures : {};
@@ -169,6 +176,8 @@ export function recordHit(env, hit, request, client) {
         via ? small(via.ageEpochs, 65535) : 0,
         hit.unknown === true ? 1 : 0,
         Number(c.values) || 0,
+        ...[keys.place, keys.tag, used.place, used.tag].map((n) => small(n, 65535)),
+        small(hit.tests, 3),
       ],
       indexes: [text(hit.ip || "unknown", 96)],
     });

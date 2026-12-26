@@ -7,6 +7,23 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Maze 0.17.0 (trap-v0.17.0)
+
+- A planted key, password or backup code says where it lay and which network it was shown to, without
+  holding an address. The ones from before keep working. Nothing is written down when one is handed out.
+- On a made-up company's pages three small tests tell a script, a browser and a reader apart. There is
+  no script in them, and no other site's pages change.
+- Records five more numbers (`double12` to `double16`).
+- How long anybody is held stays the same.
+
+**Sites:** update when convenient. An older Maze works with every dashboard.
+
+## Dashboard 0.39.0 (dashboard-v0.39.0)
+
+- The page of a bot says where the keys it used came from, how soon it used them and whether they
+  were passed on, and whether it reads like a program, a browser, a person or an AI.
+- Activity says which planted keys get used, by where they lay.
+
 ## Maze 0.16.1 (trap-v0.16.1)
 
 - The staff of a made-up company has its mail addresses on the company's own domain, on every page

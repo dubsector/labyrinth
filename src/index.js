@@ -64,6 +64,7 @@ import { isCheck, answerCheck, isDoor, answerDoor } from "./check.js";
 import { takeCopy, dropCopy, sentDecoy } from "./sent.js";
 import { isRelay, relayed } from "./relay.js";
 import { createLures, tokenless } from "./lures.js";
+import { isPart } from "./reading.js";
 import { spotTest, isTest } from "./selftest.js";
 import { stagesOf, limitsOf } from "./returning.js";
 import { createPatience, isHeldOut, waitFor, probeFor } from "./patience.js";
@@ -287,7 +288,8 @@ async function trap(request, env, url, ctx) {
   const front = url.pathname === "/" && PARTS.includes(url.hostname.split(".")[0].toLowerCase());
   // So may the sign-in of a company that is all made up (signin.js), what lies
   // behind it (inside.js) and its code repository (repository.js).
-  const door = (isSignin(url.pathname) || isInside(url.pathname) || url.pathname.startsWith("/git/")) && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname);
+  // And the parts of its pages (reading.js).
+  const door = (isPart(url.pathname) || isSignin(url.pathname) || isInside(url.pathname) || url.pathname.startsWith("/git/")) && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname);
   // So may the mail server of a company that is all made up.
   const mail = mayBeExchange(url.pathname) && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname);
   if (!builtIn && !front && !door && !mail && neverBait(url.pathname) && !markedTool(request) && !exploitOf(request, url)) return null;

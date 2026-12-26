@@ -681,4 +681,16 @@ export function docTool(name, args) {
   }
   return { documents: PAGES.filter(([, , , hint]) => !hint).map(([path, title]) => ({ path, title })), total: DOCUMENTS };
 }
+// The documents that the text at a path names, or speaks of without an address: what
+// somebody who read it may ask for next.
+const names = new Map();
+export function namedIn(path) {
+  const lower = path.toLowerCase();
+  if (!names.has(lower)) {
+    const body = AT.has(lower) ? written(AT.get(lower)) : Object.hasOwn(ENTRIES, lower) ? ENTRIES[lower]() : "";
+    if (!body) return [];
+    names.set(lower, [...new Set([...(body.match(/\/docs\/[a-z0-9/-]+\.md/g) || []), ...PAGES.filter((p) => p[3]).map(([at]) => at)])].filter((at) => at !== lower));
+  }
+  return names.get(lower);
+}
 export const trailPaths = () => ({ entries: [...Object.keys(ENTRIES), "/.mcp.json"], first: FIRST, documents: PAGES.map(([path]) => path), hints: PAGES.filter((p) => p[3]).map(([path]) => path) });

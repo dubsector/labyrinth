@@ -54,6 +54,11 @@ const COLUMNS = {
     ["double9", "lure_weeks_old"],
     ["double10", "unknown_name"],
     ["double11", "header_values"],
+    ["double12", "key_shown"],
+    ["double13", "network_number"],
+    ["double14", "key_used"],
+    ["double15", "key_shown_to"],
+    ["double16", "page_tests"],
     ["_sample_interval", "sample_interval"],
   ],
   misses: [
@@ -114,6 +119,11 @@ const PROBE = {
   lure_weeks_old: "How many weeks old the token was.",
   unknown_name: "1 if the name is made of ordinary words and is on no list, so a bot may have made it up as a test.",
   header_values: "A number made from the values of accept, accept-language and accept-encoding, which are not kept themselves. The same program tends to give the same one. 0 when none was sent or recorded.",
+  key_shown: "Number of the place whose planted key this answer held, 0 for none.",
+  network_number: "A number for the client's network, when a planted key was shown to it or used by it. It is made with the site's own secret and is no address.",
+  key_used: "Number of the place where the planted key that was used here had been taken, 0 for none.",
+  key_shown_to: "The network number the used key was made for. Other than network_number, it was passed on. 0 when the key does not say.",
+  page_tests: "Sum of: 1 the page named a style sheet and a picture, which only a browser asks for, 2 it named three documents: by a link, as an address in the text, and in words only.",
   sample_interval: "How many real requests the row stands for. 1 unless Analytics Engine was sampling; weigh by this when counting.",
 };
 const ABOUT = {

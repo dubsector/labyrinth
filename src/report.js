@@ -16,6 +16,7 @@
 // Everything here except the numbers was chosen by whoever was scanning (paths,
 // user agents) or comes from a registry (network names), so every value goes
 // through esc() on its way into the page.
+import { placeName } from "./planted.js";
 import { esc } from "./shell.js";
 import { EXPORT_LIB, TABLE_JS, tableTools } from "./tables.js";
 import { providerFor } from "./providers.js";
@@ -59,6 +60,7 @@ export const TRAPS = {
   company: "Fake company",
   rest: "Fake company API",
   trail: "Fake developer notes",
+  part: "Part of a fake page",
   front: "Fake front page",
   mail: "Fake mail server",
   graphql: "Fake GraphQL server",
@@ -138,6 +140,8 @@ function queries(dataset, range, site, except) {
     followed:
       `SELECT index1 AS ip, blob3 AS tool, blob4 AS ua, blob12 AS sig, blob13 AS stack, blob5 AS asn, blob6 AS org, double6 AS lure, double7 AS flags, blob19 AS token, ${n}, ` +
       `max(toUnixTimestamp(timestamp)) AS last ${from} AND double6 > 0 GROUP BY ip, tool, ua, sig, stack, asn, org, lure, flags, token ORDER BY last DESC LIMIT 100`,
+    // Which planted keys came back, by where they had been lying (planted.js).
+    keys: `SELECT double14 AS place, count(DISTINCT index1) AS ips ${from} AND double14 > 0 GROUP BY place ORDER BY ips DESC LIMIT 20`,
     // Who each note was first shown to, to tell where one that was handed on
     // came from. A note's token is the same for a whole network and week.
     issued:
@@ -410,11 +414,12 @@ export const lureText = (r) =>
   Number(r.lure) === 20 ? (has(r, 1) ? "Used a marked password" : "Used a marked password shown to someone else") : has(r, 4) ? "Followed two hints in a row" : has(r, 2) ? (has(r, 1) ? "Followed a hint" : "Used a hint shown to someone else") : has(r, 1) ? "Followed a planted link" : "Used a link shown to someone else";
 
 const VISITORS = "AI or human visitors";
-function luresCard(noted, followed, issued, rules, file, bot, marks, verdicts) {
+function luresCard(noted, followed, issued, keys, rules, file, bot, marks, verdicts) {
   if (noted.error || followed.error) return `<p class="empty">Query failed: ${esc(noted.error || followed.error)}</p>`;
   const shown = Number((noted.rows[0] || {}).ips) || 0;
   const rows = followed.rows;
-  if (!shown && !rows.length) return `<p class="empty">No bot has been shown a hint yet.</p>`;
+  const used = ((keys && keys.rows) || []).filter((r) => placeName(r.place));
+  if (!shown && !rows.length && !used.length) return `<p class="empty">No bot has been shown a hint yet.</p>`;
   const from = new Map();
   for (const r of (issued && issued.rows) || []) if (!from.has(r.issued) || Number(r.first) < Number(from.get(r.issued).first)) from.set(r.issued, r);
   const people = new Set(rows.filter((r) => has(r, 8)).map((r) => r.ip)).size;
@@ -430,6 +435,7 @@ function luresCard(noted, followed, issued, rules, file, bot, marks, verdicts) {
   const readers = new Set(rows.filter((r) => has(r, 2)).map((r) => r.ip)).size;
   return (
     `<p class="lead"><b>${fmt(readers)}</b> of ${fmt(shown)} ${shown === 1 ? "bot" : "bots"} followed a written hint.</p>` +
+    (used.length ? `<p class="lead">Planted keys that were used, by where they lay: ${used.map((r) => `${esc(placeName(r.place))} <b>${fmt(r.ips)}</b>`).join(", ")}.</p>` : "") +
     (people ? `<p class="lead"><b>A person probably looked.</b> ${fmt(people)} ${people === 1 ? "address" : "addresses"} opened a planted address in what looks like an ordinary browser.</p>` : "") +
     (rows.length
       ? table(
@@ -671,7 +677,7 @@ export function render({ key, range, site, results }, { base, botPage = "", mark
   const ofBusiest = (rows, what) => (rows.length >= FOLD_LIMIT ? ` Covers the ${fmt(FOLD_LIMIT)} busiest ${what}.` : "");
   const file = `${key}${site ? `-${site}` : ""}`;
   // One line in the box about behavior, until there is somebody to list.
-  const visitors = results.noted && results.followed ? luresCard(results.noted, results.followed, results.issued, rules, file, botPage, marks, verdicts) : "";
+  const visitors = results.noted && results.followed ? luresCard(results.noted, results.followed, results.issued, results.keys, rules, file, botPage, marks, verdicts) : "";
   const quiet = visitors && !results.followed.rows.length;
 
   return (

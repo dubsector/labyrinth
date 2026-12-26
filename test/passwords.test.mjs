@@ -36,7 +36,11 @@ test("a dotenv and a settings file show a password of the network's own", async 
   // With the door it opens, which every site answers for, and never a login.
   assert.match(env.text, /^APP_ADMIN_PASSWORD=app-[0-9a-f]{20}\nVAULT_PATH=\/mcp$/m);
   assert.equal(FORMAT.exec((await ask("/.env")).text)[0], mine);
-  assert.equal(JSON.parse((await ask("/config.json")).text).admin_password, mine);
+  // Another place has another one, the same each time.
+  const other = JSON.parse((await ask("/config.json")).text).admin_password;
+  assert.match(other, FORMAT);
+  assert.notEqual(other, mine);
+  assert.equal(JSON.parse((await ask("/config.json")).text).admin_password, other);
   assert.notEqual(FORMAT.exec((await ask("/.env", { ip: B })).text)[0], mine);
   assert.ok(env.rows[0].blobs[16].includes("P1"));
   assert.ok(!FORMAT.test((await ask("/.env", { mode: "off" })).text));
