@@ -56,7 +56,7 @@ function headline({ level, score, reasons }, { abuse, mark, known, used, shared 
   if (known && known.verdict === "fake") return `Pretends to be ${known.name}`;
   if (used) return "Used a stolen password";
   if (abuse && abuse.reports && abuse.score >= 75 && !shared) return "Known attacker";
-  if (mark & 2) return "In a network run by criminals";
+  if (mark & 2) return "Its network is on a list of criminal ones";
   if (level === "critical" || level === "high") return abuse && !abuse.reports ? "New attacker, not reported yet" : "Acts like an attacker";
   if (mark & 1) return "Hides behind Tor";
   if (abuse && abuse.reports) return abuse.score >= 25 ? "Often reported" : "Reported before";

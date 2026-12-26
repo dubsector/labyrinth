@@ -42,7 +42,7 @@ test("it never says more than is known", () => {
   // Reports about an address that many share are not about this one.
   assert.doesNotMatch(verdict({ here: quiet, mark: 1, listed: (bit) => bit === 1 }), /Known attacker/);
   assert.match(verdict({ here: quiet, said: null, mark: 1, listed: (bit) => bit === 1 }), /\|Hides behind Tor\|Not looked up yet/);
-  assert.match(verdict({ said: null, mark: 2, listed: (bit) => bit === 2 }), /\|In a network run by criminals/);
+  assert.match(verdict({ said: null, mark: 2, listed: (bit) => bit === 2 }), /\|Its network is on a list of criminal ones/);
   assert.match(verdict({ known: { name: "Googlebot", verdict: "real" } }), /^Known bot\|The real Googlebot/);
   assert.match(verdict({ known: { name: "Googlebot", verdict: "fake" } }), /\|Pretends to be Googlebot/);
   assert.ok(panel({ known: { name: "Googlebot", verdict: "open" }, verdictWord: "cannot be checked" }).includes("Googlebot, which cannot be checked."));

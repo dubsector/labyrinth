@@ -300,13 +300,12 @@ export const longCell = (v) => {
 };
 export const numCell = (n) => ({ html: fmt(n), sort: Number(n) });
 // An address, as a link to everything it did (bot.js) when the page has that.
-// marks says which of them have a badge (badges.js). In a list a badge is one
-// short word, so that it stays on the address's line.
-const BADGES = [[1, "Tor exit", "Tor", "Traffic from the Tor network comes out here: whoever it is, this is not where they are"], [2, "Criminal network", "Criminal", "In a network run by criminals, as listed by Spamhaus"]];
-export const badges = (n, short = false) => BADGES.map(([bit, name, word, title]) => (n & bit ? ` <span class="badge" title="${short ? `${name}. ` : ""}${title}">${short ? word : name}</span>` : "")).join("");
+// marks says which of them have a badge (badges.js).
+const BADGES = [[1, "Tor exit", "Traffic from the Tor network comes out here: whoever it is, this is not where they are"], [2, "Criminal network", "On Spamhaus's DROP list: a network that was hijacked, or is leased by spam or cybercrime operations. It says nothing about this one address"]];
+export const badges = (n) => BADGES.map(([bit, name, title]) => (n & bit ? ` <span class="badge" title="${title}">${name}</span>` : "")).join("");
 export function addressCell(ip, bot, marks) {
   const link = bot && /^[0-9a-f:.]{3,45}$/.test(text(ip)) ? `<a href="${bot}?ip=${encodeURIComponent(ip)}">${esc(ip)}</a>` : esc(text(ip));
-  const worn = marks ? badges(marks.get(text(ip)), true) : "";
+  const worn = marks ? badges(marks.get(text(ip))) : "";
   // A saved copy of the table has the address alone.
   return worn ? { html: link + worn, sort: text(ip) } : { html: link };
 }
@@ -759,7 +758,7 @@ export const REPORT_CSS =
   // On a big screen: four boxes beside each other, and the long list of probes
   // closer together, so that what is left over goes to the user agent.
   `@media (min-width:1700px){.grid{grid-template-columns:repeat(auto-fit,minmax(520px,1fr))}#recent td,#recent th button{padding-left:.6rem;padding-right:.6rem}` +
-  `#recent td:last-child{width:100%;max-width:0;min-width:18rem}#recent th:last-child{min-width:18rem}#recent td.m:not(.line){max-width:17rem;overflow:hidden;text-overflow:ellipsis}}` +
+  `#recent td:last-child{width:100%;max-width:0;min-width:18rem}#recent th:last-child{min-width:18rem}#recent td.m:not(.line){max-width:12rem;overflow:hidden;text-overflow:ellipsis}}` +
   `@media (max-width:1100px){.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}.hero{grid-column:1/-1}}` +
   `@media (max-width:640px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem}.grid{gap:.75rem}.big{font-size:1.6rem}.hero .big{font-size:3rem}` +
   `.seg{flex:1 1 100%}.seg a{flex:1 1 auto;justify-content:center;padding:0 .6rem}.plot{height:160px}.rows{grid-template-columns:fit-content(60%) minmax(2.5rem,1fr) auto}}`;
