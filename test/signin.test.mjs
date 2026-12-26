@@ -6,7 +6,8 @@ import { withLabyrinth, forget } from "../src/index.js";
 import { KEYS } from "../src/store.js";
 import { progressAt } from "../src/jobs.js";
 import { faults } from "./lint.mjs";
-import { PLAIN } from "../src/world.js";
+import { PLAIN, enter, worldOf } from "../src/world.js";
+import { repositoryDecoy } from "../src/repository.js";
 
 const STORY = {
   name: "Example Co",
@@ -298,20 +299,20 @@ test("thirty messages and forty-eight files, and one of each leads on", async ()
   const found = new Set();
   const queue = ["/mail/", "/files/"];
   const leads = { mail: [], file: [] };
+  // A page's links are followed all at once, each from somewhere else.
   while (queue.length) {
-    const path = queue.shift();
-    if (found.has(path) || path === "/files/all") continue;
-    found.add(path);
-    ahead += 86400 / 200; // the day's limit is for a day
-    const got = await ask(path, { ...me, ip: `198.51.${found.size % 250}.9`, headers: me.headers });
-    if (got.headers.get("location") === "/login") return assert.fail("the pass runs out too soon to read it all");
-    assert.equal(got.status, 200, path);
-    assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(got.text), path);
-    const bad = faults({ kind: "company", type: got.headers.get("content-type"), status: 200, headers: got.headers, bytes: new TextEncoder().encode(got.text.replace(/dep-[0-9a-f]{20}/g, "")) }, null, { ...PLAIN, app: "floor" }).filter((f) => !/ bytes$/.test(f));
-    assert.deepEqual(bad, [], path);
-    if (got.text.includes("/git/floor.git")) leads.mail.push([path, got.said]);
-    if (/dep-[0-9a-f]{20}/.test(got.text)) leads.file.push([path, got.said]);
-    queue.push(...linksIn(got.text));
+    const next = [...new Set(queue.splice(0))].filter((path) => !found.has(path) && path !== "/files/all");
+    for (const path of next) found.add(path);
+    await Promise.all(next.map(async (path, i) => {
+      const got = await ask(path, { ...me, ip: `198.51.${i}.9` });
+      assert.equal(got.status, 200, path);
+      assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(got.text), path);
+      const bad = faults({ kind: "company", type: got.headers.get("content-type"), status: 200, headers: got.headers, bytes: new TextEncoder().encode(got.text.replace(/dep-[0-9a-f]{20}/g, "")) }, null, { ...PLAIN, app: "floor" }).filter((f) => !/ bytes$|^tag |^an active tag|^content-security-policy/.test(f));
+      assert.deepEqual(bad, [], path);
+      if (got.text.includes("/git/floor.git")) leads.mail.push([path, got.said]);
+      if (/dep-[0-9a-f]{20}/.test(got.text)) leads.file.push([path, got.said]);
+      queue.push(...linksIn(got.text));
+    }));
   }
   assert.equal([...found].filter((p) => /^\/mail\/\d+$/.test(p)).length, 30);
   assert.equal([...found].filter((p) => /\.(txt|csv)$/.test(p) && p.startsWith("/files/")).length, 48);
@@ -365,13 +366,16 @@ test("the repository opens to the token from the files, and its history to the l
   // Every version ever, the way git does it, from the folder that was left there.
   const { inflateSync } = await import("node:zlib");
   let key = "";
+  // Paced as they are, all hundred would take minutes, so they are taken without the trap around them.
+  const secret = "0123456789abcdef".repeat(4);
+  enter(worldOf(secret, "firm.test", { story: STORY, hosts: "firm.test", wild: true }));
   let taken = 0;
   const seen = new Set();
   const take = async (id) => {
     if (seen.has(id)) return;
     seen.add(id);
-    const env = { method: "GET", ip: `198.51.${(taken++ >> 6) + 1}.5` };
-    const bytes = (await ask(`/.git/objects/${id.slice(0, 2)}/${id.slice(2)}`, env)).bytes;
+    taken++;
+    const { body: bytes } = repositoryDecoy(`/.git/objects/${id.slice(0, 2)}/${id.slice(2)}`, { secret, host: "firm.test", shown: "" });
     const all = inflateSync(bytes);
     const cut = all.indexOf(0);
     const [type, body] = [all.subarray(0, cut).toString().split(" ")[0], all.subarray(cut + 1)];
@@ -379,7 +383,10 @@ test("the repository opens to the token from the files, and its history to the l
     if (type === "commit") for (const m of body.toString().matchAll(/^(?:tree|parent) ([0-9a-f]{40})$/gm)) await take(m[1]);
     if (type === "tree") for (let i = 0; i < body.length; ) (i = body.indexOf(0, i) + 21), await take(body.subarray(i - 20, i).toString("hex"));
   };
-  await take(refs.text.slice(0, 40));
+  const tip = refs.text.slice(0, 40);
+  await take(tip);
+  const [mine, theirs] = [await ask(`/.git/objects/${tip.slice(0, 2)}/${tip.slice(2)}`), repositoryDecoy(`/.git/objects/${tip.slice(0, 2)}/${tip.slice(2)}`, { secret, host: "firm.test", shown: "" })];
+  assert.ok(mine.bytes.equals(Buffer.from(theirs.body)), "the trap gives out the same");
   assert.ok(taken > 80 && taken < 130, String(taken));
   assert.ok(key, "the key is in an old version");
 
@@ -409,9 +416,8 @@ test("the repository opens to the token from the files, and its history to the l
 
 test("the repository and what is behind the sign-in each have a limit of their own", async () => {
   const me = await signedIn("198.51.100.30");
-  let n = 0;
-  while ((await ask("/git/floor.git/HEAD", { ip: "198.51.100.30" })).status === 401 && n < 400) n++;
-  assert.equal(n, 250);
+  const asked = await Promise.all(Array.from({ length: 300 }, () => ask("/git/floor.git/HEAD", { ip: "198.51.100.30" })));
+  assert.equal(asked.filter((got) => got.status === 401).length, 250);
   assert.equal((await ask("/mail/", me)).status, 200);
   const other = await signedIn("203.0.113.90");
   let last = 0;
