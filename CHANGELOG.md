@@ -7,6 +7,25 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Maze 0.16.0 (trap-v0.16.0)
+
+- Knows OpenHack by the addresses it makes up, and says "Looks like" for one sign that is
+  no proof: OpenHack's words in a user agent, or exactly the headers Nuclei sends.
+- Keeps a number made from the values of three headers (`double11`, for misses `double2`).
+  The values themselves are not kept.
+- How long anybody is held stays the same.
+
+**Sites:** update when convenient. An older Maze works with every dashboard.
+
+## Dashboard 0.38.0 (dashboard-v0.38.0)
+
+- Finds tools that hide by what they do: OpenHack by its made-up addresses and by the order
+  it looks for an API in, and **Looks like an AI pentest agent** for a bot that used several
+  programs within an hour and acted on what it had read.
+- The page of a bot says under **Known by** what such a name rests on.
+
+**Sites:** nothing to do.
+
 ## Dashboard 0.37.2 (dashboard-v0.37.2)
 
 - A script is called by the tool it was written with: curl, Python script, Go program and

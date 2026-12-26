@@ -53,6 +53,7 @@ const COLUMNS = {
     ["double8", "lure_depth"],
     ["double9", "lure_weeks_old"],
     ["double10", "unknown_name"],
+    ["double11", "header_values"],
     ["_sample_interval", "sample_interval"],
   ],
   misses: [
@@ -71,6 +72,7 @@ const COLUMNS = {
     ["blob11", "says_crawler"],
     ["blob12", "trap_version"],
     ["blob13", "near_lure"],
+    ["double2", "header_values"],
     ["_sample_interval", "sample_interval"],
   ],
 };
@@ -111,6 +113,7 @@ const PROBE = {
   lure_depth: "How many links deep that link was.",
   lure_weeks_old: "How many weeks old the token was.",
   unknown_name: "1 if the name is made of ordinary words and is on no list, so a bot may have made it up as a test.",
+  header_values: "A number made from the values of accept, accept-language and accept-encoding, which are not kept themselves. The same program tends to give the same one. 0 when none was sent or recorded.",
   sample_interval: "How many real requests the row stands for. 1 unless Analytics Engine was sampling; weigh by this when counting.",
 };
 const ABOUT = {

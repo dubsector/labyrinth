@@ -61,7 +61,13 @@ export function afterFor(rules) {
   };
 }
 
+const MADE_UP = "Nuclei-style fake browser";
 const NAMED = { artex: "Artex", openhack: "OpenHack" };
+// One sign of a tool, which is no proof (signs.js). Any better name goes first.
+const LIKE = { "openhack-like": "Looks like OpenHack", "nuclei-like": "Looks like Nuclei", "agent-like": "Looks like an AI pentest agent" };
+// The tool a probe is sorted by for its pacing, which stays what it was before
+// there were such signs.
+export const firmTool = (tool) => (tool === "openhack-like" ? "openhack" : Object.hasOwn(LIKE, String(tool)) ? null : tool);
 // Tools, and the services that scan the whole internet, that give their own
 // name in the user agent. First match wins. The name is their claim: a bot
 // can put anything there.
@@ -120,12 +126,14 @@ const KEPT = 400;
 // approved for this client (rules and its signatures are optional), else the
 // family its user agent puts it in.
 export function clientFor(tool, userAgent, rules, sig, stack) {
-  if (tool) return Object.hasOwn(NAMED, tool) ? NAMED[tool] : String(tool);
+  const like = tool && Object.hasOwn(LIKE, tool) ? LIKE[tool] : "";
+  if (tool && !like) return Object.hasOwn(NAMED, tool) ? NAMED[tool] : String(tool);
   const ua = String(userAgent || "").slice(0, KEPT);
   const learned = rules ? labelFor(rules, sig, stack, ua) : null;
   if (learned) return learned;
   const hit = ua ? CLIENTS.find(([re]) => re.test(ua)) : null;
   const family = hit ? hit[1] : ua ? "Unknown" : "No user agent";
+  if (like && (VAGUE.has(family) || family === MADE_UP || tool === "agent-like")) return like;
   // Names Labyrinth gave by itself (decide.js) only fill in for a client that
   // is otherwise nobody in particular.
   const given = rules && rules.named && VAGUE.has(family) ? labelFor({ labels: rules.named }, sig, stack, ua) : null;

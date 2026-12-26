@@ -2,6 +2,7 @@
 // A tool's own name is only ever given on a real match (classify.js). Everything
 // here is read off what an address did, and the Bot page shows from what.
 import { EXPLORING, afterFor, isScript, shownAs, wantedAs } from "./classify.js";
+import { saysMore } from "./signs.js";
 
 const num = (v) => Number(v) || 0;
 const text = (v) => (v == null ? "" : String(v));
@@ -75,7 +76,7 @@ export function wornIn(headers, transport) {
 // claim to be a browser, campaigns: ip -> name, verdicts: verdictsOf (known.js).
 // Returns { name(r), tool(r), dress(ip), of(ip) }: what one probe's bot is called, the same as the
 // Tools card puts it, how an address is dressed, and what it is called for the most part.
-export function namesFor({ clients = [], asks = [], campaigns = null, verdicts = null, rules = null, after = afterFor(rules) }) {
+export function namesFor({ clients = [], asks = [], campaigns = null, verdicts = null, rules = null, signs = {}, after = afterFor(rules) }) {
   const sorted = new Map();
   const wanted = new Map();
   for (const r of asks) {
@@ -87,9 +88,13 @@ export function namesFor({ clients = [], asks = [], campaigns = null, verdicts =
   }
   const aims = new Map([...wanted].map(([ip, list]) => [ip, aimOf(list).name]));
   const called = new Map();
-  const shown = (r) => {
-    const key = [r.tool, r.ua, r.sig, r.stack].map(text).join("\n");
-    if (!called.has(key)) called.set(key, shownAs(r.tool, r.ua, rules, text(r.sig), text(r.stack)));
+  const toolOf = (r) => {
+    const sign = Object.hasOwn(signs, text(r.ip)) ? signs[text(r.ip)] : null;
+    return sign && saysMore(sign.tool, r.tool) ? sign.tool : r.tool;
+  };
+  const shown = (r, as = toolOf(r)) => {
+    const key = [as, r.ua, r.sig, r.stack].map(text).join("\n");
+    if (!called.has(key)) called.set(key, shownAs(as, r.ua, rules, text(r.sig), text(r.stack)));
     return called.get(key);
   };
   const name = (r) => {
@@ -111,7 +116,7 @@ export function namesFor({ clients = [], asks = [], campaigns = null, verdicts =
   for (const r of clients) {
     const ip = text(r.ip);
     if (!most.has(ip) || num(r.n) > num(most.get(ip).n)) most.set(ip, r);
-    if (shown(r) !== BROWSER) continue;
+    if (shown(r, "") !== BROWSER) continue;
     const how = dressOf(r);
     // Caught without them once is enough.
     if (how && dressed.get(ip) !== SCRIPT) dressed.set(ip, how);

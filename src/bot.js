@@ -11,6 +11,7 @@ import { targetFor, afterFor, wantedAs, UNSAID, shownAs, isScript } from "./clas
 import { providerFor } from "./providers.js";
 import { normalizeRules, saysId } from "./rules.js";
 import { siteNames, normalizeSites, nameOf, oneSite } from "./sites-list.js";
+import { knownBy } from "./signs.js";
 import { withDecisions } from "./decide.js";
 import { normalizeGangs, gangName, nameTesters, reasonFor, LEVELS } from "./gangs.js";
 import { readBadges, badgeOne } from "./badges.js";
@@ -203,7 +204,7 @@ const goesFor = (aim) =>
 // What it goes by, as a sentence would say it.
 const saysOf = (client) => (client.startsWith("Says: ") ? client.slice(6) : "");
 function looksLike(clients, dress, person) {
-  const words = clients.map((c, i) => (saysOf(c) ? `${i ? "also calls" : "Calls"} itself ${saysOf(c)}` : c === BROWSER ? (dress ? `${dress.how === DRIVEN && person ? "Real browser" : dress.how} (${dress.why})` : `${i ? "pretends" : "Pretends"} to be a browser`) : c));
+  const words = clients.map((c, i) => (saysOf(c) ? `${i ? "also calls" : "Calls"} itself ${saysOf(c)}` : c === BROWSER ? (dress ? `${dress.how === DRIVEN && person ? "Real browser" : dress.how} (${dress.why})` : `${i ? "pretends" : "Pretends"} to be a browser`) : c.replace(/^Looks like (an? )?/, "")));
   return few(words);
 }
 
@@ -212,7 +213,7 @@ const registeredTo = (who) => ranked(who, (r) => (text(r.org) === networkName(r)
 
 // Everything the page of one bot (or of a campaign) is drawn from. A shared page
 // is drawn from the same, once factsToShare has taken out what is the owner's.
-function modelOf(data, { ip = "", gang = null, inGang = null, known = null, hosts = null, worn = null, outside = null, whatItIs = () => null, rules = null }) {
+function modelOf(data, { ip = "", gang = null, inGang = null, known = null, hosts = null, worn = null, outside = null, whatItIs = () => null, rules = null, sign = null }) {
   const { steps, who, did, totals, twins = [] } = data;
   const clients = ranked(who, (r) => shownAs(r.tool, r.ua, rules, text(r.sig), text(r.stack)), "n");
   const networks = ranked(who, networkName, "n");
@@ -226,6 +227,7 @@ function modelOf(data, { ip = "", gang = null, inGang = null, known = null, host
     countries: ranked(who, (r) => countryName(text(r.country)), "n"), cities: ranked(who, (r) => text(r.city), "n"),
     asn: gang || !who.length ? 0 : num(who[0].asn), registered: registeredTo(who),
     after: all.some((word) => !UNSAID.has(word)) ? all.filter((word) => word !== "Other") : all,
+    byWhat: gang ? "" : knownBy(who, sign),
     dress: dressIn(who), reach: did.length ? reachOf(data) : null, back: cameBack(steps),
     aim: !gang && clients[0] === BROWSER ? aimOf(did.map((r) => [afterFor(rules)(r.path, text(r.kind)), r.n])) : null,
     traps: ranked(did, (r) => (num(r.ms) ? trapName(text(r.kind)) : ""), "ms"),
@@ -246,7 +248,7 @@ export function factsToShare(data, { words = [], ...more }) {
   const led = ledTo([...data.did, ...data.steps]);
   const { rated, on, said, ipsum, hosts } = m.panel;
   return {
-    ...m, traps: [], reach: null, aim: null, back: 0, clients: clean(m.clients), registered: clean(m.registered), networks: clean(m.networks), campaign: clean([m.campaign])[0] || "", twins: m.twins.length,
+    ...m, traps: [], byWhat: "", reach: null, aim: null, back: 0, clients: clean(m.clients), registered: clean(m.registered), networks: clean(m.networks), campaign: clean([m.campaign])[0] || "", twins: m.twins.length,
     what: m.what && !mentions(Object.values(m.what).join(" "), words) ? m.what : null,
     steps: m.steps.map((s) => {
       const base = { t: s.t, ms: s.ms, stayed: s.stayed };
@@ -334,7 +336,7 @@ function whoItIs(m, gang = null) {
   const { known, clients: [client] } = m;
   const is = known && !gang ? (known.verdict === "fake" ? `A bot that falsely says it is ${known.name}` : known.verdict === "real" ? `${known.name}${known.kind ? ` (${known.kind.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())})` : ""}, confirmed` : `A bot that says it is ${known.name}`)
     : gang ? `${times(Object.keys(gang.members).length, "address", "addresses")} that look like the same people`
-    : isScript(client) ? (/^[A-Z.]/.test(client) && client !== "Other script" ? `A ${client}` : client === "Other script" ? "A script" : `A script that uses ${client}`) : client === "Unknown" || !client ? "A bot" : client === "No user agent" ? "A bot that gives no name" : client === "Claims to be a browser" ? "A bot dressed up as a browser" : saysOf(client) ? `A bot that calls itself ${saysOf(client)}` : client;
+    : isScript(client) ? (/^[A-Z.]/.test(client) && client !== "Other script" ? `A ${client}` : client === "Other script" ? "A script" : `A script that uses ${client}`) : client === "Unknown" || !client ? "A bot" : client === "No user agent" ? "A bot that gives no name" : client === "Claims to be a browser" ? "A bot dressed up as a browser" : client.startsWith("Looks like ") ? `A bot that l${client.slice(1)}` : saysOf(client) ? `A bot that calls itself ${saysOf(client)}` : client;
   return `${is}${m.networks.length ? `, from ${words(m.networks)}` : ""}${m.countries.length ? ` in ${words(m.countries)}` : ""}`;
 }
 export const aboutBot = (m) => `${whoItIs(m)}. It lost ${duration(m.totals.ms)} in a trap over ${times(num(m.totals.n), "request", "requests")}.`;
@@ -392,6 +394,7 @@ export function drawModel(m, { gang = null, look = () => "", share = "", names =
     [gang ? "How far they got" : "How far it got", m.reach ? howFar(m.reach, m.back, gang) : ""],
     ["Goes for", m.aim ? goesFor(m.aim) : ""],
     ["Looks like", looksLike(clients, m.dress, person)],
+    ["Known by", esc(m.byWhat || "")],
     ["What it is", what ? `<b>${esc(what.label)}</b>. ${esc(what.what)} <a href="${esc(what.url)}" rel="noopener noreferrer" target="_blank">Source</a>` : ""],
     ["Same tool", !gang && others ? `${others === 1 ? "1 other address seems" : `${fmt(others)} other addresses seem`} to run the same program${shared ? "." : `: ${twins.slice(0, 3).map((other) => addressCell(other, bot, marks).html).join(", ")}${others > 3 ? ` and ${fmt(others - 3)} more` : ""}`}` : ""],
     ["Used what was shown to", handed.length ? handed.slice(0, 3).map((from) => addressCell(from, bot, marks).html).join(", ") : ""],
@@ -595,7 +598,7 @@ export async function bot(request, env, ctx) {
     };
     return show(
       drawBot(data, {
-        look, whatItIs: foundOf(namesDoc, rulesDoc), share, inGang, rules,
+        look, whatItIs: foundOf(namesDoc, rulesDoc), share, inGang, rules, sign: normalizeGangs(gangsDoc).signs[ip] || null,
         ip, gang, known, hosts, home,
         worn, outside,
         names: siteNames(sites),

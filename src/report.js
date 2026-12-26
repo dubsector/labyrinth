@@ -625,7 +625,7 @@ function newsPart(news) {
 // page's own address, exportBase the export page's (leave it out and the raw
 // data card is left out), rules the owner's learned names (optional), and now
 // the time the page is drawn for, in unix seconds.
-export function render({ key, range, site, results }, { base, botPage = "", marks = null, verdicts = null, exportBase, rules, names = new Map(), listed = null, hiding, campaigns = null, news = null, now = Math.floor(Date.now() / 1000) }) {
+export function render({ key, range, site, results }, { base, botPage = "", marks = null, verdicts = null, exportBase, rules, names = new Map(), listed = null, hiding, campaigns = null, news = null, signs = {}, now = Math.floor(Date.now() / 1000) }) {
   const providers = byProvider(results.networks.rows);
   const totals = results.totals.rows[0] || {};
   const count = (k) => Number(totals[k]) || 0;
@@ -665,7 +665,7 @@ export function render({ key, range, site, results }, { base, botPage = "", mark
     ? `<div class="meter" role="img" aria-label="${stayed}% of timed probes stayed to the end"><span style="width:${stayed}%"></span></div>`
     : "";
   const after = afterFor(rules);
-  const called = namesFor({ clients: results.clients.rows, asks: results.asks.rows, campaigns, verdicts, rules, after });
+  const called = namesFor({ clients: results.clients.rows, asks: results.asks.rows, campaigns, verdicts, rules, after, signs });
   const pages = new Map(results.took.rows.map((r) => [text(r.ip), r.pages]));
   const stepAt = new Map(results.reach.rows.map((r) => [text(r.ip), stepOf({ ...r, pages: pages.get(text(r.ip)) })]));
   const ofBusiest = (rows, what) => (rows.length >= FOLD_LIMIT ? ` Covers the ${fmt(FOLD_LIMIT)} busiest ${what}.` : "");

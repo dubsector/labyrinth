@@ -55,7 +55,7 @@ import { labyrinth, serve, isBait, markedTool, toolFor } from "./trap.js";
 import { pace, voiceFor, normalizePolicy, defaultPolicy, DEFAULTS } from "./pacing.js";
 import { normalizeRules, emptyRules, learnedBait, neverBait } from "./rules.js";
 import { withDecisions } from "./decide.js";
-import { clientFor } from "./classify.js";
+import { clientFor, firmTool } from "./classify.js";
 import { clientOf, recordHit, recordMiss } from "./record.js";
 import { KEYS, readDoc, isIgnored, normalizeMine, isDashboardRole, dashboardBase, dashboardPages, onDashboardHost, trimSlash } from "./store.js";
 import { createBudget, BUDGET } from "./budget.js";
@@ -324,7 +324,7 @@ async function trapSent(request, env, url, ctx, taken) {
   let said = { voice: "wordy", tag: "" };
   if (policy && !rules.paused.pacing) {
     const c = clientOf(request);
-    said = voiceFor(policy, { type: clientFor(toolFor(request, url.pathname), c.userAgent, rules, c.sig, c.stack), ip: request.headers.get("cf-connecting-ip") || "" });
+    said = voiceFor(policy, { type: clientFor(firmTool(toolFor(request, url.pathname)), c.userAgent, rules, c.sig, c.stack), ip: request.headers.get("cf-connecting-ip") || "" });
   }
   const made = await sentDecoy(taken, request, url, { bait: isBait, lures: luresOf(env), voice: said.voice, wild: isWild(url.hostname), site: siteOf(env, url.hostname), secret, home: homeOf(url.hostname), mail: mailOf(env, url.hostname) });
   return made ? serve(request, url, made.decoy, hooks(request, env, ctx, rules, policy, said.tag), { via: made.via, planting: made.planting }) : null;
@@ -378,7 +378,7 @@ function hooks(request, env, ctx, rules, policy, said) {
           const reader = Boolean(via && via.reader);
           if (!policy && !reader) return null;
           const c = who();
-          const type = clientFor(tool, c.userAgent, rules, c.sig, c.stack);
+          const type = clientFor(firmTool(tool), c.userAgent, rules, c.sig, c.stack);
           const patience = reader ? undefined : patient();
           // Pages that lead on without a number of their own: how many this bot has had.
           if (steps === true) steps = known && !head ? (known.led = Math.min(99, (known.led || 0) + 1)) : 1;
@@ -396,7 +396,7 @@ function hooks(request, env, ctx, rules, policy, said) {
       console.log("labyrinth", JSON.stringify({ path: tokenless(hit.path), kind: hit.kind, tool: hit.tool, ip: own ? "(own)" : hit.ip, site: hit.site, delayMs: hit.delayMs }));
       const c = who();
       // Without pacing the kind of bot is still worth recording.
-      if (!hit.pace) hit.pace = { type: clientFor(hit.tool, c.userAgent, rules, c.sig, c.stack), tag: "" };
+      if (!hit.pace) hit.pace = { type: clientFor(firmTool(hit.tool), c.userAgent, rules, c.sig, c.stack), tag: "" };
       // The owner testing the trap is not a scanner: trapped, but not counted.
       if (own) return;
       // Who else knows this one, if the owner has that switched on. Not only the

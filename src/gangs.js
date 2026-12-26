@@ -31,6 +31,7 @@ import { networkOf } from "./budget.js";
 import { shownAs, isCrawler, serviceFor, targetFor } from "./classify.js";
 import { score } from "./score.js";
 import { testerOf, TESTERS } from "./made-up.js";
+import { agentIn, cleanSigns, DESCRIBED, programOf, saysMore, signsOf } from "./signs.js";
 import { TOGETHER, namesSince, visitsOf, sameWave, meetingsOf, togetherness, cleanTies, pairOf } from "./together.js";
 import { providerFor } from "./providers.js";
 import { normalizeRules } from "./rules.js";
@@ -63,7 +64,7 @@ const clean = (value, max) => String(value === undefined || value === null ? "" 
 const count = (value) => Math.max(0, Math.round(Number(value) || 0));
 
 export function normalizeGangs(doc) {
-  const out = { v: 1, next: 1, at: 0, gangs: [], tools: [], testers: {}, ties: [] };
+  const out = { v: 1, next: 1, at: 0, gangs: [], tools: [], testers: {}, signs: {}, ties: [] };
   if (!doc || typeof doc !== "object") return out;
   out.at = count(doc.at);
   for (const g of Array.isArray(doc.gangs) ? doc.gangs : []) {
@@ -84,6 +85,7 @@ export function normalizeGangs(doc) {
     if (t && typeof t === "object") out.tools.push({ name: clean(t.name, 80), ua: clean(t.ua, 200), addresses: count(t.addresses), networks: count(t.networks), probes: count(t.probes), ms: count(t.ms), last: count(t.last) });
   }
   for (const [ip, mark] of Object.entries(doc.testers && typeof doc.testers === "object" ? doc.testers : {}).slice(0, GANG_LIMITS.testers)) if (ADDRESS.test(ip) && TESTERS.includes(mark)) out.testers[ip] = mark;
+  out.signs = cleanSigns(doc.signs, (ip) => ADDRESS.test(ip), GANG_LIMITS.testers);
   out.ties = cleanTies(doc.ties);
   out.next = Math.max(count(doc.next), 1, ...out.gangs.map((g) => g.id + 1));
   return out;
@@ -102,8 +104,44 @@ export function testersIn(rows) {
 // The same on the rows of a page: what such an address is called where nothing
 // else says which tool it is.
 export function nameTesters(rows, doc) {
-  const { testers } = normalizeGangs(doc);
-  for (const r of rows || []) if (!r.tool && Object.hasOwn(testers, String(r.ip))) Object.assign(r, { tool: testers[r.ip], tester: true });
+  const { testers, signs } = normalizeGangs(doc);
+  for (const r of rows || []) {
+    const ip = String(r.ip);
+    if (!r.tool && Object.hasOwn(testers, ip)) Object.assign(r, { tool: testers[ip], tester: true });
+    else if (Object.hasOwn(signs, ip) && saysMore(signs[ip].tool, r.tool)) Object.assign(r, { was: r.tool || "", tool: signs[ip].tool, tester: true });
+  }
+}
+
+// What gives away a tool that hides (signs.js): the made-up addresses and the
+// order of the API addresses are mostly among the misses, the rest among the probes.
+async function signsNow(env, { nets, paths, used }) {
+  const asks = await sql(
+    env,
+    `SELECT index1 AS ip, blob1 AS path, min(toUnixTimestamp(timestamp)) AS first FROM ${missesOf(env)} WHERE timestamp > NOW() - INTERVAL '${WINDOW}' DAY${withoutIgnored(env)} ` +
+      `AND (blob1 LIKE '%/ph4-%' OR blob1 IN (${DESCRIBED.map((path) => `'${path}'`).join(", ")})) GROUP BY ip, path ORDER BY first DESC LIMIT 2000`
+  ).catch((err) => void console.log("labyrinth", "gangs: the signs of tools could not be read:", String(err && err.message)) || []);
+  // Only one that ran two programs and may have acted on what it read is looked at closely.
+  const programs = new Map();
+  for (const r of nets) {
+    const program = programOf({ ...r, headers: r.names });
+    if (program) (programs.get(String(r.ip)) || programs.set(String(r.ip), new Set()).get(String(r.ip))).add(program);
+  }
+  const acted = new Set(used.filter((r) => count(r.lure) === 20 || count(r.flags) & 2).map((r) => String(r.ip)));
+  for (const r of paths) if (r.kind === "rest" && /openapi|swagger|api-docs/i.test(String(r.path))) acted.add(String(r.ip));
+  const close = [...acted].filter((ip) => ADDRESS.test(ip) && (programs.get(ip) || new Set()).size > 1).slice(0, 20);
+  const agents = new Map();
+  if (close.length) {
+    const rows = await sql(
+      env,
+      `SELECT index1 AS ip, toUnixTimestamp(timestamp) AS t, blob3 AS tool, blob4 AS ua, blob14 AS headers, blob1 AS path, blob2 AS kind, double6 AS lure, double7 AS flags, double3 AS stayed FROM ${datasetOf(env)} ` +
+        `WHERE timestamp > NOW() - INTERVAL '${WINDOW}' DAY${withoutIgnored(env)} AND index1 IN (${close.map((ip) => `'${ip}'`).join(", ")}) ORDER BY t DESC LIMIT 4000`
+    ).catch((err) => void console.log("labyrinth", "gangs: what each one did could not be read:", String(err && err.message)) || []);
+    for (const ip of close) {
+      const found = agentIn(rows.filter((r) => String(r.ip) === ip));
+      if (found) agents.set(ip, found);
+    }
+  }
+  return signsOf({ asks: [...asks, ...paths], wears: new Set(nets.filter((r) => r.tool === "openhack-like").map((r) => String(r.ip))), agents });
 }
 
 const isKnown = (r) => isCrawler(r.ua) || serviceFor(r.ua) !== "";
@@ -477,6 +515,7 @@ export function mergeGangs(before, found, rows, rules, now) {
   doc.gangs = doc.gangs.filter((g) => new Set(Object.keys(g.members).map(networkOf)).size > 1).sort((a, b) => b.last - a.last).slice(0, GANG_LIMITS.gangs);
   doc.tools = findTools(rows, new Set(doc.gangs.flatMap((g) => Object.keys(g.members))));
   doc.testers = rows.testers || {};
+  doc.signs = rows.signs || {};
   doc.ties = cleanTies(rows.ties, now);
   doc.at = now;
   return doc;
@@ -514,13 +553,14 @@ export async function noteGangs(env, { now = Date.now() } = {}) {
     : [];
   const [rules, decisions, sites] = await Promise.all([readDoc(env, KEYS.rules), readDoc(env, KEYS.decisions), readDoc(env, KEYS.sites)]);
   const testers = testersIn([...tests, ...paths]);
+  const signs = await signsNow(env, { nets, paths, used });
   const before = await readDocForChange(env, KEYS.gangs);
   const ties = [];
   const found = findGangs({ nets, paths, used, issued, testers, steps, ties, since: namesSince(sites), held: cleanTies(before && before.ties, Math.floor(now / 1000)) });
-  if (!found.length && !Object.keys(testers).length && !normalizeGangs(before).gangs.length) return "none yet";
-  const doc = mergeGangs(before, found, { nets, paths, used, testers, ties }, withDecisions(normalizeRules(rules), decisions), Math.floor(now / 1000));
+  if (!found.length && !Object.keys(testers).length && !Object.keys(signs).length && !normalizeGangs(before).gangs.length) return "none yet";
+  const doc = mergeGangs(before, found, { nets, paths, used, testers, signs, ties }, withDecisions(normalizeRules(rules), decisions), Math.floor(now / 1000));
   await writeDoc(env, KEYS.gangs, doc);
-  return `${doc.gangs.length} known, ${found.length} seen in ${WINDOW} days, ${ties.filter((t) => t.ok).length} pairs together among ${steps.length} rows`;
+  return `${doc.gangs.length} known, ${found.length} seen in ${WINDOW} days, ${ties.filter((t) => t.ok).length} pairs together among ${steps.length} rows, ${Object.keys(signs).length} known by what they do`;
 }
 
 // ---- the page --------------------------------------------------------------

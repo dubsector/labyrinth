@@ -92,6 +92,8 @@ import { frontPage, LOOSE } from "./parts.js";
 import { NOT_ON_MAIL, mayBeExchange, exchangeDecoy, VERSION_FILE } from "./exchange.js";
 import { companyDecoy, isCompany } from "./company.js";
 import { baitName, madeUpPath } from "./made-up.js";
+import { isPh4 } from "./signs.js";
+import { ownNames } from "./record.js";
 
 export const DEFAULTS = { delayMs: 7000, maxDepth: 12 };
 
@@ -119,13 +121,15 @@ const FINGERPRINTS = [
     // OpenHack stamps every pentest request with this header, by design, so a
     // target's owner can recognise the traffic. We take it at its word: a
     // request carrying the header is trapped on any path (marker: true), the
-    // strongest and least-spoofable signal we have. Its recon probe also sends
-    // a generic "...security-assessment" user agent, kept as a softer hint.
+    // strongest and least-spoofable signal we have. The addresses its first look
+    // makes up prove it too (signs.js), but only label a request.
     tool: "openhack",
     header: "x-openhack-engagement",
-    ua: /security-assessment/i,
+    paths: [{ test: isPh4 }],
     marker: true,
   },
+  // Its first look also has a user agent of its own, in words others could use.
+  { tool: "openhack-like", ua: /security-assessment/i },
 ];
 
 // Which known tool, if any, does this request look like? By a self-identifying
@@ -141,7 +145,17 @@ export function toolFor(request, pathname) {
     )
       return f.tool;
   }
-  return null;
+  return likeNuclei(request.headers, request.cf, ua) ? "nuclei-like" : null;
+}
+// What Nuclei sends unless a template or its user says otherwise, whatever
+// browser it says it is: these three headers and no more, with these values. No
+// browser does. The encoding is what the client asked for, before Cloudflare.
+const ITS_OWN = new Set(["accept", "accept-language", "user-agent"]);
+function likeNuclei(headers, cf, ua) {
+  if (!ua || ua.includes("nuclei") || headers.get("accept") !== "*/*" || headers.get("accept-language") !== "en") return false;
+  const encoding = cf && cf.clientAcceptEncoding;
+  if (encoding && encoding !== "gzip") return false;
+  return ownNames(headers).every((name) => ITS_OWN.has(name));
 }
 
 // A request carrying a tool's own self-identifying header is trapped whatever
