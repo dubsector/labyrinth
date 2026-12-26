@@ -7,6 +7,16 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## dashboard-v0.12.1
+
+- Settings is three boxes with a row for each thing, its switch or button always
+  at the right. One button looks up those waiting at every outside source.
+- A Rename link next to the name of every campaign.
+- The old address of the Campaigns page, `/gangs`, leads to the new one.
+- Carries Maze 0.5.3.
+
+**Sites:** nothing to do.
+
 ## dashboard-v0.12.0
 
 - Gangs are called Campaigns, and are found by new rules: nearly the same list

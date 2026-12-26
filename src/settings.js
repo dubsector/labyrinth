@@ -100,55 +100,55 @@ export function drawSettings(env, { options, on, alerts, read, asked, state }, {
   const tokenSet = Boolean(String(env.LABYRINTH_NTFY_TOKEN || "").trim());
   const keyed = hasKey(env);
   const canRead = Boolean(feedKey(env));
-  const look = on.shodan || (on.abuse && keyed) ? `<form method="post" action="${here}" class="looker" data-look>${hidden({ do: "look" })}<button type="submit">Look up those waiting</button><span class="result" role="status"></span></form>` : "";
-  const facts = (list) => `<dl class="facts">${list.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>`;
+  // Asks all of them that are on.
+  const look = on.shodan || (on.abuse && keyed) ? `<form method="post" action="${here}" class="looker" data-look>${hidden({ do: "look" })}<span class="result" role="status"></span><button type="submit">Look up those waiting</button></form>` : "";
   const address = `<form method="post" action="${here}" class="where">${hidden({ do: "server" })}<label>Server <input name="server" value="${esc(server)}" placeholder="https://ntfy.example.com" maxlength="200" required></label><label>Topic <input name="topic" value="${esc(topic)}" placeholder="labyrinth-alerts" maxlength="64" required></label><button type="submit">Save</button></form>`;
+  // One thing per row: its name, a line about it, and at the right what can be
+  // done with it. more goes under the row.
+  const row = (name, about, does, more = "") => `<div class="raw"><div class="what"><b>${name}</b><span>${about}</span></div><div class="does">${does}</div>${more ? `<div class="under">${more}</div>` : ""}</div>`;
+  const failed = alerts.failed && options.ntfy.on;
 
   return (
-    `<div class="three">` +
-    titled(
-      "Setup",
-      state.left ? `${state.steps.length - state.left} of ${state.steps.length} done` : "All done",
-      `<p class="lead">${sites ? `In front of ${sites === 1 ? "1 site" : `${sites} sites`}` : "Not in front of a site yet"}</p><p class="sub">${state.left ? "There is something left to do." : "Setup stays out of the way unless something breaks."}</p><div class="acts"><a class="btn" href="${pages.setup}">Open the setup check</a></div>`,
-      "",
-      state.left ? "wait" : "good"
-    ) +
-    card("Shodan", `<p class="lead">Looks up what a bot runs</p><p class="sub">Free, no key. Not for commercial use. A bot's address is sent to Shodan.</p><div class="acts">${onOff({ do: "outside", what: "shodan" }, on.shodan, "Shodan")}</div>${look}`) +
+    `<div class="grid">` +
     card(
-      "AbuseIPDB",
-      `<p class="lead">Asks who else reported a bot</p><p class="sub">${keyed ? `Your own key. ${fmt(asked)} of ${OUTSIDE_LIMITS.perDay} used today. A bot's address is sent to AbuseIPDB.` : "Needs your own free key, in the secret <code>ABUSEIPDB_API_KEY</code>. Free for non-commercial use."}</p>` +
-        `<div class="acts">${keyed || on.abuse ? onOff({ do: "outside", what: "abuse" }, on.abuse, "AbuseIPDB") : out(workerPage(env), "Open the Worker's settings")}</div>`
-    ) +
-    titled(
-      "Alerts to your phone (ntfy)",
-      server ? (options.ntfy.on ? "On" : "Off") : "",
-      facts([
-        ...(server ? [["Server", `<span class="m">${esc(server)}</span>`], ["Topic", `<span class="m">${esc(topic)}</span>`]] : []),
-        ["Access token", tokenSet ? "Set, as a Worker secret. It is never shown or typed in here." : "Not set. If your server wants one, put it in the secret <code>LABYRINTH_NTFY_TOKEN</code>."],
-        ["Daily cap", `${ALERTS.perDay} alerts a day. ${alerts.sent} sent today.`],
-        ["Sends for", "A marked password used, a new campaign, a site flagged as dangerous. Never an IP address."],
-      ]) +
-        (alerts.failed && options.ntfy.on ? `<p class="warn">The last alert did not go out. ${esc(alerts.failed)}</p>` : "") +
-        (server
-          ? `<div class="acts"><form method="post" action="${here}">${hidden({ do: "test" })}<button type="submit" class="go">Send a test</button></form>${onOff({ do: "ntfy" }, options.ntfy.on, "Alerts")}${alerts.last ? `<span class="quieter">Last alert ${when(alerts.last)}</span>` : ""}</div><details class="change"><summary>Change the server or topic</summary>${address}</details>`
-          : address),
-      "two",
-      options.ntfy.on ? "good" : "off"
-    ) +
-    titled(
-      "Data feed",
-      canRead ? (options.feed.on ? "On" : "Off") : "",
-      `<p class="lead">${read ? `Last read ${ago(read)}` : "For Wazuh and other log tools"}</p><p class="sub">Your own machine picks up new events with a read-only key. Nothing has to be opened where it runs.${canRead ? " The key is a Worker secret." : " It needs a key first: at least 32 random characters, in the secret <code>LABYRINTH_FEED_KEY</code>."}</p>` +
-        `<div class="acts">${out(`${WIKI}/Feed-and-alerts`, "Steps for Wazuh")}${canRead ? onOff({ do: "feed" }, options.feed.on, "Data feed") : ""}</div>`,
-      "",
-      options.feed.on ? "good" : "off"
+      "Outside sources",
+      `<p class="lead">What others know about a bot. Each one is optional, and only sees the address of a bot that was trapped.</p>` +
+        row("Shodan", "What the bot's machine runs. Free, no key. Not for commercial use.", onOff({ do: "outside", what: "shodan" }, on.shodan, "Shodan")) +
+        row(
+          "AbuseIPDB",
+          keyed ? `Who else reported the bot. Your own key, ${fmt(asked)} of ${OUTSIDE_LIMITS.perDay} lookups used today.` : "Who else reported the bot. Needs your own free key, in the secret <code>ABUSEIPDB_API_KEY</code>. Free for non-commercial use.",
+          keyed || on.abuse ? onOff({ do: "outside", what: "abuse" }, on.abuse, "AbuseIPDB") : out(workerPage(env), "Open the Worker's settings")
+        ) +
+        (look ? row("Look up now", "Asks every source that is on about the bots still waiting.", look) : ""),
+      "full"
     ) +
     card(
-      "Block list",
-      `<p class="lead">For your firewall</p><p class="sub">Addresses that hit a trap at least ${FEED.least} times in ${FEED.days} days. Known bots and Cloudflare's own addresses are left out.</p><div class="acts">${Object.entries(FORMATS).map(([format, name]) => `<a class="btn" href="${pages.feed}?what=block&amp;format=${format}">${name}</a>`).join("")}</div>`
+      "Alerts and feeds",
+      row(
+        "Alerts to your phone",
+        (server ? `Through ntfy, to ${esc(topic)} on ${esc(server.replace("https://", ""))}. ${alerts.sent} of ${ALERTS.perDay} sent today.${alerts.last ? ` Last one ${when(alerts.last)}.` : ""}` : "Through ntfy. Fill in your server and a topic below.") + (failed ? ` <span class="warn">The last alert did not go out. ${esc(alerts.failed)}</span>` : ""),
+        server ? onOff({ do: "ntfy" }, options.ntfy.on, "Alerts") : "",
+        `<details${server ? "" : " open"}><summary>Server, topic and test</summary>${address}<p class="note">Sends when a marked password is used, a new campaign turns up or a site is flagged as dangerous. Never an IP address. ${tokenSet ? "Your access token is set, as a Worker secret." : "If your server wants an access token, put it in the secret <code>LABYRINTH_NTFY_TOKEN</code>."}</p>${server ? `<form method="post" action="${here}">${hidden({ do: "test" })}<button type="submit">Send a test</button></form>` : ""}</details>`
+      ) +
+        row(
+          "Data feed",
+          `For Wazuh and other log tools, which pick up new events with a read-only key. ${canRead ? (read ? `Last read ${ago(read)}.` : "Not read yet.") : "It needs that key first: at least 32 random characters, in the secret <code>LABYRINTH_FEED_KEY</code>."}`,
+          `${out(`${WIKI}/Feed-and-alerts`, "Steps for Wazuh")}${canRead ? onOff({ do: "feed" }, options.feed.on, "Data feed") : ""}`
+        ) +
+        row(
+          "Block list",
+          `For your firewall: addresses trapped at least ${FEED.least} times in ${FEED.days} days, without known bots and Cloudflare's own.`,
+          Object.entries(FORMATS).map(([format, name]) => `<a class="btn" href="${pages.feed}?what=block&amp;format=${format}">${name}</a>`).join("")
+        ),
+      "full"
     ) +
-    card("Font", `<p class="lead">How the dashboard is written</p><p class="sub">Only the letters change.</p><div class="acts">${pick({ do: "font" }, "font", Object.entries(FONTS), options.font, "Font")}</div>`) +
-    titled("Version", newer ? "Update ready" : "Up to date", `<p class="lead">Dashboard ${DASHBOARD_VERSION}<br>Maze ${TRAP_VERSION}</p><div class="acts">${out(NEWS, "What is new")}${newer ? out(HOW, "How to update") : ""}</div>`, "", newer ? "wait" : "good") +
+    card(
+      "Dashboard",
+      row("Font", "How the letters look. Nothing else changes.", pick({ do: "font" }, "font", Object.entries(FONTS), options.font, "Font")) +
+        row("Setup", state.left ? `<span class="wait">${state.steps.length - state.left} of ${state.steps.length} steps done.</span>` : `All done, in front of ${sites === 1 ? "1 site" : `${sites} sites`}.`, `<a class="btn" href="${pages.setup}">Open the setup check</a>`) +
+        row("Version", `Dashboard ${DASHBOARD_VERSION}, Maze ${TRAP_VERSION}. ${newer ? `<span class="wait">Version ${esc(newer)} is out.</span>` : "Up to date."}`, `${newer ? out(HOW, "How to update") : ""}${out(NEWS, "What is new")}`),
+      "full"
+    ) +
     `</div>`
   );
 }
@@ -257,18 +257,18 @@ export function drawSetup(env, state, { pages, host }) {
 }
 
 export const SETTINGS_CSS =
-  `.three{display:grid;gap:1.25rem;grid-template-columns:repeat(3,minmax(0,1fr))}.three .two{grid-column:span 2}.setup{display:grid;gap:1.25rem;grid-template-columns:minmax(0,8fr) minmax(0,5fr);align-items:start}` +
+  `.does{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:.5rem .75rem}.does form,.under form{margin:0}.under{flex-basis:100%}.under .note{margin:.75rem 0}h2+.raw{border-top:0;padding-top:0}.raw:last-child{padding-bottom:0}.setup{display:grid;gap:1.25rem;grid-template-columns:minmax(0,8fr) minmax(0,5fr);align-items:start}` +
   `.split{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:.1rem 1rem}.good{color:var(--green)}.wait{color:var(--warn)}.off{color:var(--dim)}.warn{color:var(--warn)}.quieter{color:var(--dim);font-size:14px}` +
-  `.lead{font-weight:700;margin:0 0 .35rem}.three .card,.setup .card{display:flex;flex-direction:column}.three .sub{margin:0 0 1rem}.acts{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem .75rem;margin-top:auto}.acts form{margin:0}` +
+  `.setup .card{display:flex;flex-direction:column}.acts{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem .75rem;margin-top:auto}.acts form{margin:0}` +
   `.seg.pick{flex:none}.pick button{border:0;background:none;color:var(--dim)}.pick button:hover{color:var(--text)}.pick button[aria-pressed=true]{background:var(--raised);color:var(--green)}` +
-  `.go,form button.go{background:var(--mark);border-color:var(--mark);color:var(--bg);font-weight:600}.go:hover,form button.go:hover{color:var(--bg)}.looker{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem;margin:.75rem 0 0}.result:empty{display:none}.result.good{color:var(--link)}.result.bad{color:var(--warn)}` +
+  `.go,form button.go{background:var(--mark);border-color:var(--mark);color:var(--bg);font-weight:600}.go:hover,form button.go:hover{color:var(--bg)}.looker{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem;justify-content:flex-end;margin:0}.result:empty{display:none}.result.good{color:var(--link)}.result.bad{color:var(--warn)}` +
   `.facts{margin:0 0 1rem}.facts div{display:grid;grid-template-columns:10.5rem minmax(0,1fr);gap:.1rem 1rem;padding:.2rem 0}.setup .facts div{grid-template-columns:7.5rem minmax(0,1fr)}.facts dt{color:var(--dim)}.facts dd{margin:0;overflow-wrap:anywhere}` +
-  `.where{display:flex;flex-wrap:wrap;align-items:end;gap:.6rem .75rem}.where label{display:flex;flex-direction:column;gap:.2rem;color:var(--dim);flex:1 1 14rem;font-size:15px}.where input{color:var(--text);width:100%}.change{margin:.75rem 0 0}.change summary{cursor:pointer;color:var(--link);padding:.6rem 0;width:fit-content}` +
+  `.where{display:flex;flex-wrap:wrap;align-items:end;gap:.6rem .75rem}.where label{display:flex;flex-direction:column;gap:.2rem;color:var(--dim);flex:1 1 14rem;font-size:15px}.where input{color:var(--text);width:100%}` +
   `.flash{border:1px solid var(--mark);border-left-width:3px;border-radius:4px;background:var(--panel);padding:.6rem .9rem;margin:0 0 1.25rem}.flash.bad{border-color:var(--bad)}` +
   `.progress{flex:none;height:8px;border-radius:4px;background:var(--line);overflow:hidden}.progress i{display:block;height:100%;background:var(--green)}.steps{list-style:none;margin:.9rem 0 0;padding:0}.step{display:grid;grid-template-columns:1.6rem minmax(0,1fr);gap:0 .75rem;padding:.8rem .9rem;border-top:1px solid var(--line)}` +
   `.step h3{margin:0;font-size:1em}.step p{margin:.35rem 0 0;color:var(--dim)}.step ol{margin:.6rem 0 1rem;padding-left:1.4rem}.step li{margin:.25rem 0}.tick,.nr{color:var(--green);font-weight:700}.nr{color:var(--dim)}.next{border:1px solid var(--warn);border-left-width:3px;border-radius:4px;background:var(--raised)}.next .nr{color:var(--warn)}.next+.step{border-top:0}.next p b{color:var(--text)}` +
   `.setup .extra{margin-top:1rem}code{overflow-wrap:anywhere}` +
-  `@media (max-width:1100px){.three{grid-template-columns:repeat(2,minmax(0,1fr))}.setup{grid-template-columns:minmax(0,1fr)}}@media (max-width:640px){.three{grid-template-columns:minmax(0,1fr);gap:.75rem}.three .two{grid-column:auto}.facts div,.setup .facts div{grid-template-columns:minmax(0,1fr);padding:.35rem 0}.step{padding:.8rem .25rem}.next{padding:.8rem .6rem}}`;
+  `@media (max-width:1100px){.setup{grid-template-columns:minmax(0,1fr)}}@media (max-width:640px){.does{justify-content:flex-start}.facts div,.setup .facts div{grid-template-columns:minmax(0,1fr);padding:.35rem 0}.step{padding:.8rem .25rem}.next{padding:.8rem .6rem}}`;
 
 // Runs in the browser. One request can only look up a few addresses, so one
 // press sends as many as it takes, and says how far it is. A service that does
