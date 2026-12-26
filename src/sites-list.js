@@ -59,6 +59,10 @@ function learnNames(sites) {
 export const addressOf = (site) => (site.www ? `www.${site.host}` : site.host);
 // What to call the site an address belongs to.
 export const nameOf = (names, host) => names.get(oneSite(host)) || oneSite(host);
+// For a list of single hits: one that came in by another name of a made-up
+// company says which. Everything that is counted uses nameOf.
+export const isName = (host) => under.has(bare(host));
+export const placeOf = (names, host) => (isName(host) ? bare(host) : nameOf(names, host));
 const cleanLabel = (value) => String(value || "").replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, " ").trim().slice(0, LIMITS.name);
 
 export function normalizeSites(doc) {
