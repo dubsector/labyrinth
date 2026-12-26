@@ -5,7 +5,7 @@ import { page, htmlResponse, secure, heading, freshNonce } from "./shell.js";
 import { readDoc, KEYS, sql, canQuery, withoutIgnored, datasetOf } from "./store.js";
 import { normalizeGangs, gangName } from "./gangs.js";
 import { normalizeDecisions } from "./decide.js";
-import { siteNames, nameOf } from "./sites-list.js";
+import { siteNames, nameOf, oneSite } from "./sites-list.js";
 import { bars, table, timeline, card, note, cell, longCell, numCell, fmt, duration, trapName, REPORT_CSS, REPORT_JS } from "./report.js";
 
 const DAY = 86400;
@@ -14,7 +14,7 @@ const QUERIES = [
   "SELECT count(DISTINCT day) AS days, min(day) AS first, sum(probes) AS probes, sum(ms) AS ms, sum(stayed) AS stayed FROM days",
   "SELECT day, sum(probes) AS n, sum(ms) AS ms, sum(stayed) AS stayed FROM days GROUP BY day ORDER BY day DESC LIMIT 1100",
   // A domain and its www address are one site (sites-list.js).
-  "SELECT CASE WHEN site LIKE 'www.%.%' THEN substr(site, 5) ELSE site END AS k, sum(probes) AS n FROM days GROUP BY k ORDER BY n DESC LIMIT 12",
+  "SELECT CASE WHEN site LIKE 'www.%.%' THEN substr(site, 5) ELSE site END AS k, sum(probes) AS n FROM days GROUP BY k ORDER BY n DESC LIMIT 60",
   top("bot"),
   top("provider"),
   top("country"),
@@ -117,6 +117,12 @@ export function bestOf({ longest = [], lures = [], sent = [], gangs = null, deci
 // What a week was like, in a few lines worked out from the numbers. Something
 // is only called new or changed when there is enough on both sides to say so.
 const ENOUGH = 20;
+// The other names of a made-up company count as its one site.
+function asSites(rows) {
+  const sums = new Map();
+  for (const r of rows) sums.set(oneSite(String(r.k)), (sums.get(oneSite(String(r.k))) || 0) + Number(r.n));
+  return [...sums].map(([k, n]) => ({ k, n })).sort((a, b) => b.n - a.n).slice(0, 12);
+}
 export function recap(days, week) {
   if (!days.length) return [];
   const newest = stamp(days[0].day);
@@ -182,7 +188,7 @@ export function draw([[total], days, sites, bots, providers, countries, decoys, 
     card("Providers", bars(labelled(providers))) +
     card("Countries", bars(labelled(countries))) +
     card("Time wasted by trap", bars(labelled(decoys, trapName), duration)) +
-    (sites.length > 1 ? card("Sites", bars(labelled(sites, (k) => nameOf(names, k)))) : "") +
+    (sites.length > 1 ? card("Sites", bars(labelled(asSites(sites), (k) => nameOf(names, k)))) : "") +
     card(
       "Day by day",
       table(

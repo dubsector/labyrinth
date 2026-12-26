@@ -12,7 +12,49 @@ export function cleanHost(value) {
 }
 // A domain and its www address are one site: one entry, one name, one switch,
 // their hits added up. What is recorded keeps the address that was asked.
-export const oneSite = (host) => String(host || "").replace(/^www\.(?=[^.]+\.)/, "");
+const bare = (host) => String(host || "").replace(/^www\.(?=[^.]+\.)/, "");
+// So is a made-up company with the other names it was given (parts.js). Those are
+// in the list itself, so they are known once it has been read: under holds all
+// there ever were, open the ones that may answer.
+const under = new Map();
+const open = new Map();
+export const oneSite = (host) => under.get(bare(host)) || bare(host);
+// The domain that a name like api.example.com belongs to, or the host as it is.
+export const homeOf = (host) => under.get(host) || host;
+// What a host shows: "main", or one of PARTS, or "" for a name that may not answer.
+export const partOf = (host) => (under.has(host) ? open.get(host) || "" : "main");
+// Every address that counts as this site, for a query.
+export const addressesOf = (host) => [host, `www.${host}`, ...[...under].filter(([, home]) => home === host).map(([name]) => name)];
+// The names there are to add, in the order they are offered. Plain words only,
+// and only those that have something to show.
+export const PARTS = ["api", "staging", "docs", "dev", "status", "intranet"];
+export const nextPart = (site) => PARTS.find((name) => !(site.names || []).some((n) => n.name === name)) || "";
+const cleanNames = (names) => {
+  const out = [];
+  for (const n of Array.isArray(names) ? names : []) {
+    if (!n || !PARTS.includes(n.name) || out.some((o) => o.name === n.name)) continue;
+    out.push({ name: n.name, at: Math.max(0, Number(n.at) || 0), ...(Number(n.gone) > 0 ? { gone: Number(n.gone) } : {}) });
+  }
+  return out;
+};
+// The next name on offer may answer already, so that whoever comes in the first
+// minutes, before the owner is back on the page, finds something.
+function learnNames(sites) {
+  under.clear();
+  open.clear();
+  const own = new Set(sites.map((s) => s.host));
+  for (const s of sites) {
+    const on = s.minotaur && s.api;
+    if (!on && !s.names) continue;
+    const next = on ? nextPart(s) : "";
+    for (const { name, gone } of [...(s.names || []), ...(next ? [{ name: next }] : [])]) {
+      const host = `${name}.${s.host}`;
+      if (own.has(host)) continue;
+      under.set(host, s.host);
+      if (on && !gone) open.set(host, name);
+    }
+  }
+}
 // The address to reach an entry at: www only if that is all the owner gave.
 export const addressOf = (site) => (site.www ? `www.${site.host}` : site.host);
 // What to call the site an address belongs to.
@@ -29,20 +71,22 @@ export function normalizeSites(doc) {
     const asked = s && typeof s === "object" ? cleanHost(s.host) : "";
     if (!asked || seen.has(asked)) continue;
     seen.add(asked);
-    const host = oneSite(asked);
+    const host = bare(asked);
+    const names = cleanNames(s.names);
     const key = typeof s.key === "string" && /^[0-9a-f]{64}$/.test(s.key) ? s.key : "";
-    const site = { host, ...(s.www === true || asked !== host ? { www: true } : {}), name: cleanLabel(s.name), at: Math.max(0, Number(s.at) || 0), ...(s.minotaur === true ? { minotaur: true } : {}), ...(s.api === true ? { api: true } : {}), ...(Number(s.daedalus) > 0 ? { daedalus: Math.floor(Number(s.daedalus)) } : {}), ...(key ? { key, keyAt: Math.max(0, Number(s.keyAt) || 0), paused: s.paused === true } : {}) };
+    const site = { host, ...(s.www === true || asked !== host ? { www: true } : {}), name: cleanLabel(s.name), at: Math.max(0, Number(s.at) || 0), ...(s.minotaur === true ? { minotaur: true } : {}), ...(s.api === true ? { api: true } : {}), ...(names.length ? { names } : {}), ...(Number(s.daedalus) > 0 ? { daedalus: Math.floor(Number(s.daedalus)) } : {}), ...(key ? { key, keyAt: Math.max(0, Number(s.keyAt) || 0), paused: s.paused === true } : {}) };
     const twin = out.sites.find((other) => other.host === host);
     if (twin && !(twin.key && key)) merge(twin, site);
     // Two web servers with a key each: neither may stop working.
     else if (out.sites.length < LIMITS.sites) out.sites.push(twin ? apart(site, asked) : site);
   }
   for (const value of Array.isArray(doc.gone) ? doc.gone : []) {
-    const host = oneSite(cleanHost(value));
+    const host = bare(cleanHost(value));
     if (!host || seen.has(host) || out.sites.some((s) => s.host === host) || out.gone.length >= LIMITS.gone) continue;
     seen.add(host);
     out.gone.push(host);
   }
+  learnNames(out.sites);
   return out;
 }
 const apart = ({ www, ...site }, host) => ({ ...site, host });
@@ -53,6 +97,7 @@ function merge(into, other) {
   into.at = Math.min(into.at, other.at);
   if (!other.minotaur) delete into.minotaur;
   if (!other.api) delete into.api;
+  if (other.names) into.names ||= other.names;
   if (other.daedalus) into.daedalus ||= other.daedalus;
   if (!other.www) delete into.www;
   if (other.key) Object.assign(into, { key: other.key, keyAt: other.keyAt, paused: other.paused });
@@ -77,6 +122,7 @@ export function applySite(current, action, now = 0) {
   const host = held ? held.host : oneSite(asked);
   const fresh = () => ({ host, ...(asked !== host ? { www: true } : {}), name: "", at: now });
   if (action.do === "save") {
+    if (homeOf(bare(asked)) !== bare(asked)) return { error: `That is one of the names of ${host}, and counts as the same site.` };
     const name = cleanLabel(action.name);
     if (held) {
       held.name = name;
@@ -107,6 +153,16 @@ export function applySite(current, action, now = 0) {
     if (!held || !held.minotaur) return { error: "The fake API needs Minotaur mode. Turn that on for the site first." };
     if (action.do === "api") held.api = true;
     else delete held.api;
+    return { doc };
+  }
+  // Another name for a made-up company. The owner has added it at Cloudflare.
+  if (action.do === "named" || action.do === "retire") {
+    if (!held || !held.minotaur || !held.api) return { error: "Subdomains need Minotaur mode and the fake API. Turn those on for the site first." };
+    if (!PARTS.includes(action.name)) return { error: "That is not one of the names on offer." };
+    const names = held.names || [];
+    const known = names.find((n) => n.name === action.name);
+    if (action.do === "named" && !known) held.names = [...names, { name: action.name, at: now }];
+    if (action.do === "retire" && known && !known.gone) known.gone = now;
     return { doc };
   }
   // The key itself is made by the page and never comes here: only its hash.

@@ -194,11 +194,11 @@ const DAY = 86400000;
 // A token of ours says by itself that it is one. It counts on its own site, on
 // the day it was given out and the day after.
 const tokenFor = (secret, host, nonce, day) => `ex_${nonce}${hex(hmac(secret, text.encode(`api token|${host}|${day}|${nonce}`)), 0, 8)}`;
-const ownHost = (url) => url.hostname.toLowerCase().replace(/^www\./, "");
-function ownToken(value, secret, url, now) {
+const ownHost = (url, home) => (home || url.hostname).toLowerCase().replace(/^www\./, "");
+function ownToken(value, secret, host, now) {
   const m = TOKEN.exec(value);
   const today = Math.floor(now / DAY);
-  return Boolean(m) && [today, today - 1].some((day) => tokenFor(secret, ownHost(url), m[1], day) === value);
+  return Boolean(m) && [today, today - 1].some((day) => tokenFor(secret, host, m[1], day) === value);
 }
 
 // What a request shows to be let in: { by, value } for the first of them. Only
@@ -229,11 +229,11 @@ export function shownKey(request, url) {
 }
 
 // "open": a key that opens, and whose it is. "shut": none shown. "wrong".
-function doorFor(request, url, { secret, now, planting }) {
+function doorFor(request, url, { secret, now, planting, host }) {
   const shown = shownKey(request, url);
   if (!shown) return { door: "shut", said: "no key", via: null };
   const via = planting ? planting.lures.marked(shown.value, planting.who) : null;
-  const token = !via && ownToken(shown.value, secret, url, now);
+  const token = !via && ownToken(shown.value, secret, ownHost(url, host), now);
   // One that was changed since opens nothing, like any old password.
   const opens = token || Boolean(via && !via.old);
   return { door: opens ? "open" : "wrong", via, said: `${opens ? (token ? "our token" : "marked key") : via ? "old marked key" : "wrong key"} by ${shown.by}, ${shown.value.length} long` };
@@ -248,7 +248,8 @@ const turnedAway = (door) =>
     : say(403, { error: "key not valid" }, { quick: true, action: door.said });
 
 // The answer to a GET, or null where there is nothing: { decoy, via }.
-//   ctx: { secret, now, planting } - planting as in trap.js, or null
+//   ctx: { secret, now, planting, host } - planting as in trap.js, or null, and
+//        the domain that a name like api.example.com belongs to
 export function apiDecoy(request, url, ctx) {
   const { pathname } = url;
   if (Object.hasOwn(DESCRIPTIONS, pathname)) return { decoy: { kind: "rest", type: DESCRIPTIONS[pathname].endsWith("y") ? "application/yaml; charset=utf-8" : JSON_TYPE, body: described()[DESCRIPTIONS[pathname]] }, via: null };
@@ -315,11 +316,11 @@ export function apiReply(sent, ctx) {
     if (!right) return say(401, { error: "username or password not valid" }, { slow: true, action: "sign-in refused" });
     const day = Math.floor(now / DAY);
     const nonce = hex(hmac(ctx.secret, text.encode(`api nonce|${ctx.who}|${day}`)), 0, 4);
-    return say(200, { token: tokenFor(ctx.secret, ownHost(url), nonce, day), token_type: "Bearer", expires_in: 86400 }, { slow: true, action: ctx.via ? "signed in with a marked password" : "signed in" });
+    return say(200, { token: tokenFor(ctx.secret, ownHost(url, ctx.host), nonce, day), token_type: "Bearer", expires_in: 86400 }, { slow: true, action: ctx.via ? "signed in with a marked password" : "signed in" });
   }
   const id = /\/customers\/(\d+)/.exec(url.pathname);
   if (id && (Number(id[1]) < FIRST_CUSTOMER || Number(id[1]) >= FIRST_CUSTOMER + CUSTOMERS)) return null;
-  const door = doorFor(ctx.request, url, { secret: ctx.secret, now, planting: ctx.planting });
+  const door = doorFor(ctx.request, url, { secret: ctx.secret, now, planting: ctx.planting, host: ctx.host });
   return door.door === "open" ? say(403, { error: "this key is read only" }, { quick: true, action: `tried a change with ${door.said}` }) : turnedAway(door);
 }
 

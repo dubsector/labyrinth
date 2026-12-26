@@ -20,7 +20,7 @@ import { esc } from "./shell.js";
 import { EXPORT_LIB, TABLE_JS, tableTools } from "./tables.js";
 import { providerFor } from "./providers.js";
 import { targetFor, shownAs, behaviorFor } from "./classify.js";
-import { oneSite, nameOf } from "./sites-list.js";
+import { oneSite, nameOf, addressesOf } from "./sites-list.js";
 
 const HOUR = 3600;
 const DAY = 24 * HOUR;
@@ -54,6 +54,8 @@ const TRAPS = {
   locked: "Zip that never opens",
   company: "Fake company",
   rest: "Fake company API",
+  trail: "Fake developer notes",
+  front: "Fake front page",
   graphql: "Fake GraphQL server",
   exploit: "Break-in attempt, held",
   php: "Fake PHP config",
@@ -93,7 +95,7 @@ const SITE = /^[a-z0-9][a-z0-9.-]{0,99}$/;
 function queries(dataset, range, site, except) {
   const recent = `FROM ${dataset} WHERE timestamp > NOW() - INTERVAL '${range.days}' DAY${except}`;
   // blob9 is the site the probe hit. Rows from before sites were recorded have none.
-  const from = site ? `${recent} AND blob9 IN ('${site}', 'www.${site}')` : recent;
+  const from = site ? `${recent} AND blob9 IN (${addressesOf(site).map((host) => `'${host}'`).join(", ")})` : recent;
   // Analytics Engine samples under load; _sample_interval is how many real
   // probes a stored row stands for. double2 is how long the scanner was held, in
   // ms (0 on rows stored before that was measured); double3 is 1 if it stayed

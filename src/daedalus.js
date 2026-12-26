@@ -10,6 +10,7 @@
 import { KEYS } from "./store.js";
 import { normalizeSites, oneSite } from "./sites-list.js";
 import { readStory } from "./world.js";
+import { showsPages, marked } from "./parts.js";
 
 export const companyKey = (host) => `labyrinth/company/${host}`;
 const FRESH_MS = 5 * 60 * 1000;
@@ -97,12 +98,12 @@ export function securityText(host, contact, now = Date.now()) {
 
 // What a company's host answers. Everything that is not a page is a 404, and
 // the caller gives the trap its turn on those.
-export function answerFor(company, request, url) {
+export function answerFor(company, request, url, part = "main") {
   const { pathname } = url;
-  if (company.off) return plain("Not found\n", 404);
+  if (company.off || !part) return plain("Not found\n", 404);
   const missing = () => new Response(company.missing, { status: 404, headers: { ...HEADERS, "cache-control": "no-store", "content-type": "text/html; charset=utf-8", "content-security-policy": POLICY } });
   if (request.method !== "GET" && request.method !== "HEAD") return missing();
-  const html = company.pages.get(pathname);
+  const html = showsPages(part) && marked(company.pages.get(pathname) || "", part);
   if (html) return new Response(html, { headers: { ...HEADERS, "content-type": "text/html; charset=utf-8", "content-security-policy": POLICY } });
   if (pathname === "/robots.txt") return plain(company.robots);
   if (pathname === "/.well-known/security.txt") return plain(securityText(company.host, company.contact));
