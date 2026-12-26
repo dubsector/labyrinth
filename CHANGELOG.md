@@ -7,6 +7,14 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Maze 0.8.2 (trap-v0.8.2)
+
+- A bot that arrives on a site with a Worker of its own is compared with the Tor
+  and Spamhaus lists at once, like everywhere else, and not only at the next
+  hourly run. That Worker needs the same `LABYRINTH_DB` binding as the dashboard.
+
+**Sites:** update if yours has a Worker of its own, and add that binding to it.
+
 ## Dashboard 0.27.0 (dashboard-v0.27.0)
 
 - A domain and its `www.` address are one site: one row on Sites, one name, one
