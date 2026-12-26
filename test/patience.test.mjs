@@ -54,14 +54,13 @@ test("a peek says nothing, and many at once count as one", () => {
   assert.equal(state.level, 12000);
 });
 
-test("a door never takes longer than what was sat through, and long means long until two agree", () => {
+test("a door never takes longer than what was sat through, and long means long until the first hang-up", () => {
   const state = fresh();
   noteAnswer(state, { plannedMs: 10000, heldMs: 10000, completed: true }, MAX);
   assert.equal(waitFor(state, { start: 6000, maxMs: MAX, door: true }), 10000);
   assert.equal(waitFor(state, { start: 6000, maxMs: MAX }), 20000);
-  noteAnswer(state, { plannedMs: MAX, heldMs: 16000, completed: false }, MAX);
   assert.equal(waitFor(state, { start: 6000, maxMs: MAX, bold: true }), MAX);
-  noteAnswer(state, { plannedMs: MAX, heldMs: 16200, completed: false }, MAX);
+  noteAnswer(state, { plannedMs: MAX, heldMs: 16000, completed: false }, MAX);
   assert.ok(waitFor(state, { start: 6000, maxMs: MAX, bold: true }) < 15000);
 });
 

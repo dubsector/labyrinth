@@ -55,6 +55,8 @@ const CLIENTS = [
   [/\bmodat\b/i, "Modat"],
   [/bitsight/i, "BitSight"],
   [/(curl|wget|python|aiohttp|httpx|go-http-client|okhttp|java|libwww|perl|ruby|axios|node|undici|php|guzzle|scrapy|rust|reqwest)/i, "Generic script"],
+  // Names short or common enough to turn up inside others count only in front.
+  [/^(ureq|hyper|isahc|attohttpc|surf|fasthttp|go-resty|req|got|needle|superagent|unirest|http\.rb|faraday|typhoeus|mechanize|httpie|aria2|dart|apache-httpclient|jersey|restsharp|winhttp|powershell|urllib3?|lwp|mojolicious|libsoup|lua-resty-http)\b/i, "Generic script"],
   [/(bot|crawl|spider|scan)/i, "Other self-named bot"],
   [/^mozilla\//i, "Claims to be a browser"],
 ];

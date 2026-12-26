@@ -9,7 +9,7 @@
     "dev": "wrangler dev"
   },
   "dependencies": {
-    "@dubsector/labyrinth": "https://github.com/dubsector/labyrinth/archive/refs/tags/dashboard-v0.10.0.tar.gz"
+    "@dubsector/labyrinth": "https://github.com/dubsector/labyrinth/archive/refs/tags/dashboard-v0.10.1.tar.gz"
   },
   "devDependencies": {
     "wrangler": "^4.173.1"
