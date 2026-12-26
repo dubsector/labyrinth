@@ -155,7 +155,7 @@ function guarded(result, draw) {
 export function bars(rows, show = fmt) {
   if (!rows.length) return "";
   const max = Math.max(...rows.map((r) => r.n)) || 1;
-  return rows
+  const lines = rows
     .map(
       (r) =>
         `<div class="row"><span class="lbl${String(r.label)[0] === "/" ? " m" : ""}" title="${esc(r.label)}">${esc(r.label)}</span>` +
@@ -163,6 +163,7 @@ export function bars(rows, show = fmt) {
         `<span class="n">${show(r.n)}</span></div>`
     )
     .join("");
+  return `<div class="rows">${lines}</div>`;
 }
 // Add rows up under a label worked out here, biggest first.
 function fold(rows, labelOf, value = (r) => r.n) {
@@ -295,7 +296,7 @@ export const cell = (v) => ({ html: esc(text(v)) });
 // For a "line" column: what may not fit is there in full when pointed at.
 export const longCell = (v) => {
   const html = esc(text(v));
-  return html.length > 30 ? { html, title: html } : { html };
+  return html.length > 24 ? { html, title: html } : { html };
 };
 export const numCell = (n) => ({ html: fmt(n), sort: Number(n) });
 // An address, as a link to everything it did (bot.js) when the page has that.
@@ -313,7 +314,7 @@ const timeCell = (t) => ({ html: when(t), sort: Number(t) });
 function networkCells(r) {
   const p = providerFor(r.asn, r.org);
   const asn = Number(r.asn) ? `AS${Number(r.asn)}` : "";
-  return [cell(p ? p.name : ""), cell([asn, text(r.org)].filter(Boolean).join(" "))];
+  return [cell(p ? p.name : ""), longCell([asn, text(r.org)].filter(Boolean).join(" "))];
 }
 
 // How a probe was paced, in the words the learning page uses.
@@ -726,10 +727,11 @@ export const REPORT_CSS =
   `.meter{height:8px;margin:.75rem 0 0;background:var(--track);border-radius:4px;overflow:hidden}.meter>span{display:block;height:100%;background:var(--mark)}` +
   // Ranked bars: one colour, square where they start and rounded where they
   // end, the number at the end of each row.
-  `.row{display:flex;align-items:center;gap:.75rem;min-height:28px}` +
-  `.row .lbl{flex:0 0 46%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}` +
+  // The names take the room they need, and the bars what is left.
+  `.rows{display:grid;grid-template-columns:fit-content(68%) minmax(2.5rem,1fr) auto;gap:0 .75rem}.row{display:grid;grid-template-columns:subgrid;grid-column:1/-1;align-items:center;min-height:28px}` +
+  `.row .lbl{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}` +
   `.bar{flex:1;min-width:0;height:10px}.bar>span{display:block;height:100%;background:var(--mark);border-radius:0 4px 4px 0}` +
-  `.row .n{flex:0 0 auto;min-width:4.5em;text-align:right;font-variant-numeric:tabular-nums}` +
+  `.row .n{min-width:3.2em;text-align:right;font-variant-numeric:tabular-nums}` +
   // Probes over time: thin columns with a gap between them, on two hairlines.
   `.peak{color:var(--dim);margin:0 0 1rem}.peak b{color:var(--text);font-weight:600}` +
   `.plot{display:flex;gap:.6rem;height:200px}.ticks{display:flex;flex-direction:column;justify-content:space-between;` +
@@ -741,7 +743,7 @@ export const REPORT_CSS =
   `.col:hover{background:#ffffff0d}.col:hover>span{background:var(--link)}` +
   `.xaxis{display:flex;justify-content:space-between;gap:.5rem;white-space:nowrap;color:var(--dim);font-size:14px;margin:.5rem 0 .5rem 2.2rem}` +
   `summary{display:inline-flex;align-items:center;min-height:40px;cursor:pointer;color:var(--link)}details[open] summary{margin-bottom:.5rem}` +
-  `details .scroll{max-height:360px}` +
+  `details .scroll{max-height:max(360px,50vh)}` +
   `#tip{position:fixed;z-index:2;pointer-events:none;background:var(--raised);border:1px solid var(--edge);border-radius:4px;padding:.4rem .6rem;color:var(--dim)}` +
   `#tip b{display:block;color:var(--text)}` +
   `.lead{margin:0 0 .5rem}.raw{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem;padding:.75rem 0;border-top:1px solid var(--line)}` +
@@ -749,9 +751,13 @@ export const REPORT_CSS =
   `.badge{display:inline-block;margin-left:.35rem;padding:0 .45em;border:1px solid var(--warn);border-radius:999px;color:var(--warn);font-size:.85em;white-space:nowrap}` +
   `td details summary{display:list-item;min-height:24px;cursor:pointer;color:var(--dim)}td details[open] summary{margin:0}tr.open td,tr.more td{background:var(--raised)}` +
   `code{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:0 .3em}` +
+  // On a big screen: four boxes beside each other, and the long list of probes
+  // closer together, so that what is left over goes to the user agent.
+  `@media (min-width:1700px){.grid{grid-template-columns:repeat(auto-fit,minmax(520px,1fr))}#recent td,#recent th button{padding-left:.6rem;padding-right:.6rem}` +
+  `#recent td:last-child{width:100%;max-width:0;min-width:18rem}#recent th:last-child{min-width:18rem}#recent td.m:not(.line){max-width:17rem;overflow:hidden;text-overflow:ellipsis}}` +
   `@media (max-width:1100px){.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}.hero{grid-column:1/-1}}` +
   `@media (max-width:640px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem}.grid{gap:.75rem}.big{font-size:1.6rem}.hero .big{font-size:3rem}` +
-  `.seg{flex:1 1 100%}.seg a{flex:1 1 auto;justify-content:center;padding:0 .6rem}.plot{height:160px}.row .lbl{flex-basis:44%}.row .n{min-width:3.2em}}`;
+  `.seg{flex:1 1 100%}.seg a{flex:1 1 auto;justify-content:center;padding:0 .6rem}.plot{height:160px}.rows{grid-template-columns:fit-content(60%) minmax(2.5rem,1fr) auto}}`;
 
 // Runs in the browser, after the table script from tables.js. Text from the
 // page only ever goes back in through textContent, so nothing a scanner sent

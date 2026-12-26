@@ -109,7 +109,7 @@ export function drawSettings(env, { options, on, alerts, read, asked, state }, {
   const failed = alerts.failed && options.ntfy.on;
 
   return (
-    `<div class="grid">` +
+    `<div class="grid boxes">` +
     card(
       "Dashboard",
       row("Font", "How the letters look. Nothing else changes.", pick({ do: "font" }, "font", Object.entries(FONTS), options.font, "Font")) +
@@ -259,6 +259,8 @@ export function drawSetup(env, state, { pages, host }) {
 export const SETTINGS_CSS =
   `.does{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:.5rem .75rem}.does form,.under form{margin:0}.under{flex-basis:100%}.under .note{margin:.75rem 0}h2+.raw{border-top:0;padding-top:0}.raw:last-child{padding-bottom:0}.setup{display:grid;gap:1.25rem;grid-template-columns:minmax(0,8fr) minmax(0,5fr);align-items:start}` +
   `.split{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:.1rem 1rem}.good{color:var(--green)}.wait{color:var(--warn)}.off{color:var(--dim)}.warn{color:var(--warn)}.quieter{color:var(--dim);font-size:14px}` +
+  // Side by side on a big screen: the alerts beside the other two.
+  `@media (min-width:1700px){.boxes{grid-template-columns:1fr 1fr;align-items:start}.boxes .card{grid-column:1}.boxes .card:nth-child(3){grid-area:1/2/3/3}}` +
   `.setup .card{display:flex;flex-direction:column}.acts{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem .75rem;margin-top:auto}.acts form{margin:0}` +
   `.seg.pick{flex:none}.pick button{border:0;background:none;color:var(--dim)}.pick button:hover{color:var(--text)}.pick button[aria-pressed=true]{background:var(--raised);color:var(--green)}` +
   `.go,form button.go{background:var(--mark);border-color:var(--mark);color:var(--bg);font-weight:600}.go:hover,form button.go:hover{color:var(--bg)}.looker{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem;justify-content:flex-end;margin:0}.result:empty{display:none}.result.good{color:var(--link)}.result.bad{color:var(--warn)}` +

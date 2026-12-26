@@ -6,6 +6,7 @@
 //
 //   node tools/screenshots.mjs            every .html file in preview-out/
 //   CHROME=/path/to/chrome node tools/screenshots.mjs
+//   WIDE=1 node tools/screenshots.mjs     also at 2560 pixels, as on a 2K screen
 //   SLICE=1600 node tools/screenshots.mjs   also cut each picture into parts
 //                                         that many pixels tall, for a close look
 //
@@ -19,6 +20,7 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const WIDTHS = [
+  ...(process.env.WIDE ? [{ width: 2560, height: 1300, scale: 1, mobile: false }] : []),
   { width: 1440, height: 900, scale: 1, mobile: false },
   { width: 390, height: 844, scale: 2, mobile: true },
 ];
