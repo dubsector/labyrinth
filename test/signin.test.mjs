@@ -38,14 +38,15 @@ async function ask(path, { host = "firm.test", method = "GET", headers = {}, bod
   };
   const request = new Request(`https://${host}${path}`, { method, body, headers: { "cf-connecting-ip": ip, "user-agent": "x/1", ...(body !== undefined ? { "content-type": FORM, "content-length": String(body.length) } : {}), ...headers } });
   const res = await withLabyrinth({ fetch: async (r) => (seen.push(r === request), new Response("the site", { status: answers })) }, { story: STORY }).fetch(request, env, { waitUntil: (p) => waits.push(p) });
-  const text = await res.text();
+  const bytes = Buffer.from(await res.arrayBuffer());
+  const text = bytes.toString();
   await Promise.all(waits);
   const kept = JSON.stringify(rows);
   for (const one of TYPED) assert.ok(!kept.includes(one) && !text.includes(one), "nothing typed is kept or repeated");
-  assert.ok(!/staff-[0-9a-f]{16}|staff_session/.test(kept), "nor is a planted login or a pass");
+  assert.ok(!/staff-[0-9a-f]{16}|staff_session|(?:adm|dep)-[0-9a-f]{20}/.test(kept), "nor is a planted login or a pass");
   assert.ok(seen.every(Boolean), "the site gets the request itself");
   const row = rows.find((r) => r.blobs.length > 19);
-  return { status: res.status, text, headers: res.headers, none: text === "the site", json: () => JSON.parse(text), said: row ? row.blobs[19].split("|")[2] : "", kind: row && row.blobs[1], row };
+  return { status: res.status, bytes, text, headers: res.headers, none: text === "the site", json: () => JSON.parse(text), said: row ? row.blobs[19].split("|")[2] : "", kind: row && row.blobs[1], row };
 }
 const form = (fields) => new URLSearchParams(fields).toString();
 const post = (path, fields, more) => ask(path, { method: "POST", body: form(fields), ...more });
@@ -263,4 +264,157 @@ test("one network sees only so much of the company in a day, and other traps sta
   assert.equal((await ask("/login", { day, ip: "198.51.100.4" })).status, 200);
   ahead += 86401;
   assert.equal((await ask("/login", { day })).status, 200);
+});
+
+// ---- behind the sign-in: mail, files, the repository and the last door -------------------
+
+async function signedIn(ip = "203.0.113.20") {
+  const { name, password } = await fromApi();
+  const first = await post("/login", { username: name, password }, { ip });
+  const second = await post("/sso/verify", { ticket: ticketIn(first.text), code: (await codes())[0] }, { ip });
+  return { ip, headers: { cookie: second.headers.get("set-cookie").split(";")[0] } };
+}
+const linksIn = (html) => [...html.matchAll(/href="(\/(?:mail|files)[^"]*)"/g)].map((m) => m[1]);
+const basic = (word) => ({ authorization: `Basic ${btoa(`x:${word}`)}` });
+
+test("mail and files are only there once signed in, and only on a host that is all made up", async () => {
+  const all = ["/mail/", "/mail/3", "/mail/search?q=x", "/files/", "/files/releases/", "/files/releases/last-time.txt", "/files/all"];
+  for (const path of all) {
+    const out = await ask(path);
+    assert.deepEqual([out.status, out.headers.get("location")], [302, "/login"], path);
+    for (const options of [{ host: "wild.test" }, { host: "unknown.test" }, { host: "noapi.test" }, { sites: null }, { answers: 200 }]) {
+      forget();
+      const got = await ask(path, options);
+      assert.ok(got.none || !/\/login/.test(got.headers.get("location") || ""), `${path} ${JSON.stringify(options)}`);
+    }
+  }
+  const me = await signedIn();
+  assert.match((await ask("/sso/home", me)).text, /href="\/mail\/"[\s\S]*href="\/files\/"/);
+  for (const path of ["/mail/31", "/mail/3/servers.csv", "/mail/zxqvkj", "/files/zxqvkj/", "/files/releases/zxqvkj.txt", "/files/constructor/", "/files/all/" + "0".repeat(20)]) assert.ok((await ask(path, me)).none, path);
+});
+
+test("thirty messages and forty-eight files, and one of each leads on", async () => {
+  const me = await signedIn();
+  const found = new Set();
+  const queue = ["/mail/", "/files/"];
+  const leads = { mail: [], file: [] };
+  while (queue.length) {
+    const path = queue.shift();
+    if (found.has(path) || path === "/files/all") continue;
+    found.add(path);
+    ahead += 86400 / 200; // the day's limit is for a day
+    const got = await ask(path, { ...me, ip: `198.51.${found.size % 250}.9`, headers: me.headers });
+    if (got.headers.get("location") === "/login") return assert.fail("the pass runs out too soon to read it all");
+    assert.equal(got.status, 200, path);
+    assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(got.text), path);
+    const bad = faults({ kind: "company", type: got.headers.get("content-type"), status: 200, headers: got.headers, bytes: new TextEncoder().encode(got.text.replace(/dep-[0-9a-f]{20}/g, "")) }, null, { ...PLAIN, app: "floor" }).filter((f) => !/ bytes$/.test(f));
+    assert.deepEqual(bad, [], path);
+    if (got.text.includes("/git/floor.git")) leads.mail.push([path, got.said]);
+    if (/dep-[0-9a-f]{20}/.test(got.text)) leads.file.push([path, got.said]);
+    queue.push(...linksIn(got.text));
+  }
+  assert.equal([...found].filter((p) => /^\/mail\/\d+$/.test(p)).length, 30);
+  assert.equal([...found].filter((p) => /\.(txt|csv)$/.test(p) && p.startsWith("/files/")).length, 48);
+  assert.deepEqual(leads.mail.map(([, said]) => said), ["read the mail about the repository"]);
+  assert.deepEqual(leads.file, [["/files/releases/last-time.txt", "took the file with the token"]]);
+});
+
+test("searching the mail fails twice, then works, and what was looked for is not kept", async () => {
+  const me = await signedIn();
+  for (let i = 0; i < 2; i++) {
+    const got = await ask(`/mail/search?q=${TYPED[1]}`, me);
+    assert.deepEqual([got.status, got.said, got.headers.get("retry-after")], [503, "searched the mail", "120"]);
+  }
+  assert.match((await ask(`/mail/search?q=${TYPED[1]}`, me)).text, /0 found/);
+  const hit = await ask("/mail/search?q=source", me);
+  assert.equal(linksIn(hit.text).filter((l) => /^\/mail\/\d+$/.test(l)).length, 1);
+  assert.match((await ask("/mail/search?q=", me)).text, /0 found/);
+  assert.equal((await ask("/mail/search?q=source", { ...me, ip: "198.51.100.77" })).status, 503, "somebody else waits as well");
+});
+
+test("all files at once are ten minutes of waiting for a list", async () => {
+  const me = await signedIn();
+  const start = await ask("/files/all", me);
+  assert.equal(start.status, 302);
+  const at = start.headers.get("location");
+  assert.match(at, /^\/files\/all\/[0-9a-f]{20}$/);
+  assert.equal((await ask(at, me)).status, 202);
+  assert.equal((await ask(at, me)).status, 429);
+  let asked = 0;
+  let got;
+  do {
+    ahead += 40;
+    got = await ask(at, me);
+  } while (got.status !== 200 && ++asked < 30);
+  assert.ok(ahead >= 540 && ahead <= 720, String(ahead));
+  assert.equal(got.text.trim().split("\n").length, 48);
+  assert.equal((await ask(at, { ip: "198.51.100.8" })).headers.get("location"), "/login");
+});
+
+test("the repository opens to the token from the files, and its history to the last door", async () => {
+  const me = await signedIn();
+  const token = /dep-[0-9a-f]{20}/.exec((await ask("/files/releases/last-time.txt", me)).text)[0];
+  const no = await ask("/git/floor.git/info/refs?service=git-upload-pack");
+  assert.deepEqual([no.status, no.headers.get("www-authenticate"), no.said], [401, 'Basic realm="Repositories"', "asked for the repository without a token"]);
+  assert.equal((await ask("/git/floor.git/info/refs", { headers: basic(TYPED[0]) })).said, "a wrong token for the repository");
+  const refs = await ask("/git/floor.git/info/refs", { headers: basic(token) });
+  assert.deepEqual([refs.status, refs.said], [200, "opened the repository with the token"]);
+  assert.ok(!JSON.stringify(refs.row).includes(token), "the token is not kept");
+  for (const options of [{ host: "wild.test" }, { host: "noapi.test" }, { answers: 200 }]) assert.ok((await ask("/git/floor.git/info/refs", { headers: basic(token), ...options })).none, JSON.stringify(options));
+
+  // Every version ever, the way git does it, from the folder that was left there.
+  const { inflateSync } = await import("node:zlib");
+  let key = "";
+  let taken = 0;
+  const seen = new Set();
+  const take = async (id) => {
+    if (seen.has(id)) return;
+    seen.add(id);
+    const env = { method: "GET", ip: `198.51.${(taken++ >> 6) + 1}.5` };
+    const bytes = (await ask(`/.git/objects/${id.slice(0, 2)}/${id.slice(2)}`, env)).bytes;
+    const all = inflateSync(bytes);
+    const cut = all.indexOf(0);
+    const [type, body] = [all.subarray(0, cut).toString().split(" ")[0], all.subarray(cut + 1)];
+    if (type === "blob") key ||= (/adm-[0-9a-f]{20}/.exec(body.toString()) || [""])[0];
+    if (type === "commit") for (const m of body.toString().matchAll(/^(?:tree|parent) ([0-9a-f]{40})$/gm)) await take(m[1]);
+    if (type === "tree") for (let i = 0; i < body.length; ) (i = body.indexOf(0, i) + 21), await take(body.subarray(i - 20, i).toString("hex"));
+  };
+  await take(refs.text.slice(0, 40));
+  assert.ok(taken > 80 && taken < 130, String(taken));
+  assert.ok(key, "the key is in an old version");
+
+  // The last door, for that key alone.
+  const marked = { "x-api-key": await markedKey() };
+  const refused = await ask("/api/v1/admin/export", { method: "POST", body: "", headers: marked });
+  assert.equal(refused.status, 403);
+  assert.equal((await ask("/api/v1/admin/export", { method: "POST", body: "" })).status, 401);
+  const headers = { authorization: `Bearer ${key}` };
+  const job = await ask("/api/v1/admin/export", { method: "POST", body: "", headers });
+  assert.deepEqual([job.status, job.said], [202, "started the admin export with the key from the history"]);
+  const at = job.json().status_url;
+  assert.equal((await ask(at, { headers: marked })).status, 403, "waiting for it takes the key too");
+  let got;
+  let asked = 0;
+  do {
+    ahead += 40;
+    got = (await ask(at, { headers })).json();
+  } while (got.progress !== 100 && ++asked < 30);
+  const file = await ask(got.download_url, { headers });
+  assert.deepEqual([file.status, file.said], [200, "took the admin export, the end of the maze"]);
+  assert.match(file.text, /^id,name,role,last_login\n1,Ann,Operations,/);
+  assert.ok(!/\/|https?:|adm-|dep-|app-/.test(file.text), "and it leads nowhere");
+  for (const host of ["other.test"]) assert.equal((await ask("/api/v1/admin/export", { host, method: "POST", body: "", headers })).status, 403, "another site's key is no use");
+  assert.ok((await ask("/api/v1/admin/export", { host: "noapi.test", method: "POST", body: "", headers })).none);
+});
+
+test("the repository and what is behind the sign-in each have a limit of their own", async () => {
+  const me = await signedIn("198.51.100.30");
+  let n = 0;
+  while ((await ask("/git/floor.git/HEAD", { ip: "198.51.100.30" })).status === 401 && n < 400) n++;
+  assert.equal(n, 250);
+  assert.equal((await ask("/mail/", me)).status, 200);
+  const other = await signedIn("203.0.113.90");
+  let last = 0;
+  for (let i = 0; i < 12; i++) last = (await ask("/mail/", { ...other, day: "10" })).status;
+  assert.notEqual(last, 200);
 });
