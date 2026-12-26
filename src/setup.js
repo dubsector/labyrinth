@@ -9,6 +9,7 @@
 import { accessOf } from "./access.js";
 import { switchesOf } from "./outside.js";
 import { sql, canQuery, readDoc, writeDoc, datasetOf, KEYS } from "./store.js";
+import { oneSite } from "./sites-list.js";
 
 const has = (value) => Boolean(String(value || "").trim());
 
@@ -30,7 +31,7 @@ export function setupState(env, { email = "", host = "", active = { rows: [] }, 
   const status = Number((/^SQL (\d{3})\b/.exec(error) || [])[1]);
   const numbers = absent.length ? "missing" : !error ? "" : [400, 401, 403, 404].includes(status) ? "refused" : "away";
 
-  const own = String(env.LABYRINTH_DASHBOARD_HOST || host).trim().toLowerCase();
+  const own = oneSite(String(env.LABYRINTH_DASHBOARD_HOST || host).trim().toLowerCase());
   const sites = active.rows.filter((s) => s.host !== own && s.seen > 0);
   // Without its own host set, a Worker in front of a site hands everything on.
   const site = numbers ? "unknown" : sites.length ? "" : has(env.LABYRINTH_DASHBOARD_HOST) ? "none" : "host";

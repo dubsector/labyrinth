@@ -7,6 +7,22 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Dashboard 0.27.0 (dashboard-v0.27.0)
+
+- A domain and its `www.` address are one site: one row on Sites, one name, one
+  Minotaur switch, and their hits added up on every page. The exact address is
+  still what is recorded and what the raw data shows.
+
+**Sites:** a site with a Worker of its own that answers on both addresses needs
+Maze 0.8.1, or Minotaur mode stops on its `www.` address the next time the list
+of sites is saved.
+
+## Maze 0.8.1 (trap-v0.8.1)
+
+- Minotaur mode switched on for a domain also counts for its `www.` address.
+
+**Sites:** update if yours answers on both and has Minotaur mode on.
+
 ## Maze 0.8.0 (trap-v0.8.0)
 
 - Decoys can differ from site to site. With a secret `LABYRINTH_SEED` of 32

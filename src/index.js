@@ -67,7 +67,7 @@ import { createLures, tokenless } from "./lures.js";
 import { spotTest, isTest } from "./selftest.js";
 import { stagesOf, limitsOf } from "./returning.js";
 import { createPatience, isHeldOut, waitFor, probeFor } from "./patience.js";
-import { wildSites } from "./sites-list.js";
+import { wildSites, oneSite } from "./sites-list.js";
 import { worldOf } from "./world.js";
 import { turnWorld } from "./decoys.js";
 import { madeUpPath, testsTheTrap } from "./made-up.js";
@@ -205,7 +205,7 @@ export function luresOf(env) {
 // the code of the Worker it belongs to, in withLabyrinth(site, { story }), and
 // travels in the settings under a name that no setting can have.
 const STORY = Symbol("story");
-const isWild = (hostname) => held.wild.has(hostname.toLowerCase());
+const isWild = (hostname) => held.wild.has(oneSite(hostname.toLowerCase()));
 const siteOf = (env, hostname) => worldOf(env.LABYRINTH_SEED, hostname, { story: env[STORY] || null, hosts: env.LABYRINTH_COMPANY_HOSTS, wild: isWild(hostname) });
 
 // A request handed over by a site that is not on Cloudflare (relay.js): the
@@ -269,7 +269,7 @@ async function trap(request, env, url, ctx) {
 async function trapSent(request, env, url, ctx, taken) {
   await spotTest(request, env, url.hostname);
   const { rules, policy, wild } = await learned(env, { ctx });
-  if (taken.family.wild && !(wild && wild.has(url.hostname.toLowerCase()))) {
+  if (taken.family.wild && !(wild && wild.has(oneSite(url.hostname.toLowerCase())))) {
     dropCopy(taken);
     return null;
   }

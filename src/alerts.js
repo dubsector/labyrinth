@@ -8,7 +8,7 @@ import { sql, canQuery, readDoc, readDocForChange, writeDoc, withoutIgnored, dat
 import { normalizeOptions } from "./options.js";
 import { normalizeGangs, gangName } from "./gangs.js";
 import { flagged } from "./flags.js";
-import { cleanHost } from "./sites-list.js";
+import { cleanHost, oneSite } from "./sites-list.js";
 
 export const ALERTS = { perDay: 20, told: 100 };
 const count = (value) => Math.max(0, Math.round(Number(value) || 0));
@@ -100,7 +100,7 @@ export async function noteAlerts(env, { now = Date.now() } = {}) {
     if (bad.length) out.push({ title: "Labyrinth: a site is flagged", message: `${names(bad)} is on a list of dangerous sites. Visitors may be warned away.`, tags: ["rotating_light"], priority: 5 });
     if (used.length) {
       const n = used.reduce((sum, r) => sum + count(r.n), 0);
-      out.push({ title: "Labyrinth: a marked password was used", message: `${many(n, "time", "times")}, on ${names(used.map((r) => cleanHost(r.site) || "a site"))}. It opens nothing.`, tags: ["key"], priority: 4 });
+      out.push({ title: "Labyrinth: a marked password was used", message: `${many(n, "time", "times")}, on ${names([...new Set(used.map((r) => oneSite(cleanHost(r.site)) || "a site"))])}. It opens nothing.`, tags: ["key"], priority: 4 });
     }
     const fresh = gangs.filter((g) => g.id > had.gang);
     if (fresh.length) out.push({ title: fresh.length === 1 ? "Labyrinth: a new campaign" : `Labyrinth: ${fresh.length} new campaigns`, message: `${names(fresh.map((g) => `${gangName(g)} (${many(Object.keys(g.members).length, "address", "addresses")})`))}.`, tags: ["busts_in_silhouette"], priority: 3 });

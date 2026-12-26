@@ -14,6 +14,7 @@ import { normalizeKnown } from "./known.js";
 import { normalizeBadges, readBadges } from "./badges.js";
 import { stagesOf } from "./returning.js";
 import { networkOf } from "./budget.js";
+import { oneSite } from "./sites-list.js";
 
 // What a row of each dataset holds, by the position it was stored at (the
 // lists at the top of record.js), and the name it is given on the way out.
@@ -178,7 +179,8 @@ export function exportQuery(env, { what, range, site }) {
   let quoted = "";
   if (site) {
     try {
-      quoted = literal(site);
+      // A domain and its www address are one site (sites-list.js).
+      quoted = [oneSite(site), `www.${oneSite(site)}`].map(literal).join(", ");
     } catch {
       return { error: "That is not a site name." };
     }
@@ -188,8 +190,8 @@ export function exportQuery(env, { what, range, site }) {
     text:
       `SELECT ${columnsOf(what)} FROM ${dataset} ` +
       `WHERE timestamp > NOW() - INTERVAL '${RANGES[range].days}' DAY${withoutIgnored(env)}` +
-      `${quoted ? ` AND ${SITE_COLUMN[what]} = ${quoted}` : ""} ORDER BY time FORMAT JSONEachRow`,
-    file: `labyrinth-${what}-${range}${quoted ? `-${site}` : ""}-${new Date().toISOString().slice(0, 10)}.ndjson`,
+      `${quoted ? ` AND ${SITE_COLUMN[what]} IN (${quoted})` : ""} ORDER BY time FORMAT JSONEachRow`,
+    file: `labyrinth-${what}-${range}${quoted ? `-${oneSite(site)}` : ""}-${new Date().toISOString().slice(0, 10)}.ndjson`,
   };
 }
 

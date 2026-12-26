@@ -9,7 +9,7 @@
 // worst add made-up hits to that one site until it is replaced, and the
 // address of the visitor is only ever believed from somebody who has it.
 import { KEYS } from "./store.js";
-import { normalizeSites } from "./sites-list.js";
+import { normalizeSites, addressOf } from "./sites-list.js";
 
 export const RELAY = "/relay";
 export const isRelay = (pathname) => pathname.startsWith(`${RELAY}/`);
@@ -38,7 +38,7 @@ async function byKey(env) {
   if (held.kv === kv && Date.now() - held.at < FRESH_MS) return held.byKey;
   try {
     const { sites } = normalizeSites(await kv.get(KEYS.sites, { type: "json", cacheTtl: 60 }));
-    held = { at: Date.now(), kv, byKey: new Map(sites.filter((s) => s.key && !s.paused).map((s) => [s.key, s.host])) };
+    held = { at: Date.now(), kv, byKey: new Map(sites.filter((s) => s.key && !s.paused).map((s) => [s.key, addressOf(s)])) };
   } catch (err) {
     console.log("labyrinth", "could not read the sites:", String(err && err.message));
     // What was known goes on working. With nothing known, nobody is let in.

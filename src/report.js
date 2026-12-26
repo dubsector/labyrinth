@@ -20,6 +20,7 @@ import { esc } from "./shell.js";
 import { EXPORT_LIB, TABLE_JS, tableTools } from "./tables.js";
 import { providerFor } from "./providers.js";
 import { targetFor, shownAs, behaviorFor } from "./classify.js";
+import { oneSite, nameOf } from "./sites-list.js";
 
 const HOUR = 3600;
 const DAY = 24 * HOUR;
@@ -91,7 +92,7 @@ const SITE = /^[a-z0-9][a-z0-9.-]{0,99}$/;
 function queries(dataset, range, site, except) {
   const recent = `FROM ${dataset} WHERE timestamp > NOW() - INTERVAL '${range.days}' DAY${except}`;
   // blob9 is the site the probe hit. Rows from before sites were recorded have none.
-  const from = site ? `${recent} AND blob9 = '${site}'` : recent;
+  const from = site ? `${recent} AND blob9 IN ('${site}', 'www.${site}')` : recent;
   // Analytics Engine samples under load; _sample_interval is how many real
   // probes a stored row stands for. double2 is how long the scanner was held, in
   // ms (0 on rows stored before that was measured); double3 is 1 if it stayed
@@ -362,7 +363,7 @@ const recentTable = (rows, rules, manySites, file, names, bot, marks, name = nam
     ],
     rows.map((r) => [
       timeCell(r.t),
-      ...(manySites ? [cell(names.get(r.site) || r.site)] : []),
+      ...(manySites ? [cell(nameOf(names, r.site))] : []),
       addressCell(r.ip, bot, marks),
       ...networkCells(r),
       cell(r.country),
@@ -522,7 +523,7 @@ async function backfill(run, dataset, results, lookedUp, lookup) {
 export async function collect(run, { dataset, range: wanted, site: wantedSite, except = "", networks, lookup }) {
   const key = Object.hasOwn(RANGES, wanted || "") ? wanted : DEFAULT_RANGE;
   const range = RANGES[key];
-  const site = SITE.test(wantedSite || "") ? wantedSite : "";
+  const site = SITE.test(wantedSite || "") ? oneSite(wantedSite) : "";
   const results = {};
   await Promise.all(
     Object.entries(queries(dataset, range, site, except)).map(async ([name, sql]) => {
@@ -589,7 +590,8 @@ export function render({ key, range, site, results }, { base, botPage = "", mark
   // Whether bots that say who they are count (known.js).
   const knownNav = hiding === undefined ? "" : `<nav class="seg" aria-label="Known bots">${choice(link(key, site, false), "All bots", !hiding)}${choice(link(key, site, true), "Hide known bots", hiding)}</nav>`;
   // Offer the site filter once more than one site has reported in.
-  const caught = new Map(results.sites.rows.map((r) => [text(r.k), Number(r.n) || 0]));
+  const caught = new Map();
+  for (const r of results.sites.rows) caught.set(oneSite(text(r.k)), (caught.get(oneSite(text(r.k))) || 0) + (Number(r.n) || 0));
   const sites = [...caught.keys()].filter((name) => SITE.test(name) && !(listed && listed.gone.includes(name)));
   // A site on the owner's list is offered before it has caught anything, so
   // that one just added does not seem to be missing.
@@ -598,7 +600,7 @@ export function render({ key, range, site, results }, { base, botPage = "", mark
   const manySites = sites.length > 1;
   const siteNav = manySites
     ? `<nav class="seg" aria-label="Site">` +
-      [["", "All sites"], ...sites.map((name) => [name, names.get(name) || name])]
+      [["", "All sites"], ...sites.map((name) => [name, nameOf(names, name)])]
         .map(([name, label]) => choice(link(key, name), esc(label) + (name && !results.sites.error ? ` <span class="n">${fmt(caught.get(name) || 0)}</span>` : ""), name === site))
         .join("") +
       `</nav>`

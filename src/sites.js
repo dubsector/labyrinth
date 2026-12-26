@@ -9,7 +9,7 @@ import { table, card, note, numCell, cell, when, fmt, REPORT_CSS } from "./repor
 import { EXPORT_LIB, TABLE_JS } from "./tables.js";
 import { checkFor } from "./check.js";
 import { freshKey, hashOf } from "./relay.js";
-import { LIMITS, cleanHost, normalizeSites, applySite } from "./sites-list.js";
+import { LIMITS, cleanHost, normalizeSites, applySite, oneSite, addressOf } from "./sites-list.js";
 
 // When each site last recorded anything, from both datasets.
 export async function activity(env) {
@@ -23,9 +23,13 @@ export async function activity(env) {
     ]);
     const by = new Map();
     const at = (r) => {
-      const host = cleanHost(r.site);
-      if (host && !by.has(host)) by.set(host, { host, hits: 0, hit: 0, seen: 0 });
-      return host ? by.get(host) : null;
+      const asked = cleanHost(r.site);
+      const host = oneSite(asked);
+      if (!host) return null;
+      if (!by.has(host)) by.set(host, { host, hits: 0, hit: 0, seen: 0, asked: [] });
+      const s = by.get(host);
+      if (!s.asked.includes(asked)) s.asked.push(asked);
+      return s;
     };
     for (const r of hits) {
       const s = at(r);
@@ -40,6 +44,9 @@ export async function activity(env) {
     return { rows: [], error: String(err && err.message).slice(0, 200) };
   }
 }
+
+// Where to check a site: where it has been reached before, as some have only www.
+const reachedAt = (s) => (!s.asked || !s.asked.length ? addressOf(s) : s.asked.includes(s.host) ? s.host : s.asked[0]);
 
 const DONE = { remove: "removed", pause: "paused", resume: "resumed", dropkey: "dropped", minotaur: "wild", calm: "calm" };
 const MESSAGES = {
@@ -104,12 +111,13 @@ export async function sites(request, env, ctx) {
   const now = Math.floor(Date.now() / 1000);
   const rows = await Promise.all(
     list.map(async (s) => {
-      const check = await checkFor(env.LABYRINTH_COOKIE_SECRET, s.host);
+      const address = reachedAt(s);
+      const check = await checkFor(env.LABYRINTH_COOKIE_SECRET, address);
       const quiet = now - s.seen;
       const state = !s.seen ? "Nothing yet" : quiet < 7 * 86400 ? "Active" : "Quiet for over a week";
       return [
-        { html: `<form method="post" action="${here}" class="line">${hidden({ do: "save", host: s.host })}<input name="name" value="${esc(s.name)}" placeholder="Give it a name" maxlength="${LIMITS.name}" aria-label="Name for ${esc(s.host)}"><button type="submit" class="quiet">Save</button></form>`, sort: s.name },
-        cell(s.host),
+        { html: `<form method="post" action="${here}" class="line">${hidden({ do: "save", host: addressOf(s) })}<input name="name" value="${esc(s.name)}" placeholder="Give it a name" maxlength="${LIMITS.name}" aria-label="Name for ${esc(s.host)}"><button type="submit" class="quiet">Save</button></form>`, sort: s.name },
+        s.www || (s.asked || []).includes(`www.${s.host}`) ? { html: `${esc(s.host)}<br><span class="quieter">and www.${esc(s.host)}</span>`, sort: s.host } : cell(s.host),
         checking ? stateCell(state, flags[s.host]) : cell(state),
         s.hit ? { html: when(s.hit), sort: s.hit } : { html: "never", sort: 0 },
         numCell(s.hits),
@@ -121,7 +129,7 @@ export async function sites(request, env, ctx) {
         },
         {
           html:
-            `<div class="line"><button type="button" class="btn" data-check="${esc(`https://${s.host}${check.path}`)}" data-id="${check.id}">Check connection</button>` +
+            `<div class="line"><button type="button" class="btn" data-check="${esc(`https://${address}${check.path}`)}" data-id="${check.id}">Check connection</button>` +
             `<form method="post" action="${here}">${hidden({ do: "remove", host: s.host })}<button type="submit" class="quiet">Remove</button></form>` +
             `</div><p class="result" role="status"></p>`,
           sort: "",
@@ -140,7 +148,7 @@ export async function sites(request, env, ctx) {
     (made ? card(`Connect ${esc(made.host)}`, setup(made, ctx.url.host), "full") : "") +
     card(
       "Your sites",
-      `<p>Every site that sends its probes here. A name is only for you: it is shown instead of the address on the other pages.</p>` +
+      `<p>Every site that sends its probes here. A name is only for you: it is shown instead of the address on the other pages. A domain and its www address count as one site.</p>` +
         (active.error ? `<p class="warn">When each site was last active could not be read: ${esc(active.error)}.</p>` : "") +
         (rows.length
           ? table("sites", "sites", [{ name: "Name" }, { name: "Address" }, { name: "State" }, { name: "Last hit", key: "Last hit (UTC)", x: "t", desc: true }, { name: "Hits, 90 days", num: true, sorted: true }, { name: "Minotaur mode" }, { name: "Connection", x: "skip" }], rows) +
@@ -177,7 +185,7 @@ export async function sites(request, env, ctx) {
   // The check is the one request these pages send to another host, and only to
   // the sites on this list.
   const [name, policy] = secure(nonce, true);
-  const connect = ["'self'", ...list.map((s) => `https://${s.host}`)].join(" ");
+  const connect = ["'self'", ...list.map((s) => `https://${reachedAt(s)}`)].join(" ");
   return htmlResponse(page("Labyrinth: sites", body, { css: REPORT_CSS + CSS, script: EXPORT_LIB + TABLE_JS + TIME_JS + CHECK_JS, nonce }), failure ? 400 : 200, [[name, policy.replace("connect-src 'self'", `connect-src ${connect}`)]]);
 }
 

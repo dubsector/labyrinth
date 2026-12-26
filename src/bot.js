@@ -9,7 +9,7 @@ import { card, note, table, cell, numCell, when, fmt, duration, trapName, lureTe
 import { targetFor, shownAs } from "./classify.js";
 import { providerFor } from "./providers.js";
 import { normalizeRules, saysId } from "./rules.js";
-import { siteNames, normalizeSites } from "./sites-list.js";
+import { siteNames, normalizeSites, nameOf, oneSite } from "./sites-list.js";
 import { withDecisions } from "./decide.js";
 import { normalizeGangs, gangName, nameTesters, reasonFor, LEVELS } from "./gangs.js";
 import { readBadges, badgeOne } from "./badges.js";
@@ -242,7 +242,7 @@ async function wordsOf(env, { sites, steps, host, email = "" }) {
   const list = normalizeSites(sites);
   const sharer = await readDoc(env, KEYS.sharer);
   return ownWords({
-    hosts: [...list.sites.map((s) => s.host), ...list.gone, ...steps.map((s) => text(s.site)), host],
+    hosts: [...[...list.sites.map((s) => s.host), ...list.gone].flatMap((name) => [`www.${name}`, name]), ...steps.map((s) => text(s.site)), host],
     names: list.sites.map((s) => s.name),
     emails: [email, ...((sharer && sharer.emails) || []), ...String(env.LABYRINTH_ALLOWED_EMAILS || "").split(",")],
     addresses: ignoredIps(env).map((ip) => ip.replace(/::$/, ":")),
@@ -344,7 +344,7 @@ export function drawModel(m, { gang = null, look = () => "", share = "", names =
   const { ip, steps, totals, known, twins, person, clients, networks, countries, after, mark, what } = m;
   const visits = visitsOf(steps);
   const cut = steps.length >= BOT_LIMITS.steps;
-  const sites = [...new Set(steps.map((s) => text(s.site)).filter(Boolean))];
+  const sites = [...new Set(steps.map((s) => oneSite(text(s.site))).filter(Boolean))];
   const line =
     `${esc(whoItIs(m, gang))}. ` +
     `It lost <b class="big-word">${duration(totals.ms)}</b> here over ${times(num(totals.n), "request", "requests")} in ${cut ? "at least " : ""}${times(visits.length, "visit", "visits")}` +
@@ -394,7 +394,7 @@ export function drawModel(m, { gang = null, look = () => "", share = "", names =
       visit.map((s) => [
         { html: when(s.t), sort: num(s.t) },
         ...(gang ? [addressCell(s.ip, bot, marks)] : []),
-        ...(sites.length > 1 ? [cell(names.get(s.site) || s.site)] : []),
+        ...(sites.length > 1 ? [cell(nameOf(names, s.site))] : []),
         { html: asked(s) },
         ...(shared ? [] : [cell(trapName(text(s.kind)))]),
         { html: num(s.ms) ? duration(s.ms) : "", sort: num(s.ms) || "" },
