@@ -241,19 +241,25 @@ const learning = await (
 
 const ago = (hours) => now - hours * 3600;
 const gangsPage = page(
-  "Labyrinth: gangs",
+  "Labyrinth: campaigns",
   heading(session, "/lab", "gangs", { learn: waitingCount }) +
     drawGangs(
       {
         v: 1,
-        next: 4,
+        next: 36,
         at: ago(1),
         gangs: [
-          { id: 1, name: "The dotenv crew", first: ago(300), last: ago(2), probes: 184, ms: 9400000, person: true, why: ["marker", "paths"], tools: ["Go probe kit"], providers: ["DigitalOcean", "OVH"], paths: ["/.env", "/.env.production", "/.aws/credentials"], members: { "192.0.2.14": ago(2), "198.51.100.77": ago(5), "203.0.113.9": ago(40) } },
-          { id: 3, name: "", first: ago(60), last: ago(9), probes: 52, ms: 1800000, why: ["hours"], tools: ["Claims to be a browser"], providers: ["Example Hosting"], paths: ["/wp-config.php.bak", "/backup.sql"], members: { "192.0.2.80": ago(9), "198.51.100.3": ago(9), "203.0.113.200": ago(10) } },
+          { id: 1, name: "The dotenv crew", first: ago(300), last: ago(2), probes: 184, ms: 2472000, person: true, level: "confirmed", why: ["marker", "list", "tool"], same: 6, within: 400, score: 92, waves: { n: 9, gap: 93600, last: ago(2) }, tools: ["Go probe kit"], providers: ["DigitalOcean", "OVH"], paths: ["/.env", "/.env.production", "/.aws/credentials"], members: { "192.0.2.15": ago(2), "198.51.100.76": ago(5), "203.0.113.8": ago(40), "203.0.113.60": ago(41) } },
+          { id: 13, name: "", first: ago(80), last: ago(5), probes: 96, ms: 1120000, level: "likely", why: ["list", "order", "wave"], same: 16, within: 118, score: 71, waves: { n: 4, gap: 86000, last: ago(5) }, tools: ["Generic script"], providers: ["Sample Cloud"], paths: ["/.git/config", "/.svn/entries", "/.hg/dirstate"], members: { "192.0.2.80": ago(5), "192.0.2.14": ago(5), "198.51.100.3": ago(5), "198.51.100.77": ago(5), "203.0.113.9": ago(5), "203.0.113.200": ago(6) } },
+          { id: 21, name: "", first: ago(17), last: ago(16), probes: 17, ms: 365000, level: "likely", why: ["spread", "wave", "tool"], same: 16, within: 120, score: 64, waves: { n: 1, gap: 0, last: ago(17) }, tools: ["Claims to be a browser"], providers: ["Example Hosting"], paths: ["/.git/HEAD", "/.git/index", "/.git/config"], members: Object.fromEntries(Array.from({ length: 17 }, (_, i) => [`${["192.0.2", "198.51.100", "203.0.113"][i % 3]}.${100 + i}`, ago(16)])) },
+          { id: 35, name: "", first: ago(50), last: ago(44), probes: 21, ms: 231000, level: "possible", why: ["rare", "tool"], same: 2, within: 20000, score: 38, waves: { n: 2, gap: 20000, last: ago(44) }, tools: ["Python script"], providers: ["Example Hosting"], paths: ["/wp-config.php.bak", "/credentials.json"], members: { "192.0.2.201": ago(44), "198.51.100.202": ago(50) } },
+        ],
+        tools: [
+          { name: "Nuclei-style fake browser", ua: "", addresses: 9, networks: 8, probes: 61, ms: 512000, last: ago(3) },
+          { name: "Python script", ua: "python-requests/2.32.3", addresses: 5, networks: 5, probes: 24, ms: 190000, last: ago(11) },
         ],
       },
-      { here: "/lab/gangs", token: "preview", bot: "/lab/bot", marks }
+      { here: "/lab/campaigns", token: "preview", bot: "/lab/bot", marks }
     ),
   { css: REPORT_CSS + GANGS_CSS, script: REPORT_JS, nonce: "preview" }
 );
@@ -298,7 +304,7 @@ const botPage = page(
   heading(session, "/lab", "bot", { learn: waitingCount }) +
     drawBot(
       { steps, who: [client], did: steps.map((s) => ({ ...s, n: 1 })), totals: { n: steps.length, ms: total, stayed: 8, timed: steps.length, longest: 118000, first: client.first, last: client.last }, origins: [{ token: marked, ip: "198.51.100.9" }], twins: Array.from({ length: 11 }, (_, i) => `198.51.100.${i + 20}`) },
-      { ip: "203.0.113.47", inGang: { id: 3, name: "" }, worn: { at: now, since: now - 30 * 86400, ips: { "203.0.113.47": [2, now], "198.51.100.9": [1, now] } }, outside: { on: { shodan: true, abuse: true }, said: { shodan: { at: now - 600, ports: [22, 80, 3389], tags: ["scanner"], hostnames: [], vulns: 4 }, abuse: { at: now - 600, score: 100, reports: 52, people: 9, usage: "Data Center/Web Hosting/Transit" } } }, hosts: ["203-0-113-47.dsl.example.net"], rules, bot: "/lab/bot", home: "/lab", gangsPage: "/lab/gangs" }
+      { ip: "203.0.113.47", inGang: { id: 3, name: "" }, worn: { at: now, since: now - 30 * 86400, ips: { "203.0.113.47": [2, now], "198.51.100.9": [1, now] } }, outside: { on: { shodan: true, abuse: true }, said: { shodan: { at: now - 600, ports: [22, 80, 3389], tags: ["scanner"], hostnames: [], vulns: 4 }, abuse: { at: now - 600, score: 100, reports: 52, people: 9, usage: "Data Center/Web Hosting/Transit" } } }, hosts: ["203-0-113-47.dsl.example.net"], rules, bot: "/lab/bot", home: "/lab", gangsPage: "/lab/campaigns" }
     ),
   { css: REPORT_CSS + BOT_CSS, script: REPORT_JS, nonce: "preview" }
 );
@@ -328,7 +334,7 @@ const files = {
   "sites.html": sitesPage,
   "bot.html": botPage,
   "known.html": knownPage,
-  "gangs.html": gangsPage,
+  "campaigns.html": gangsPage,
   "activity.html": activity,
   "learning.html": learning,
   "plain-signed-out.html": plain("Signed out. ", `<a href="/lab">Sign in again</a>.`),

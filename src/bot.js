@@ -11,7 +11,7 @@ import { providerFor } from "./providers.js";
 import { normalizeRules } from "./rules.js";
 import { siteNames } from "./sites-list.js";
 import { withDecisions } from "./decide.js";
-import { normalizeGangs, gangName, GANG_WHY } from "./gangs.js";
+import { normalizeGangs, gangName, reasonFor, LEVELS } from "./gangs.js";
 import { normalizeBadges, badgeOne } from "./badges.js";
 import { othersPanel, OTHERS_CSS } from "./others.js";
 import { score } from "./score.js";
@@ -205,8 +205,8 @@ export function drawBot(data, { ip = "", gang = null, inGang = null, known = nul
     ["Same tool", !gang && twins.length ? `${twins.length === 1 ? "1 other address seems" : `${fmt(twins.length)} other addresses seem`} to run the same program: ${twins.slice(0, 3).map((other) => addressCell(other, bot, marks).html).join(", ")}${twins.length > 3 ? ` and ${fmt(twins.length - 3)} more` : ""}` : ""],
     ["Used what was shown to", handed.length ? handed.slice(0, 3).map((from) => addressCell(from, bot, marks).html).join(", ") : ""],
     ["Person", person ? `<span class="person">Probably. A planted address was opened in what looks like an ordinary browser.</span>` : ""],
-    ["Gang", inGang ? `<a href="${bot}?gang=${inGang.id}">${esc(gangName(inGang))}</a>` : ""],
-    ["Tied together by", gang ? gang.why.map((w) => GANG_WHY[w]).join(". ") : ""],
+    ["Campaign", inGang ? `<a href="${bot}?campaign=${inGang.id}">${esc(gangName(inGang))}</a>` : ""],
+    ["Tied together by", gang ? `${reasonFor(gang)} ${LEVELS[gang.level]}.` : ""],
   ]);
   const VERDICT = { real: "yes, checked", fake: `<span class="fake">no, it only pretends</span>`, open: "cannot be checked", "": "is being checked" };
   // "No" only for a visit that fell in the time that was looked at.
@@ -275,7 +275,7 @@ export function drawBot(data, { ip = "", gang = null, inGang = null, known = nul
         "Its addresses",
         table(
           "members",
-          "gang-addresses",
+          "campaign-addresses",
           [{ name: "IP" }, { name: "Network" }, { name: "Country" }, { name: "Looks like" }, { name: "Probes", num: true, sorted: true }, { name: "Time wasted", key: "Time wasted (ms)", num: true }, { name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true }],
           byAddress(who).map((m) => [addressCell(m.ip, bot, marks), cell(networkName(m)), cell(countryName(text(m.country))), cell(nameOf(m)), numCell(m.n), { html: duration(m.ms), sort: m.ms }, { html: when(m.last), sort: m.last }])
         ),
@@ -284,7 +284,7 @@ export function drawBot(data, { ip = "", gang = null, inGang = null, known = nul
     : "";
 
   return (
-    `${title.replace("</h2>", `${badges(mark)}</h2>`)}<p><a href="${gang ? gangsPage : home}">${gang ? "All gangs" : "Back to Activity"}</a></p></div>` +
+    `${title.replace("</h2>", `${badges(mark)}</h2>`)}<p><a href="${gang ? gangsPage : home}">${gang ? "All campaigns" : "Back to Activity"}</a></p></div>` +
     `<p class="card sum">${line}</p><div class="grid two">` +
     card("What Labyrinth saw", saw) +
     card("What others know", others) +
@@ -355,11 +355,11 @@ export async function bot(request, env, ctx) {
     // Back with a plain GET, so that a reload asks nobody anything.
     if (!failure) return new Response(null, { status: 303, headers: { location: `${pages.bot}?ip=${encodeURIComponent(ip)}&done=${result.looked ? "looked" : "fresh"}`, "cache-control": "no-store", "x-robots-tag": "noindex" } });
   }
-  const wanted = Number(url.searchParams.get("gang"));
+  const wanted = Number(url.searchParams.get("campaign") || url.searchParams.get("gang"));
   const [gangsDoc, knownDoc, rulesDoc, decisions, sites, badgesDoc, switches, others] = await Promise.all([KEYS.gangs, KEYS.known, KEYS.rules, KEYS.decisions, KEYS.sites, KEYS.badges, KEYS.outside, KEYS.others].map((key) => readDoc(env, key)));
   const { gangs } = normalizeGangs(gangsDoc);
   const gang = !ip && wanted ? gangs.find((g) => g.id === wanted) : null;
-  if (!gang && !(ADDRESS.test(ip) && numberOf(ip))) return show(card("Which bot?", `<p>${wanted && !ip ? "That gang is not on the list any more." : "Press an address or a gang to see everything it did."} ${back}</p>`, "full"), 404);
+  if (!gang && !(ADDRESS.test(ip) && numberOf(ip))) return show(card("Which bot?", `<p>${wanted && !ip ? "That campaign is not on the list any more." : "Press an address or a campaign to see everything it did."} ${back}</p>`, "full"), 404);
   if (!gang && isIgnored(env, ip)) return show(card("Left out", `<p>This address is one of yours, so nothing is recorded or shown about it. ${back}</p>`, "full"));
   if (!canQuery(env)) return show(card("Not set up", `<p>Analytics is not configured: set CF_ACCOUNT_ID and the LABYRINTH_AE_TOKEN secret.</p>`, "full"));
 

@@ -178,7 +178,7 @@ test("the week's highlights say what happened and nothing about who", async () =
   assert.match(text, /1 address read a note/);
   assert.match(text, /<b>1 person<\/b> probably came/);
   assert.match(text, /held bots for <b>2m 0s<\/b>/);
-  assert.match(text, /1 new gang: <b>The Sneaky Possums<\/b>\./);
+  assert.match(text, /1 new campaign: <b>The Sneaky Possums<\/b>\./);
   assert.match(text, /1 new address to trap/);
   assert.ok(!/\d+\.\d+\.\d+\.\d+/.test(text));
 });

@@ -74,7 +74,7 @@ test("Setup shows the next step, and remembers when it is done", async () => {
   assert.match(html, /2 of 4 done/);
   assert.match(html, /<code>LABYRINTH_AE_TOKEN<\/code>/);
   assert.ok(html.includes("permissionGroupKeys=%5B%7B%22key%22%3A%22account_analytics%22%2C%22type%22%3A%22read%22%7D%5D"));
-  assert.ok(!html.includes('href="/gangs"'), "no tabs that have nothing to show");
+  assert.ok(!html.includes('href="/campaigns"'), "no tabs that have nothing to show");
   const env = envOf({ [KEYS.key]: { refused: 5 } });
   const done = await withFetch(one, nothing, async () => (await open(setup, env, "/setup")).text());
   assert.match(done, /All done/);

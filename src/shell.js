@@ -161,7 +161,7 @@ export function freshNonce() {
 const NAV = [
   ["home", "Activity"],
   ["learn", "Learning"],
-  ["gangs", "Gangs"],
+  ["gangs", "Campaigns"],
   ["known", "Known bots"],
   ["history", "History"],
   ["sites", "Sites"],

@@ -1,54 +1,129 @@
-// Gangs: who is put together and who is not, that a gang stays the same gang,
+// Campaigns: who is put together and who is not, that one stays the same one,
 // and that the page shows nothing a scanner sent as anything but text.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { findGangs, mergeGangs, normalizeGangs, noteGangs, gangs, drawGangs, nickname, gangName, GANG_LIMITS } from "../src/gangs.js";
+import { findGangs, findTools, reasonFor, mergeGangs, normalizeGangs, noteGangs, gangs, drawGangs, nickname, gangName, GANG_LIMITS } from "../src/gangs.js";
 import { emptyRules } from "../src/rules.js";
 import { KEYS } from "../src/store.js";
 
 const NOW = 1798232000;
-const net = (ip, more = {}) => ({ ip, tool: "", ua: "x/1", asn: "64500", org: "Example", sig: "aaaa", stack: "bbbb", n: 3, ms: 9000, first: NOW - 7200, last: NOW - 60, ...more });
-const asked = (ip, list, sig = "aaaa") => list.map((path) => ({ ip, sig, path, n: 1 }));
+const net = (ip, more = {}) => ({ ip, tool: "", ua: "x/1", asn: "64500", org: "Example", sig: "aaaa", stack: "bbbb", names: "accept,user-agent", http: "HTTP/1.1", n: 3, ms: 9000, first: NOW - 7200, last: NOW - 60, ...more });
+// One that shares neither a program nor a time with anybody.
+let n = 0;
+const alone = (ip, more = {}) => net(ip, { ua: `alone/${++n}`, first: NOW - 9000 * n - 9000, last: NOW - 9000 * n, ...more });
+const asked = (ip, list, at = 0) => list.map((path, i) => ({ ip, path, kind: "env", n: 1, first: NOW - 7200 + at + i }));
 const LIST = ["/.env", "/a.sql", "/b.sql", "/.git/config"];
 const [A, B, C, D] = ["203.0.113.1", "198.51.100.2", "192.0.2.3", "192.0.2.4"];
+const short = (found) => found.map((g) => [g.ips.slice().sort(), g.why, g.level]);
+// Others asking for other things, so that a path can be common or rare.
+const crowd = (paths, size = 60) => {
+  const ips = Array.from({ length: size }, (_, i) => `10.${i}.0.1`);
+  return { nets: ips.map((ip) => alone(ip)), paths: ips.flatMap((ip, i) => [...asked(ip, paths), { ip, path: `/only-${i}`, n: 1, first: NOW - 7000 }]) };
+};
 
-test("a marker used by somebody else ties the two together", () => {
+test("a marker used by somebody else is proof", () => {
+  const nets = [alone(A), alone(B), alone(D)];
   const issued = [{ ip: A, token: "t1" }, { ip: D, token: "t2" }];
-  assert.deepEqual(findGangs({ used: [{ ip: B, token: "t1" }], issued }), [{ ips: [A, B], why: ["marker"] }]);
-  assert.deepEqual(findGangs({ used: [{ ip: A, token: "t1" }], issued }), [], "its own is no sign");
-  assert.deepEqual(findGangs({ used: [], issued: [...issued, { ip: B, token: "t1" }] }), [], "nor is being shown one");
+  assert.deepEqual(short(findGangs({ nets, used: [{ ip: B, token: "t1" }], issued })), [[[B, A], ["marker"], "confirmed"]]);
+  assert.deepEqual(findGangs({ nets, used: [{ ip: A, token: "t1" }], issued }), [], "its own is no sign");
+  assert.deepEqual(findGangs({ nets, used: [], issued: [...issued, { ip: B, token: "t1" }] }), [], "nor is being shown one");
+  assert.deepEqual(findGangs({ nets: [alone(C), alone(D)], used: [{ ip: C, token: "t2" }], issued }), [], "nor on one network");
 });
 
-test("the same program with the same list does too, and half a list does not", () => {
-  const same = [...asked(A, LIST), ...asked(B, [...LIST].reverse())];
-  assert.deepEqual(findGangs({ paths: same })[0].ips.sort(), [B, A].sort());
-  assert.deepEqual(findGangs({ paths: [...asked(A, LIST), ...asked(B, LIST, "cccc")] }), []);
-  assert.deepEqual(findGangs({ paths: [...asked(A, LIST), ...asked(B, [...LIST, "/x"])] }), []);
-  assert.deepEqual(findGangs({ paths: [...asked(A, LIST.slice(1)), ...asked(B, LIST.slice(1))] }), [], "too short to mean anything");
-  assert.deepEqual(findGangs({ paths: [...asked(C, LIST), ...asked(D, LIST)] }), [], "one network is not a gang");
-  assert.deepEqual(findGangs({ paths: same, nets: [net(B, { ua: "Googlebot/2.1" })] }), [], "a crawler is left out");
+test("nearly the same list ties two together, whatever they call themselves", () => {
+  const nets = [alone(A), alone(B)];
+  const back = [...LIST].reverse();
+  assert.ok(findGangs({ nets, paths: [...asked(A, LIST), ...asked(B, back)] })[0].why.includes("list"));
+  assert.ok(findGangs({ nets, paths: [...asked(A, LIST), ...asked(B, LIST)] })[0].why.includes("order"));
+  assert.deepEqual(findGangs({ nets, paths: [...asked(A, LIST.slice(1)), ...asked(B, LIST.slice(1).reverse())] }), [], "too short to mean anything");
+  const world = crowd([]);
+  const other = ["/1", "/2", "/3", "/4", "/5", "/6"];
+  assert.deepEqual(findGangs({ nets: [...world.nets, ...nets], paths: [...world.paths, ...asked(A, [...other, "/.env"]), ...asked(B, [...LIST, "/x", "/y"])] }), [], "one path in common is not a list");
 });
 
-test("the same hours take three networks", () => {
-  assert.deepEqual(findGangs({ nets: [net(A), net(B)] }), []);
-  const [gang] = findGangs({ nets: [net(A), net(B), net(C)] });
-  assert.deepEqual([gang.ips.length, gang.why], [3, ["hours"]]);
-  assert.deepEqual(findGangs({ nets: [net(A), net(B), net(C, { asn: "64501" })] }), []);
+test("what everybody asks for counts for little, what hardly anybody does for much", () => {
+  const world = crowd(["/.env", "/a.sql"]);
+  const nets = [...world.nets, net(A), net(B)];
+  const common = [...world.paths, ...asked(A, ["/.env", "/a.sql", "/q1", "/q2"]), ...asked(B, ["/a.sql", "/.env", "/r1", "/r2"])];
+  assert.deepEqual(findGangs({ nets, paths: common }), []);
+  const rare = [...world.paths, ...asked(A, ["/.env", "/q1", "/q2", "/q3", "/q4"]), ...asked(B, ["/q2", "/q1", "/r1", "/r2", "/r3"])];
+  const [found] = findGangs({ nets, paths: rare });
+  assert.deepEqual([found.why, found.level], [["rare", "wave", "tool"], "possible"]);
+  assert.deepEqual(findGangs({ nets: [...world.nets, alone(A), alone(B)], paths: rare }), [], "never by itself");
+  assert.deepEqual(findGangs({ nets: [...world.nets, net(A), net(B)], paths: world.paths }), [], "nor are the same minutes and program");
+});
+
+test("one weak tie does not chain strangers together", () => {
+  // A and B are alike, C and D's neighbour are alike, and only B and C touch.
+  const E = "10.200.0.9";
+  const nets = [alone(A), alone(B), alone(C), alone(E)];
+  const one = ["/a1", "/a2", "/a3", "/a4", "/a5", "/a6"];
+  const two = ["/c1", "/c2", "/c3", "/c4", "/c5", "/c6"];
+  const paths = [...asked(A, one), ...asked(B, [...one, "/m"]), ...asked(C, [...two, "/m"]), ...asked(E, two)];
+  const issued = [{ ip: B, token: "t" }];
+  const groups = findGangs({ nets, paths, issued, used: [{ ip: C, token: "t" }] }).map((g) => g.ips.length).sort();
+  assert.ok(!groups.includes(4), String(groups));
+});
+
+test("one list shared out over a provider is one campaign", () => {
+  const at = (i, more) => net(`10.${i}.0.1`, { first: NOW - 7200 + i, last: NOW - 7100 + i, ...more });
+  const nets = Array.from({ length: 5 }, (_, i) => at(i));
+  const paths = nets.flatMap((r, i) => asked(r.ip, [`/part-${i}`]));
+  assert.deepEqual(findGangs({ nets, paths }).map((g) => [g.ips.length, g.why, g.level, g.same]), [[5, ["spread", "wave", "tool"], "likely", 5]]);
+  assert.deepEqual(findGangs({ nets, paths: nets.flatMap((r) => asked(r.ip, ["/.env"])) }), [], "all asking for the same one is not that");
+  assert.deepEqual(findGangs({ nets: nets.map((r, i) => ({ ...r, asn: String(64500 + i) })), paths }), [], "nor from different providers");
+  assert.deepEqual(findGangs({ nets: nets.map((r, i) => ({ ...r, first: r.first - 4000 * i, last: r.last - 4000 * i })), paths }), [], "nor hours apart");
+});
+
+test("the same program alone is listed apart", () => {
+  const nets = [A, B, C].map((ip, i) => net(ip, { first: NOW - 90000 * (i + 1), last: NOW - 90000 * (i + 1) }));
+  const paths = nets.flatMap((r, i) => asked(r.ip, [`/t-${i}`]));
+  assert.deepEqual(findGangs({ nets, paths }), []);
+  assert.deepEqual(findTools({ nets, paths }).map((t) => [t.ua, t.addresses, t.networks, t.probes, t.ms]), [["x/1", 3, 3, 9, 27000]]);
+  assert.deepEqual(findTools({ nets, paths }, new Set([A])), []);
+  // One address with many user agents has no program to go by.
+  assert.deepEqual(findTools({ nets: [...nets, net(A, { ua: "y/2" })], paths }), []);
+});
+
+test("thousands of rows are compared in time", () => {
+  const nets = Array.from({ length: 400 }, (_, i) => net(`10.${i % 250}.${i >> 8}.1`, { first: NOW - i * 60, last: NOW - i * 50 }));
+  const paths = nets.flatMap((r, i) => asked(r.ip, Array.from({ length: 7 }, (_, k) => `/p${(i * 7 + k * k) % 90}`)));
+  const start = performance.now();
+  findGangs({ nets, paths });
+  assert.ok(performance.now() - start < 1500);
+});
+
+test("the reason is a sentence", () => {
+  const say = (why, more = {}) => reasonFor({ why, same: 16, within: 120, ...more });
+  assert.equal(say(["list", "order", "wave"]), "<b>Three signs.</b> The same 16 paths, in the same order from the start, all within 2 minutes.");
+  assert.equal(say(["spread", "wave", "tool"], { within: 20 }), "<b>Three signs.</b> One list of 16 paths shared out between them, all within the same minute, with the same program.");
+  assert.match(say(["marker", "list"]), /^<b>Proof\.<\/b>/);
+  assert.equal(say(["paths"]), "<b>One sign.</b> The same list of paths with the same program.");
 });
 
 test("a gang keeps its number and name, and two that are one become the older", () => {
   const rows = (nets) => ({ nets, paths: [], used: [] });
-  let doc = mergeGangs(null, [{ ips: [A, B], why: ["paths"] }, { ips: [C, "10.1.1.1"], why: ["hours"] }], rows([net(A), net(B), net(C)]), emptyRules(), NOW);
+  let doc = mergeGangs(null, [{ ips: [A, B], why: ["list"], level: "possible" }, { ips: [C, "10.1.1.1"], why: ["spread"], level: "likely" }], rows([net(A), net(B), net(C)]), emptyRules(), NOW);
   assert.deepEqual(doc.gangs.map((g) => g.id).sort(), [1, 2]);
   const first = doc.gangs.find((g) => g.id === 1);
   assert.deepEqual([first.probes, first.ms, first.first], [6, 18000, NOW - 7200]);
   doc.gangs.find((g) => g.id === 2).name = "Night shift";
-  doc = mergeGangs(doc, [{ ips: [B, C], why: ["marker"] }], rows([net(B), net(C)]), emptyRules(), NOW + 60);
-  assert.deepEqual(doc.gangs.map((g) => [g.id, g.name, g.why, Object.keys(g.members).length]), [[1, "Night shift", ["marker", "paths", "hours"], 4]]);
+  doc = mergeGangs(doc, [{ ips: [B, C], why: ["marker"], level: "confirmed" }], rows([net(B), net(C)]), emptyRules(), NOW + 60);
+  assert.deepEqual(doc.gangs.map((g) => [g.id, g.name, g.why, g.level, Object.keys(g.members).length]), [[1, "Night shift", ["marker"], "confirmed", 4]]);
   assert.equal(doc.next, 3);
   // Nobody is kept longer than the probes themselves.
   assert.deepEqual(mergeGangs(doc, [], rows([]), emptyRules(), NOW + 100 * 86400).gangs, []);
   for (const bad of [null, 7, "x", { gangs: 5 }, { gangs: [null, { id: -1 }, { id: 2, members: { "<b>": 5 }, why: ["x"] }] }]) assert.ok(Array.isArray(normalizeGangs(bad).gangs));
+});
+
+test("what the old rules found goes on only if it is found again, or was named", () => {
+  const was = { v: 1, next: 4, gangs: [{ id: 1, last: NOW, why: ["paths"], members: { [A]: NOW, [B]: NOW } }, { id: 2, last: NOW, why: ["hours"], members: { [C]: NOW, "10.1.1.1": NOW } }, { id: 3, name: "Kept", last: NOW, why: ["paths"], members: { "10.2.1.1": NOW, "10.3.1.1": NOW } }] };
+  const nets = [net(A), net(B)];
+  const doc = mergeGangs(was, [{ ips: [A, B], why: ["list", "wave"], level: "likely", same: 4, within: 3 }], { nets, paths: [], used: [] }, emptyRules(), NOW);
+  assert.deepEqual(doc.gangs.map((g) => [g.id, g.name, g.level]).sort(), [[1, "", "likely"], [3, "Kept", "likely"]]);
+  // And one that left for good is taken off, once it is seen elsewhere.
+  const next = mergeGangs(doc, [{ ips: [A, D], why: ["list"], level: "possible" }], { nets: [...nets, net(D)], paths: [], used: [] }, emptyRules(), NOW);
+  assert.deepEqual(Object.keys(next.gangs.find((g) => g.id === 1).members).sort(), [D, A].sort());
 });
 
 test("a service that says who it is is never a gang", () => {
@@ -86,12 +161,12 @@ test("the run reads, stores and says what it did; the page names a gang", async 
   } finally {
     globalThis.fetch = real;
   }
-  const show = (form) => gangs(new Request("https://lab.test/gangs"), env, { base: "", session: { email: "o@s.test", exp: 9e9 }, token: "tok", url: new URL("https://lab.test/gangs"), form: form && new URLSearchParams(form) });
+  const show = (form) => gangs(new Request("https://lab.test/campaigns"), env, { base: "", session: { email: "o@s.test", exp: 9e9 }, token: "tok", url: new URL("https://lab.test/campaigns"), form: form && new URLSearchParams(form) });
   const html = await (await show()).text();
-  assert.ok(html.includes(A) && html.includes("Same program, same list of paths") && !html.includes("<img"));
+  assert.ok(html.includes(A) && /The same 5 paths/.test(html) && html.includes("Likely") && !html.includes("<img"));
   assert.equal((await show({ id: "1", name: ' <b>x</b>"' + "y".repeat(90) })).status, 303);
   assert.equal(JSON.parse(store.get(KEYS.gangs)).gangs[0].name.length, GANG_LIMITS.name);
   assert.ok(!(await (await show()).text()).includes("<b>x"));
   assert.equal((await show({ id: "99", name: "z" })).status, 400);
-  assert.match(drawGangs(null, { here: "/gangs", token: "t" }), /No gangs yet/);
+  assert.match(drawGangs(null, { here: "/gangs", token: "t" }), /No campaigns yet/);
 });

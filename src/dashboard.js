@@ -176,6 +176,8 @@ export async function dashboard(request, env) {
   const pages = dashboardPages(BASE);
   const HOME = pages.home;
   const name = Object.keys(pages).find((key) => pages[key] === path);
+  // What the Campaigns page was called until 0.12.0.
+  if (!name && path === `${BASE}/gangs`) return new Response(null, { status: 301, headers: { location: pages.gangs, "x-robots-tag": "noindex" } });
   if (!name) return null;
   // The sign-in's own two addresses have no entry: they are answered below.
   const entry = Object.hasOwn(PAGES, name) ? PAGES[name] : {};

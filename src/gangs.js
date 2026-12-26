@@ -1,43 +1,63 @@
-// Gangs: addresses on different networks that look like the same people at
-// work. The hourly run groups them, the Gangs page shows them and lets the
-// owner name them. A gang only names: it never changes what is trapped.
+// Campaigns: addresses on different networks that look like the same people at
+// work. The hourly run groups them, the Campaigns page shows them and lets the
+// owner name them. A campaign only names: it never changes what is trapped.
+// (They were called gangs until Dashboard 0.12.0, and still are in here, in the
+// stored document and in what is exported, so that nothing recorded changes.)
 //
-// What puts two addresses in one gang, strongest first:
+// What two addresses can have in common, strongest first:
 //   marker  one used an address or a password that was made for the other
-//   paths   the same client signature and exactly the same list of paths
-//   hours   the same client and connection signature from the same provider,
-//           three networks or more, starting and stopping in the same hours
+//   list    nearly the same list of paths, where a rare one counts for more
+//   order   the same first four paths, in the same order
+//   rare    paths hardly anybody else asks for
+//   wave    they started and stopped at about the same time
+//   tool    the same program: user agent, header names and connection
+// The first three tie two together; rare needs wave or tool with it. And there
+// is spread: one list shared out over many addresses of one provider.
+//
+// The client signature is not used. One tool can show dozens of them.
 //
 // A scanning service that says who it is, and a search engine, is never part of
-// a gang however many addresses it has: everybody knows who that is. Those have
+// one however many addresses it has: everybody knows who that is. Those have
 // a page of their own (known.js).
 //
-// The groups are kept in one document. A gang keeps its number and its name
-// as members come and go; two that turn out to be one become the older one.
+// The groups are kept in one document. One keeps its number and its name as
+// members come and go; two that turn out to be one become the older one.
 import { esc, page, htmlResponse, secure, heading, freshNonce } from "./shell.js";
-import { sql, canQuery, readDoc, readDocForChange, writeDoc, withoutIgnored, datasetOf, KEYS } from "./store.js";
+import { sql, canQuery, readDoc, readDocForChange, writeDoc, withoutIgnored, datasetOf, dashboardPages, KEYS } from "./store.js";
 import { addressCell, card, note, table, cell, numCell, when, fmt, duration, REPORT_CSS, REPORT_JS } from "./report.js";
 import { marksOf } from "./badges.js";
 import { networkOf } from "./budget.js";
-import { shownAs, isCrawler, serviceFor } from "./classify.js";
+import { shownAs, isCrawler, serviceFor, targetFor } from "./classify.js";
+import { score } from "./score.js";
 import { providerFor } from "./providers.js";
 import { normalizeRules } from "./rules.js";
 import { withDecisions } from "./decide.js";
 
 const DAY = 86400;
 export const WINDOW = 14;
-export const GANG_LIMITS = { gangs: 60, members: 60, name: 40, keepDays: 90, leastPaths: 4, pathRows: 3000 };
+export const GANG_LIMITS = { gangs: 60, members: 60, name: 40, keepDays: 90, leastPaths: 4, pathRows: 3000, addresses: 400, tools: 20 };
+// Starting points, from 31 hours of one site's probes.
+export const TIES = { list: 0.6, rareShare: 0.4, rareOf: 0.05, rareLeast: 3, wave: 900, spreadNetworks: 3, spreadPaths: 3, spreadApart: 0.8, bucket: 80, pairs: 20000 };
 const ADDRESS = /^[0-9a-f:.]{3,45}$/;
 export const GANG_WHY = {
-  marker: "One used what another was shown",
+  marker: "One used what only another was shown",
+  spread: "One list shared out between them",
+  list: "The same paths",
+  order: "The same order",
+  rare: "Paths hardly anybody else asks for",
+  wave: "The same minutes",
+  tool: "The same program",
+  // Found by the rules before 0.12.0.
   paths: "Same program, same list of paths",
   hours: "Same program, same provider, same hours",
 };
+export const LEVELS = { confirmed: "Confirmed", likely: "Likely", possible: "Possible" };
+const levelOf = (why) => (why.includes("marker") ? "confirmed" : why.includes("paths") ? "likely" : "possible");
 const clean = (value, max) => String(value === undefined || value === null ? "" : value).replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max);
 const count = (value) => Math.max(0, Math.round(Number(value) || 0));
 
 export function normalizeGangs(doc) {
-  const out = { v: 1, next: 1, at: 0, gangs: [] };
+  const out = { v: 1, next: 1, at: 0, gangs: [], tools: [] };
   if (!doc || typeof doc !== "object") return out;
   out.at = count(doc.at);
   for (const g of Array.isArray(doc.gangs) ? doc.gangs : []) {
@@ -47,103 +67,311 @@ export function normalizeGangs(doc) {
     const words = (list, most) => (Array.isArray(list) ? list : []).slice(0, most).map((w) => clean(w, 200)).filter(Boolean);
     out.gangs.push({
       id: count(g.id), name: clean(g.name, GANG_LIMITS.name), first: count(g.first), last: count(g.last), probes: count(g.probes), ms: count(g.ms), person: g.person === true,
-      why: words(g.why, 3).filter((w) => Object.hasOwn(GANG_WHY, w)), tools: words(g.tools, 3), providers: words(g.providers, 3), paths: words(g.paths, 5), members,
+      why: words(g.why, 7).filter((w) => Object.hasOwn(GANG_WHY, w)), tools: words(g.tools, 3), providers: words(g.providers, 3), paths: words(g.paths, 5), members,
+      level: Object.hasOwn(LEVELS, g.level || "") ? g.level : levelOf(words(g.why, 7)), old: !Object.hasOwn(LEVELS, g.level || ""),
+      same: count(g.same), within: count(g.within), score: Math.min(100, count(g.score)),
+      waves: g.waves && typeof g.waves === "object" ? { n: count(g.waves.n), gap: count(g.waves.gap), last: count(g.waves.last) } : { n: 0, gap: 0, last: 0 },
     });
+  }
+  for (const t of Array.isArray(doc.tools) ? doc.tools.slice(0, GANG_LIMITS.tools) : []) {
+    if (t && typeof t === "object") out.tools.push({ name: clean(t.name, 80), ua: clean(t.ua, 200), addresses: count(t.addresses), networks: count(t.networks), probes: count(t.probes), ms: count(t.ms), last: count(t.last) });
   }
   out.next = Math.max(count(doc.next), 1, ...out.gangs.map((g) => g.id + 1));
   return out;
 }
 
 const isKnown = (r) => isCrawler(r.ua) || serviceFor(r.ua) !== "";
+const MADE_UP = "Nuclei-style fake browser";
 
-// Which addresses belong together: [{ ips, why }].
-//   nets    { ip, sig, stack, asn, ua, first, last }
-//   paths   { ip, sig, path }, all of one address next to each other
-//   used    { ip, token }, issued { ip, token }
-export function findGangs({ nets = [], paths = [], used = [], issued = [] }) {
+// Everything recorded about each address, in one place:
+//   nets    { ip, ua, names, http, asn, n, ms, first, last }
+//   paths   { ip, path, first }
+// tool is "" for one that used more than one user agent.
+function addressesOf(nets, paths) {
   const known = new Set(nets.filter(isKnown).map((r) => String(r.ip)));
-  const usable = (r) => ADDRESS.test(String(r.ip)) && !known.has(String(r.ip));
-  const parent = new Map();
-  const find = (ip) => {
-    if (!parent.has(ip)) parent.set(ip, ip);
-    let at = ip;
-    while (parent.get(at) !== at) at = parent.get(at);
-    parent.set(ip, at);
-    return at;
-  };
-  const reasons = [];
-  const join = (why, keyed, least) => {
-    for (const ips of keyed.values()) {
-      if (new Set([...ips].map(networkOf)).size < least) continue;
-      const [first, ...rest] = ips;
-      for (const ip of rest) parent.set(find(ip), find(first));
-      reasons.push([first, why]);
-    }
-  };
-  const under = () => {
-    const map = new Map();
-    return { map, add: (key, ip) => (map.has(key) ? map.get(key).add(ip) : map.set(key, new Set([ip]))) };
-  };
-
-  // Only a token somebody used: being shown one is no sign of anything.
-  const tokens = under();
-  for (const r of used) if (r.token && usable(r)) tokens.add(r.token, String(r.ip));
-  for (const r of issued) if (tokens.map.has(r.token) && usable(r)) tokens.add(r.token, String(r.ip));
-  join("marker", tokens.map, 2);
-
-  const lists = new Map();
+  const by = new Map();
+  for (const r of nets) {
+    const ip = String(r.ip);
+    if (!ADDRESS.test(ip) || known.has(ip)) continue;
+    if (!by.has(ip)) by.set(ip, { ip, net: networkOf(ip), asn: String(r.asn || ""), ua: String(r.ua || ""), tool: r.ua ? [r.ua, r.names || "", r.http || ""].join("\n") : "", first: Infinity, last: 0, asked: new Map(), order: [] });
+    const a = by.get(ip);
+    if (String(r.ua || "") !== a.ua) a.tool = "";
+    a.first = Math.min(a.first, Number(r.first));
+    a.last = Math.max(a.last, Number(r.last));
+  }
   for (const r of paths) {
-    if (!r.sig || !usable(r)) continue;
-    const key = `${r.ip} ${r.sig}`;
-    if (!lists.has(key)) lists.set(key, { ip: String(r.ip), sig: r.sig, asked: new Set() });
-    lists.get(key).asked.add(String(r.path));
+    const a = by.get(String(r.ip));
+    if (!a) continue;
+    const path = String(r.path);
+    a.asked.set(path, Math.min(a.asked.has(path) ? a.asked.get(path) : Infinity, Number(r.first) || 0));
   }
-  const same = under();
-  for (const { ip, sig, asked } of lists.values()) if (asked.size >= GANG_LIMITS.leastPaths) same.add(`${sig}\n${[...asked].sort().join("\n")}`, ip);
-  join("paths", same.map, 2);
-
-  const hours = under();
-  for (const r of nets) if (r.sig && r.stack && r.asn && usable(r)) hours.add([r.sig, r.stack, r.asn, Math.floor(r.first / 3600), Math.floor(r.last / 3600)].join("|"), String(r.ip));
-  join("hours", hours.map, 3);
-
-  const groups = new Map();
-  for (const [ip, why] of reasons) {
-    const root = find(ip);
-    if (!groups.has(root)) groups.set(root, { ips: [], why: new Set() });
-    groups.get(root).why.add(why);
-  }
-  for (const ip of parent.keys()) if (groups.has(find(ip))) groups.get(find(ip)).ips.push(ip);
-  return [...groups.values()].map((g) => ({ ips: g.ips, why: Object.keys(GANG_WHY).filter((w) => g.why.has(w)) }));
+  for (const a of by.values()) a.order = [...a.asked].sort((x, y) => x[1] - y[1] || (x[0] < y[0] ? -1 : 1)).map(([path]) => path);
+  return by;
 }
 
-// What is stored after a run: the gangs there were, with what was found now.
+// What ties two addresses together, as a list of the names in GANG_WHY.
+function tiesOf(a, b, { weight, rare }) {
+  const out = [];
+  const [short, long] = a.asked.size <= b.asked.size ? [a, b] : [b, a];
+  let shared = 0;
+  let few = 0;
+  for (const path of short.order) {
+    if (!long.asked.has(path)) continue;
+    shared += weight.get(path);
+    if (rare.has(path)) few++;
+  }
+  if (short.asked.size >= GANG_LIMITS.leastPaths && shared / (a.total + b.total - shared) >= TIES.list) out.push("list");
+  if (short.order.length >= GANG_LIMITS.leastPaths && short.order.slice(0, GANG_LIMITS.leastPaths).every((path, i) => long.order[i] === path)) out.push("order");
+  if (few >= 2 && few >= TIES.rareShare * short.asked.size) out.push("rare");
+  if (Math.abs(a.first - b.first) <= TIES.wave && Math.abs(a.last - b.last) <= TIES.wave) out.push("wave");
+  if (a.tool && a.tool === b.tool) out.push("tool");
+  return out;
+}
+const tied = (why) => why.includes("marker") || why.includes("list") || why.includes("order") || (why.includes("rare") && (why.includes("wave") || why.includes("tool")));
+const under = () => {
+  const map = new Map();
+  return { map, add: (key, ip) => (map.has(key) ? map.get(key).add(ip) : map.set(key, new Set([ip]))) };
+};
+
+// Which addresses belong together: [{ ips, why, level, same, within }]. same is
+// how many paths they all asked for, within how many seconds apart they began.
+//   used { ip, token }, issued { ip, token }; the rest as in addressesOf
+export function findGangs({ nets = [], paths = [], used = [], issued = [] }) {
+  const all = addressesOf(nets, paths);
+  const often = new Map();
+  for (const a of all.values()) for (const path of a.order) often.set(path, (often.get(path) || 0) + 1);
+  const many = [...all.values()].filter((a) => a.order.length).length;
+  const weight = new Map([...often].map(([path, n]) => [path, Math.log((many + 1) / n)]));
+  const rare = new Set([...often].filter(([, n]) => n <= Math.max(TIES.rareLeast, TIES.rareOf * many)).map(([path]) => path));
+  for (const a of all.values()) a.total = a.order.reduce((sum, path) => sum + weight.get(path), 0);
+
+  // Comparing everybody with everybody is too much work, so only those are
+  // compared that share one of their rarest paths, or began the same way.
+  const near = under();
+  for (const a of all.values()) {
+    const rarest = a.order.filter((path) => often.get(path) > 1).sort((x, y) => often.get(x) - often.get(y) || (x < y ? -1 : 1)).slice(0, 3);
+    for (const path of rarest) near.add(path, a.ip);
+    if (a.order.length >= GANG_LIMITS.leastPaths) near.add(a.order.slice(0, GANG_LIMITS.leastPaths).join("\n"), a.ip);
+  }
+  // Only a token somebody used: being shown one is no sign of anything.
+  const tokens = under();
+  for (const r of used) if (r.token && all.has(String(r.ip))) tokens.add(r.token, String(r.ip));
+  for (const r of issued) if (tokens.map.has(r.token) && all.has(String(r.ip))) tokens.add(r.token, String(r.ip));
+
+  const links = new Map();
+  const why = (a, b) => (links.get(a) && links.get(a).get(b)) || null;
+  const tie = (a, b, list) => {
+    for (const [from, to] of [[a, b], [b, a]]) {
+      if (!links.has(from)) links.set(from, new Map());
+      links.get(from).set(to, list);
+    }
+  };
+  const pairs = [];
+  let compared = 0;
+  const each = (keyed, then) => {
+    for (const set of keyed.values()) {
+      const ips = [...set].slice(0, TIES.bucket);
+      for (let i = 0; i < ips.length; i++) for (let j = i + 1; j < ips.length; j++) then(ips[i], ips[j]);
+    }
+  };
+  const compare = (a, b, proof) => {
+    if (why(a, b) || compared >= TIES.pairs) return;
+    compared++;
+    const list = [...(proof ? ["marker"] : []), ...tiesOf(all.get(a), all.get(b), { weight, rare })];
+    if (!tied(list)) return void (proof || tie(a, b, []));
+    tie(a, b, list);
+    pairs.push([a, b, list]);
+  };
+  each(tokens.map, (a, b) => compare(a, b, true));
+  each(near.map, (a, b) => compare(a, b, false));
+
+  // Best tied first. One joins a group only if it is tied to half of it or
+  // more, so that one weak tie cannot chain strangers together.
+  pairs.sort((x, y) => y[2].includes("marker") - x[2].includes("marker") || y[2].length - x[2].length);
+  const inGroup = new Map();
+  const groupOf = (ip) => inGroup.get(ip) || [ip];
+  const fits = (from, to) => from.every((a) => to.filter((b) => (why(a, b) || []).length).length * 2 >= to.length);
+  for (let round = 0; round < 2; round++) {
+    for (const [a, b] of pairs) {
+      const [g, h] = [groupOf(a), groupOf(b)];
+      if (g === h || g.length + h.length > GANG_LIMITS.members || !fits(g, h) || !fits(h, g)) continue;
+      const both = [...g, ...h];
+      for (const ip of both) inGroup.set(ip, both);
+    }
+  }
+
+  const out = [];
+  const networks = (ips) => new Set(ips.map((ip) => all.get(ip).net)).size;
+  const facts = (ips) => {
+    const [head, ...rest] = ips.map((ip) => all.get(ip));
+    const firsts = ips.map((ip) => all.get(ip).first);
+    return { same: head.order.filter((path) => rest.every((a) => a.asked.has(path))).length, within: Math.max(...firsts) - Math.min(...firsts) };
+  };
+  for (const ips of new Set(inGroup.values())) {
+    if (networks(ips) < 2) continue;
+    // What most of its pairs have in common is what is said about it.
+    const seen = {};
+    let n = 0;
+    for (let i = 0; i < ips.length; i++) {
+      for (let j = i + 1; j < ips.length; j++) {
+        n++;
+        for (const w of why(ips[i], ips[j]) || []) seen[w] = (seen[w] || 0) + 1;
+      }
+    }
+    const held = Object.keys(GANG_WHY).filter((w) => (w === "marker" ? seen[w] : seen[w] * 2 >= n));
+    const best = Object.keys(GANG_WHY).filter((w) => seen[w]);
+    const signs = held.length ? held : best.slice(0, 1);
+    out.push({ ips, why: signs, level: signs.includes("marker") ? "confirmed" : signs.includes("list") && signs.length > 1 ? "likely" : "possible", ...facts(ips) });
+  }
+
+  // One list shared out: many addresses of one provider with one program, in
+  // the same minutes, a few paths each and hardly any of them twice.
+  const crews = under();
+  for (const a of all.values()) if (a.tool && a.asn && a.order.length && a.order.length <= TIES.spreadPaths && !inGroup.has(a.ip)) crews.add(`${a.asn}\n${a.tool}`, a.ip);
+  for (const set of crews.map.values()) {
+    const line = [...set].map((ip) => all.get(ip)).sort((a, b) => a.first - b.first);
+    while (line.length) {
+      const start = line[0].first;
+      const crew = line.filter((a) => a.last - start <= TIES.wave).slice(0, GANG_LIMITS.members);
+      if (!crew.length) {
+        line.shift();
+        continue;
+      }
+      for (const a of crew) line.splice(line.indexOf(a), 1);
+      const asked = crew.flatMap((a) => a.order);
+      const ips = crew.map((a) => a.ip);
+      const apart = new Set(asked).size;
+      if (networks(ips) >= TIES.spreadNetworks && apart >= TIES.spreadApart * asked.length) out.push({ ips, why: ["spread", "wave", "tool"], level: "likely", ...facts(ips), same: apart });
+    }
+  }
+  return out;
+}
+
+// The same program on three networks or more, and in no campaign: worth
+// knowing, and no sign that they are the same people.
+export function findTools({ nets = [], paths = [] }, taken = new Set()) {
+  const all = addressesOf(nets, paths);
+  const sums = new Map();
+  for (const r of nets) {
+    const had = sums.get(String(r.ip)) || { n: 0, ms: 0 };
+    sums.set(String(r.ip), { n: had.n + count(r.n), ms: had.ms + count(r.ms) });
+  }
+  const by = under();
+  for (const a of all.values()) {
+    if (taken.has(a.ip)) continue;
+    const name = shownAs("", a.ua);
+    if (name === MADE_UP) by.add(name, a.ip);
+    else if (a.tool) by.add(a.tool, a.ip);
+  }
+  const out = [];
+  for (const [key, set] of by.map) {
+    const mine = [...set].map((ip) => all.get(ip));
+    const networks = new Set(mine.map((a) => a.net)).size;
+    if (networks < 3) continue;
+    const sum = (what) => mine.reduce((total, a) => total + sums.get(a.ip)[what], 0);
+    out.push({ name: shownAs("", mine[0].ua), ua: key === MADE_UP ? "" : clean(mine[0].ua, 200), addresses: mine.length, networks, probes: sum("n"), ms: sum("ms"), last: Math.max(...mine.map((a) => a.last)) });
+  }
+  return out.sort((a, b) => b.probes - a.probes).slice(0, GANG_LIMITS.tools);
+}
+
+// When they came: how many times with an hour or more in between, how long
+// that usually was, and when the last time began.
+function wavesOf(times) {
+  const starts = [];
+  let before = -Infinity;
+  for (const t of times.filter((t) => t > 0).sort((a, b) => a - b)) {
+    if (t - before > 3600) starts.push(t);
+    before = t;
+  }
+  const gaps = starts.slice(1).map((t, i) => t - starts[i]).sort((a, b) => a - b);
+  return { n: starts.length, gap: gaps[Math.floor(gaps.length / 2)] || 0, last: starts[starts.length - 1] || 0 };
+}
+
+// The score of one address from what Labyrinth saw itself (score.js), as far as
+// these rows tell.
+function openScore({ mine = [], asked = [], used = [] }, gang, now) {
+  const last = Math.max(0, ...mine.map((r) => count(r.last)));
+  const when = (is) => (is ? last : 0);
+  return score(
+    {
+      seen: {
+        total: mine.reduce((sum, r) => sum + count(r.n), 0), last,
+        days: new Set(asked.flatMap((r) => [Math.floor(count(r.first) / DAY), Math.floor(count(r.last || r.first) / DAY)])).size,
+        after: asked.map((r) => ({ what: targetFor(r.path), last })),
+        marked: when(used.some((r) => count(r.lure) === 20)), markedOther: gang.why.includes("marker"),
+        attack: when(asked.some((r) => r.kind === "exploit")), login: when(asked.some((r) => r.kind === "login")),
+        person: when(used.some((r) => count(r.flags) & 8)), followed: when(used.some((r) => count(r.flags) & 2)), browser: 0,
+      },
+      known: null, gang, tor: null, drop: null, abuse: null, shodan: null, network: "",
+    },
+    now
+  ).open;
+}
+
+// What is stored after a run: the ones there were, with what was found now.
 export function mergeGangs(before, found, rows, rules, now) {
   const doc = normalizeGangs(before);
   const known = new Set(rows.nets.filter(isKnown).map((r) => String(r.ip)));
   for (const g of doc.gangs) for (const ip of Object.keys(g.members)) if (known.has(ip)) delete g.members[ip];
   const seen = new Map();
   for (const r of rows.nets) seen.set(String(r.ip), Math.max(seen.get(String(r.ip)) || 0, count(r.last)));
+
+  // A group found now goes on under the number it shares the most members with,
+  // and each number goes to one group. One that is here now and in another
+  // group, or in none, has left.
+  const claims = [];
+  for (const group of found) for (const g of doc.gangs) {
+    const shared = group.ips.filter((ip) => Object.hasOwn(g.members, ip)).length;
+    if (shared) claims.push({ group, g, shared });
+  }
+  claims.sort((a, b) => b.shared - a.shared || a.g.id - b.g.id);
+  const became = new Map();
+  const taken = new Set();
+  for (const { group, g } of claims) {
+    if (became.has(group) || taken.has(g)) continue;
+    became.set(group, g);
+    taken.add(g);
+  }
+  const grouped = new Set(found.flatMap((group) => group.ips));
+  for (const g of doc.gangs) for (const ip of Object.keys(g.members)) if (grouped.has(ip) || (taken.has(g) && seen.has(ip))) delete g.members[ip];
   for (const group of found) {
-    const ours = doc.gangs.filter((g) => group.ips.some((ip) => Object.hasOwn(g.members, ip))).sort((a, b) => a.id - b.id);
-    const gang = ours[0] || { id: doc.next++, name: "", first: 0, last: 0, probes: 0, ms: 0, person: false, why: [], tools: [], providers: [], paths: [], members: {} };
-    if (!ours.length) doc.gangs.push(gang);
-    for (const other of ours.slice(1)) {
-      Object.assign(gang.members, other.members);
-      gang.name = gang.name || other.name;
-      gang.first = Math.min(gang.first || other.first, other.first || gang.first);
-      gang.person = gang.person || other.person;
-      gang.why.push(...other.why);
-      doc.gangs.splice(doc.gangs.indexOf(other), 1);
+    let gang = became.get(group);
+    if (!gang) {
+      gang = { id: doc.next++, name: "", first: 0, last: 0, probes: 0, ms: 0, person: false, tools: [], providers: [], paths: [], members: {}, waves: { n: 0, gap: 0, last: 0 }, score: 0 };
+      doc.gangs.push(gang);
     }
-    gang.why = Object.keys(GANG_WHY).filter((w) => gang.why.includes(w) || group.why.includes(w));
+    Object.assign(gang, { why: group.why, level: group.level, same: count(group.same), within: count(group.within), old: false });
     for (const ip of group.ips) gang.members[ip] = seen.get(ip) || now;
   }
+  // One whose people all went to another is that other one from now on.
+  for (const g of doc.gangs) {
+    const to = claims.filter((c) => c.g === g).map((c) => became.get(c.group)).find((other) => other && other !== g);
+    if (!to || taken.has(g) || new Set(Object.keys(g.members).map(networkOf)).size > 1) continue;
+    Object.assign(to.members, g.members);
+    to.name = to.name || g.name;
+    to.first = Math.min(to.first || g.first, g.first || to.first);
+    to.person = to.person || g.person;
+    g.members = {};
+  }
+  // What the rules before 0.12.0 found, and these do not, was mostly chance.
+  doc.gangs = doc.gangs.filter((g) => !g.old || g.name || g.why.includes("marker"));
 
   const most = (list, limit) => {
     const sums = new Map();
     for (const [name, n] of list) if (name) sums.set(name, (sums.get(name) || 0) + n);
     return [...sums].sort((a, b) => b[1] - a[1]).slice(0, limit).map(([name]) => clean(name, 200));
   };
+  const each = new Map();
+  const put = (list, name) => {
+    for (const r of list) {
+      const ip = String(r.ip);
+      if (!each.has(ip)) each.set(ip, { mine: [], asked: [], used: [] });
+      each.get(ip)[name].push(r);
+    }
+  };
+  put(rows.nets, "mine");
+  put(rows.paths, "asked");
+  put(rows.used, "used");
   const people = new Set(rows.used.filter((r) => Number(r.flags) & 8).map((r) => String(r.ip)));
   const owner = new Map();
   for (const g of doc.gangs) for (const ip of Object.keys(g.members)) owner.set(ip, g);
@@ -155,6 +383,7 @@ export function mergeGangs(before, found, rows, rules, now) {
     active.get(g).push(r);
   }
   for (const g of doc.gangs) {
+    delete g.old;
     const mine = active.get(g) || [];
     g.probes = mine.reduce((sum, r) => sum + count(r.n), 0);
     g.ms = mine.reduce((sum, r) => sum + count(r.ms), 0);
@@ -168,14 +397,21 @@ export function mergeGangs(before, found, rows, rules, now) {
     if (mine.length) {
       g.tools = most(mine.map((r) => [shownAs(r.tool, r.ua, rules, r.sig || "", r.stack || ""), count(r.n)]), 3);
       g.providers = most(mine.map((r) => [(providerFor(r.asn, r.org) || {}).name || clean(r.org, 80), count(r.n)]), 3);
-      const paths = most(rows.paths.filter((r) => Object.hasOwn(g.members, r.ip)).map((r) => [r.path, count(r.n)]), 5);
-      if (paths.length) g.paths = paths;
+      const asked = Object.keys(g.members).flatMap((ip) => (each.has(ip) ? each.get(ip).asked : []));
+      const paths = most(asked.map((r) => [r.path, count(r.n)]), 5);
+      if (paths.length) {
+        g.paths = paths;
+        g.waves = wavesOf(asked.flatMap((r) => [count(r.first), count(r.last)]));
+      }
+      const here = new Set(mine.map((r) => String(r.ip)));
+      g.score = Math.max(...[...here].map((ip) => openScore(each.get(ip), g, now)));
     }
     // No address is kept longer than the probes it came from.
     g.members = Object.fromEntries(Object.entries(g.members).filter(([, last]) => now - last < GANG_LIMITS.keepDays * DAY).sort((a, b) => b[1] - a[1]).slice(0, GANG_LIMITS.members));
   }
-  // What is left of one after members went is only a gang on two networks or more.
+  // What is left of one after members went is only one on two networks or more.
   doc.gangs = doc.gangs.filter((g) => new Set(Object.keys(g.members).map(networkOf)).size > 1).sort((a, b) => b.last - a.last).slice(0, GANG_LIMITS.gangs);
+  doc.tools = findTools(rows, new Set(doc.gangs.flatMap((g) => Object.keys(g.members))));
   doc.at = now;
   return doc;
 }
@@ -184,16 +420,21 @@ export async function noteGangs(env, { now = Date.now() } = {}) {
   if (!env.LABYRINTH_KV || !canQuery(env)) return "skipped";
   const from = `FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${WINDOW}' DAY${withoutIgnored(env)}`;
   const n = "sum(_sample_interval) AS n";
-  const [nets, paths, used, issued] = await Promise.all([
+  const [nets, used, issued] = await Promise.all([
     sql(
       env,
-      `SELECT index1 AS ip, blob3 AS tool, blob4 AS ua, blob5 AS asn, blob6 AS org, blob12 AS sig, blob13 AS stack, ${n}, sum(double2 * _sample_interval) AS ms, ` +
-        `min(toUnixTimestamp(timestamp)) AS first, max(toUnixTimestamp(timestamp)) AS last ${from} GROUP BY ip, tool, ua, asn, org, sig, stack ORDER BY n DESC LIMIT 1000`
+      `SELECT index1 AS ip, blob3 AS tool, blob4 AS ua, blob5 AS asn, blob6 AS org, blob12 AS sig, blob13 AS stack, blob14 AS names, blob15 AS http, ${n}, sum(double2 * _sample_interval) AS ms, ` +
+        `min(toUnixTimestamp(timestamp)) AS first, max(toUnixTimestamp(timestamp)) AS last ${from} GROUP BY ip, tool, ua, asn, org, sig, stack, names, http ORDER BY last DESC LIMIT 2000`
     ),
-    sql(env, `SELECT index1 AS ip, blob12 AS sig, blob1 AS path, ${n} ${from} GROUP BY ip, sig, path ORDER BY ip LIMIT ${GANG_LIMITS.pathRows}`),
-    sql(env, `SELECT index1 AS ip, blob19 AS token, double7 AS flags, ${n} ${from} AND blob19 != '' GROUP BY ip, token, flags ORDER BY n DESC LIMIT 300`),
+    sql(env, `SELECT index1 AS ip, blob19 AS token, double6 AS lure, double7 AS flags, ${n} ${from} AND blob19 != '' GROUP BY ip, token, lure, flags ORDER BY n DESC LIMIT 300`),
     sql(env, `SELECT index1 AS ip, blob18 AS token, ${n} ${from} AND blob18 != '' GROUP BY ip, token ORDER BY n DESC LIMIT 1000`),
   ]);
+  // The paths of the latest visitors, without those everybody knows.
+  const known = new Set(nets.filter(isKnown).map((r) => String(r.ip)));
+  const ips = [...new Set(nets.map((r) => String(r.ip)))].filter((ip) => ADDRESS.test(ip) && !known.has(ip)).slice(0, GANG_LIMITS.addresses);
+  const paths = ips.length
+    ? await sql(env, `SELECT index1 AS ip, blob1 AS path, blob2 AS kind, ${n}, min(toUnixTimestamp(timestamp)) AS first, max(toUnixTimestamp(timestamp)) AS last ${from} AND index1 IN (${ips.map((ip) => `'${ip}'`).join(", ")}) GROUP BY ip, path, kind ORDER BY ip LIMIT ${GANG_LIMITS.pathRows}`)
+    : [];
   // A list that was cut short ends in the middle of an address: leave that one out.
   if (paths.length >= GANG_LIMITS.pathRows) {
     const last = paths[paths.length - 1].ip;
@@ -217,66 +458,130 @@ const WHO = ["Raccoons", "Pigeons", "Interns", "Noodles", "Goblins", "Hamsters",
 export const nickname = (id) => `The ${HOW[(id * 7) % HOW.length]} ${WHO[(id * 11) % WHO.length]}`;
 export const gangName = (g) => g.name || nickname(g.id);
 
-export function drawGangs(doc, { here, token, bot = "", marks = null }) {
-  const { gangs, at } = normalizeGangs(doc);
-  const lead = `<p class="lead">Addresses on different networks that look like the same people at work, from the probes of the last ${WINDOW} days.</p>`;
-  if (!gangs.length) return card("No gangs yet", `<p>Nothing recorded so far ties two networks together. This is looked at every few hours.</p>`, "full");
-  const list = (words, wrap) => words.map(wrap).join(", ");
-  const row = (g) => {
-    const ips = Object.entries(g.members);
-    const networks = new Set(ips.map(([ip]) => networkOf(ip))).size;
-    return [
-      {
-        html:
-          `<form method="post" action="${here}" class="line"><input type="hidden" name="token" value="${esc(token)}"><input type="hidden" name="id" value="${g.id}">` +
-          `<input name="name" value="${esc(g.name)}" placeholder="${nickname(g.id)}" maxlength="${GANG_LIMITS.name}" aria-label="Name for ${nickname(g.id)}"><button type="submit" class="quiet">Save</button>${bot ? `<a href="${bot}?gang=${g.id}">Open</a>` : ""}</form>`,
-        sort: gangName(g),
-      },
-      { html: when(g.last), sort: g.last },
-      { html: `${fmt(ips.length)}<details><summary>Show</summary>${ips.map(([ip]) => addressCell(ip, bot, marks).html).join("<br>")}</details>`, sort: ips.length },
-      numCell(networks),
-      numCell(g.probes),
-      { html: duration(g.ms), sort: g.ms },
-      cell([...g.why.map((w) => GANG_WHY[w]), ...(g.person ? ["A person probably looked"] : [])].join(". ")),
-      cell(g.tools.join(", ")),
-      cell(g.providers.join(", ")),
-      { html: list(g.paths, (p) => `<code>${esc(p)}</code>`), sort: g.paths.join(" ") },
-    ];
+const some = (n, one, more) => `${fmt(n)} ${n === 1 ? one : more}`;
+const spell = (n) => ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven"][n] || fmt(n);
+const around = (seconds) => (seconds < 90 ? "the same minute" : seconds < 5400 ? `${Math.round(seconds / 60)} minutes` : `${Math.round(seconds / 3600)} hours`);
+
+// Why these are taken for one, as a sentence.
+export function reasonFor(g) {
+  if (g.why.includes("marker")) return "<b>Proof.</b> One used an address or a password that only another was shown.";
+  const same = g.same > 1 ? some(g.same, "path", "paths") : "";
+  const parts = {
+    spread: `one list of ${same || "paths"} shared out between them`,
+    list: g.same > 3 ? `the same ${same}` : "nearly the same list of paths",
+    order: "in the same order from the start",
+    rare: "paths hardly anybody else asks for",
+    wave: `all within ${around(g.within)}`,
+    tool: "with the same program",
+    paths: "the same list of paths with the same program",
+    hours: "the same program and provider in the same hours",
   };
+  const said = g.why.filter((w) => parts[w]).map((w) => parts[w]).join(", ");
+  return said ? `<b>${spell(g.why.length)} ${g.why.length === 1 ? "sign" : "signs"}.</b> ${said[0].toUpperCase()}${said.slice(1)}.` : "";
+}
+
+// What most of the paths it asked for the most are.
+const afterOf = (g) => {
+  const n = new Map();
+  for (const path of g.paths) if (targetFor(path) !== "Other") n.set(targetFor(path), (n.get(targetFor(path)) || 0) + 1);
+  return [...n].sort((a, b) => b[1] - a[1]).map(([what]) => what)[0] || "Other";
+};
+
+export function drawGangs(doc, { here, token, bot = "", marks = null }) {
+  const { gangs, tools, at } = normalizeGangs(doc);
+  const lead = `<p class="lead">Addresses on different networks that look like the same people at work, from the probes of the last ${WINDOW} days.</p>`;
+  const row = (g) => {
+    const ips = Object.keys(g.members);
+    const networks = new Set(ips.map(networkOf)).size;
+    const came = g.waves.n > 1 ? `Came at least ${fmt(g.waves.n)} times, usually about ${around(g.waves.gap)} apart, the last time ${when(g.waves.last)}.` : g.first ? `Came once, on ${when(g.first)}.` : "";
+    const lines = [
+      reasonFor(g),
+      g.paths.length ? `Asks for ${g.paths.map((p) => `<code>${esc(p)}</code>`).join(", ")}` : "",
+      came,
+      `${g.providers.length ? `From ${esc(g.providers.join(", "))}. ` : ""}${g.tools.length ? `${esc(g.tools.join(", "))}. ` : ""}${some(g.probes, "probe", "probes")} from ${some(networks, "network", "networks")}.${g.person ? " A person probably looked too." : ""}`,
+      `<span class="ips">${ips.map((ip) => `<span>${addressCell(ip, bot, marks).html}</span>`).join(" ")}</span>`,
+    ];
+    const cells = [
+      { html: `<details><summary>${esc(gangName(g))}</summary></details>`, sort: gangName(g) },
+      cell(LEVELS[g.level]),
+      cell(afterOf(g)),
+      numCell(ips.length),
+      { html: duration(g.ms), sort: g.ms },
+      numCell(g.score),
+      { html: when(g.last), sort: g.last },
+    ];
+    cells.more =
+      `<div>` +
+      lines.filter(Boolean).map((line) => `<p>${line}</p>`).join("") +
+      `<form method="post" action="${here}" class="line"><input type="hidden" name="token" value="${esc(token)}"><input type="hidden" name="id" value="${g.id}">` +
+      `<input name="name" value="${esc(g.name)}" placeholder="${nickname(g.id)}" maxlength="${GANG_LIMITS.name}" aria-label="Name for ${nickname(g.id)}"><button type="submit" class="quiet">Save</button>${bot ? `<a href="${bot}?campaign=${g.id}">Open</a>` : ""}</form></div>`;
+    return cells;
+  };
+  const looked = at ? ` Last looked at ${when(at)}.` : "";
   return (
     lead +
-    card(
-      "Gangs",
-      table(
-        "gangs",
-        "gangs",
-        [
-          { name: "Name" },
-          { name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true, sorted: true },
-          { name: "Addresses", num: true },
-          { name: "Networks", num: true },
-          { name: "Probes", num: true },
-          { name: "Time wasted", key: "Time wasted (ms)", num: true },
-          { name: "What ties them together", wide: true },
-          { name: "Tools", wide: true },
-          { name: "Providers", wide: true },
-          { name: "Mostly asked for", wide: true },
-        ],
-        gangs.map(row)
-      ) +
-        note(
-          `One using what another was shown is close to proof. The other two are good signs, no more: people who never met can run the same program with the same list. ` +
-            `Probes and time are of the last ${WINDOW} days. A gang only gives them a name, and changes nothing about what is trapped.${at ? ` Last looked at ${when(at)}.` : ""}`
-        ),
-      "full"
-    )
+    `<div class="grid">` +
+    (gangs.length
+      ? card(
+          "Campaigns",
+          table(
+            "campaigns",
+            "campaigns",
+            [
+              { name: "Name" },
+              { name: "How sure" },
+              { name: "After" },
+              { name: "Addresses", num: true },
+              { name: "Time wasted", key: "Time wasted (ms)", num: true },
+              { name: "Score", num: true },
+              { name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true, sorted: true },
+            ],
+            gangs.map(row)
+          ) +
+            note(
+              `Confirmed means proof: one used what only another was shown. Likely means the same list and at least one more sign. Possible means less than that. ` +
+                `Probes and time are of the last ${WINDOW} days, and the score is the highest among its addresses, from what Labyrinth saw itself. A campaign only gives them a name, and changes nothing about what is trapped.${looked}`
+            ),
+          "full"
+        )
+      : card("No campaigns yet", `<p>Nothing recorded so far ties two networks together. This is looked at every few hours.${looked}</p>`, "full")) +
+    (tools.length
+      ? card(
+          "Same tool",
+          `<p class="lead">These run the same program, and nothing else ties them together. People who never met can use the same tool, so they are not a campaign.</p>` +
+            table(
+              "tools",
+              "same-tool",
+              [
+                { name: "Tool" },
+                { name: "Addresses", num: true },
+                { name: "Networks", num: true },
+                { name: "Probes", num: true, sorted: true },
+                { name: "Time wasted", key: "Time wasted (ms)", num: true },
+                { name: "How it is told apart", wide: true },
+                { name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true },
+              ],
+              tools.map((t) => [
+                cell(t.name || "Unknown"),
+                numCell(t.addresses),
+                numCell(t.networks),
+                numCell(t.probes),
+                { html: duration(t.ms), sort: t.ms },
+                cell(t.ua ? `The same headers and connection, as ${t.ua}` : "Browser names nobody has, from a public list"),
+                { html: when(t.last), sort: t.last },
+              ])
+            ),
+          "full"
+        )
+      : "") +
+    `</div>`
   );
 }
 
-export const GANGS_CSS = `.line{display:flex;align-items:center;gap:.5rem;margin:0}.line input{min-width:17rem}td details summary{display:list-item;cursor:pointer;color:var(--dim)}.flash{border:1px solid var(--bad);border-left-width:3px;border-radius:4px;padding:.6rem .9rem}`;
+export const GANGS_CSS = `.line{display:flex;align-items:center;gap:.5rem;margin:0}.line input{min-width:17rem}.more p{margin:0 0 .6rem;white-space:normal}.more td>div{position:sticky;left:.9rem;max-width:calc(100vw - 6.5rem)}.more .line{flex-wrap:wrap}.more input{min-width:0;width:17rem;max-width:100%}.ips{display:flex;flex-wrap:wrap;gap:.3rem 1.5rem}.flash{border:1px solid var(--bad);border-left-width:3px;border-radius:4px;padding:.6rem .9rem}`;
 
 export async function gangs(request, env, ctx) {
-  const here = `${ctx.base}/gangs`;
+  const here = dashboardPages(ctx.base).gangs;
   let failure = "";
   if (ctx.form) {
     try {
@@ -287,12 +592,12 @@ export async function gangs(request, env, ctx) {
         await writeDoc(env, KEYS.gangs, doc);
         return new Response(null, { status: 303, headers: { location: here, "cache-control": "no-store", "x-robots-tag": "noindex" } });
       }
-      failure = "That gang is not on the list any more.";
+      failure = "That campaign is not on the list any more.";
     } catch {
       failure = "The name could not be saved just now. Try again in a moment.";
     }
   }
   const body = heading(ctx.session, ctx.base, "gangs") + (failure ? `<p class="flash">${esc(failure)}</p>` : "") + drawGangs(await readDoc(env, KEYS.gangs), { here, token: ctx.token, bot: `${ctx.base}/bot`, marks: marksOf(await readDoc(env, KEYS.badges)) }) + `<div id="tip" hidden></div>`;
   const nonce = freshNonce();
-  return htmlResponse(page("Labyrinth: gangs", body, { css: REPORT_CSS + GANGS_CSS, script: REPORT_JS, nonce }), failure ? 400 : 200, [secure(nonce)]);
+  return htmlResponse(page("Labyrinth: campaigns", body, { css: REPORT_CSS + GANGS_CSS, script: REPORT_JS, nonce }), failure ? 400 : 200, [secure(nonce)]);
 }

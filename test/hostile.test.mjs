@@ -53,7 +53,7 @@ async function drawn(address, value, headers = { cookie }) {
   }
 }
 
-const PAGES = ["", "?range=30d", `?site=${encodeURIComponent(EVIL)}`, "?known=hide", "/learn", `/learn?done=${encodeURIComponent(EVIL)}`, "/gangs", "/known", "/history", "/sites", `/bot?ip=${ip}`, "/bot?gang=1", `/bot?ip=${encodeURIComponent(EVIL)}`];
+const PAGES = ["", "?range=30d", `?site=${encodeURIComponent(EVIL)}`, "?known=hide", "/learn", `/learn?done=${encodeURIComponent(EVIL)}`, "/campaigns", "/known", "/history", "/sites", `/bot?ip=${ip}`, "/bot?gang=1", `/bot?ip=${encodeURIComponent(EVIL)}`];
 
 test("hostile text stays text on every page", async () => {
   let shown = 0;
@@ -93,11 +93,11 @@ test("nobody without a good session sees anything", async () => {
 
 test("somebody taken off the list of who may sign in is out at once", async () => {
   const session = { cookie: seal({ email: "was@site.test", exp: now + 600 }) };
-  assert.equal((await drawn("/gangs", () => EVIL, session)).status, 200);
+  assert.equal((await drawn("/campaigns", () => EVIL, session)).status, 200);
   env.LABYRINTH_ALLOWED_EMAILS = "Owner@site.test, other@site.test";
   try {
-    assert.equal((await drawn("/gangs", () => EVIL, session)).status, 403);
-    assert.equal((await drawn("/gangs", () => EVIL, { cookie: seal({ email: "owner@site.test", exp: now + 600 }) })).status, 200);
+    assert.equal((await drawn("/campaigns", () => EVIL, session)).status, 403);
+    assert.equal((await drawn("/campaigns", () => EVIL, { cookie: seal({ email: "owner@site.test", exp: now + 600 }) })).status, 200);
   } finally {
     delete env.LABYRINTH_ALLOWED_EMAILS;
   }
@@ -122,13 +122,13 @@ test("signing in: only a fresh token, made for this sign-in by the right login, 
   // One whole sign-in; claims and state can be bent on the way.
   const attempt = async ({ bend = {}, key, header, state, raw } = {}, more = {}) => {
     const settings = { ...env, ...more };
-    const start = await dashboard(new Request("https://lab.test/lab/gangs"), settings);
+    const start = await dashboard(new Request("https://lab.test/lab/campaigns"), settings);
     const to = new URL(start.headers.get("location"));
     const stash = start.headers.get("set-cookie").split(";")[0];
     idToken = raw || (await token({ iss: "https://id.test", aud: "c", exp: now + 300, nonce: to.searchParams.get("nonce"), email: "owner@site.test", ...bend }, key, header));
     const back = await dashboard(new Request(`https://lab.test/lab/callback?code=x&state=${state || to.searchParams.get("state")}`, { headers: { cookie: stash } }), settings);
     const session = (back.headers.getSetCookie() || []).some((c) => /^labyrinth_session=[^;]{20}/.test(c));
-    if (session) assert.equal(back.headers.get("location"), "/lab/gangs");
+    if (session) assert.equal(back.headers.get("location"), "/lab/campaigns");
     return session;
   };
   try {

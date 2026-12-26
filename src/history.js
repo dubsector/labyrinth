@@ -107,7 +107,7 @@ export function bestOf({ longest = [], lures = [], sent = [], gangs = null, deci
   const busy = sent.filter((r) => Number(r.ms) > 0);
   if (busy.length) lines.push(`The fake servers and the breaking download held bots for ${bold(duration(busy.reduce((sum, r) => sum + Number(r.ms), 0)))}.`);
   const fresh = normalizeGangs(gangs).gangs.filter((g) => g.first >= since);
-  if (fresh.length) lines.push(`${some(fresh.length, "new gang", "new gangs")}: ${fresh.slice(0, 5).map((g) => bold(gangName(g))).join(", ")}${fresh.length > 5 ? " and more" : ""}.`);
+  if (fresh.length) lines.push(`${some(fresh.length, "new campaign", "new campaigns")}: ${fresh.slice(0, 5).map((g) => bold(gangName(g))).join(", ")}${fresh.length > 5 ? " and more" : ""}.`);
   const bait = normalizeDecisions(decisions).bait.filter((b) => b.at / 1000 >= since);
   if (bait.length) lines.push(`Learned by itself: ${some(bait.length, "new address", "new addresses")} to trap.`);
   return lines;

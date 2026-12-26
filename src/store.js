@@ -50,7 +50,7 @@ export function trimSlashes(value) {
 }
 
 // The dashboard's own addresses under that base.
-export const dashboardPages = (base) => ({ home: base || "/", callback: `${base}/callback`, logout: `${base}/logout`, learn: `${base}/learn`, export: `${base}/export`, history: `${base}/history`, sites: `${base}/sites`, gangs: `${base}/gangs`, known: `${base}/known`, bot: `${base}/bot`, inter: `${base}/inter.woff2`, mono: `${base}/mono.woff2`, feed: `${base}/feed`, settings: `${base}/settings`, setup: `${base}/setup` });
+export const dashboardPages = (base) => ({ home: base || "/", callback: `${base}/callback`, logout: `${base}/logout`, learn: `${base}/learn`, export: `${base}/export`, history: `${base}/history`, sites: `${base}/sites`, gangs: `${base}/campaigns`, known: `${base}/known`, bot: `${base}/bot`, inter: `${base}/inter.woff2`, mono: `${base}/mono.woff2`, feed: `${base}/feed`, settings: `${base}/settings`, setup: `${base}/setup` });
 
 // The names of the two Analytics Engine datasets, as given to their bindings
 // in wrangler.toml. Set LABYRINTH_DATASET and LABYRINTH_MISS_DATASET if yours
