@@ -1,6 +1,7 @@
 // Asking the services that are switched on (outside.js) about a bot the moment
 // it first hits a trap, and comparing it with the lists that are kept here
-// (badges.js), instead of at the next hourly run.
+// (badges.js), instead of at the next hourly run. One that says who it is, like
+// "Googlebot", is checked too (known.js).
 //
 // Many copies of this Worker run at once and none knows what the others did,
 // so who asks is settled in D1: the first to write an address down asks about
@@ -19,7 +20,7 @@
 // The answers are put with the others by the hourly run (lookUp). Until then
 // only that bot's own page reads them here.
 import { KEYS, isIgnored } from "./store.js";
-import { numberOf } from "./known.js";
+import { CLAIMS, checkClaim, knownBot, numberOf } from "./known.js";
 import { loadMine } from "./mine.js";
 import { withFresh } from "./fresh.js";
 import { COMPARED, keptLists, noteCompared } from "./badges.js";
@@ -32,6 +33,7 @@ const TABLES = [
   "CREATE TABLE IF NOT EXISTS arrived (ip TEXT PRIMARY KEY, at INTEGER NOT NULL, body TEXT NOT NULL) STRICT, WITHOUT ROWID",
   "CREATE INDEX IF NOT EXISTS arrived_at ON arrived (at)",
   COMPARED,
+  CLAIMS,
 ];
 const midnight = (seconds) => seconds - (seconds % DAY);
 
@@ -41,7 +43,8 @@ const fresh = () => ({ seen: new Set(), day: 0, full: 0, minute: 0, inMinute: 0,
 let held = fresh();
 export const forget = () => void (held = fresh());
 
-export async function arrived(env, address, { now = Date.now() } = {}) {
+// ua and org: its user agent, and who its network is registered to.
+export async function arrived(env, address, { now = Date.now(), ua = "", org = "" } = {}) {
   const ip = String(address || "").toLowerCase();
   const db = env.LABYRINTH_DB;
   const mine = held;
@@ -59,7 +62,9 @@ export async function arrived(env, address, { now = Date.now() } = {}) {
   const there = !hasKey(env) && env.LABYRINTH_LOOKUPS;
   const asking = askingOf(env, mine.on, Boolean(there));
   const listed = mine.on.tor || mine.on.drop;
-  if (!asking.length && !listed) return "switched off";
+  const bot = knownBot(ua);
+  const claims = bot && (bot.at.length || bot.lists) ? bot : null;
+  if (!asking.length && !listed && !claims) return "switched off";
   const minute = Math.floor(seconds / 60);
   if (mine.minute !== minute) Object.assign(mine, { minute, inMinute: 0 });
   if (mine.inMinute >= ARRIVE.perMinute) return "enough for this minute";
@@ -92,7 +97,7 @@ export async function arrived(env, address, { now = Date.now() } = {}) {
     }
     if (mine.lists) await noteCompared(env, ip, seconds, mine.lists.marks(ip));
   };
-  const answers = await Promise.allSettled([...(listed ? [compare()] : []), ...asking.map(async (what) => void (said[what] = await (what === "abuse" && there ? askThere(there, ip) : ask(what, ip, seconds, key))))]);
+  const answers = await Promise.allSettled([...(listed ? [compare()] : []), ...(claims ? [checkClaim(env, claims, ip, String(org || ""), now)] : []), ...asking.map(async (what) => void (said[what] = await (what === "abuse" && there ? askThere(there, ip) : ask(what, ip, seconds, key))))]);
   // Who did not answer is asked again by the hourly run.
   if (Object.keys(said).length) await db.prepare("UPDATE arrived SET body = ? WHERE ip = ?").bind(JSON.stringify(said), ip).run();
   return answers.every((a) => a.status === "fulfilled") ? "asked" : "asked, and not all answered";

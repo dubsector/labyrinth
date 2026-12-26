@@ -2,10 +2,10 @@
 // day's and the month's limits, and only a sure answer with a source is used.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { lookUpNames, namesWaiting, looksMade, nameIn, normalizeNames, NAME_LIMITS } from "../src/names.js";
+import { lookUpNames, noteSaid, namesWaiting, looksMade, nameIn, normalizeNames, NAME_LIMITS } from "../src/names.js";
 import { buildRequest, patternsFrom } from "../src/research.js";
 import { withDecisions, normalizeDecisions } from "../src/decide.js";
-import { clientFor } from "../src/classify.js";
+import { clientFor, shownAs } from "../src/classify.js";
 import { normalizeRules, saysId } from "../src/rules.js";
 import { bot } from "../src/bot.js";
 import { setSwitch } from "../src/outside.js";
@@ -190,4 +190,32 @@ test("the Learning page shows the source beside a name it gave", async () => {
   } finally {
     globalThis.fetch = real;
   }
+});
+
+test("a name that bots on three networks use is what they say they are, until Claude knows more", async () => {
+  const silent = (ip) => row("Mozilla/5.0 (compatible) Silent/1.0", { ip });
+  const w = world({ uas: ["Mozilla/5.0 (compatible) Silent/1.0"] });
+  const said = async () => {
+    const real = globalThis.fetch;
+    globalThis.fetch = async () => Response.json({ data: w.rows });
+    try {
+      return await noteSaid(w.env, { now: NOW });
+    } finally {
+      globalThis.fetch = real;
+    }
+  };
+  w.rows = [silent("192.0.2.1"), silent("198.51.100.1"), silent("203.0.113.1"), ...["192.0.2.1", "192.0.2.2", "192.0.2.3", "198.51.100.1"].map((ip) => row("Mozilla/5.0 (compatible) Rarely/1.0", { ip })), ...["192.0.2.1", "198.51.100.1", "203.0.113.1"].map((ip) => row("Mozilla/5.0 (compatible; Googlebot/2.1)", { ip }))];
+  assert.match(await said(), /^1 names/);
+  const rules = () => withDecisions(normalizeRules(null), w.doc(KEYS.decisions));
+  assert.equal(shownAs("", "Mozilla/5.0 (compatible) Silent/1.0", rules(), "", ""), "Says: Silent");
+  assert.match(await said(), /^0 names/);
+  // Claude is still asked, and a sure answer takes its place.
+  await w.go({ now: NOW });
+  assert.equal(shownAs("", "Mozilla/5.0 (compatible) Silent/1.0", rules(), "", ""), good.label);
+  // One that was undone does not come back.
+  const undone = world({});
+  undone.rows = w.rows;
+  undone.store.set(KEYS.rules, JSON.stringify({ v: 1, dismissed: [saysId("silent/")] }));
+  Object.assign(w, { env: undone.env, rows: undone.rows });
+  assert.match(await said(), /^0 names/);
 });

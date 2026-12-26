@@ -68,6 +68,8 @@ export function headline({ level, score, reasons }, { abuse, mark, known, used, 
 // Whether the address may be many people's, in which case what is said of it counts less.
 const manyOn = ({ mark, shodan, abuse, network }) => sharedBy({ tor: Boolean(mark & 1), shodan, abuse, network }) < 1;
 
+const PROOF = { owner: "its network, which belongs to its maker", list: "the list of addresses its maker publishes", name: "its host name, which only its maker can give" };
+
 // The full circle is a hundred. A number of nothing is still a dot.
 export const ring = ({ score, level }) =>
   `<svg class="ring" viewBox="0 0 100 100" role="img" aria-label="Score ${score} of 100"><circle cx="50" cy="50" r="43"/><circle class="part" cx="50" cy="50" r="43" pathLength="100" stroke-dasharray="${Math.max(0.01, level === "critical" && score >= 99 ? 100 : score)} 100" transform="rotate(-90 50 50)"/>` +
@@ -108,6 +110,7 @@ export function othersPanel({ ip, gang, who, mark = 0, listed, known, verdictWor
       line("Registered to", who.registered) +
       line("Shodan's tags", tags.join(", ")) +
       line("Says it is", known && !["real", "fake"].includes(known.verdict) ? `${esc(known.name)}, which ${verdictWord}` : "") +
+      line("Confirmed by", known && known.verdict === "real" && Object.hasOwn(PROOF, known.proof) ? PROOF[known.proof] : "") +
       line("Seen but not counted", `${asked.shodan && shodan.ports.length ? "open ports, " : ""}the country, the network's name`) +
       line("Checked and clean", clean.join(", ")) +
       line("Not checked yet", waiting.length ? `${waiting.join(", ")}${names(null).length ? `. Lists are compared around ${when(nextLists(now))}` : ""}` : "") +
