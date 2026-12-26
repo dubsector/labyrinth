@@ -58,6 +58,7 @@ import { isCheck, answerCheck } from "./check.js";
 import { takeCopy, dropCopy, sentDecoy } from "./sent.js";
 import { isRelay, relayed } from "./relay.js";
 import { createLures, tokenless } from "./lures.js";
+import { spotTest, isTest } from "./selftest.js";
 import { stagesOf, limitsOf } from "./returning.js";
 import { createPatience, isHeldOut, waitFor, probeFor } from "./patience.js";
 import { wildSites } from "./sites-list.js";
@@ -126,8 +127,9 @@ async function refresh(env, kv, fresh) {
   }
   return held;
 }
-// The owner's own address, as far as this isolate knows (mine.js).
-const isOwn = (env, ip) => isIgnored({ LABYRINTH_IGNORE_IPS: env.LABYRINTH_IGNORE_IPS, LABYRINTH_MINE: held.mine }, ip);
+// The owner's own address, as far as this isolate knows (mine.js), or a test
+// of theirs from elsewhere (selftest.js).
+const isOwn = (env, request, ip) => isTest(request) || isIgnored({ LABYRINTH_IGNORE_IPS: env.LABYRINTH_IGNORE_IPS, LABYRINTH_MINE: held.mine }, ip);
 // After the dashboard changes the rules, this isolate should use them at once.
 export function forget() {
   held = { at: 0, kv: null, rules: null, policy: null, stages: new Map(), wild: new Set() };
@@ -216,6 +218,7 @@ async function relay(request, env, url, ctx) {
 
 // The trap alone: a decoy for a scanner's probe, null for anything else.
 async function trap(request, env, url, ctx) {
+  await spotTest(request, env, url.hostname);
   const head = request.method === "HEAD";
   if (env.LABYRINTH_OFF || (request.method !== "GET" && !head)) return null;
 
@@ -240,6 +243,7 @@ async function trap(request, env, url, ctx) {
 // The same for a request that sent something: `taken` is what sent.js kept of
 // it before the site was asked.
 async function trapSent(request, env, url, ctx, taken) {
+  await spotTest(request, env, url.hostname);
   const { rules, policy, wild } = await learned(env, { ctx });
   if (taken.family.wild && !(wild && wild.has(url.hostname.toLowerCase()))) {
     dropCopy(taken);
@@ -303,7 +307,7 @@ function hooks(request, env, ctx, rules, policy, said) {
         },
     onHit: (hit, stay) => {
       // The owner's own address stays out of the log as well.
-      const own = isOwn(env, hit.ip);
+      const own = isOwn(env, request, hit.ip);
       console.log("labyrinth", JSON.stringify({ path: tokenless(hit.path), kind: hit.kind, tool: hit.tool, ip: own ? "(own)" : hit.ip, site: hit.site, delayMs: hit.delayMs }));
       const c = who();
       // Without pacing the kind of bot is still worth recording.
@@ -338,7 +342,7 @@ function noteMiss(request, env, known) {
   try {
     const url = known || new URL(request.url);
     const ip = request.headers.get("cf-connecting-ip");
-    if (neverBait(url.pathname) || isDashboard(env, url) || isOwn(env, ip)) return;
+    if (neverBait(url.pathname) || isDashboard(env, url) || isOwn(env, request, ip)) return;
     // One network asking for thousands of missing pages adds nothing after
     // the first few hundred, and every row is a write.
     if (!budget.miss(ip)) return;

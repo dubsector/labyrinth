@@ -140,7 +140,15 @@ const NET = /^(\d{1,3}(\.\d{1,3}){3}|[0-9a-f]{1,4}(:[0-9a-f]{1,4}){3}::\/64)$/;
 export function normalizeMine(doc) {
   const had = doc && typeof doc === "object" ? doc : {};
   const nets = Object.entries(had.nets && typeof had.nets === "object" ? had.nets : {}).filter(([net, seen]) => NET.test(net) && Number(seen) > 0);
-  return { v: 1, on: had.on !== false, nets: Object.fromEntries(nets.slice(0, 50).map(([net, seen]) => [net, Number(seen)])) };
+  // Tests made before there was a seal for them (selftest.js): each by address,
+  // user agent and time together, for the address may be shared.
+  const tests = (Array.isArray(had.tests) ? had.tests : []).filter((t) => t && ADDRESS.test(t.ip) && /^[\w .\/-]{1,80}$/.test(t.ua) && t.from > 0 && t.to > t.from && t.to - t.from <= 86400);
+  return {
+    v: 1,
+    on: had.on !== false,
+    nets: Object.fromEntries(nets.slice(0, 50).map(([net, seen]) => [net, Number(seen)])),
+    ...(tests.length ? { tests: tests.slice(0, 10).map(({ ip, ua, from, to }) => ({ ip, ua, from: Math.floor(from), to: Math.floor(to) })) } : {}),
+  };
 }
 const lapsed = (seen, now) => now / 1000 - seen >= MINE_DAYS * 86400;
 export function activeMine(env, now = Date.now()) {
@@ -161,6 +169,7 @@ export const CHECK_IP = "labyrinth-check";
 export function withoutIgnored(env, now = Date.now()) {
   const list = [...ignoredIps({ LABYRINTH_IGNORE_IPS: env && env.LABYRINTH_IGNORE_IPS }), CHECK_IP];
   const mine = env && env.LABYRINTH_MINE && env.LABYRINTH_MINE.on ? Object.entries(env.LABYRINTH_MINE.nets) : [];
+  const tests = (env && env.LABYRINTH_MINE && env.LABYRINTH_MINE.tests) || [];
   return (
     ` AND index1 NOT IN (${list.map((ip) => `'${ip}'`).join(", ")})` +
     mine
@@ -170,7 +179,9 @@ export function withoutIgnored(env, now = Date.now()) {
         // One that has lapsed is somebody else's now, but what is older is not.
         return ` AND NOT ((${from})${lapsed(seen, now) ? ` AND toUnixTimestamp(timestamp) < ${Math.floor(seen + MINE_DAYS * 86400)}` : ""})`;
       })
-      .join("")
+      .join("") +
+    // blob4 is the user agent in both datasets.
+    tests.map((t) => ` AND NOT (index1 = '${t.ip}' AND blob4 = '${t.ua}' AND toUnixTimestamp(timestamp) >= ${t.from} AND toUnixTimestamp(timestamp) < ${t.to})`).join("")
   );
 }
 
