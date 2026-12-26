@@ -69,6 +69,7 @@ import { stagesOf, limitsOf } from "./returning.js";
 import { createPatience, isHeldOut, waitFor, probeFor } from "./patience.js";
 import { isSignin, forgetSignins } from "./signin.js";
 import { forgetJobs } from "./jobs.js";
+import { isInside, forgetInside } from "./inside.js";
 import { companyAt, answerFor, hidden, forgetCompanies } from "./daedalus.js";
 import { wildSites, apiSites, oneSite, homeOf, partOf, PARTS } from "./sites-list.js";
 import { worldOf, usableSeed, isCompanyHost } from "./world.js";
@@ -149,6 +150,8 @@ export function forget() {
   forgetCompanies();
   forgetJobs();
   deep = createBudget();
+  copies = createBudget();
+  forgetInside();
   forgetSignins();
 }
 
@@ -188,6 +191,7 @@ export async function labyrinthFetch(request, rawEnv, ctx) {
 // says why the numbers are generous). One count for the whole isolate.
 const budget = createBudget();
 let deep = createBudget();
+let copies = createBudget();
 const limits = (env) => ({ burst: number(env.LABYRINTH_NET_BURST), day: number(env.LABYRINTH_NET_DAY) });
 
 // How long each bot here has turned out to wait (patience.js), for the whole
@@ -281,8 +285,9 @@ async function trap(request, env, url, ctx) {
   const builtIn = isBait(url.pathname, undefined, url.hostname);
   // The front page of a name like docs.example.com may be one of ours (parts.js).
   const front = url.pathname === "/" && PARTS.includes(url.hostname.split(".")[0].toLowerCase());
-  // So may the sign-in of a company that is all made up (signin.js).
-  const door = isSignin(url.pathname) && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname);
+  // So may the sign-in of a company that is all made up (signin.js), what lies
+  // behind it (inside.js) and its code repository (repository.js).
+  const door = (isSignin(url.pathname) || isInside(url.pathname) || url.pathname.startsWith("/git/")) && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname);
   // So may the mail server of a company that is all made up.
   const mail = mayBeExchange(url.pathname) && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname);
   if (!builtIn && !front && !door && !mail && neverBait(url.pathname) && !markedTool(request) && !exploitOf(request, url)) return null;
@@ -358,9 +363,10 @@ function hooks(request, env, ctx, rules, policy, said) {
     // through a lure is a decoy like any other and is counted the same.
     allow: () => (head ? budget.open(ip, limits(env)) : budget.spend(ip, limits(env))),
     // And how much of it may be from inside a made-up company.
-    deep: () => {
-      const most = { day: number(env.LABYRINTH_DEEP_DAY) || BUDGET.deep, burst: Infinity };
-      return head ? deep.open(ip, most) : deep.spend(ip, most);
+    deep: (what) => {
+      const [from, day] = what === "repo" ? [copies, BUDGET.repo] : [deep, number(env.LABYRINTH_DEEP_DAY) || BUDGET.deep];
+      const most = { day, burst: Infinity };
+      return head ? from.open(ip, most) : from.spend(ip, most);
     },
     // With nothing to learn into, or with pacing switched off, every decoy
     // takes the flat delay as before. The one exception is a request that

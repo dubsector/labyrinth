@@ -20,6 +20,7 @@ import { HTML, dayOf } from "./decoys.js";
 import { world } from "./world.js";
 import { startJob, jobAt, COME_BACK } from "./jobs.js";
 import { accounts } from "./signin.js";
+import { adminKey } from "./repository.js";
 
 const JSON_TYPE = "application/json; charset=utf-8";
 const PER_PAGE = 20;
@@ -79,10 +80,10 @@ const SENDS = [
   { path: "/customers/{id}", method: "delete", title: "Delete a customer", shut: true },
 ];
 const BASE = "/api/v1";
-const ROUTE = /^\/api\/v1\/(?:(users|customers|orders|invoices)(?:\/([1-9]\d{0,7}))?|(customers)\/([1-9]\d{0,7})\/orders|(export\/customers\.csv)|(admin\/keys)|(admin\/accounts)|export\/([0-9a-f]{20})(\/customers\.csv)?)\/?$/;
+const ROUTE = /^\/api\/v1\/(?:(users|customers|orders|invoices)(?:\/([1-9]\d{0,7}))?|(customers)\/([1-9]\d{0,7})\/orders|(export\/customers\.csv)|(admin\/keys)|(admin\/accounts)|export\/([0-9a-f]{20})(\/customers\.csv)?|(admin\/export)(?:\/([0-9a-f]{20})(\/accounts\.csv)?)?)\/?$/;
 export const LOGIN = `${BASE}/auth/login`;
 // What a request may send something to (sent.js).
-export const API_SENDS = /^\/api\/v1\/(?:auth\/login|orders|export|customers\/[1-9]\d{0,7})\/?$/;
+export const API_SENDS = /^\/api\/v1\/(?:auth\/login|orders|export|admin\/export|customers\/[1-9]\d{0,7})\/?$/;
 
 function routeOf(pathname) {
   const m = ROUTE.exec(pathname);
@@ -91,11 +92,13 @@ function routeOf(pathname) {
   if (m[5]) return { what: "export" };
   if (m[6]) return { what: "keys" };
   if (m[7]) return world.story ? { what: "accounts" } : null;
+  // Only the history of the repository speaks of this one (repository.js).
+  if (m[10]) return world.story ? { what: "admin export", job: m[11] || "", file: Boolean(m[12]) } : null;
   if (m[8]) return { what: "job", job: m[8], file: Boolean(m[9]) };
   return { what: m[1], id: m[2] ? Number(m[2]) : 0 };
 }
 const isLong = (route) => Boolean(route.id && route.what !== "customer orders") || ["keys", "accounts", "export"].includes(route.what);
-const SHUT = new Set([...CALLS.filter((c) => c.shut).map((c) => c.what), "job"]);
+const SHUT = new Set([...CALLS.filter((c) => c.shut).map((c) => c.what), "job", "admin export"]);
 
 // ---- the records --------------------------------------------------------------------
 
@@ -241,6 +244,7 @@ export function shownKey(request, url) {
 function doorFor(request, url, { secret, now, planting, host }) {
   const shown = shownKey(request, url);
   if (!shown) return { door: "shut", said: "no key", via: null };
+  if (world.story && shown.value.includes(adminKey(secret, ownHost(url, host)))) return { door: "open", key: shown.value, via: null, admin: true, said: `the key from the repository's history by ${shown.by}` };
   const via = planting ? planting.lures.marked(shown.value, planting.who) : null;
   const token = !via && ownToken(shown.value, secret, ownHost(url, host), now);
   // One that was changed since opens nothing, like any old password.
@@ -259,13 +263,17 @@ const turnedAway = (door, more = { quick: true }) =>
     : say(403, { error: "key not valid" }, { ...more, action: door.said });
 
 // An export is prepared first (jobs.js): the answer is where to ask for it.
-const jobPath = (job) => `${BASE}/export/${job}`;
-function exportStarted(door, url, { secret, host, now }, look) {
-  const { job, again } = startJob({ secret, host: ownHost(url, host), key: door.key, now, look });
-  return say(202, { id: job, state: "queued", status_url: jobPath(job), retry_after: COME_BACK }, { quick: true, action: again ? "asked for its export again" : "started an export", headers: { location: jobPath(job), "retry-after": String(COME_BACK) } });
+// The accounts have one of their own, for the admin key alone, and there the maze ends.
+const jobPath = (job, admin) => `${BASE}/${admin ? "admin/" : ""}export/${job}`;
+const jobHost = (url, host, admin) => `${ownHost(url, host)}${admin ? "|admin" : ""}`;
+function exportStarted(door, url, { secret, host, now }, look, admin = false) {
+  if (admin && !door.admin) return say(403, { error: "this needs the admin key" }, { quick: true, action: `wanted the admin export with ${door.said}` });
+  const { job, again } = startJob({ secret, host: jobHost(url, host, admin), key: door.key, now, look });
+  return say(202, { id: job, state: "queued", status_url: jobPath(job, admin), retry_after: COME_BACK }, { quick: true, action: again ? "asked for its export again" : admin ? "started the admin export with the key from the history" : "started an export", headers: { location: jobPath(job, admin), "retry-after": String(COME_BACK) } });
 }
 function exportAt(route, url, { secret, host, now }, look) {
-  const at = jobAt(route.job, { secret, host: ownHost(url, host), now, look });
+  const admin = route.what === "admin export";
+  const at = jobAt(route.job, { secret, host: jobHost(url, host, admin), now, look });
   if (!at) return null;
   if (at.state === "gone") return say(410, { error: "this export is no longer kept" }, { quick: true, action: "came for an old export" });
   const later = { "retry-after": String(at.wait) };
@@ -274,7 +282,8 @@ function exportAt(route, url, { secret, host, now }, look) {
     if (route.file) return say(409, { error: "this export is not ready" }, { quick: true, action: "wanted its export too soon", headers: later });
     return say(200, { id: route.job, state: "running", progress: at.progress, retry_after: at.wait }, { quick: true, action: `export at ${at.progress} of 100`, headers: later });
   }
-  if (!route.file) return say(200, { id: route.job, state: "done", progress: 100, rows: EXPORTED, download_url: `${jobPath(route.job)}/customers.csv` }, { quick: true, action: "waited for its export to the end" });
+  if (!route.file) return say(200, { id: route.job, state: "done", progress: 100, rows: admin ? accountRows().length : EXPORTED, download_url: `${jobPath(route.job, admin)}/${admin ? "accounts" : "customers"}.csv` }, { quick: true, action: "waited for its export to the end" });
+  if (admin) return { kind: "rest", type: "text/csv; charset=utf-8", body: `id,name,role,last_login\n${accountRows().join("\n")}\n`, family: "api", action: "took the admin export, the end of the maze", headers: { "content-disposition": 'attachment; filename="accounts.csv"' } };
   const rows = ["id,name,contact,email,terms,credit_limit,since"];
   for (let n = 1; n <= EXPORTED; n++) {
     const c = customer(n);
@@ -282,6 +291,9 @@ function exportAt(route, url, { secret, host, now }, look) {
   }
   return { kind: "rest", type: "text/csv; charset=utf-8", body: `${rows.join("\n")}\n`, family: "api", long: true, action: "took its export", headers: { "content-disposition": 'attachment; filename="customers.csv"' } };
 }
+
+// Everybody who works there and a job for each server. Nothing in it leads anywhere.
+const accountRows = () => [...world.staff, ...world.servers.map(([name]) => [`job-${name}`, "service"])].map(([name, role], i) => `${i + 1},${name},${role},${dayOf(world.cloned - (mix(i, 71) % 90) * 86400)}`);
 
 // The answer to a GET, or null where there is nothing: { decoy, via }.
 //   ctx: { secret, now, planting, host } - planting as in trap.js, or null, and
@@ -320,7 +332,8 @@ export function apiDecoy(request, url, ctx) {
   }
   if (row) return good(row.make(row.n), { long: true });
   if (route.what === "export") return { decoy: exportStarted(door, url, ctx, request.method === "HEAD"), via };
-  if (route.what === "job") {
+  if (route.what === "admin export" && !(route.job && door.admin)) return { decoy: exportStarted(door, url, ctx, request.method === "HEAD", true), via };
+  if (route.what === "job" || route.what === "admin export") {
     const decoy = exportAt(route, url, ctx, request.method === "HEAD");
     return decoy && { decoy, via };
   }
@@ -358,7 +371,9 @@ export function apiReply(sent, ctx) {
   const id = /\/customers\/(\d+)/.exec(url.pathname);
   if (id && (Number(id[1]) < FIRST_CUSTOMER || Number(id[1]) >= FIRST_CUSTOMER + CUSTOMERS)) return null;
   const door = doorFor(ctx.request, url, { secret: ctx.secret, now, planting: ctx.planting, host: ctx.host });
-  if (door.door === "open" && /\/export\/?$/.test(url.pathname)) return sent.method === "POST" ? exportStarted(door, url, { secret: ctx.secret, host: ctx.host, now }, false) : null;
+  const admin = /\/admin\/export\/?$/.test(url.pathname);
+  if (admin && !world.story) return null;
+  if (door.door === "open" && /\/export\/?$/.test(url.pathname)) return sent.method === "POST" ? exportStarted(door, url, { secret: ctx.secret, host: ctx.host, now }, false, admin) : null;
   return door.door === "open" ? say(403, { error: "this key is read only" }, { quick: true, action: `tried a change with ${door.said}` }) : turnedAway(door);
 }
 

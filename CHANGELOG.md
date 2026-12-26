@@ -7,6 +7,21 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Maze 0.15.0 (trap-v0.15.0)
+
+- For a made-up company, there is more behind the staff sign-in: a mailbox, shared files, and
+  a code repository that can be cloned whole. One leads to the next, and everything takes its time.
+  The way ends at one last export of the API.
+- Nothing changes for a site without a made-up company.
+
+**Sites:** optional. Update the tag to `trap-v0.15.0`.
+
+## Dashboard 0.37.1 (dashboard-v0.37.1)
+
+- Shared pages leave out the addresses that belong to the new parts of Maze 0.15.0.
+
+**Sites:** nothing to do, unless a site carries the Maze itself: see Maze 0.15.0.
+
 ## Dashboard 0.37.0 (dashboard-v0.37.0)
 
 - **What they were after** no longer puts so much under Other. Where an address says

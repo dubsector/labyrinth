@@ -85,6 +85,8 @@ import { HTML, turnWorld, shutFolder, fileDecoy, gitDecoy, wordpressDecoy, serve
 import { apiDecoy, isSettings } from "./api.js";
 import { trailDecoy } from "./trail.js";
 import { isSignin, signinDecoy, isEnvCopy, envLines } from "./signin.js";
+import { isInside, insideDecoy } from "./inside.js";
+import { isRepository, repositoryDecoy } from "./repository.js";
 import { world } from "./world.js";
 import { frontPage, LOOSE } from "./parts.js";
 import { NOT_ON_MAIL, mayBeExchange, exchangeDecoy, VERSION_FILE } from "./exchange.js";
@@ -544,6 +546,14 @@ export function labyrinth(request, options = {}) {
       const door = signinDecoy(request, url, { secret, host: home, now: options.now || Date.now(), planting });
       if (door) return serve(request, url, door, options, { planting });
     }
+    if (world.story && isInside(pathname)) {
+      const made = insideDecoy(request, url, { secret, host: home, now: options.now || Date.now() });
+      return made && serve(request, url, made, options, { planting });
+    }
+    if (world.story && (isRepository(pathname.toLowerCase()) || GIT.test(pathname.toLowerCase()))) {
+      const made = repositoryDecoy(pathname.toLowerCase(), { secret, host: home, shown: presented(request) });
+      return made && serve(request, url, made, options, { planting });
+    }
     if (world.story && isEnvCopy(pathname.toLowerCase())) {
       const copy = fileDecoy(pathname.toLowerCase(), planting && dresser(planting, null));
       if (copy && typeof copy.body === "string") return serve(request, url, { ...copy, body: copy.body + envLines(secret, home) }, options, { planting });
@@ -586,7 +596,7 @@ export function labyrinth(request, options = {}) {
 // take its time.
 // Past what one network may see of a made-up company in a day (budget.js).
 const FULL = { status: 429, type: "text/plain; charset=utf-8", body: "Too many requests\n", quick: true, action: "past its limit for the day", headers: { "retry-after": "3600" } };
-const isDeep = (decoy) => decoy.kind === "rest" || decoy.kind === "trail" || decoy.family === "signin" || decoy.family === "exchange";
+const isDeep = (decoy) => decoy.kind === "rest" || decoy.kind === "trail" || decoy.family === "signin" || decoy.family === "exchange" || decoy.family === "inside";
 export function serve(request, url, made, options = {}, { steps = 0, via = null, planting = null, unknown = false } = {}) {
   const { onHit, pace, allow } = options;
   const { method } = request;
@@ -604,7 +614,8 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
     }
     if (!allowed) return asked.full ? new Response("Service Unavailable\n", { status: 503, headers: { "content-type": "text/plain; charset=utf-8", "retry-after": "600", "cache-control": "no-store" } }) : null;
   }
-  const decoy = isDeep(asked) && options.deep && !options.deep() ? { ...FULL, ...(asked.full ? { status: 503 } : {}), kind, family: asked.family } : asked;
+  // The repository has a limit of its own: a whole copy is a hundred requests.
+  const decoy = options.deep && (asked.family === "repo" ? !options.deep("repo") : isDeep(asked) && !options.deep()) ? { ...FULL, ...(asked.full ? { status: 503 } : {}), kind, family: asked.family } : asked;
 
   const big = decoy.big ? bigPart(request, { when: decoy.when, mostMs: options.maxMs }) : null;
   const status = big ? big.status : decoy.status || 200;

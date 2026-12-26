@@ -24,6 +24,7 @@ export const BUDGET = {
   burst: 600, //    decoys for one network in ten minutes (LABYRINTH_NET_BURST)
   day: 5000, //     decoys for one network in a day (LABYRINTH_NET_DAY)
   deep: 400, //     of those, from inside a made-up company (LABYRINTH_DEEP_DAY)
+  repo: 250, //     and from its code repository, which is two whole copies
   misses: 600, //   miss rows written for one network in ten minutes
   networks: 4096, // networks remembered at once
 };
