@@ -7,7 +7,7 @@ import { BROWSER, DRIVEN, SCRIPT, SWEEP, TOOK_PAGES, aimOf, browserIn, dressOf, 
 import { esc, page, htmlResponse, secure, heading, freshNonce, BUSY_JS } from "./shell.js";
 import { sql, canQuery, readDoc, withoutIgnored, isIgnored, ignoredIps, datasetOf, KEYS } from "./store.js";
 import { card, note, table, cell, numCell, when, fmt, duration, trapName, lureText, addressCell, badges, REPORT_CSS, REPORT_JS } from "./report.js";
-import { targetFor, afterFor, wantedAs, UNSAID, shownAs } from "./classify.js";
+import { targetFor, afterFor, wantedAs, UNSAID, shownAs, isScript } from "./classify.js";
 import { providerFor } from "./providers.js";
 import { normalizeRules, saysId } from "./rules.js";
 import { siteNames, normalizeSites, nameOf, oneSite } from "./sites-list.js";
@@ -334,7 +334,7 @@ function whoItIs(m, gang = null) {
   const { known, clients: [client] } = m;
   const is = known && !gang ? (known.verdict === "fake" ? `A bot that falsely says it is ${known.name}` : known.verdict === "real" ? `${known.name}${known.kind ? ` (${known.kind.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())})` : ""}, confirmed` : `A bot that says it is ${known.name}`)
     : gang ? `${times(Object.keys(gang.members).length, "address", "addresses")} that look like the same people`
-    : client === "Generic script" ? "A script" : client === "Unknown" || !client ? "A bot" : client === "No user agent" ? "A bot that gives no name" : client === "Claims to be a browser" ? "A bot dressed up as a browser" : saysOf(client) ? `A bot that calls itself ${saysOf(client)}` : client;
+    : isScript(client) ? (/^[A-Z.]/.test(client) && client !== "Other script" ? `A ${client}` : client === "Other script" ? "A script" : `A script that uses ${client}`) : client === "Unknown" || !client ? "A bot" : client === "No user agent" ? "A bot that gives no name" : client === "Claims to be a browser" ? "A bot dressed up as a browser" : saysOf(client) ? `A bot that calls itself ${saysOf(client)}` : client;
   return `${is}${m.networks.length ? `, from ${words(m.networks)}` : ""}${m.countries.length ? ` in ${words(m.countries)}` : ""}`;
 }
 export const aboutBot = (m) => `${whoItIs(m)}. It lost ${duration(m.totals.ms)} in a trap over ${times(num(m.totals.n), "request", "requests")}.`;

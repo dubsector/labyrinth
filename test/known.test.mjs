@@ -89,3 +89,10 @@ test("a stored list that was tampered with is made safe", () => {
   assert.ok(!/<script|<b>x|<i>/i.test(drawKnown(doc)));
   for (const bad of [null, 7, "x", { bots: 5 }]) assert.equal(withoutKnown(bad), "");
 });
+
+// Cloudflare's database takes max() and min() of numbers only, and refuses the whole question.
+test("no question asks for the largest or smallest of a text", async () => {
+  const { readFileSync, readdirSync } = await import("node:fs");
+  const src = new URL("../src/", import.meta.url);
+  for (const file of readdirSync(src).filter((name) => name.endsWith(".js"))) assert.doesNotMatch(readFileSync(new URL(file, src), "utf8"), /\b(max|min)\((blob|index)\d/, file);
+});

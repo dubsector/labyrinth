@@ -5,7 +5,7 @@
 //
 // What has been seen before is kept in one list with a limit: shapes of addresses, with
 // numbers and long codes taken out, and names. No IP address is in it.
-import { afterFor, shownAs, UNSAID } from "./classify.js";
+import { afterFor, isScript, shownAs, UNSAID } from "./classify.js";
 import { withDecisions } from "./decide.js";
 import { normalizeRules } from "./rules.js";
 import { KEYS, canQuery, datasetOf, readDocForChange, sql, withoutIgnored, writeDoc } from "./store.js";
@@ -114,7 +114,7 @@ export async function noteNews(env, { now = Date.now() } = {}) {
     tools,
     (r) => {
       const name = shownAs(r.tool, r.ua, rules, r.sig, r.stack);
-      return NOBODY.includes(name) ? "" : name.startsWith("Says: ") ? `New name: ${name.slice(6)}` : `New tool: ${name}`;
+      return NOBODY.includes(name) || isScript(name) ? "" : name.startsWith("Says: ") ? `New name: ${name.slice(6)}` : `New tool: ${name}`;
     },
     seen.tools
   );
