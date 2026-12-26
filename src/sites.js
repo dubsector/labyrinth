@@ -13,7 +13,7 @@ import { freshKey, hashOf } from "./relay.js";
 import { LIMITS, cleanHost, normalizeSites, applySite } from "./sites-list.js";
 
 // When each site last recorded anything, from both datasets.
-async function activity(env) {
+export async function activity(env) {
   if (!canQuery(env)) return { rows: [], error: "the secrets for reading the recorded probes are not set" };
   const mine = withoutIgnored(env);
   const last = "max(toUnixTimestamp(timestamp)) AS last";
