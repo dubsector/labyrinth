@@ -28,7 +28,7 @@ export function readCompany(doc, host) {
   if (!doc || typeof doc !== "object" || doc.v !== 1 || doc.host !== host || !doc.pages || typeof doc.pages !== "object") return null;
   const pages = Object.entries(doc.pages);
   const html = (text) => typeof text === "string" && text.startsWith("<!DOCTYPE html>") && text.length < 40000;
-  if (!pages.length || pages.length > 12 || !html(doc.pages["/"]) || !pages.every(([path, text]) => (path === "/" || PATH.test(path)) && html(text))) return null;
+  if (!pages.length || pages.length > 16 || !html(doc.pages["/"]) || !pages.every(([path, text]) => (path === "/" || PATH.test(path)) && html(text))) return null;
   if (!html(doc.missing) || typeof doc.robots !== "string" || !cleanContact(doc.contact) || !readStory(doc.story)) return null;
   return { host, story: doc.story, contact: cleanContact(doc.contact), pages: new Map(pages), missing: doc.missing, robots: doc.robots };
 }
@@ -105,7 +105,7 @@ export function answerFor(company, request, url, part = "main") {
   if (request.method !== "GET" && request.method !== "HEAD") return missing();
   const html = showsPages(part) && marked(company.pages.get(pathname) || "", part);
   if (html) return new Response(html, { headers: { ...HEADERS, "content-type": "text/html; charset=utf-8", "content-security-policy": POLICY } });
-  if (pathname === "/robots.txt") return plain(company.robots);
+  if (pathname === "/robots.txt") return plain(`${company.robots}${company.story.releases ? `\nSitemap: https://${company.host}/sitemap.xml\n` : ""}`);
   if (pathname === "/.well-known/security.txt") return plain(securityText(company.host, company.contact));
   if (pathname === "/sitemap.xml") {
     const list = [...company.pages.keys()].map((path) => `<url><loc>https://${company.host}${path}</loc></url>`).join("");

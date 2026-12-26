@@ -7,6 +7,7 @@
 import { hmac, utf8 } from "./hmac.js";
 import { NAMES, numbers } from "./world.js";
 import { esc } from "./shell.js";
+import { LAYOUTS as FULL_LAYOUTS, makeSite, pastOf, siteFaults } from "./company-site.js";
 
 const list = (text) => text.split(" ");
 
@@ -127,7 +128,10 @@ const SERVER_ROLES = [[["db", "sql", "data"], "Main database"], [["db", "sql", "
 
 // draw counts how often the owner asked for other people, products or colors.
 // Each has numbers of its own, so asking for one leaves the others as they are.
-export function makeStory(seed, host, { name, kind, draw = {} }) {
+// `site`: "full" for the big one (company-site.js), which has a past counted back
+// from the day it was `made`. `off`: parts of the maze it does without. `texts`: what
+// the owner wrote.
+export function makeStory(seed, host, { name, kind, draw = {}, site = "small", made = 0, off = [], texts = {} }) {
   const table = KIND_TABLES[kind];
   const from = (part, times = 0) => {
     const b = hmac(seed, utf8(`company|${host}|${kind}|${part}|${times}`));
@@ -153,6 +157,9 @@ export function makeStory(seed, host, { name, kind, draw = {} }) {
     return { name: scheme(app, word, seen[word]), use };
   });
   const l = from("look", draw.look);
+  const look = { layout: l.between(1, LAYOUTS), palette: l.next(PALETTES.length), font: l.next(FONTS.length), words: l.next(1e9) };
+  const full = site === "full" && made > 0;
+  if (full) look.layout = 1 + (look.words % FULL_LAYOUTS);
   return {
     name,
     kind,
@@ -161,16 +168,22 @@ export function makeStory(seed, host, { name, kind, draw = {} }) {
     servers,
     products,
     numbers: { order: `${order.prefix}-${order.start}`, invoice: `${invoice.prefix}-${invoice.start}` },
-    look: { layout: l.between(1, LAYOUTS), palette: l.next(PALETTES.length), font: l.next(FONTS.length), words: l.next(1e9) },
+    look,
+    off,
+    ...(full && { site, texts, ...pastOf(from("past"), made) }),
   };
 }
 // The part of it that the traps tell (readStory in world.js).
-export const toldOf = ({ name, app, people, servers, products, numbers: n }) => ({ name, app, people, servers, products: products.map((p) => p.name), numbers: n });
-export const lookOf = ({ look }) => `Layout ${look.layout} of ${LAYOUTS}, ${PALETTES[look.palette][0]}`;
+export const toldOf = (story) => {
+  const { name, app, people, servers, products, numbers: n, off = [], releases, incidents } = story;
+  return { name, app, people, servers, products: products.map((p) => p.name), numbers: n, off, ...(releases && { releases, incidents, frame: makePages(story).frame }) };
+};
+export const lookOf = ({ look, site }) => `Layout ${look.layout} of ${site === "full" ? FULL_LAYOUTS : LAYOUTS}, ${PALETTES[look.palette][0]}`;
 
 // ---- the six pages ------------------------------------------------------------------
 
 export function makePages(story) {
+  if (story.site === "full") return makeSite(story, { palette: PALETTES[story.look.palette], font: FONTS[story.look.font], things: KIND_TABLES[story.kind].things });
   const table = KIND_TABLES[story.kind];
   const n = numbers(story.look.words + 1);
   const name = esc(story.name);
@@ -268,4 +281,27 @@ export function pageFaults(html) {
   say(/\b(buy|purchase|sign ?up|subscribe|apply now|donate|checkout|add to cart|free trial|log ?in|password)\b/i.test(words), "words that ask a visitor to do something");
   say(!/<meta name="robots" content="noindex, nofollow">/.test(html), "no line that keeps search engines away");
   return out;
+}
+
+// A well-known company that a text speaks of, or "". Some of their names are everyday
+// words, which only count where a name would stand.
+const EVERYDAY = new Set(list("target chase square discover orange brother zoom slack confluence apple subway sprint steam oracle elastic snowflake stripe universal paramount fidelity vanguard canonical booking booz workday visa zebra emerson sage suse wish shell kraft lego uber"));
+export function realNameIn(text) {
+  for (const m of String(text).matchAll(/[A-Za-z][A-Za-z0-9]+/g)) {
+    const word = m[0].toLowerCase();
+    if (!known.has(word)) continue;
+    const before = text.slice(0, m.index).trimEnd();
+    if (!EVERYDAY.has(word) || (/^[A-Z]/.test(m[0]) && before && !/[.!?:>]$/.test(before))) return m[0];
+  }
+  return "";
+}
+// Everything there is to check about a whole site. Empty is good.
+export function allFaults(story, made = makePages(story)) {
+  const texts = [...Object.entries(made.pages), ["not found", made.missing], ...(made.frame ? [["the frame", made.frame]] : [])];
+  const out = texts.flatMap(([path, html]) => pageFaults(html).map((what) => `${path}: ${what}`));
+  for (const [path, html] of texts) {
+    const real = realNameIn(html.replace(/<style>[\s\S]*?<\/style>/g, " ").replace(/<[^>]*>/g, " "));
+    if (real) out.push(`${path}: the name of a real company, ${real}`);
+  }
+  return story.site === "full" ? [...out, ...siteFaults(story, made)] : out;
 }
