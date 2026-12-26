@@ -7,6 +7,17 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Maze 0.16.1 (trap-v0.16.1)
+
+- The staff of a made-up company has its mail addresses on the company's own domain, on every page
+  and in every file. On any other site they stay on example.com.
+
+**Sites:** update a site that is all made up. For any other nothing changes.
+
+## Dashboard 0.38.1 (dashboard-v0.38.1)
+
+- Carries Maze 0.16.1.
+
 ## Maze 0.16.0 (trap-v0.16.0)
 
 - Knows OpenHack by the addresses it makes up, and says "Looks like" for one sign that is

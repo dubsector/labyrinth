@@ -156,6 +156,13 @@ test("a company shows only with a seed, on its own host, with Minotaur mode on",
   const people = await ask(ONE, "/intranet/people.html", { wild: true, site: worldOf(SEED, ONE, on) });
   for (const { name } of STORY.people) assert.ok(people.text.includes(name));
   assert.deepEqual(faults(people, null, worldOf(SEED, ONE, on)), []);
+  // The staff has its addresses on the company's own domain, wherever they show, and on
+  // any other site, which may have real ones, on the one for examples.
+  assert.ok(people.text.includes(`${STORY.people[0].name.toLowerCase()}@${ONE}`));
+  for (const path of ["/intranet/people.html", "/backup.sql", "/.git/logs/HEAD"]) {
+    assert.ok(!(await ask(ONE, path, { wild: true, site: worldOf(SEED, ONE, on) })).text.includes("@example.com"), path);
+    assert.ok(!(await ask(ONE, path, { wild: true, site: worldOf(SEED, ONE) })).text.includes(`@${ONE}`), path);
+  }
   // Switched off again, it is gone at once.
   assert.equal(worldOf(SEED, ONE, { ...on, wild: false }).name, "Example");
 });
