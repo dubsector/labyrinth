@@ -1,5 +1,6 @@
 // Asking the services that are switched on (outside.js) about a bot the moment
-// it first hits a trap, instead of at the next hourly run.
+// it first hits a trap, and comparing it with the lists that are kept here
+// (badges.js), instead of at the next hourly run.
 //
 // Many copies of this Worker run at once and none knows what the others did,
 // so who asks is settled in D1: the first to write an address down asks about
@@ -14,20 +15,22 @@
 // only that bot's own page reads them here.
 import { KEYS, isIgnored } from "./store.js";
 import { numberOf } from "./known.js";
+import { COMPARED, keptLists, noteCompared } from "./badges.js";
 import { ask, askingOf, CLEAN, switchesOf } from "./outside.js";
 
-export const ARRIVE = { perDay: 300, perMinute: 20, days: 3, switchesFor: 60000, remember: 5000 };
+export const ARRIVE = { perDay: 300, perMinute: 20, days: 3, switchesFor: 60000, listsFor: 3600000, remember: 5000 };
 const DAY = 86400;
 const ADDRESS = /^[0-9a-f:.]{3,45}$/;
 const TABLES = [
   "CREATE TABLE IF NOT EXISTS arrived (ip TEXT PRIMARY KEY, at INTEGER NOT NULL, body TEXT NOT NULL) STRICT, WITHOUT ROWID",
   "CREATE INDEX IF NOT EXISTS arrived_at ON arrived (at)",
+  COMPARED,
 ];
 const midnight = (seconds) => seconds - (seconds % DAY);
 
 // What this copy of the Worker remembers, so that a bot asking for its
 // hundredth file costs nothing here.
-const fresh = () => ({ seen: new Set(), full: 0, minute: 0, inMinute: 0, on: null, onAt: 0, tables: false });
+const fresh = () => ({ seen: new Set(), full: 0, minute: 0, inMinute: 0, on: null, onAt: 0, lists: null, listsAt: 0, tables: false });
 let held = fresh();
 export const forget = () => void (held = fresh());
 
@@ -40,12 +43,13 @@ export async function arrived(env, address, { now = Date.now() } = {}) {
   const today = midnight(seconds);
   if (mine.full === today) return "enough for today";
   if (!mine.on || now - mine.onAt > ARRIVE.switchesFor) {
-    mine.on = switchesOf(await env.LABYRINTH_KV.get(KEYS.outside, { type: "json", cacheTtl: 300 }));
+    mine.on = switchesOf(await env.LABYRINTH_KV.get(KEYS.outside, { type: "json", cacheTtl: 300 }), env);
     mine.onAt = now;
   }
   const key = String(env.ABUSEIPDB_API_KEY || "").trim();
   const asking = askingOf(env, mine.on);
-  if (!asking.length) return "switched off";
+  const listed = mine.on.tor || mine.on.drop;
+  if (!asking.length && !listed) return "switched off";
   const minute = Math.floor(seconds / 60);
   if (mine.minute !== minute) Object.assign(mine, { minute, inMinute: 0 });
   if (mine.inMinute >= ARRIVE.perMinute) return "enough for this minute";
@@ -66,7 +70,17 @@ export async function arrived(env, address, { now = Date.now() } = {}) {
     return "not now";
   }
   const said = {};
-  const answers = await Promise.allSettled(asking.map(async (what) => void (said[what] = await ask(what, ip, seconds, key))));
+  const compare = async () => {
+    // Reading the lists is some work, so what came of it is kept for an hour.
+    const which = `${mine.on.tor} ${mine.on.drop}`;
+    if (!mine.lists || mine.lists.which !== which || now - mine.listsAt > ARRIVE.listsFor) {
+      const marks = await keptLists(env, mine.on, now);
+      mine.lists = marks && { which, marks };
+      mine.listsAt = now;
+    }
+    if (mine.lists) await noteCompared(env, ip, seconds, mine.lists.marks(ip));
+  };
+  const answers = await Promise.allSettled([...(listed ? [compare()] : []), ...asking.map(async (what) => void (said[what] = await ask(what, ip, seconds, key)))]);
   // Who did not answer is asked again by the hourly run.
   if (Object.keys(said).length) await db.prepare("UPDATE arrived SET body = ? WHERE ip = ?").bind(JSON.stringify(said), ip).run();
   return answers.every((a) => a.status === "fulfilled") ? "asked" : "asked, and not all answered";

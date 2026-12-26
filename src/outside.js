@@ -128,13 +128,13 @@ export async function botsWaiting(env, now = Date.now()) {
   const { onIpsum } = await import("./ipsum.js");
   const [doc, held, rows, isNew, listed] = await Promise.all([readDoc(env, KEYS.others), answersHeld(env), trappedRows(env), on.tor || on.drop ? notCompared(env) : () => false, on.ipsum ? onIpsum(env, "") : 0]);
   const { ips } = normalizeOutside(doc, now);
-  return rows.filter(({ ip, last }) => listed === null || isNew(ip, last) || asking.some((what) => !(ips[ip] || {})[what] && !(held[ip] || {})[what])).length;
+  return rows.filter(({ ip, first }) => listed === null || isNew(ip, first) || asking.some((what) => !(ips[ip] || {})[what] && !(held[ip] || {})[what])).length;
 }
 const mayAsk = (env, ip) => ADDRESS.test(ip) && Boolean(numberOf(ip)) && !isIgnored(env, ip);
 const trappedLately = async (env, only) => (await trappedRows(env, only)).map((r) => r.ip);
 async function trappedRows(env, only = "") {
-  const rows = await sql(env, `SELECT index1 AS ip, sum(_sample_interval) AS n, max(toUnixTimestamp(timestamp)) AS last FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${only ? 90 : 1}' DAY${only ? ` AND index1 = '${only}'` : ""}${withoutIgnored(env)} GROUP BY ip ORDER BY n DESC LIMIT 500`);
-  return rows.map((r) => ({ ip: String(r.ip || "").toLowerCase(), last: count(r.last) })).filter((r) => mayAsk(env, r.ip));
+  const rows = await sql(env, `SELECT index1 AS ip, sum(_sample_interval) AS n, min(toUnixTimestamp(timestamp)) AS first FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${only ? 90 : 1}' DAY${only ? ` AND index1 = '${only}'` : ""}${withoutIgnored(env)} GROUP BY ip ORDER BY n DESC LIMIT 500`);
+  return rows.map((r) => ({ ip: String(r.ip || "").toLowerCase(), first: count(r.first) })).filter((r) => mayAsk(env, r.ip));
 }
 
 // What a service said. A web page instead of an answer is no answer.

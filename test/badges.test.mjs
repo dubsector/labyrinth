@@ -1,7 +1,7 @@
 // Badges: what is on a list, what is kept, and what never leaves.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { rangesOf, within, noteBadges, normalizeBadges, marksOf } from "../src/badges.js";
+import { rangesOf, within, noteBadges, notCompared, normalizeBadges, marksOf } from "../src/badges.js";
 import { addressCell } from "../src/report.js";
 import { KEYS } from "../src/store.js";
 
@@ -34,7 +34,7 @@ async function run({ before = null, now = NOW, lists = {}, rows = ["192.0.2.70",
     return body === undefined ? new Response("", { status: 404 }) : new Response(body);
   };
   try {
-    const env = { CF_ACCOUNT_ID: "a", LABYRINTH_AE_TOKEN: "t", LABYRINTH_KV: { get: async (key, how) => { const had = key === KEYS.badges ? before : key === KEYS.lists ? held : null; return had && (how ? had : JSON.stringify(had)); }, put: async (key, text) => void (key === KEYS.lists ? (kept = JSON.parse(text)) : (stored = JSON.parse(text))) }, ...more };
+    const env = { CF_ACCOUNT_ID: "a", LABYRINTH_AE_TOKEN: "t", LABYRINTH_KV: { get: async (key, how) => { const had = key === KEYS.badges ? before : key.startsWith(KEYS.lists) ? held && held[key.split("/").at(-1)] : null; return had && (how ? had : JSON.stringify(had)); }, put: async (key, text) => void (key.startsWith(KEYS.lists) ? (kept = { ...kept, [key.split("/").at(-1)]: JSON.parse(text) }) : (stored = JSON.parse(text))) }, ...more };
     return { said: await noteBadges(env, { now }), stored, asked, kept };
   } finally {
     globalThis.fetch = real;
@@ -69,11 +69,21 @@ test("the lists are kept, Tor's for six hours and Spamhaus's for a day", async (
   // The last list serves when a new one cannot be had, but not for ever.
   const gone = { "/drop/drop_v4.json": undefined };
   assert.equal(marksOf((await run({ before: first, held, now: NOW + 24 * 3600e3, lists: gone })).stored).get("198.51.100.9"), 2);
-  await assert.rejects(run({ before: first, held, now: NOW + 5 * 86400e3, lists: gone }));
+  assert.match((await run({ before: first, held, now: NOW + 5 * 86400e3, lists: gone })).said, /without the list of drop$/);
+  assert.match(held.drop.of, /^\(c\) The Spamhaus Project SLU, \d+$/);
 });
 
-test("a list that is missing or empty changes nothing", async () => {
-  for (const lists of [{ "/torbulkexitlist": undefined }, { "/torbulkexitlist": "<html>" }, { "/drop/drop_v4.json": "{}" }, { "/drop/drop_v6.json": "" }]) await assert.rejects(run({ lists }));
+test("a list that is missing or empty stops neither the other one nor the next run", async () => {
+  const before = { v: 1, at: S - 7200, since: S - DAY, ips: { "203.0.113.5": [2, S - 9000] } };
+  for (const [lists, name, marks] of [[{ "/torbulkexitlist": undefined }, "tor", 2], [{ "/torbulkexitlist": "<html>" }, "tor", 2], [{ "/drop/drop_v4.json": "{}" }, "drop", 1], [{ "/drop/drop_v6.json": "" }, "drop", 1]]) {
+    const { said, stored, kept } = await run({ before, lists });
+    assert.match(said, new RegExp(`without the list of ${name}$`));
+    assert.deepEqual([stored.ips["192.0.2.70"][0], stored.ips["203.0.113.5"][0], stored.at, stored.since], [marks, 2, before.at, before.since]);
+    assert.deepEqual(Object.keys(kept), [name === "tor" ? "drop" : "tor"]);
+    // So whoever came since still waits.
+    const isNew = await notCompared({ LABYRINTH_KV: { get: async (key) => (key === KEYS.badges ? stored : null) } });
+    assert.ok(isNew("192.0.2.70", S - 60));
+  }
 });
 
 test("a damaged document is no badge, and a badge stays out of a saved table", () => {

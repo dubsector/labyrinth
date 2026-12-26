@@ -25,7 +25,7 @@
 import { esc, page, htmlResponse, secure, heading, freshNonce } from "./shell.js";
 import { sql, canQuery, readDoc, readDocForChange, writeDoc, withoutIgnored, datasetOf, dashboardPages, KEYS } from "./store.js";
 import { addressCell, card, note, table, cell, numCell, when, fmt, duration, REPORT_CSS, REPORT_JS } from "./report.js";
-import { marksOf } from "./badges.js";
+import { marksOf, readBadges } from "./badges.js";
 import { networkOf } from "./budget.js";
 import { shownAs, isCrawler, serviceFor, targetFor } from "./classify.js";
 import { score } from "./score.js";
@@ -618,7 +618,7 @@ export async function gangs(request, env, ctx) {
       failure = "The name could not be saved just now. Try again in a moment.";
     }
   }
-  const body = heading(ctx.session, ctx.base, "gangs") + (failure ? `<p class="flash">${esc(failure)}</p>` : "") + drawGangs(await readDoc(env, KEYS.gangs), { here, token: ctx.token, bot: `${ctx.base}/bot`, marks: marksOf(await readDoc(env, KEYS.badges)) }) + `<div id="tip" hidden></div>`;
+  const body = heading(ctx.session, ctx.base, "gangs") + (failure ? `<p class="flash">${esc(failure)}</p>` : "") + drawGangs(await readDoc(env, KEYS.gangs), { here, token: ctx.token, bot: `${ctx.base}/bot`, marks: marksOf(await readBadges(env)) }) + `<div id="tip" hidden></div>`;
   const nonce = freshNonce();
   return htmlResponse(page("Labyrinth: campaigns", body, { css: REPORT_CSS + GANGS_CSS, script: REPORT_JS + RENAME_JS, nonce }), failure ? 400 : 200, [secure(nonce)]);
 }

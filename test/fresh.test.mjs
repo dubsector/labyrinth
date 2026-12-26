@@ -69,7 +69,8 @@ async function press({ ips, down = () => 0, on = { shodan: true, abuse: true }, 
   let most = 0;
   const service = async (url, init = {}) => {
     const { host } = new URL(url);
-    if (host === "api.cloudflare.com") return Response.json({ data: ips.map((ip) => ({ ip, n: 1, last: Math.floor(Date.now() / 1000) })) });
+    if (host === "api.cloudflare.com") return Response.json({ data: ips.map((ip) => ({ ip, n: 1, first: Math.floor(Date.now() / 1000) - 9, last: Math.floor(Date.now() / 1000) })) });
+    if (lists === "no tor" && /torproject/.test(host)) return new Response("", { status: 403 });
     if (lists && /torproject|spamhaus/.test(host)) return new Response(/torproject/.test(host) ? `${many(60).join("\n")}\n` : /v4/.test(url) ? Array.from({ length: 60 }, (_, i) => `{"cidr":"10.${i}.0.0/16"}`).join("\n") : '{"cidr":"2001:db8::/32"}');
     outside.push(url);
     const status = down(host, url, outside.length);
@@ -81,7 +82,8 @@ async function press({ ips, down = () => 0, on = { shodan: true, abuse: true }, 
   const out = { set textContent(text) { said.push(text); }, className: "" };
   const button = { disabled: false };
   let submit;
-  const form = { dataset: { look: kinds, asks: "Shodan and AbuseIPDB" }, querySelector: (what) => (what === "button" ? button : out), getAttribute: () => "/settings", addEventListener: (_, then) => (submit = then) };
+  const line = { textContent: "9 bots waiting.", className: "wait" };
+  const form = { dataset: { look: kinds, lists: "drop tor", asks: "Shodan and AbuseIPDB" }, querySelector: (what) => (what === "button" ? button : out), getAttribute: () => "/settings", addEventListener: (_, then) => (submit = then) };
   const page = async (path, { body }) => {
     if (body.get("step") === "names") return Response.json(names.shift());
     const before = outside.length;
@@ -91,17 +93,18 @@ async function press({ ips, down = () => 0, on = { shodan: true, abuse: true }, 
     return res;
   };
   try {
-    new Function("document", "fetch", "FormData", LOOK_JS)({ querySelectorAll: () => [form] }, page, function () { return [["do", "look"], ["token", "t"]]; });
+    new Function("document", "fetch", "FormData", LOOK_JS)({ querySelectorAll: () => [form], getElementById: () => line }, page, function () { return [["do", "look"], ["token", "t"]]; });
     await submit({ preventDefault() {} });
   } finally {
     globalThis.fetch = real;
   }
-  return { said, last: said.at(-1), cls: out.className, outside, most, saved: JSON.parse(env.LABYRINTH_KV.store.get(KEYS.others)), button };
+  return { said, last: said.at(-1), cls: out.className, outside, most, line: `${line.className}|${line.textContent}`, saved: JSON.parse(env.LABYRINTH_KV.store.get(KEYS.others)), button };
 }
 const many = (n) => Array.from({ length: n }, (_, i) => `198.51.${100 + Math.floor(i / 250)}.${(i % 250) + 1}`);
 
 test("one press looks up all that wait, though KV is a minute behind", async () => {
-  const { said, last, cls, outside, saved, most, button } = await press({ ips: many(42) });
+  const { said, last, cls, outside, saved, most, button, line } = await press({ ips: many(42) });
+  assert.equal(line, "wait|42 bots waiting.", "no list was compared");
   assert.deepEqual(said, ["Looking for addresses that are waiting...", "Looked up 15 of 42...", "Looked up 30 of 42...", "Looked up 42 bots at Shodan and AbuseIPDB. The answers are on each bot's page."]);
   assert.deepEqual([last === said.at(-1), cls, button.disabled], [true, "result good", false]);
   assert.equal(outside.length, 84, "nobody was asked about the same address twice");
@@ -154,9 +157,11 @@ test("a fault is tried once more, a refusal is not", async () => {
 test("the lists are part of the press, and it says what came of it", async () => {
   const both = await press({ ips: [...many(2), "10.3.0.9", "192.0.2.1"], kinds: "bots lists", lists: true });
   assert.equal(both.last, "Looked up 4 bots at Shodan and AbuseIPDB. Compared 4 bots with Spamhaus and Tor: 3 new badges. The answers are on each bot's page.");
+  assert.equal(both.line, "|Nothing is waiting.", "said without a reload");
   const only = await press({ ips: ["192.0.2.1"], kinds: "lists", lists: true });
   assert.equal(only.last, "Compared 1 bot with Spamhaus and Tor: no new badges. The answers are on each bot's page.");
-  assert.match((await press({ ips: many(1), kinds: "bots lists" })).last, /^Looked up 1 bot at Shodan and AbuseIPDB\. The lists could not be compared just now\./);
+  assert.match((await press({ ips: many(1), kinds: "bots lists" })).last, /^Looked up 1 bot at Shodan and AbuseIPDB\. The lists of Tor and Spamhaus did not come\. That is tried again within the hour\.$/);
+  assert.match((await press({ ips: ["10.3.0.9"], kinds: "lists", lists: "no tor" })).last, /^Compared 1 bot with Spamhaus: 1 new badge\. The list of Tor did not come\./);
 });
 
 test("after the addresses come the names, a few at a time, and what went wrong is said", async () => {

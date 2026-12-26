@@ -72,9 +72,9 @@ test("one address is compared with the lists at once, and remembered for a while
   const tor = Array.from({ length: 60 }, (_, i) => `198.51.100.${i + 1}`).join("\n");
   const drop = Array.from({ length: 60 }, (_, i) => `{"cidr":"10.${i}.0.0/16"}`).join("\n");
   let saved = null;
-  let lists = null;
+  const lists = {};
   const asked = [];
-  const env = { LABYRINTH_IGNORE_IPS: "198.51.100.9", LABYRINTH_KV: { get: async (key, how) => { const had = key === KEYS.badges ? saved : key === KEYS.lists ? lists : null; return had && how ? JSON.parse(had) : had; }, put: async (key, text) => void (key === KEYS.lists ? (lists = text) : (saved = text)) } };
+  const env = { LABYRINTH_IGNORE_IPS: "198.51.100.9", LABYRINTH_KV: { get: async (key, how) => { const had = key === KEYS.badges ? saved : lists[key] || null; return had && how ? JSON.parse(had) : had; }, put: async (key, text) => void (key.startsWith(KEYS.lists) ? (lists[key] = text) : (saved = text)) } };
   const real = globalThis.fetch;
   globalThis.fetch = async (url) => (asked.push(String(url)), new Response(/torproject/.test(url) ? tor : /v4/.test(url) ? drop : '{"cidr":"2001:db8::/32"}'));
   try {

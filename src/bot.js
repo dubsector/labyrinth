@@ -12,7 +12,7 @@ import { normalizeRules, saysId } from "./rules.js";
 import { siteNames, normalizeSites } from "./sites-list.js";
 import { withDecisions } from "./decide.js";
 import { normalizeGangs, gangName, reasonFor, LEVELS } from "./gangs.js";
-import { normalizeBadges, badgeOne } from "./badges.js";
+import { readBadges, badgeOne } from "./badges.js";
 import { othersPanel, OTHERS_CSS } from "./others.js";
 import { score } from "./score.js";
 import { normalizeKnown, numberOf, hostNames, knownBot } from "./known.js";
@@ -254,7 +254,7 @@ const knownAs = (doc, ip) => normalizeKnown(doc).bots.filter((b) => Object.hasOw
 export async function factsNow(env, ip, { host, hosts = [] }) {
   if (!canQuery(env) || !ADDRESS.test(ip) || !numberOf(ip) || isIgnored(env, ip)) return null;
   const [docs, data, held, named] = await Promise.all([
-    Promise.all([KEYS.gangs, KEYS.known, KEYS.rules, KEYS.decisions, KEYS.sites, KEYS.badges, KEYS.outside, KEYS.others, KEYS.networks, KEYS.names].map((key) => readDoc(env, key))),
+    Promise.all([KEYS.gangs, KEYS.known, KEYS.rules, KEYS.decisions, KEYS.sites, KEYS.badges, KEYS.outside, KEYS.others, KEYS.networks, KEYS.names].map((key) => (key === KEYS.badges ? readBadges(env) : readDoc(env, key)))),
     collectBot((query) => sql(env, query), { ips: [ip], dataset: datasetOf(env), except: withoutIgnored(env) }),
     answersHeld(env, ip),
     hosts.length || env.LABYRINTH_LOOKUP_OFF ? hosts : hostNames(ip).catch(() => []),
@@ -268,7 +268,7 @@ export async function factsNow(env, ip, { host, hosts = [] }) {
     ip, known: knownAs(knownDoc, ip), inGang: normalizeGangs(gangsDoc).gangs.find((g) => Object.hasOwn(g.members, ip)) || null,
     hosts: named, whatItIs: foundOf(names, rulesDoc),
     rules: withDecisions(normalizeRules(rulesDoc), decisions), words: await wordsOf(env, { sites, steps: data.steps, host }),
-    worn: normalizeBadges(badges), outside: { on, ipsum: on.ipsum ? await onIpsum(env, ip).catch(() => null) : null, said },
+    worn: badges, outside: { on, ipsum: on.ipsum ? await onIpsum(env, ip).catch(() => null) : null, said },
   });
 }
 
@@ -495,7 +495,7 @@ export async function bot(request, env, ctx) {
     if (!failure) return new Response(null, { status: 303, headers: { location: `${pages.bot}?ip=${encodeURIComponent(ip)}&done=${result.looked ? "looked" : "fresh"}`, "cache-control": "no-store", "x-robots-tag": "noindex" } });
   }
   const wanted = Number(url.searchParams.get("campaign") || url.searchParams.get("gang"));
-  const [gangsDoc, knownDoc, rulesDoc, decisions, sites, badgesDoc, switches, others, namesDoc, sharesDoc, networksDoc] = await Promise.all([KEYS.gangs, KEYS.known, KEYS.rules, KEYS.decisions, KEYS.sites, KEYS.badges, KEYS.outside, KEYS.others, KEYS.names, KEYS.shares, KEYS.networks].map((key) => readDoc(env, key)));
+  const [gangsDoc, knownDoc, rulesDoc, decisions, sites, worn, switches, others, namesDoc, sharesDoc, networksDoc] = await Promise.all([KEYS.gangs, KEYS.known, KEYS.rules, KEYS.decisions, KEYS.sites, KEYS.badges, KEYS.outside, KEYS.others, KEYS.names, KEYS.shares, KEYS.networks].map((key) => (key === KEYS.badges ? readBadges(env) : readDoc(env, key))));
   const { gangs } = normalizeGangs(gangsDoc);
   const gang = !ip && wanted ? gangs.find((g) => g.id === wanted) : null;
   if (!gang && !(ADDRESS.test(ip) && numberOf(ip))) return show(card("Which bot?", `<p>${wanted && !ip ? "That campaign is not on the list any more." : "Press an address or a campaign to see everything it did."} ${back}</p>`, "full"), 404);
@@ -513,7 +513,6 @@ export async function bot(request, env, ctx) {
     const inGang = gang ? null : gangs.find((g) => Object.hasOwn(g.members, ip)) || null;
     const rules = withDecisions(normalizeRules(rulesDoc), decisions);
     const on = switchesOf(switches, env);
-    const worn = normalizeBadges(badgesDoc);
     const outside = { on, ipsum: on.ipsum && !gang ? await onIpsum(env, ip).catch(() => null) : null, said: saidOf(normalizeOutside(others).ips[ip], held[ip]) };
     const sharing = sharingOn(switches, normalizeShares(sharesDoc));
     fillWho(data.who, networksDoc, !gang && on.abuse && outside.said ? outside.said.abuse : null);

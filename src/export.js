@@ -11,7 +11,7 @@ import { sqlRaw, canQuery, literal, withoutIgnored, datasetOf, missesOf, readDoc
 import { RANGES } from "./report.js";
 import { normalizeGangs, gangName } from "./gangs.js";
 import { normalizeKnown } from "./known.js";
-import { normalizeBadges } from "./badges.js";
+import { normalizeBadges, readBadges } from "./badges.js";
 import { stagesOf } from "./returning.js";
 import { networkOf } from "./budget.js";
 
@@ -211,7 +211,7 @@ export async function exportPage(request, env, ctx) {
   if (what === "addresses" || what === "columns") {
     let rows = columnRows();
     if (what === "addresses") {
-      const [gangs, known, badges, returning] = await Promise.all(["gangs", "known", "badges", "returning"].map((name) => readDoc(env, KEYS[name])));
+      const [gangs, known, badges, returning] = await Promise.all(["gangs", "known", "badges", "returning"].map((name) => (name === "badges" ? readBadges(env) : readDoc(env, KEYS[name]))));
       rows = addressRows({ gangs, known, badges, returning }, (ip) => isIgnored(env, ip));
     }
     const text = rows.map((row) => `${JSON.stringify(row)}\n`).join("");

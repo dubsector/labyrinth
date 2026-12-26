@@ -314,7 +314,8 @@ export function drawKnown(doc, bot = "", marks = null) {
 export const KNOWN_CSS = `.real{color:var(--green)}.fake{color:var(--bad);font-weight:600}.open{color:var(--dim)}td details summary{display:list-item;cursor:pointer;color:var(--dim)}`;
 
 export async function known(request, env, ctx) {
-  const [doc, badges, { marksOf }] = await Promise.all([readDoc(env, KEYS.known), readDoc(env, KEYS.badges), import("./badges.js")]);
+  const { marksOf, readBadges } = await import("./badges.js");
+  const [doc, badges] = await Promise.all([readDoc(env, KEYS.known), readBadges(env)]);
   const body = heading(ctx.session, ctx.base, "known") + drawKnown(doc, `${ctx.base}/bot`, marksOf(badges)) + `<div id="tip" hidden></div>`;
   const nonce = freshNonce();
   return htmlResponse(page("Labyrinth: known bots", body, { css: REPORT_CSS + KNOWN_CSS, script: REPORT_JS, nonce }), 200, [secure(nonce)]);
