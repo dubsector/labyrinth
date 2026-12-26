@@ -109,14 +109,14 @@ test("at once, collected first, and passed on are told apart, without the time i
   const handed = [{ t: T, place: 1, net: 7, site: "www.firm.test", asn: "64500", org: "One" }];
   // Its answer ended 23 seconds later, 20 of them were ours.
   const words = (step, rows = handed) => useInWords(usesOf([step], rows)[0], { asn: "64500" });
-  assert.equal(words(used(T + 23)), "Used the password from a .env file 3 seconds later: a program that uses what it finds at once");
-  assert.equal(words(used(T + 60)), "Used the password from a .env file 40 seconds later");
-  assert.equal(words(used(T + 7220)), "Used the password from a .env file 2 hours later: collected first, used later");
-  assert.equal(words(used(T + 7220, { net: 8 })), "Used the password from a .env file 2 hours later, which was shown to another network of the same provider: passed on");
-  assert.equal(words(used(T + 7220, { net: 8 }), [{ ...handed[0], asn: "64501" }]), "Used the password from a .env file 2 hours later, which was shown to another network (One): passed on");
-  assert.equal(words(used(T, { from: 0 })), "Used the password from a .env file", "an old one says no more than that");
-  assert.equal(words(used(T + 23), []), "Used the password from a .env file");
-  assert.equal(words(used(T + 23), [{ ...handed[0], site: "other.test" }]), "Used the password from a .env file", "a key of another site is another key");
+  assert.deepEqual(words(used(T + 23)), ["Used at once, by a program", "A .env file, used 3 seconds later"]);
+  assert.deepEqual(words(used(T + 60)), ["", "A .env file, used 40 seconds later"]);
+  assert.deepEqual(words(used(T + 7220)), ["Kept for later", "A .env file, used 2 hours later"]);
+  assert.deepEqual(words(used(T + 7220, { net: 8 })), ["Passed on", "A .env file, used 2 hours later. It was shown to another network of the same provider"]);
+  assert.deepEqual(words(used(T + 7220, { net: 8 }), [{ ...handed[0], asn: "64501" }]), ["Passed on", "A .env file, used 2 hours later. It was shown to One"]);
+  assert.deepEqual(words(used(T, { from: 0 })), ["", "A .env file"], "an old one says no more than that");
+  assert.deepEqual(words(used(T + 23), []), ["", "A .env file"]);
+  assert.deepEqual(words(used(T + 23), [{ ...handed[0], site: "other.test" }]), ["", "A .env file"], "a key of another site is another key");
   assert.equal(usesOf([used(T + 23), used(T + 50), used(T + 51, { used: 99 })], handed).length, 1);
   assert.equal(handedWhere([used(T), step(T, "/")]), "double12 IN (1) AND double13 IN (7)");
   assert.equal(handedWhere([step(T, "/"), { used: "1) OR (1", from: "x" }]), "");
@@ -136,7 +136,7 @@ test("a steady second is a program, uneven seconds are somebody who reads", () =
   assert.deepEqual(paceOf(walk([1, 0, 1, 1])), { times: 4, median: 1, least: 0, most: 1, how: "steady" });
   assert.equal(paceOf(walk([4, 19, 8, 31])).how, "thinks");
   assert.equal(paceOf(walk([10, 10, 10, 10])).how, "", "a set pause is neither");
-  assert.match(paceInWords(paceOf(walk([4, 19, 8, 31]))), /^Goes on 19 seconds after a page it has to read, 4 times, between 4 and 31 seconds: a person or an AI that reads$/);
+  assert.match(paceInWords(paceOf(walk([4, 19, 8, 31]))), /^Goes on 19 seconds after a page it has to read, 4 times, between 4 and 31 seconds$/);
   // Documents count when the one before named them.
   const docs = ["/docs/overview.md", "/docs/glossary.md", "/docs/teams.md"].map((path, i) => step(T + i * 9, path, { kind: "trail" }));
   assert.equal(paceOf([...docs, ...walk([1])]), null);

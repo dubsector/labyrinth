@@ -236,7 +236,7 @@ function modelOf(data, { ip = "", gang = null, inGang = null, known = null, host
     after: all.some((word) => !UNSAID.has(word)) ? all.filter((word) => word !== "Other") : all,
     byWhat: gang ? "" : knownBy(who, sign),
     // How fast it uses what it reads (reaction.js). A checked crawler is no mystery.
-    ...(known && known.verdict === "real" ? { uses: [], pace: "", reads: [] } : { uses: usesOf(steps, data.handed).map((u) => useInWords(u, { asn: who.length ? text(who[0].asn) : "", nameOf: networkName })), pace: gang ? "" : paceInWords(paceOf(steps)), reads: gang ? [] : readsOf(steps, { script: clients.length > 0 && (isScript(clients[0]) || clients[0] === "Unknown") }).lines }),
+    ...(known && known.verdict === "real" ? { uses: [], pace: "", reads: null } : { uses: usesOf(steps, data.handed).map((u) => useInWords(u, { asn: who.length ? text(who[0].asn) : "", nameOf: networkName })), pace: gang ? "" : paceInWords(paceOf(steps)), reads: gang ? null : readsOf(steps, { script: clients.length > 0 && (isScript(clients[0]) || clients[0] === "Unknown") }) }),
     dress: dressIn(who), reach: did.length ? reachOf(data) : null, back: cameBack(steps),
     aim: !gang && clients[0] === BROWSER ? aimOf(did.map((r) => [afterFor(rules)(r.path, text(r.kind)), r.n])) : null,
     traps: ranked(did, (r) => (num(r.ms) ? trapName(text(r.kind)) : ""), "ms"),
@@ -257,7 +257,7 @@ export function factsToShare(data, { words = [], ...more }) {
   const led = ledTo([...data.did, ...data.steps]);
   const { rated, on, said, ipsum, hosts } = m.panel;
   return {
-    ...m, traps: [], byWhat: "", uses: [], pace: "", reads: [], reach: null, aim: null, back: 0, clients: clean(m.clients), registered: clean(m.registered), networks: clean(m.networks), campaign: clean([m.campaign])[0] || "", twins: m.twins.length,
+    ...m, traps: [], byWhat: "", uses: [], pace: "", reads: null, reach: null, aim: null, back: 0, clients: clean(m.clients), registered: clean(m.registered), networks: clean(m.networks), campaign: clean([m.campaign])[0] || "", twins: m.twins.length,
     what: m.what && !mentions(Object.values(m.what).join(" "), words) ? m.what : null,
     steps: m.steps.map((s) => {
       const base = { t: s.t, ms: s.ms, stayed: s.stayed };
@@ -404,8 +404,8 @@ export function drawModel(m, { gang = null, look = () => "", share = "", names =
     ["Goes for", m.aim ? goesFor(m.aim) : ""],
     ["Looks like", looksLike(clients, m.dress, person)],
     ["Known by", esc(m.byWhat || "")],
-    ["Planted keys", (m.uses || []).slice(0, 3).map(esc).join("<br>") + ((m.uses || []).length > 3 ? `<br><span class="faint">and ${fmt(m.uses.length - 3)} more</span>` : "")],
-    ["How it reads", [...(m.reads || []), m.pace].filter(Boolean).map(esc).join("<br>")],
+    ["Used keys from", (m.uses || []).slice(0, 3).map(([strong, rest]) => `${strong ? `<b>${esc(strong)}</b>: ` : ""}${esc(rest)}`).join("<br>") + ((m.uses || []).length > 3 ? `<br><span class="faint">and ${fmt(m.uses.length - 3)} more</span>` : "")],
+    ["How it reads", [m.reads && m.reads.is ? `<b>${m.reads.is}</b>` : "", ...((m.reads && m.reads.lines) || []), m.pace].filter(Boolean).join("<br>")],
     ["What it is", what ? `<b>${esc(what.label)}</b>. ${esc(what.what)} <a href="${esc(what.url)}" rel="noopener noreferrer" target="_blank">Source</a>` : ""],
     ["Same tool", !gang && others ? `${others === 1 ? "1 other address seems" : `${fmt(others)} other addresses seem`} to run the same program${shared ? "." : `: ${twins.slice(0, 3).map((other) => addressCell(other, bot, marks).html).join(", ")}${others > 3 ? ` and ${fmt(others - 3)} more` : ""}`}` : ""],
     ["Used what was shown to", handed.length ? handed.slice(0, 3).map((from) => addressCell(from, bot, marks).html).join(", ") : ""],

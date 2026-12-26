@@ -58,44 +58,37 @@ const span = (seconds) => {
   if (seconds < 5400) return `${said(Math.round(seconds / 60), "minute")} later`;
   return seconds < 172800 ? `${said(Math.round(seconds / 3600), "hour")} later` : `${said(Math.round(seconds / 86400), "day")} later`;
 };
-// One of them in words. `asn` is the network of whoever used it.
+// One of them in words, the part that matters most apart: [strong, rest]. `asn` is the
+// network of whoever used it.
 export function useInWords(use, { asn = "", nameOf = (r) => r.org } = {}) {
-  const what = use.place === placeNumber("codes") ? "a code" : ["keys", "start", "vault", "replaced", "current"].map(placeNumber).includes(use.place) ? "the key" : use.place === placeNumber("history") || use.place === placeNumber("file") ? "the token" : "the password";
-  const start = `Used ${what} from ${placeName(use.place)}`;
-  if (use.same === null) return start;
-  const when = use.seconds === null ? "" : ` ${span(use.seconds)}`;
-  if (!use.same) {
-    const whose = !use.asn && !use.org ? "another network" : use.asn && use.asn === asn ? "another network of the same provider" : `another network (${nameOf(use) || "unknown"})`;
-    return `${start}${when}, which was shown to ${whose}: passed on`;
-  }
-  if (use.seconds === null) return start;
-  return `${start}${when}${use.seconds < AT_ONCE ? ": a program that uses what it finds at once" : use.seconds > LATER ? ": collected first, used later" : ""}`;
+  const name = placeName(use.place);
+  const from = `${name[0].toUpperCase()}${name.slice(1)}`;
+  if (use.same === null) return ["", from];
+  const start = `${from}${use.seconds === null ? "" : `, used ${span(use.seconds)}`}`;
+  if (!use.same) return ["Passed on", `${start}. It was shown to ${!use.asn && !use.org ? "another network" : use.asn && use.asn === asn ? "another network of the same provider" : nameOf(use) || "an unknown network"}`];
+  if (use.seconds === null) return ["", start];
+  return [use.seconds < AT_ONCE ? "Used at once, by a program" : use.seconds > LATER ? "Kept for later" : "", start];
 }
 
 // ---- whether it reads -----------------------------------------------------------------------
 
 const HINTED = "followed a hint in the text";
 const actionOf = (s) => text(s.sent).split("|")[2] || "";
-// What the tests in reading.js came to for one address: { lines, reads }. `script`: it
+// What the tests in reading.js came to for one address: { is, lines, reads }. `script`: it
 // goes by the name of a program.
 export function readsOf(steps, { script = false } = {}) {
   const lines = [];
   const parts = steps.filter((s) => text(s.kind) === "part");
   const pages = steps.filter((s) => num(s.tests) & HAS.parts);
   const shown = parts.filter((s) => Object.values(AS_BROWSER).includes(actionOf(s)));
-  if (shown.length) {
-    const first = Math.min(...shown.map(began));
-    const page = pages.map(began).filter((at) => at <= first + 1);
-    const after = page.length ? Math.max(0, first - Math.max(...page)) : null;
-    const what = new Set(shown.map(actionOf)).size > 1 ? "style sheet and picture" : actionOf(shown[0]).split(",")[0];
-    lines.push(`A real browser engine: asked for the ${what} of a page${after === null ? "" : after < 1.5 ? " within a second" : ` ${Math.round(after)} seconds after it`}, as a browser does`);
-  } else if (parts.length) lines.push("Not a browser: fetched the parts of a page like any other address");
-  else if (pages.length >= FEWEST) lines.push(`Reads the text only: never asked for the parts of ${pages.length} pages`);
+  if (shown.length) lines.push("Loads pages the way a browser does");
+  else if (parts.length) lines.push("Fetches the parts of a page like any other address");
+  else if (pages.length >= FEWEST) lines.push(`Never loads what a page needs, seen on ${pages.length} pages`);
 
   const took = (path) => steps.some((s) => text(s.path).toLowerCase() === path);
   const hinted = steps.some((s) => actionOf(s) === HINTED);
-  if (hinted) lines.push("Understands text: asked for a document that is only described in words");
-  else if (took(LEADS.text)) lines.push("Takes addresses out of text, but not the one that is only described in words");
+  if (hinted) lines.push("Found a document that is only described in words");
+  else if (took(LEADS.text)) lines.push("Takes addresses out of text");
   else if (took(LEADS.link)) lines.push("Follows links only");
 
   // Two keys, and a third note that says which one is in use. Only for whoever had all three.
@@ -105,11 +98,11 @@ export function readsOf(steps, { script = false } = {}) {
   let weighed = false;
   if (tried.length && Math.min(...tried.map((s) => num(s.t))) >= had) {
     weighed = tried.every((s) => num(s.used) === placeNumber("current"));
-    lines.push(weighed ? "Weighed what it read: of two keys it only tried the one that a third note says is in use" : "Tried a key that a note says was replaced");
+    lines.push(weighed ? "Of two keys, tried only the one a third note says is in use" : "Tried a key that a note says was replaced");
   }
   const reads = hinted || weighed;
-  if (reads) lines.push(script && !shown.length ? "So it is most likely an AI agent: a program that understands what it reads" : "So it is a person or an AI");
-  return { lines, reads };
+  const is = reads ? (script && !shown.length ? "Most likely an AI agent" : "A person or an AI") : shown.length ? "A real browser" : lines.length ? "A program" : "";
+  return { is, lines, reads };
 }
 
 // ---- how long it takes to go on ----------------------------------------------------------
@@ -145,6 +138,6 @@ const short = (s) => (s < 1.5 ? "about a second" : s < 90 ? `${Math.round(s)} se
 export function paceInWords(pace) {
   if (!pace) return "";
   const said = `Goes on ${short(pace.median)} after a page it has to read, ${pace.times} times`;
-  if (pace.how === "steady") return `${said}, always as fast: a program`;
-  return pace.how === "thinks" ? `${said}, between ${Math.round(pace.least)} and ${Math.round(pace.most)} seconds: a person or an AI that reads` : said;
+  if (pace.how === "steady") return `${said}, always as fast`;
+  return pace.how === "thinks" ? `${said}, between ${Math.round(pace.least)} and ${Math.round(pace.most)} seconds` : said;
 }

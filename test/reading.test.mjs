@@ -88,24 +88,27 @@ const page = (t, tests = 1) => ({ t: t + 20, ms: 20000, path: "/intranet/", kind
 const part = (t, action) => ({ t, ms: 0, path: "/assets/x", kind: "part", sent: `GET|part|${action}|part` });
 const doc = (t, path, said = "") => ({ t, ms: 0, path, kind: "trail", sent: `GET|trail|${said}|trail` });
 const used = (t, place) => ({ t, ms: 0, path: "/api/v1/export", kind: "rest", used: placeNumber(place), from: 7, net: 7 });
-const lines = (steps, options) => readsOf([...steps].reverse(), options).lines;
+const lines = (steps, options) => {
+  const { is, lines: said } = readsOf([...steps].reverse(), options);
+  return is ? [is, ...said] : said;
+};
 
 test("a browser, a program that fetches everything and one that only reads text are told apart", () => {
-  assert.deepEqual(lines([page(T), part(T + 1, AS_BROWSER.css), part(T + 1, AS_BROWSER.svg)]), ["A real browser engine: asked for the style sheet and picture of a page within a second, as a browser does"]);
-  assert.deepEqual(lines([page(T), part(T + 25, "style sheet")]), ["Not a browser: fetched the parts of a page like any other address"]);
-  assert.deepEqual(lines([page(T), page(T + 30), page(T + 60)]), ["Reads the text only: never asked for the parts of 3 pages"]);
+  assert.deepEqual(lines([page(T), part(T + 1, AS_BROWSER.css), part(T + 1, AS_BROWSER.svg)]), ["A real browser", "Loads pages the way a browser does"]);
+  assert.deepEqual(lines([page(T), part(T + 25, "style sheet")]), ["A program", "Fetches the parts of a page like any other address"]);
+  assert.deepEqual(lines([page(T), page(T + 30), page(T + 60)]), ["A program", "Never loads what a page needs, seen on 3 pages"]);
   assert.deepEqual(lines([page(T), page(T + 30)]), [], "two pages say nothing");
   assert.deepEqual(lines([page(T, 0), page(T + 30, 0), page(T + 60, 0)]), [], "nor do pages without the test");
 });
 
 test("what is only in words, and which key it tries, say whether it understood", () => {
-  assert.deepEqual(lines([doc(T, LEADS.link)]), ["Follows links only"]);
-  assert.match(lines([doc(T, LEADS.link), doc(T + 1, LEADS.text)])[0], /^Takes addresses out of text/);
+  assert.deepEqual(lines([doc(T, LEADS.link)]), ["A program", "Follows links only"]);
+  assert.match(lines([doc(T, LEADS.link), doc(T + 1, LEADS.text)])[1], /^Takes addresses out of text/);
   const hint = doc(T + 2, LEADS.read, "followed a hint in the text");
-  assert.deepEqual(lines([hint]).slice(1), ["So it is a person or an AI"]);
-  assert.match(lines([hint], { script: true })[1], /AI agent/);
+  assert.deepEqual(lines([hint]).slice(0, 1), ["A person or an AI"]);
+  assert.match(lines([hint], { script: true })[0], /AI agent/);
   const notes = [doc(T, NOTES.old), doc(T + 1, NOTES.now)];
-  assert.ok(lines([...notes, hint, used(T + 9, "current")]).some((l) => l.startsWith("Weighed")));
+  assert.ok(lines([...notes, hint, used(T + 9, "current")]).some((l) => l.startsWith("Of two keys")));
   assert.ok(lines([...notes, hint, used(T + 9, "replaced"), used(T + 10, "current")]).some((l) => l.startsWith("Tried a key")));
   // One that never saw what the third note says had nothing to weigh.
   assert.deepEqual(lines([...notes, used(T + 9, "current")]), []);
