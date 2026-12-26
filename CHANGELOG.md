@@ -7,6 +7,19 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Dashboard 0.36.2 (dashboard-v0.36.2)
+
+- The new decoy of Maze 0.14.5 is shown as **Fake settings file**.
+
+**Sites:** nothing to do, unless a site carries the Maze itself: see Maze 0.14.5.
+
+## Maze 0.14.5 (trap-v0.14.5)
+
+- An address that asks for settings, like `/config.json`, gets a settings file. It used to
+  get a login, whatever it asked for. Addresses that ask for a login still do.
+
+**Sites:** optional. Update the tag to `trap-v0.14.5`.
+
 ## Dashboard 0.36.1 (dashboard-v0.36.1)
 
 - A bot's page says when an answer was held for as long as the bot stays.
