@@ -178,7 +178,9 @@ export async function dashboard(request, env) {
   const name = Object.keys(pages).find((key) => pages[key] === path);
   // What the Campaigns page was called until 0.12.0.
   if (!name && path === `${BASE}/gangs`) return new Response(null, { status: 301, headers: { location: pages.gangs, "x-robots-tag": "noindex" } });
-  if (!name) return null;
+  // The one page that asks for no login: whoever has its address may read it.
+  const isShare = path === pages.share || path.startsWith(`${pages.share}/`);
+  if (!name && !isShare) return null;
   // The sign-in's own two addresses have no entry: they are answered below.
   const entry = Object.hasOwn(PAGES, name) ? PAGES[name] : {};
   // Where a sign-in goes back to: the page it started from if that page asks
@@ -208,6 +210,7 @@ export async function dashboard(request, env) {
   if (!cfg.cookieSecret || (!access && (!cfg.issuer || !cfg.clientId || !cfg.clientSecret))) {
     return htmlResponse(plain("Dashboard locked: no login is set up yet. ", `<a href="${HELP}" rel="noopener noreferrer">How to set it up</a>.`), 403);
   }
+  if (isShare) return (await import("./share.js")).shared(request, env, path.slice(pages.share.length + 1));
   const redirectUri = `${url.origin}${pages.callback}`;
 
   if (path === pages.logout) {

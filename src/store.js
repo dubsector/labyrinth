@@ -12,7 +12,7 @@
 //           up at a public registry; written by the hourly run and by the
 //           dashboard page as it is drawn. The one document with two writers:
 //           losing a lookup to the other only means asking again.
-export const KEYS = { rules: "labyrinth/rules", pacing: "labyrinth/pacing", inbox: "labyrinth/inbox", job: "labyrinth/job", networks: "labyrinth/networks", decisions: "labyrinth/decisions", archive: "labyrinth/archive", sites: "labyrinth/sites", release: "labyrinth/release", returning: "labyrinth/returning", gangs: "labyrinth/gangs", known: "labyrinth/known", badges: "labyrinth/badges", flags: "labyrinth/flags", usage: "labyrinth/usage", outside: "labyrinth/outside", others: "labyrinth/others", settings: "labyrinth/settings", alerts: "labyrinth/alerts", feed: "labyrinth/feed", key: "labyrinth/key", names: "labyrinth/names" };
+export const KEYS = { rules: "labyrinth/rules", pacing: "labyrinth/pacing", inbox: "labyrinth/inbox", job: "labyrinth/job", networks: "labyrinth/networks", decisions: "labyrinth/decisions", archive: "labyrinth/archive", sites: "labyrinth/sites", release: "labyrinth/release", returning: "labyrinth/returning", gangs: "labyrinth/gangs", known: "labyrinth/known", badges: "labyrinth/badges", flags: "labyrinth/flags", usage: "labyrinth/usage", outside: "labyrinth/outside", others: "labyrinth/others", settings: "labyrinth/settings", alerts: "labyrinth/alerts", feed: "labyrinth/feed", key: "labyrinth/key", names: "labyrinth/names", shares: "labyrinth/shares" };
 
 // Where the dashboard lives on this host: /lab, unless LABYRINTH_DASHBOARD_PATH
 // says otherwise. "/" puts it at the root, for a host that is nothing but the
@@ -50,7 +50,7 @@ export function trimSlashes(value) {
 }
 
 // The dashboard's own addresses under that base.
-export const dashboardPages = (base) => ({ home: base || "/", callback: `${base}/callback`, logout: `${base}/logout`, learn: `${base}/learn`, export: `${base}/export`, history: `${base}/history`, sites: `${base}/sites`, gangs: `${base}/campaigns`, known: `${base}/known`, bot: `${base}/bot`, inter: `${base}/inter.woff2`, mono: `${base}/mono.woff2`, feed: `${base}/feed`, settings: `${base}/settings`, setup: `${base}/setup` });
+export const dashboardPages = (base) => ({ home: base || "/", callback: `${base}/callback`, logout: `${base}/logout`, learn: `${base}/learn`, export: `${base}/export`, history: `${base}/history`, sites: `${base}/sites`, gangs: `${base}/campaigns`, known: `${base}/known`, bot: `${base}/bot`, inter: `${base}/inter.woff2`, mono: `${base}/mono.woff2`, feed: `${base}/feed`, settings: `${base}/settings`, setup: `${base}/setup`, share: `${base}/share` });
 
 // The names of the two Analytics Engine datasets, as given to their bindings
 // in wrangler.toml. Set LABYRINTH_DATASET and LABYRINTH_MISS_DATASET if yours
@@ -150,13 +150,13 @@ export async function readDocForChange(env, key) {
   }
 }
 
-export async function writeDoc(env, key, doc) {
+export async function writeDoc(env, key, doc, options) {
   const body = JSON.stringify(doc);
   try {
-    await env.LABYRINTH_KV.put(key, body);
+    await env.LABYRINTH_KV.put(key, body, options);
   } catch {
     // KV takes one write a second to the same key; wait that out once.
     await new Promise((resolve) => setTimeout(resolve, 1200));
-    await env.LABYRINTH_KV.put(key, body);
+    await env.LABYRINTH_KV.put(key, body, options);
   }
 }

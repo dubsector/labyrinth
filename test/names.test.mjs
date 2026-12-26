@@ -2,12 +2,13 @@
 // day's and the month's limits, and only a sure answer with a source is used.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { lookUpNames, looksMade, nameIn, normalizeNames, NAME_LIMITS } from "../src/names.js";
+import { lookUpNames, namesWaiting, looksMade, nameIn, normalizeNames, NAME_LIMITS } from "../src/names.js";
 import { buildRequest, patternsFrom } from "../src/research.js";
 import { withDecisions, normalizeDecisions } from "../src/decide.js";
 import { clientFor } from "../src/classify.js";
 import { normalizeRules, saysId } from "../src/rules.js";
 import { bot } from "../src/bot.js";
+import { setSwitch } from "../src/outside.js";
 import { learn } from "../src/learn.js";
 import { dashboardPages, KEYS } from "../src/store.js";
 
@@ -120,11 +121,10 @@ test("a failed call is tried once more, and a refused key waits for tomorrow", a
 
 test("no address is sent, and nothing a bot wrote gets into a query", async () => {
   const w = world({ uas: [row(`frobnik/1.0 (from 192.0.2.7 and 2001:db8::7) ' OR 1=1`, { sig: "' OR 1=1" })] });
-  await w.go({ only: "192.0.2.7" });
+  await w.go();
   assert.ok(w.queries.every((q) => !q.includes("OR 1=1") && !q.includes("frobnik")));
   const sent = JSON.stringify(buildRequest("m", patternsFrom(w.calls[0])));
   assert.ok(sent.includes("name_in_question") && !sent.includes("192.0.2.7") && !sent.includes("2001:db8"));
-  assert.ok((await w.go({ only: "x' OR 1=1" })).error);
 });
 
 test("damaged documents are read as nothing", () => {
@@ -147,17 +147,36 @@ async function pageOf(names, { form = null, key = "SECRET", rules = null } = {})
     globalThis.fetch = real;
   }
 }
-test("a bot's page has the button, or what was found, as text", async () => {
-  const has = async (...how) => (await pageOf(...how)).html.includes("What is this?");
-  assert.equal(await has(null), true);
-  assert.equal(await has(null, { key: "" }), false);
+test("a bot's page says what was found, as text, and nothing until then", async () => {
   const entry = { at: NOW, state: "clear", tries: 1, label: "Frobnik", what: EVIL, url: "https://github.com/a/frobnik" };
   const { html } = await pageOf({ frobnik: entry });
-  assert.ok(html.includes("<b>Frobnik</b>") && html.includes('href="https://github.com/a/frobnik"') && !html.includes("<img src=x") && !html.includes("What is this?"));
-  assert.ok((await pageOf({ frobnik: { ...entry, state: "unsure" } })).html.includes("was not sure"));
+  assert.ok(html.includes("What it is") && html.includes("<b>Frobnik</b>") && html.includes('href="https://github.com/a/frobnik"') && !html.includes("<img src=x"));
+  for (const names of [null, { frobnik: { ...entry, state: "unsure" } }, { frobnik: { ...entry, state: "asking" } }, { frobnik: { ...entry, state: "failed" } }]) assert.ok(!(await pageOf(names)).html.includes("What it is"));
   assert.ok(!(await pageOf({ frobnik: entry }, { rules: { v: 1, dismissed: [saysId("frobnik/")] } })).html.includes("<b>Frobnik</b>"));
-  const full = new URLSearchParams({ do: "name", ip: "192.0.2.7" });
-  assert.equal((await pageOf(null, { form: full, key: "" })).status, 200, "says why, and changes nothing");
+});
+
+test("the owner can switch it off, and sees how many names wait", async () => {
+  const uas = ["frobnik/1.2", "quuxer/1.0", "blorper/3.1", "wibbler/2.0", "snorkle/1.1", "python-requests/2.1", "xkqvztr/1.0"];
+  const w = world({ uas });
+  const waiting = async () => {
+    const real = globalThis.fetch;
+    globalThis.fetch = async () => Response.json({ data: uas.map((u) => row(u)) });
+    try {
+      return await namesWaiting(w.env, NOW);
+    } finally {
+      globalThis.fetch = real;
+    }
+  };
+  assert.deepEqual(await waiting(), { today: 0, waiting: 5 });
+  assert.equal(await setSwitch(w.env, "names", false), "");
+  assert.equal((await w.go()).note, "switched off");
+  assert.equal(w.calls.length, 0);
+  assert.deepEqual(await waiting(), { today: 0, waiting: 0 });
+  await setSwitch(w.env, "names", true);
+  const first = await w.go();
+  assert.deepEqual([first.asked, first.left], [4, 1]);
+  assert.deepEqual(await waiting(), { today: 4, waiting: 1 });
+  assert.match(await setSwitch({ ...w.env, LABYRINTH_CLAUDE_KEY: "" }, "names", true), /LABYRINTH_CLAUDE_KEY/);
 });
 
 test("the Learning page shows the source beside a name it gave", async () => {

@@ -307,7 +307,7 @@ export function addressCell(ip, bot, marks) {
   const link = bot && /^[0-9a-f:.]{3,45}$/.test(text(ip)) ? `<a href="${bot}?ip=${encodeURIComponent(ip)}">${esc(ip)}</a>` : esc(text(ip));
   const worn = marks ? badges(marks.get(text(ip))) : "";
   // A saved copy of the table has the address alone.
-  return worn ? { html: link + worn, sort: text(ip) } : { html: link };
+  return worn ? { html: `<span class="ip">${link}${worn}</span>`, sort: text(ip) } : { html: link };
 }
 const heldCell = (ms) => ({ html: Number(ms) ? duration(ms) : "", sort: Number(ms) || "" });
 const timeCell = (t) => ({ html: when(t), sort: Number(t) });
@@ -752,7 +752,7 @@ export const REPORT_CSS =
   `#tip b{display:block;color:var(--text)}` +
   `.lead{margin:0 0 .5rem}.raw{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem;padding:.75rem 0;border-top:1px solid var(--line)}` +
   `.raw .what{flex:1 1 16rem;min-width:0}.raw .what b{display:block;font-weight:600}.raw .what span,.raw .status{color:var(--dim);font-size:15px}.raw .status{flex-basis:100%}.raw .status:empty{display:none}` +
-  `.card h2.next{margin-top:1.75rem}.badge{display:inline-block;margin-left:.35rem;padding:0 .45em;border:1px solid var(--warn);border-radius:4px;line-height:1.45;color:var(--warn);font-size:.85em;white-space:nowrap}` +
+  `.card h2.next{margin-top:1.75rem}.ip{display:inline-flex;align-items:baseline;gap:.2rem .9rem}.ip .badge{margin:0}.badge{display:inline-block;margin-left:.35rem;padding:0 .45em;border:1px solid var(--warn);border-radius:4px;line-height:1.45;color:var(--warn);font-size:.85em;white-space:nowrap}` +
   `td details summary{display:list-item;min-height:24px;cursor:pointer;color:var(--dim)}td details[open] summary{margin:0}tr.open td,tr.more td{background:var(--raised)}` +
   `code{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:0 .3em}` +
   // On a big screen: four boxes beside each other, and the long list of probes

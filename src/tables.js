@@ -140,7 +140,9 @@ function adjustable(table, tools) {
         const w = wide.get(name) + "px";
         // The last one also takes what room is left over.
         css += "@media (min-width:641px){" + nth + "{min-width:" + w + ";" + (i === last ? "width:100%;max-width:0" : "width:" + w + ";max-width:" + w) + "}" +
-          cells.slice(0, -1) + ">td:nth-child(" + (i + 1) + "){overflow:hidden;text-overflow:ellipsis}}";
+          cells.slice(0, -1) + ">td:nth-child(" + (i + 1) + "){overflow:hidden;text-overflow:ellipsis}" +
+          // A badge that no longer fits beside its address goes under it.
+          cells.slice(0, -1) + ">td:nth-child(" + (i + 1) + ") .ip{flex-wrap:wrap}}";
       }
     });
     sheet.textContent = css;
@@ -169,7 +171,7 @@ function adjustable(table, tools) {
     on.forEach((i, at) => {
       if (wide.has(names[i])) return;
       const cut = at === on.length - 1 && table.querySelector(":scope>tbody>tr:not(.more)>td:nth-child(" + (i + 1) + ").line");
-      wide.set(names[i], Math.round(cut ? Math.min(now[at], 288) : now[at]));
+      wide.set(names[i], Math.ceil(cut ? Math.min(now[at], 288) : now[at]));
     });
   }
   function resize(i, w) {
@@ -180,7 +182,7 @@ function adjustable(table, tools) {
   function fit(i) {
     hold();
     const extra = document.createElement("style");
-    extra.textContent = cells + ":nth-child(" + (i + 1) + "){white-space:nowrap!important}";
+    extra.textContent = cells + ":nth-child(" + (i + 1) + "){white-space:nowrap!important}" + cells + ":nth-child(" + (i + 1) + ") .ip{flex-wrap:nowrap!important}";
     document.head.append(extra);
     const range = document.createRange();
     let most = 0;

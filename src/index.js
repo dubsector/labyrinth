@@ -134,7 +134,7 @@ export function forget() {
 // Whether a request is for one of the dashboard's own pages, on the Worker
 // that serves the dashboard and on the host it answers on.
 const isDashboard = (env, url) =>
-  isDashboardRole(env) && onDashboardHost(env, url.hostname) && [...Object.values(dashboardPages(dashboardBase(env))), `${dashboardBase(env)}/gangs`].includes(trimSlash(url.pathname));
+  isDashboardRole(env) && onDashboardHost(env, url.hostname) && ([...Object.values(dashboardPages(dashboardBase(env))), `${dashboardBase(env)}/gangs`].includes(trimSlash(url.pathname)) || url.pathname.startsWith(`${dashboardBase(env)}/share/`));
 
 // Closed, never passed on: whatever goes wrong in the dashboard, the answer is
 // a plain error, so a sign-in or a form is not handed to the site instead.

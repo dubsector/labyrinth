@@ -44,8 +44,8 @@ async function run({ press = null, on = {}, others = null, ips = ["192.0.2.7"], 
 test("a key alone asks nobody anything", async () => {
   const { said, asked, saved } = await run();
   assert.deepEqual([said, asked.length, saved], ["switched off", 0, null]);
-  assert.deepEqual(switchesOf(null), { shodan: false, abuse: false });
-  assert.deepEqual(switchesOf({ abuse: "yes" }), { shodan: false, abuse: false });
+  assert.deepEqual(switchesOf(null), { shodan: false, abuse: false, names: true });
+  assert.deepEqual(switchesOf({ abuse: "yes" }), { shodan: false, abuse: false, names: true });
 });
 
 test("each service is asked only when it is on, and the key goes in no address", async () => {
@@ -119,7 +119,7 @@ test("the switch saves its own document, and AbuseIPDB waits for a key", async (
     return { status: res.status, saved: kv.store.has(KEYS.outside) ? JSON.parse(kv.store.get(KEYS.outside)) : null, sites: kv.store.get(KEYS.sites) };
   };
   const on = await press({ what: "shodan", on: "1" });
-  assert.deepEqual([on.status, on.saved, on.sites], [303, { v: 1, shodan: true, abuse: false }, '{"v":1,"sites":[]}']);
+  assert.deepEqual([on.status, on.saved, on.sites], [303, { v: 1, shodan: true, abuse: false, names: true }, '{"v":1,"sites":[]}']);
   assert.deepEqual([(await press({ what: "abuse", on: "1" })).saved, (await press({ what: "__proto__", on: "1" })).saved], [null, null]);
   assert.equal((await press({ what: "abuse", on: "1" }, { ABUSEIPDB_API_KEY: "k" })).saved.abuse, true);
 });

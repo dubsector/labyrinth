@@ -49,7 +49,7 @@ export function nextLists(now) {
   return at.getTime() / 1000;
 }
 
-const LEVELS = { critical: "Critical", high: "High", medium: "Medium", low: "Low", unknown: "Unknown", known: "Known bot" };
+export const LEVELS = { critical: "Critical", high: "High", medium: "Medium", low: "Low", unknown: "Unknown", known: "Known bot" };
 
 // The headline: the most telling thing that is known, and never more than that.
 function headline({ level, score, reasons }, { abuse, mark, known, used, shared }) {
@@ -66,7 +66,7 @@ function headline({ level, score, reasons }, { abuse, mark, known, used, shared 
 }
 
 // The full circle is a hundred. A number of nothing is still a dot.
-const ring = ({ score, level }) =>
+export const ring = ({ score, level }) =>
   `<svg class="ring" viewBox="0 0 100 100" role="img" aria-label="Score ${score} of 100"><circle cx="50" cy="50" r="43"/><circle class="part" cx="50" cy="50" r="43" pathLength="100" stroke-dasharray="${Math.max(0.01, level === "critical" && score >= 99 ? 100 : score)} 100" transform="rotate(-90 50 50)"/>` +
   `<text x="50" y="55" class="n">${score}</text><text x="50" y="70" class="of">OF 100</text></svg>`;
 

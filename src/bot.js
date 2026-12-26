@@ -4,19 +4,20 @@
 // address's host name, which LABYRINTH_LOOKUP_OFF turns off, and, when the owner
 // presses the button, the services switched on (outside.js).
 import { esc, page, htmlResponse, secure, heading, freshNonce, BUSY_JS } from "./shell.js";
-import { sql, canQuery, readDoc, withoutIgnored, isIgnored, datasetOf, KEYS } from "./store.js";
+import { sql, canQuery, readDoc, withoutIgnored, isIgnored, ignoredIps, datasetOf, KEYS } from "./store.js";
 import { card, note, table, cell, numCell, when, fmt, duration, trapName, lureText, addressCell, badges, REPORT_CSS, REPORT_JS } from "./report.js";
-import { targetFor, shownAs } from "./classify.js";
+import { targetFor, shownAs, VAGUE } from "./classify.js";
 import { providerFor } from "./providers.js";
 import { normalizeRules, saysId } from "./rules.js";
-import { siteNames } from "./sites-list.js";
+import { siteNames, normalizeSites } from "./sites-list.js";
 import { withDecisions } from "./decide.js";
 import { normalizeGangs, gangName, reasonFor, LEVELS } from "./gangs.js";
 import { normalizeBadges, badgeOne } from "./badges.js";
 import { othersPanel, OTHERS_CSS } from "./others.js";
 import { score } from "./score.js";
-import { normalizeKnown, numberOf, hostNames } from "./known.js";
-import { nameIn, normalizeNames, lookUpNames } from "./names.js";
+import { normalizeKnown, numberOf, hostNames, knownBot } from "./known.js";
+import { nameIn, normalizeNames } from "./names.js";
+import { shareMenu, normalizeShares, shareBot, stopSharing, ownPaths, ownWords, mentions, COPY_JS } from "./share.js";
 import { answersHeld } from "./arrive.js";
 import { normalizeOutside, switchesOf, hasKey, lookUp } from "./outside.js";
 
@@ -155,13 +156,40 @@ function seenHere({ steps, did, totals }, clients) {
   };
 }
 
+// What it goes by, as a sentence would say it.
+const saysOf = (client) => (client.startsWith("Says: ") ? client.slice(6) : "");
+function looksLike(clients) {
+  const words = clients.map((c, i) => (saysOf(c) ? `${i ? "also calls" : "Calls"} itself ${saysOf(c)}` : c === "Claims to be a browser" ? `${i ? "pretends" : "Pretends"} to be a browser` : c));
+  return few(words);
+}
+
+// The few facts a shared link shows (share.js), from the same records.
+export function factsToShare(data, { ip, known = null, inGang = null, rules = null, words = [] }) {
+  const { steps, who, did, totals } = data;
+  const clients = ranked(who, (r) => shownAs(r.tool, r.ua, rules, text(r.sig), text(r.stack)), "n");
+  const networks = ranked(who, networkName, "n");
+  const after = ranked(did, (r) => targetFor(r.path), "n");
+  // Without a word from anybody else, so that nothing of theirs is passed on.
+  const rated = score({ seen: seenHere(data, clients), known, gang: inGang, network: networks[0] || "", tor: null, drop: null, abuse: null, shodan: null });
+  const client = clients[0] === "Generic script" ? "A script" : clients[0] === "Claims to be a browser" ? "A bot dressed up as a browser" : !clients[0] || VAGUE.has(clients[0]) || mentions(clients[0], words) ? "A bot" : saysOf(clients[0]) ? `A bot that calls itself ${saysOf(clients[0])}` : clients[0];
+  return {
+    ip, client, network: networks[0] || "", asn: who.length ? num(who[0].asn) : 0,
+    country: ranked(who, (r) => countryName(text(r.country)), "n")[0] || "",
+    campaign: inGang ? gangName(inGang) : "",
+    after: after.length > 1 ? after.filter((what) => what !== "Other") : after,
+    n: num(totals.n), ms: num(totals.ms), visits: visitsOf(steps).length, first: num(totals.first), last: num(totals.last),
+    score: rated.score, level: rated.level,
+    paths: ownPaths(steps, words),
+  };
+}
+
 // ---- the page ---------------------------------------------------------------
 
 const facts = (rows) => `<dl class="facts">${rows.filter(([, html]) => html).map(([name, html]) => `<dt>${name}</dt><dd>${html}</dd>`).join("")}</dl>`;
 
 // who: { title, sub } of what is shown; gang and known are the documents'
 // entries for it, if there are any.
-export function drawBot(data, { ip = "", gang = null, inGang = null, known = null, hosts = null, worn = null, outside = null, look = () => "", whatItIs = () => "", rules = null, names = new Map(), bot, home, gangsPage }) {
+export function drawBot(data, { ip = "", gang = null, inGang = null, known = null, hosts = null, worn = null, outside = null, look = () => "", whatItIs = () => "", share = "", rules = null, names = new Map(), bot, home, gangsPage }) {
   const { steps, who, did, totals, origins, twins } = data;
   const marks = worn && new Map(Object.entries(worn.ips).map(([address, [n]]) => [address, n]));
   const mark = (marks && marks.get(ip)) || 0;
@@ -190,7 +218,7 @@ export function drawBot(data, { ip = "", gang = null, inGang = null, known = nul
 
   const verdict = known && !gang ? (known.verdict === "fake" ? `Something pretending to be ${esc(known.name)}` : `${esc(known.name)}${known.kind ? ` (${esc(known.kind.toLowerCase())})` : ""}`) : "";
   const line =
-    `${verdict || (gang ? `${times(Object.keys(gang.members).length, "address", "addresses")} that look like the same people` : clients[0] === "Generic script" ? "A script" : clients[0] === "Unknown" || !clients[0] ? "A bot" : clients[0] === "No user agent" ? "A bot that gives no name" : clients[0] === "Claims to be a browser" ? "A bot dressed up as a browser" : esc(clients[0]))}` +
+    `${verdict || (gang ? `${times(Object.keys(gang.members).length, "address", "addresses")} that look like the same people` : clients[0] === "Generic script" ? "A script" : clients[0] === "Unknown" || !clients[0] ? "A bot" : clients[0] === "No user agent" ? "A bot that gives no name" : clients[0] === "Claims to be a browser" ? "A bot dressed up as a browser" : saysOf(clients[0]) ? `A bot that calls itself ${esc(saysOf(clients[0]))}` : esc(clients[0]))}` +
     `${networks.length ? `, from ${few(networks, 1)}` : ""}${countries.length ? ` in ${few(countries, 1)}` : ""}. ` +
     `It lost ${wasted} here over ${times(num(totals.n), "request", "requests")} in ${visitCount}` +
     `${after.length && after[0] !== "Other" ? `, mostly after ${esc(/^(A[IP]|Word)/.test(after[0]) ? after[0] : after[0].toLowerCase())}` : ""}.` +
@@ -203,7 +231,7 @@ export function drawBot(data, { ip = "", gang = null, inGang = null, known = nul
     ["Seen", `${when(totals.first)} to ${when(totals.last)}`],
     ["Went after", few(after, 4)],
     ["Held longest by", few(traps)],
-    ["Looks like", few(clients)],
+    ["Looks like", looksLike(clients)],
     ["What it is", gang ? "" : whatItIs(ranked(who, (r) => (nameIn(r.ua) || {}).key || "", "n")[0])],
     ["Same tool", !gang && twins.length ? `${twins.length === 1 ? "1 other address seems" : `${fmt(twins.length)} other addresses seem`} to run the same program: ${twins.slice(0, 3).map((other) => addressCell(other, bot, marks).html).join(", ")}${twins.length > 3 ? ` and ${fmt(twins.length - 3)} more` : ""}` : ""],
     ["Used what was shown to", handed.length ? handed.slice(0, 3).map((from) => addressCell(from, bot, marks).html).join(", ") : ""],
@@ -287,7 +315,7 @@ export function drawBot(data, { ip = "", gang = null, inGang = null, known = nul
     : "";
 
   return (
-    `${title.replace("</h2>", `${badges(mark)}</h2>`)}<p><a href="${gang ? gangsPage : home}">${gang ? "All campaigns" : "Back to Activity"}</a></p></div>` +
+    `${title.replace("</h2>", `${badges(mark)}</h2>`)}<div class="ways">${share}<a href="${gang ? gangsPage : home}">${gang ? "All campaigns" : "Back to Activity"}</a></div></div>` +
     `<p class="card sum">${line}</p><div class="grid two">` +
     card("What Labyrinth saw", saw) +
     card(gang ? "Who and where" : "Threat score", others) +
@@ -321,8 +349,10 @@ function byAddress(who) {
 
 export const BOT_CSS =
   OTHERS_CSS +
+  // The Share button (share.js).
+  `.ways{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem 1.25rem;margin:0 0 .75rem}.share>div{width:min(24rem,calc(100vw - 3rem));white-space:normal}.share form{margin:0}.share p{color:var(--dim)}` +
   `.faint{color:var(--dim)}` +
-  `.whois{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:.25rem 1.5rem}.whois .badge{font-size:.9rem}.whois h2{font-size:1.6rem;margin:0 0 .75rem;color:var(--green);overflow-wrap:anywhere}` +
+  `.whois{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.25rem 1.5rem}.whois .badge{margin:0;font-size:.9rem}.whois h2{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .75rem;font-size:1.6rem;margin:0 0 .75rem;color:var(--green);overflow-wrap:anywhere}` +
   `.sum{margin:0 0 1.25rem;font-size:1.1rem}.big-word{color:var(--green)}.person{color:var(--warn)}.fake{color:var(--bad);font-weight:600}` +
   `.two{grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));margin-bottom:1.25rem}.facts{display:grid;grid-template-columns:minmax(8rem,auto) 1fr;gap:.45rem 1.25rem;margin:0}.facts dt{color:var(--dim)}.facts dd{margin:0;min-width:0;overflow-wrap:anywhere}` +
   `.look{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem .75rem;margin:0;font-size:.95rem;color:var(--dim)}.look button.again{min-height:32px;padding:0;border:0;background:none;color:var(--link);text-decoration:underline;text-underline-offset:.2em;font:inherit;cursor:pointer}` +
@@ -350,15 +380,18 @@ export async function bot(request, env, ctx) {
   const { url, base, home, pages } = ctx;
   const nonce = freshNonce();
   const show = (inner, status = 200) =>
-    htmlResponse(page("Labyrinth: bot", heading(ctx.session, base, "bot") + inner + `<div id="tip" hidden></div>`, { css: REPORT_CSS + BOT_CSS, script: REPORT_JS + BUSY_JS, nonce }), status, [secure(nonce)]);
+    htmlResponse(page("Labyrinth: bot", heading(ctx.session, base, "bot") + inner + `<div id="tip" hidden></div>`, { css: REPORT_CSS + BOT_CSS, script: REPORT_JS + BUSY_JS + COPY_JS, nonce }), status, [secure(nonce)]);
   const back = `<a href="${home}">Back to Activity</a>`;
   const ip = text(ctx.form ? ctx.form.get("ip") : url.searchParams.get("ip")).toLowerCase();
   let failure = "";
-  let unnamed = "";
-  if (ctx.form && ctx.form.get("do") === "name") {
-    unnamed = (await lookUpNames(env, { only: ip || "none" }).catch(() => ({ error: "That could not be looked up just now. Try again in a moment." }))).error || "";
-    if (!unnamed) return new Response(null, { status: 303, headers: { location: `${pages.bot}?ip=${encodeURIComponent(ip)}`, "cache-control": "no-store", "x-robots-tag": "noindex" } });
-  } else if (ctx.form) {
+  let unshared = "";
+  const act = ctx.form ? ctx.form.get("do") : "";
+  const again = () => new Response(null, { status: 303, headers: { location: `${pages.bot}?ip=${encodeURIComponent(ip)}`, "cache-control": "no-store", "x-robots-tag": "noindex" } });
+  if (act === "unshare") {
+    await stopSharing(env, text(ctx.form.get("key")));
+    return again();
+  }
+  if (ctx.form && act !== "share") {
     let result;
     try {
       result = canQuery(env) && env.LABYRINTH_KV ? await lookUpAll(env, ip) : { error: "Labyrinth is not set up to look anything up." };
@@ -370,7 +403,7 @@ export async function bot(request, env, ctx) {
     if (!failure) return new Response(null, { status: 303, headers: { location: `${pages.bot}?ip=${encodeURIComponent(ip)}&done=${result.looked ? "looked" : "fresh"}`, "cache-control": "no-store", "x-robots-tag": "noindex" } });
   }
   const wanted = Number(url.searchParams.get("campaign") || url.searchParams.get("gang"));
-  const [gangsDoc, knownDoc, rulesDoc, decisions, sites, badgesDoc, switches, others, namesDoc] = await Promise.all([KEYS.gangs, KEYS.known, KEYS.rules, KEYS.decisions, KEYS.sites, KEYS.badges, KEYS.outside, KEYS.others, KEYS.names].map((key) => readDoc(env, key)));
+  const [gangsDoc, knownDoc, rulesDoc, decisions, sites, badgesDoc, switches, others, namesDoc, sharesDoc] = await Promise.all([KEYS.gangs, KEYS.known, KEYS.rules, KEYS.decisions, KEYS.sites, KEYS.badges, KEYS.outside, KEYS.others, KEYS.names, KEYS.shares].map((key) => readDoc(env, key)));
   const { gangs } = normalizeGangs(gangsDoc);
   const gang = !ip && wanted ? gangs.find((g) => g.id === wanted) : null;
   if (!gang && !(ADDRESS.test(ip) && numberOf(ip))) return show(card("Which bot?", `<p>${wanted && !ip ? "That campaign is not on the list any more." : "Press an address or a campaign to see everything it did."} ${back}</p>`, "full"), 404);
@@ -386,6 +419,20 @@ export async function bot(request, env, ctx) {
       gang || env.LABYRINTH_LOOKUP_OFF ? null : hostNames(ip).catch(() => null),
       gang ? {} : answersHeld(env, ip),
     ]);
+    const inGang = gang ? null : gangs.find((g) => Object.hasOwn(g.members, ip)) || null;
+    const rules = withDecisions(normalizeRules(rulesDoc), decisions);
+    if (act === "share" && !gang && num(data.totals.n)) {
+      const list = normalizeSites(sites);
+      const words = ownWords({
+        hosts: [...list.sites.map((s) => s.host), ...list.gone, ...data.steps.map((s) => text(s.site)), url.hostname],
+        names: list.sites.map((s) => s.name),
+        emails: [ctx.session.email, ...String(env.LABYRINTH_ALLOWED_EMAILS || "").split(",")],
+        addresses: ignoredIps(env),
+      });
+      unshared = await shareBot(env, factsToShare(data, { ip, known, inGang, rules, words }), ctx.form.get("days")).catch(() => "The link could not be saved just now. Try again in a moment.");
+      if (!unshared) return again();
+    }
+    const share = gang || !env.LABYRINTH_KV || !num(data.totals.n) ? "" : shareMenu({ link: normalizeShares(sharesDoc).find((l) => l.bot.ip === ip), origin: url.origin, pages, ip, token: ctx.token, failure: unshared });
     const on = switchesOf(switches);
     const done = text(url.searchParams.get("done"));
     // When it was last asked says that it worked, so a word of its own is only
@@ -396,24 +443,19 @@ export async function bot(request, env, ctx) {
       return on.shodan || (on.abuse && hasKey(env)) || !env.LABYRINTH_LISTS_OFF ? `<form method="post" action="${pages.bot}" class="look"><input type="hidden" name="token" value="${esc(ctx.token)}"><input type="hidden" name="ip" value="${esc(ip)}">${said ? `<span role="status"${failure ? ` class="person"` : ""}>${said}</span>` : ""}<button type="submit" data-busy="Looking it up..."${again ? ` class="again"` : ""}>${again ? "Refresh" : "Look up now"}</button></form>` : "";
     };
     const looked = normalizeNames(namesDoc).names;
-    // What Claude found for the name it goes by, or the button that asks.
+    // What Claude found for the name it goes by. No answer, no line.
     const whatItIs = (key) => {
       const found = key && Object.hasOwn(looked, key) ? looked[key] : null;
       if (found && found.state === "clear" && [key, `${key}/`].some((match) => normalizeRules(rulesDoc).dismissed.includes(saysId(match)))) return "";
       if (found && found.state === "clear") return `<b>${esc(found.label)}</b>. ${esc(found.what)} <a href="${esc(found.url)}" rel="noopener noreferrer" target="_blank">Source</a>`;
-      if (found && found.state === "unsure") return "Unknown. Claude looked it up and was not sure.";
-      if (found && found.state === "asking" && Date.now() - found.at < 900000) return "Claude is looking it up.";
-      if (!key || !env.LABYRINTH_CLAUDE_KEY || (known && known.verdict === "real")) return "";
-      return `<form method="post" action="${pages.bot}" class="look"><input type="hidden" name="token" value="${esc(ctx.token)}"><input type="hidden" name="do" value="name"><input type="hidden" name="ip" value="${esc(ip)}">${unnamed ? `<span role="status" class="person">${esc(unnamed)}</span>` : ""}<button type="submit" data-busy="Asking Claude. This takes a minute...">What is this?</button></form>`;
+      return "";
     };
     return show(
       drawBot(data, {
-        look, whatItIs,
+        look, whatItIs, share, inGang, rules,
         ip, gang, known, hosts, home,
         worn: normalizeBadges(badgesDoc),
         outside: { on, said: saidOf(normalizeOutside(others).ips[ip], held[ip]) },
-        inGang: gang ? null : gangs.find((g) => Object.hasOwn(g.members, ip)) || null,
-        rules: withDecisions(normalizeRules(rulesDoc), decisions),
         names: siteNames(sites),
         bot: pages.bot,
         gangsPage: pages.gangs,
