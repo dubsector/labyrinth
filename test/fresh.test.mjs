@@ -62,7 +62,7 @@ test("a database that fails changes nothing, and what KV refuses is not saved", 
 });
 
 // The whole press: the page's own script against the page's own answers.
-async function press({ ips, down = () => 0, on = { shodan: true, abuse: true }, asked = 0 }) {
+async function press({ ips, down = () => 0, on = { shodan: true, abuse: true }, asked = 0, kinds = "bots", names = [] }) {
   const env = { CF_ACCOUNT_ID: "a", LABYRINTH_AE_TOKEN: "t", ABUSEIPDB_API_KEY: "SECRET", LABYRINTH_DB: d1(), LABYRINTH_KV: oldKv({ [KEYS.outside]: { v: 1, ...on }, [KEYS.others]: { v: 1, day: new Date().toISOString().slice(0, 10), asked, ips: {} } }) };
   const said = [];
   const outside = [];
@@ -80,8 +80,9 @@ async function press({ ips, down = () => 0, on = { shodan: true, abuse: true }, 
   const out = { set textContent(text) { said.push(text); }, className: "" };
   const button = { disabled: false };
   let submit;
-  const form = { querySelector: (what) => (what === "button" ? button : out), getAttribute: () => "/settings", addEventListener: (_, then) => (submit = then) };
+  const form = { dataset: { look: kinds }, querySelector: (what) => (what === "button" ? button : out), getAttribute: () => "/settings", addEventListener: (_, then) => (submit = then) };
   const page = async (path, { body }) => {
+    if (body.get("step") === "names") return Response.json(names.shift());
     const before = outside.length;
     const url = new URL("https://lab.test/settings");
     const res = await settings(new Request(url), withFresh(env), { url, base: "", home: "/", pages: dashboardPages(""), session: { email: "o@example.com" }, token: "t", form: body });
@@ -100,7 +101,7 @@ const many = (n) => Array.from({ length: n }, (_, i) => `198.51.${100 + Math.flo
 
 test("one press looks up all that wait, though KV is a minute behind", async () => {
   const { said, last, cls, outside, saved, most, button } = await press({ ips: many(42) });
-  assert.deepEqual(said, ["Looking for addresses that are waiting...", "Looked up 15 of 42...", "Looked up 30 of 42...", "Done: all 42 looked up. The answers are on each bot's page."]);
+  assert.deepEqual(said, ["Looking for addresses that are waiting...", "Looked up 15 of 42...", "Looked up 30 of 42...", "Looked up 42 of 42 bots. The answers are on each bot's page."]);
   assert.deepEqual([last === said.at(-1), cls, button.disabled], [true, "result good", false]);
   assert.equal(outside.length, 84, "nobody was asked about the same address twice");
   assert.equal(Object.keys(saved.ips).length, 42);
@@ -111,7 +112,7 @@ test("one press looks up all that wait, though KV is a minute behind", async () 
 
 test("it stops at the daily limit, and says so", async () => {
   const { last, saved } = await press({ ips: many(42), asked: OUTSIDE_LIMITS.perDay - 20 });
-  assert.match(last, /^Looked up 20 of 42\. That is enough for today/);
+  assert.match(last, /^Looked up 20 of 42 bots\. That is enough for today/);
   assert.equal(saved.asked, OUTSIDE_LIMITS.perDay);
 });
 
@@ -122,19 +123,19 @@ test("a service that refuses is named, and the other one still finishes", async 
   assert.ok(outside.filter((url) => url.includes("abuse")).length <= 30, "left alone after two rounds");
   assert.ok(most <= 45);
   const none = await press({ ips: many(42), down: () => 503 });
-  assert.match(none.last, /^Looked up 0 of 42\. Some answers are missing/);
+  assert.match(none.last, /^Looked up 0 of 42 bots\. Some answers are missing/);
   assert.ok(none.outside.length <= 90 && none.most <= 45);
 });
 
 test("one address that never gets an answer does not go on for ever", async () => {
   const { last, outside } = await press({ ips: many(42), down: (host, url) => (url.endsWith("198.51.100.3") ? 500 : 0) });
-  assert.match(last, /^Looked up 41 of 42\. Some answers are missing/);
+  assert.match(last, /^Looked up 41 of 42 bots\. Some answers are missing/);
   assert.ok(outside.length < 110, String(outside.length));
 });
 
 test("a fault is tried once more, a refusal is not", async () => {
   const once = await press({ ips: many(1), down: (host, url, n) => (n === 1 ? 502 : 0) });
-  assert.match(once.last, /^Done: 1 address looked up/);
+  assert.match(once.last, /^Looked up 1 of 1 bot\. The answers/);
   const env = { CF_ACCOUNT_ID: "a", LABYRINTH_AE_TOKEN: "t", LABYRINTH_KV: oldKv({ [KEYS.outside]: { shodan: true } }) };
   for (const [status, retries, times] of [[429, 8, 1], [500, 8, 2], [500, 0, 1]]) {
     let asked = 0;
@@ -147,4 +148,14 @@ test("a fault is tried once more, a refusal is not", async () => {
     }
     assert.equal(asked, times);
   }
+});
+
+test("after the addresses come the names, a few at a time, and what went wrong is said", async () => {
+  const both = await press({ ips: many(2), kinds: "bots names", names: [{ asked: 4, left: 1, error: "" }, { asked: 1, left: 0, error: "" }] });
+  assert.equal(both.last, "Looked up 2 of 2 bots. Claude looked up 5 names. The answers are on each bot's page.");
+  const only = await press({ ips: many(2), kinds: "names", names: [{ asked: 0, left: 0, error: "" }] });
+  assert.deepEqual([only.last, only.outside.length], ["Nothing is waiting: everything has been looked up.", 0]);
+  const enough = await press({ ips: [], kinds: "names", names: [{ asked: 0, left: 0, error: "That is enough for Claude today." }] });
+  assert.equal(enough.last, "That is enough for Claude today.");
+  assert.equal(enough.button.disabled, false);
 });

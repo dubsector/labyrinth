@@ -7,6 +7,22 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## dashboard-v0.18.0
+
+- **Share a bot.** The Share button on a bot's page makes a link to a copy of a
+  few facts, for somebody without a login. It stops by itself after 1, 7 or 30
+  days, or when you turn it off in the Settings. It shows the same score as your
+  own page. Your sites, your traps and what other services said are not in it.
+- Unknown names have a row of their own under Outside sources, with On and Off.
+  **Look up those waiting** covers them too, and says how many are waiting.
+- A bot's page says what a bot is only once there is an answer, and "Looks like"
+  reads as a sentence.
+- A badge goes under its address when the column is too narrow for both, and
+  sits level with the address on a bot's page.
+- Carries Maze 0.5.3.
+
+**Sites:** nothing to do.
+
 ## dashboard-v0.17.0
 
 - The columns of every list can be changed: drag the edge of a header to make a

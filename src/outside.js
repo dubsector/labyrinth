@@ -34,15 +34,18 @@ const plain = (value, max) => String(value ?? "").replace(/[^\x20-\x7e]/g, "").t
 const words = (list, shape) => (Array.isArray(list) ? list : []).map((w) => plain(w, 80)).filter((w) => shape.test(w)).slice(0, OUTSIDE_LIMITS.words);
 
 // ---- the switches ------------------------------------------------------------
-// A document of their own, which the hourly run never writes.
+// A document of their own, which the hourly run never writes. names is whether
+// Claude is asked about an unknown name (names.js): on, unless it was switched
+// off, because it already takes a key of the owner's.
 export const hasKey = (env) => Boolean(String(env.ABUSEIPDB_API_KEY || "").trim());
 export function switchesOf(doc) {
   const is = (what) => Boolean(doc && typeof doc === "object" && doc[what] === true);
-  return { shodan: is("shodan"), abuse: is("abuse") };
+  return { shodan: is("shodan"), abuse: is("abuse"), names: !(doc && doc.names === false) };
 }
 export async function setSwitch(env, what, on) {
-  if (!Object.hasOwn(OUTSIDE, what)) return "There is no such service.";
+  if (!Object.hasOwn(OUTSIDE, what) && what !== "names") return "There is no such service.";
   if (on && what === "abuse" && !hasKey(env)) return "AbuseIPDB needs your own free key first, in the secret ABUSEIPDB_API_KEY.";
+  if (on && what === "names" && !env.LABYRINTH_CLAUDE_KEY) return "This needs your own Claude key first, in the secret LABYRINTH_CLAUDE_KEY.";
   await writeDoc(env, KEYS.outside, { v: 1, ...switchesOf(await readDocForChange(env, KEYS.outside)), [what]: Boolean(on) });
   return "";
 }
@@ -91,6 +94,22 @@ export async function askedToday(env) {
   const { arrivedToday } = await import("./arrive.js");
   const [doc, came] = await Promise.all([readDoc(env, KEYS.others), arrivedToday(env)]);
   return normalizeOutside(doc).asked + came;
+}
+
+// How many addresses of the last day are waiting, for the Settings page.
+export async function botsWaiting(env, now = Date.now()) {
+  const on = switchesOf(await readDoc(env, KEYS.outside));
+  const asking = [...(on.shodan ? ["shodan"] : []), ...(on.abuse && hasKey(env) ? ["abuse"] : [])];
+  if (!asking.length || !canQuery(env)) return 0;
+  const { answersHeld } = await import("./arrive.js");
+  const [doc, held, rows] = await Promise.all([readDoc(env, KEYS.others), answersHeld(env), trappedLately(env)]);
+  const { ips } = normalizeOutside(doc, now);
+  return rows.filter((ip) => asking.some((what) => !(ips[ip] || {})[what] && !(held[ip] || {})[what])).length;
+}
+const mayAsk = (env, ip) => ADDRESS.test(ip) && Boolean(numberOf(ip)) && !isIgnored(env, ip);
+async function trappedLately(env, only = "") {
+  const rows = await sql(env, `SELECT index1 AS ip, sum(_sample_interval) AS n FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${only ? 90 : 1}' DAY${only ? ` AND index1 = '${only}'` : ""}${withoutIgnored(env)} GROUP BY ip ORDER BY n DESC LIMIT 500`);
+  return rows.map((r) => String(r.ip || "").toLowerCase()).filter((ip) => mayAsk(env, ip));
 }
 
 // One question to one service.
@@ -161,11 +180,11 @@ export async function lookUp(env, { now = Date.now(), most = OUTSIDE_LIMITS.perP
   if (asking.length) {
     // `only` is from the owner's form. It goes into the query as an address or
     // not at all, and an address that never hit a trap is not asked about.
-    if (only && !(ADDRESS.test(only) && numberOf(only) && !isIgnored(env, only))) return { note: "no address", looked: 0, failed: [], error: "That address cannot be looked up." };
-    const rows = await sql(env, `SELECT index1 AS ip, sum(_sample_interval) AS n FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${only ? 90 : 1}' DAY${only ? ` AND index1 = '${only}'` : ""}${withoutIgnored(env)} GROUP BY ip ORDER BY n DESC LIMIT 500`);
+    if (only && !mayAsk(env, only)) return { note: "no address", looked: 0, failed: [], error: "That address cannot be looked up." };
+    const rows = await trappedLately(env, only);
     if (only && !rows.length) return { note: "not trapped", looked: 0, failed: [], error: "That address never hit a trap, so it is not looked up." };
     const at = seconds;
-    const waiting = rows.map((r) => String(r.ip || "").toLowerCase()).filter((ip) => ADDRESS.test(ip) && numberOf(ip) && !isIgnored(env, ip) && asking.some((what) => !known(ip, what)));
+    const waiting = rows.filter((ip) => asking.some((what) => !known(ip, what)));
     const todo = waiting.slice(0, Math.min(only ? 1 : most, room));
     // No answer at all, or a fault on their side, is worth asking once more. A
     // refusal ("too many requests") is not.

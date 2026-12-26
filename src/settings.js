@@ -7,7 +7,7 @@
 import { card, note, fmt, when, REPORT_CSS } from "./report.js";
 import { esc, page, htmlResponse, secure, heading, freshNonce, TIME_JS } from "./shell.js";
 import { canQuery, readDoc, KEYS } from "./store.js";
-import { OUTSIDE_LIMITS, askedToday, hasKey, lookUp, setSwitch, switchesOf } from "./outside.js";
+import { OUTSIDE_LIMITS, askedToday, botsWaiting, hasKey, lookUp, setSwitch, switchesOf } from "./outside.js";
 import { FONTS, THEMES, feedKey, normalizeOptions, setOption } from "./options.js";
 import { ALERTS, TEST, normalizeAlerts, sendAlert } from "./alerts.js";
 import { FEED, FORMATS } from "./feed.js";
@@ -15,6 +15,8 @@ import { activity } from "./sites.js";
 import { setupState, noteKey } from "./setup.js";
 import { DASHBOARD_VERSION, TRAP_VERSION } from "./version.js";
 import { HOW } from "./update.js";
+import { NAME_LIMITS, lookUpNames, namesWaiting } from "./names.js";
+import { normalizeShares, stopSharing, linkOf, copyButton, COPY_JS } from "./share.js";
 
 const WIKI = "https://github.com/dubsector/labyrinth/wiki";
 const NEWS = "https://github.com/dubsector/labyrinth/releases";
@@ -28,7 +30,7 @@ const MESSAGES = {
   saved: "Saved.",
   tested: "Sent. The test should be on your phone now.",
   looked: "Looked up. The answers are on each bot's page.",
-  none: "Nothing is waiting: every address of the last day has been looked up.",
+  none: "Nothing is waiting: everything has been looked up.",
 };
 const flashOf = (failure, done) => (failure ? `<p class="flash bad">${esc(failure)}</p>` : Object.hasOwn(MESSAGES, done || "") ? `<p class="flash">${MESSAGES[done]}</p>` : "");
 
@@ -47,20 +49,27 @@ export async function settings(request, env, ctx) {
       else if (act === "font" || act === "theme") failure = await setOption(env, act, ctx.form.get(act));
       else if (act === "feed" || act === "ntfy") failure = await setOption(env, act, on);
       else if (act === "server") failure = await setOption(env, "server", { server: ctx.form.get("server"), topic: ctx.form.get("topic") });
+      else if (act === "unshare") failure = await stopSharing(env, String(ctx.form.get("key") || ""));
       else if (act === "test") {
         const { ntfy } = normalizeOptions(await readDoc(env, KEYS.settings));
         failure = ntfy.server ? await sendAlert(env, ntfy, TEST) : "Fill in the server and the topic first.";
         done = "tested";
       } else if (act === "look" && canQuery(env)) {
-        // The page's own script asks for one batch after another (LOOK_JS).
+        // The page's own script asks for one batch after another (LOOK_JS), first
+        // the addresses, then the names.
+        if (ctx.form.get("step") === "names") {
+          const { asked = 0, labelled = 0, left = 0, error = "" } = await lookUpNames(env).catch(() => ({ error: "The names could not be looked up just now. Try again in a moment." }));
+          return Response.json({ asked, labelled, left, error }, { headers: JSON_HEADERS });
+        }
         if (ctx.form.get("step")) {
           const result = await lookUp(env, { without: String(ctx.form.get("without") || "").split(",") }).catch(() => ({ error: "The records could not be read just now. Try again in a moment." }));
           const { looked = 0, waiting = 0, left = 0, failed = [], down = [], asking = [], error = "" } = result;
           return Response.json({ looked, waiting, left, failed, down, asking, error }, { headers: JSON_HEADERS });
         }
-        const { looked, failed, error } = await lookUp(env);
-        failure = error || (failed.length ? `Not everything was answered: ${failed.join(", ")}. Try again later.` : "");
-        done = looked ? "looked" : "none";
+        const on = switchesOf(await readDoc(env, KEYS.outside));
+        const [{ looked, failed, error = "" }, named] = [on.shodan || on.abuse ? await lookUp(env) : { looked: 0, failed: [] }, on.names && env.LABYRINTH_CLAUDE_KEY ? await lookUpNames(env) : {}];
+        failure = error || named.error || (failed.length ? `Not everything was answered: ${failed.join(", ")}. Try again later.` : "");
+        done = looked || named.asked ? "looked" : "none";
       } else failure = "There is no such setting.";
     } catch {
       failure = "The saved settings could not be read just now, so nothing was changed. Try again in a moment.";
@@ -68,12 +77,13 @@ export async function settings(request, env, ctx) {
     if (!failure) return new Response(null, { status: 303, headers: { location: `${here}?done=${done}`, ...JSON_HEADERS } });
   }
 
-  const [optionsDoc, switches, alertsDoc, feedDoc, asked, active] = await Promise.all([readDoc(env, KEYS.settings), readDoc(env, KEYS.outside), readDoc(env, KEYS.alerts), readDoc(env, KEYS.feed), askedToday(env), activity(env)]);
+  const [optionsDoc, switches, alertsDoc, feedDoc, sharesDoc, asked, active] = await Promise.all([readDoc(env, KEYS.settings), readDoc(env, KEYS.outside), readDoc(env, KEYS.alerts), readDoc(env, KEYS.feed), readDoc(env, KEYS.shares), askedToday(env), activity(env)]);
+  const [bots, names] = await Promise.all([botsWaiting(env).catch(() => 0), namesWaiting(env).catch(() => ({ today: 0, waiting: 0 }))]);
   const state = setupState(env, { email: ctx.session.email, host: ctx.url.host, active, switches });
-  const view = { options: normalizeOptions(optionsDoc), on: switchesOf(switches), alerts: normalizeAlerts(alertsDoc), read: Number(feedDoc && feedDoc.at) || 0, asked, state };
+  const view = { options: normalizeOptions(optionsDoc), on: switchesOf(switches), alerts: normalizeAlerts(alertsDoc), read: Number(feedDoc && feedDoc.at) || 0, asked, state, bots, names, shares: normalizeShares(sharesDoc), origin: ctx.url.origin };
   const body = heading({ ...ctx.session, font: view.options.font, theme: view.options.theme }, ctx.base, "settings") + flashOf(failure, ctx.url.searchParams.get("done")) + drawSettings(env, view, { here, token: ctx.token, pages: ctx.pages, newer: ctx.session.newer });
   const nonce = freshNonce();
-  return htmlResponse(page("Labyrinth: settings", body, { css: REPORT_CSS + SETTINGS_CSS, script: TIME_JS + LOOK_JS, nonce }), failure ? 400 : 200, [secure(nonce, true)]);
+  return htmlResponse(page("Labyrinth: settings", body, { css: REPORT_CSS + SETTINGS_CSS, script: TIME_JS + LOOK_JS + COPY_JS, nonce }), failure ? 400 : 200, [secure(nonce, true)]);
 }
 
 // A card with a word at the right of its title: On, All done.
@@ -86,7 +96,7 @@ function ago(at, now = Math.floor(Date.now() / 1000)) {
   return minutes < 2880 ? `${Math.round(minutes / 60)} hours ago` : `${Math.round(minutes / 1440)} days ago`;
 }
 
-export function drawSettings(env, { options, on, alerts, read, asked, state }, { here, token, pages, newer = "" }) {
+export function drawSettings(env, { options, on, alerts, read, asked, state, bots = 0, names = { today: 0, waiting: 0 }, shares = [], origin = "" }, { here, token, pages, newer = "" }) {
   const hidden = (fields) => Object.entries({ token, ...fields }).map(([k, v]) => `<input type="hidden" name="${k}" value="${esc(v)}">`).join("");
   // Two buttons, of which one is pressed.
   const pick = (fields, name, choices, now, label) =>
@@ -101,7 +111,10 @@ export function drawSettings(env, { options, on, alerts, read, asked, state }, {
   const keyed = hasKey(env);
   const canRead = Boolean(feedKey(env));
   // Asks all of them that are on.
-  const look = on.shodan || (on.abuse && keyed) ? `<form method="post" action="${here}" class="looker" data-look>${hidden({ do: "look" })}<span class="result" role="status"></span><button type="submit">Look up those waiting</button></form>` : "";
+  const claude = Boolean(env.LABYRINTH_CLAUDE_KEY);
+  const kinds = [...(on.shodan || (on.abuse && keyed) ? ["bots"] : []), ...(on.names && claude ? ["names"] : [])];
+  const waiting = [bots ? `${fmt(bots)} ${bots === 1 ? "bot" : "bots"}` : "", names.waiting ? `${fmt(names.waiting)} ${names.waiting === 1 ? "name" : "names"}` : ""].filter(Boolean).join(" and ");
+  const look = kinds.length ? `<form method="post" action="${here}" class="looker" data-look="${kinds.join(" ")}">${hidden({ do: "look" })}<span class="result" role="status"></span><button type="submit">Look up those waiting</button></form>` : "";
   const address = `<form method="post" action="${here}" class="where">${hidden({ do: "server" })}<label>Server <input name="server" value="${esc(server)}" placeholder="https://ntfy.example.com" maxlength="200" required></label><label>Topic <input name="topic" value="${esc(topic)}" placeholder="labyrinth-alerts" maxlength="64" required></label><button type="submit">Save</button></form>`;
   // One thing per row: its name, a line about it, and at the right what can be
   // done with it. more goes under the row.
@@ -120,14 +133,19 @@ export function drawSettings(env, { options, on, alerts, read, asked, state }, {
     ) +
     card(
       "Outside sources",
-      `<p class="lead">What others know about a bot. Each one is optional, and is asked about a bot the first time it is trapped.</p>` +
+      `<p class="lead">What others know about a bot. Each one is optional.</p>` +
         row("Shodan", "What the bot's machine runs. Free, no key. Not for commercial use.", onOff({ do: "outside", what: "shodan" }, on.shodan, "Shodan")) +
         row(
           "AbuseIPDB",
           keyed ? `Who else reported the bot. Your own key, ${fmt(asked)} of ${OUTSIDE_LIMITS.perDay} lookups used today.` : "Who else reported the bot. Needs your own free key, in the secret <code>ABUSEIPDB_API_KEY</code>. Free for non-commercial use.",
           keyed || on.abuse ? onOff({ do: "outside", what: "abuse" }, on.abuse, "AbuseIPDB") : out(workerPage(env), "Open the Worker's settings")
         ) +
-        (look ? row("Look up now", "For bots that came before a source was switched on, or got no answer. It asks every source that is on.", look) : ""),
+        row(
+          "Unknown names",
+          claude ? `When a bot goes by a name Labyrinth does not know, Claude looks up what it is, within the hour. ${names.today} of ${NAME_LIMITS.perDay} used today.` : "Claude looks up what it is when a bot goes by a name Labyrinth does not know. Needs your own key, in the secret <code>LABYRINTH_CLAUDE_KEY</code>.",
+          claude ? onOff({ do: "outside", what: "names" }, on.names, "Unknown names") : out(workerPage(env), "Open the Worker's settings")
+        ) +
+        (look ? row("Look up now", `${waiting ? `<b class="wait">${waiting} waiting.</b>` : "Nothing is waiting."} New ones are looked up by themselves. This is for those that were missed.`, look) : ""),
       "full"
     ) +
     card(
@@ -148,6 +166,12 @@ export function drawSettings(env, { options, on, alerts, read, asked, state }, {
           `For your firewall: addresses trapped at least ${FEED.least} times in ${FEED.days} days, without known bots and Cloudflare's own.`,
           Object.entries(FORMATS).map(([format, name]) => `<a class="btn" href="${pages.feed}?what=block&amp;format=${format}">${name}</a>`).join("")
         ),
+      "full"
+    ) +
+    card(
+      "Shared links",
+      `<p class="lead">${shares.length ? "Whoever has one of these can read a copy of a few facts about that bot, without a login." : "None right now. The Share button on a bot's page makes a link to a copy of a few facts, for somebody without a login."}</p>` +
+        shares.map((l) => row(`<a href="${pages.bot}?ip=${encodeURIComponent(l.bot.ip)}">${esc(l.bot.ip)}</a>`, `Made ${when(l.at)}. Stops ${when(l.until)}.`, `${out(linkOf(origin, pages, l), "Open")}${copyButton(linkOf(origin, pages, l))}<form method="post" action="${here}">${hidden({ do: "unshare", key: l.key })}<button type="submit">Turn off</button></form>`)).join(""),
       "full"
     ) +
     `</div>`
@@ -286,7 +310,8 @@ for (const form of document.querySelectorAll("form[data-look]")) {
     event.preventDefault();
     if (button.disabled) return;
     button.disabled = true;
-    say("Looking for addresses that are waiting...");
+    const kinds = form.dataset.look.split(" ");
+    if (kinds.includes("bots")) say("Looking for addresses that are waiting...");
     const strikes = {};
     const without = [];
     let why = [];
@@ -295,7 +320,7 @@ for (const form of document.querySelectorAll("form[data-look]")) {
     let stuck = 0;
     let stopped = "";
     try {
-      for (let batch = 0; batch < 60; batch++) {
+      for (let batch = 0; batch < 60 && kinds.includes("bots"); batch++) {
         const fields = new URLSearchParams(new FormData(form));
         fields.set("step", "1");
         fields.set("without", without.join(","));
@@ -316,11 +341,29 @@ for (const form of document.querySelectorAll("form[data-look]")) {
     } catch {
       stopped = "The connection was lost. Press again to go on.";
     }
-    const so = total ? "Looked up " + (total - left) + " of " + total + ". " : "";
+    // Then the names. Claude reads the web for each, so this is the slow part.
+    let trouble = "";
+    let asked = 0;
+    try {
+      for (let batch = 0; batch < 4 && kinds.includes("names"); batch++) {
+        say("Asking Claude about unknown names. This takes a minute or two...");
+        const fields = new URLSearchParams(new FormData(form));
+        fields.set("step", "names");
+        const res = await fetch(form.getAttribute("action"), { method: "POST", body: fields, cache: "no-store" });
+        const got = res.ok ? await res.json() : { asked: 0, left: 0, error: "The names were not answered. Try again later." };
+        asked += got.asked || 0;
+        trouble = got.error || "";
+        if (got.error || !got.asked || !got.left) break;
+      }
+    } catch {
+      trouble = "The connection was lost while asking about the names. Press again to go on.";
+    }
+    const so = (total ? "Looked up " + (total - left) + " of " + total + (total === 1 ? " bot. " : " bots. ") : "") + (asked ? "Claude looked up " + (asked === 1 ? "1 name. " : asked + " names. ") : "");
     if (stopped) say(so + stopped, "bad");
     else if (why.length) say(so + "Some answers are missing: " + why.join(", ") + ". Try again later.", "bad");
+    else if (trouble) say(so + trouble, "bad");
     else if (left) say(so + "Press again for the rest.", "bad");
-    else say(total ? "Done: " + (total === 1 ? "1 address" : "all " + total) + " looked up. The answers are on each bot's page." : "Nothing is waiting: every address of the last day has been looked up.", "good");
+    else say(so ? so + "The answers are on each bot's page." : "Nothing is waiting: everything has been looked up.", "good");
     button.disabled = false;
   });
 }

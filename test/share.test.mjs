@@ -1,0 +1,143 @@
+// The one page that asks for no login: what is on it, what never is, and that
+// it opens nothing else.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { bot } from "../src/bot.js";
+import { labyrinthFetch } from "../src/index.js";
+import { normalizeShares, shareBot, ownPaths, ownWords, mentions, SHARE } from "../src/share.js";
+import { dashboardPages, KEYS } from "../src/store.js";
+
+const T = Math.floor(Date.now() / 1000) - 3600;
+const EVIL = '"><script>alert(1)</script>';
+const IP = "192.0.2.7";
+const kvOf = (docs = {}) => {
+  const store = new Map(Object.entries(docs).map(([k, v]) => [k, JSON.stringify(v)]));
+  const ttl = new Map();
+  return { store, ttl, get: async (key, as) => (!store.has(key) ? null : ((as && as.type) || as) === "json" ? JSON.parse(store.get(key)) : store.get(key)), put: async (key, value, how) => void (store.set(key, value), ttl.set(key, how)) };
+};
+const envOf = (docs, more) => ({
+  LABYRINTH_ROLE: "dashboard", LABYRINTH_DASHBOARD_PATH: "/", LABYRINTH_DASHBOARD_HOST: "lab.secretshop.test", LABYRINTH_COOKIE_SECRET: "c".repeat(40), OIDC_ISSUER: "https://id.test", OIDC_CLIENT_ID: "i", OIDC_CLIENT_SECRET: "s",
+  CF_ACCOUNT_ID: "a", LABYRINTH_AE_TOKEN: "t", LABYRINTH_IGNORE_IPS: "192.0.2.200", LABYRINTH_ALLOWED_EMAILS: "janedoe@mailhost.test", LABYRINTH_LOOKUP_OFF: "1", LABYRINTH_KV: kvOf(docs), ...more,
+});
+const step = (path, more = {}) => ({ t: T, ip: IP, path, kind: "env", ms: 7000, stayed: 1, site: "www.secretshop.test", sent: "", lure: 0, flags: 0, token: "", ...more });
+const STEPS = [
+  step("/.env"), step("/.env"), step("/secretshop.zip"), step("/%73ecretshop-backup.sql"), step("/janedoe/id_rsa"), step(`/x${EVIL}`),
+  step("/files/", { kind: "index" }), step("/files/planted-list.sql"), step("/vault-{t}/", { lure: 10 }), step("/led-here.txt", { lure: 3 }), step("/staff", { kind: "company" }),
+  step("/wp-login.php", { kind: "login", lure: 20, token: "0123456789abcdef0123", sent: "POST|login|login refused|login" }),
+];
+async function press(env, form, { ua = "curl/8", ip = IP } = {}) {
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    assert.equal(new URL(url).host, "api.cloudflare.com", "nobody else is asked");
+    const q = init.body;
+    const data = /AS longest/.test(q) ? [{ n: STEPS.length, ms: 84000, stayed: 1, timed: 2, longest: 9000, first: T, last: T + 60 }]
+      : /AS ua/.test(q) ? [{ ip: IP, tool: "", ua, sig: "", stack: "", asn: "64500", org: "Example Net", country: "DE", city: "Berlin", n: 3, ms: 21000, first: T, last: T }]
+      : /AS stayed, blob9/.test(q) ? STEPS
+      : /GROUP BY path, kind/.test(q) ? STEPS.map((s) => ({ path: s.path, kind: s.kind, n: 1, ms: 7000, last: T })) : [];
+    return Response.json({ data });
+  };
+  try {
+    const url = new URL(`https://lab.secretshop.test/bot?ip=${ip}`);
+    return await bot(new Request(url), env, { url, base: "", home: "/", pages: dashboardPages(""), session: { email: "janedoe@mailhost.test" }, token: "tok", form: form ? new URLSearchParams({ ip, ...form }) : null });
+  } finally {
+    globalThis.fetch = real;
+  }
+}
+const DOCS = {
+  [KEYS.sites]: { v: 1, sites: [{ host: "secretshop.test", name: "Corner Bakery", at: 1 }], gone: [] },
+  [KEYS.outside]: { v: 1, shodan: true, abuse: true },
+  [KEYS.others]: { v: 1, ips: { [IP]: { shodan: { at: T, ports: [22], tags: ["scanner"], vulns: 4 }, abuse: { at: T, score: 100, reports: 5277, people: 90, usage: "Data Center" } } } },
+};
+const links = (env) => normalizeShares(JSON.parse(env.LABYRINTH_KV.store.get(KEYS.shares) || "null"));
+const visit = (env, path, init) => labyrinthFetch(new Request(`https://lab.secretshop.test${path}`, init), env, { waitUntil() {}, passThroughOnException() {} });
+
+test("a link opens a copy with a few facts, and nothing the owner would not show", async () => {
+  const env = envOf(DOCS);
+  assert.equal((await press(env, { do: "share", days: "7" })).status, 303);
+  const [link] = links(env);
+  assert.match(link.key, /^[0-9a-f]{40}$/);
+  const res = await visit(env, `/share/${link.key}`);
+  const html = await res.text();
+  assert.equal(res.status, 200);
+  for (const part of [IP, "Example Net", "Germany", "/.env", "/files/", "of 100", "AbuseIPDB"]) assert.ok(html.toLowerCase().includes(part.toLowerCase()), part);
+  assert.ok(!html.includes("<script>alert"));
+  assert.match(html, /<meta property="og:description" content="[^"<>]*Example Net in Germany\. It lost 1m 24s in a trap over 12 requests\.">/);
+  // Neither on the page nor in what was saved for it.
+  for (const [where, all] of [["page", html], ["copy", env.LABYRINTH_KV.store.get(KEYS.shares)]])
+    for (const secret of ["secretshop", "%73ecret", "Corner Bakery", "janedoe", "mailhost", "planted-list", "vault-", "led-here", "/staff", "wp-login", "0123456789abcdef0123", "5277", "Shodan", "Spamhaus", "eported", "Known attacker", "nown to scan", "Fake", "marked password", "Sign out", 'href="/'])
+      assert.ok(!all.includes(secret), `${secret} in the ${where}`);
+  // The score is the one from the bot's own page.
+  const own = /aria-label="Score (\d+) of 100"/.exec(await (await press(env)).text())[1];
+  assert.deepEqual([/aria-label="Score (\d+) of 100"/.exec(html)[1], String(link.bot.score)], [own, own]);
+  const without = envOf({ [KEYS.sites]: DOCS[KEYS.sites] });
+  await press(without, { do: "share", days: "7" });
+  assert.ok(links(without)[0].bot.score < link.bot.score, "what others said counts in it");
+  assert.equal(res.headers.get("cache-control"), "no-store");
+  assert.equal(res.headers.get("referrer-policy"), "no-referrer");
+  assert.match(res.headers.get("x-robots-tag"), /noindex/);
+  assert.equal(res.headers.get("set-cookie"), null);
+});
+
+test("the copy stays as it was made, and its own page offers to turn it off", async () => {
+  const env = envOf(DOCS);
+  await press(env, { do: "share", days: "1" });
+  const before = await (await visit(env, `/share/${links(env)[0].key}`)).text();
+  env.LABYRINTH_KV.store.set(KEYS.others, "null");
+  assert.equal((await (await visit(env, `/share/${links(env)[0].key}`)).text()).replace(/nonce="\w+"/, ""), before.replace(/nonce="\w+"/, ""));
+  const { key } = links(env)[0];
+  assert.ok((await (await press(env)).text()).includes(`https://lab.secretshop.test/share/${key}`));
+  assert.equal((await press(env, { do: "unshare", key })).status, 303);
+  assert.equal(links(env).length, 0);
+  assert.equal((await visit(env, `/share/${key}`)).status, 404);
+});
+
+test("wrong, expired and turned off links look the same", async () => {
+  const env = envOf(DOCS);
+  await press(env, { do: "share", days: "1" });
+  const doc = JSON.parse(env.LABYRINTH_KV.store.get(KEYS.shares));
+  assert.ok(env.LABYRINTH_KV.ttl.get(KEYS.shares).expirationTtl <= 86400);
+  doc.links[0].until = Math.floor(Date.now() / 1000) - 1;
+  env.LABYRINTH_KV.store.set(KEYS.shares, JSON.stringify(doc));
+  const answers = await Promise.all(["f".repeat(40), doc.links[0].key, "x", "", "a/b", "__proto__", doc.links[0].key.slice(1)].map(async (key) => { const r = await visit(env, `/share/${key}`); return `${r.status} ${JSON.stringify([...r.headers])} ${await r.text()}`; }));
+  assert.equal(new Set(answers).size, 1);
+  assert.match(answers[0], /^404 /);
+});
+
+test("a link opens no other page, and takes no form", async () => {
+  const env = envOf(DOCS);
+  await press(env, { do: "share", days: "7" });
+  const { key } = links(env)[0];
+  assert.equal((await visit(env, `/share/${key}`, { method: "POST", body: "do=unshare" })).status, 405);
+  const real = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ issuer: "https://id.test", authorization_endpoint: "https://id.test/auth", token_endpoint: "https://id.test/t", jwks_uri: "https://id.test/j" });
+  try {
+    for (const [name, path] of Object.entries(dashboardPages(""))) {
+      if (["share", "logout", "callback"].includes(name)) continue;
+      const res = await visit(env, `${path}?key=${key}`, { headers: { cookie: `labyrinth_session=${key}`, referer: `https://lab.secretshop.test/share/${key}` } });
+      assert.ok([302, 403].includes(res.status), `${name} ${res.status}`);
+      assert.ok(!(await res.text()).includes(IP), name);
+    }
+  } finally {
+    globalThis.fetch = real;
+  }
+  // No login set up: nothing at all is served, this page neither.
+  assert.equal((await visit({ ...env, OIDC_CLIENT_SECRET: "" }, `/share/${key}`)).status, 403);
+  // And only on the dashboard's own host.
+  assert.notEqual((await labyrinthFetch(new Request(`https://www.secretshop.test/share/${key}`), env, { waitUntil() {}, passThroughOnException() {} }) || { status: 404 }).status, 200);
+});
+
+test("the owner's own address cannot be shared, nor for longer than offered, nor without end", async () => {
+  const env = envOf(DOCS);
+  await press(env, { do: "share", days: "7" }, { ip: "192.0.2.200" });
+  for (const days of ["0", "365", "x", ""]) assert.equal((await press(env, { do: "share", days })).status, 200, days);
+  assert.equal(links(env).length, 0);
+  for (let i = 0; i < SHARE.most; i++) assert.equal(await shareBot(env, { ip: IP }, 7), "");
+  assert.match(await shareBot(env, { ip: IP }, 7), /already 30/);
+});
+
+test("words of the owner are found however they are written", () => {
+  const words = ownWords({ hosts: ["grand-shop.example", "www.b.example"], names: ["My Site"], emails: ["me.too@x.example"], addresses: ["2001:db8::7"] });
+  for (const path of ["/grand-shop.zip", "/GRANDSHOP.tar", "/%2567rand_shop.sql", "/mysite/", "/metoo.pem", "/log?ip=2001:db8::7"]) assert.ok(mentions(path, words), path);
+  for (const path of ["/.env", "/wp-login.php", "/www/config"]) assert.ok(!mentions(path, words), path);
+  assert.deepEqual(ownPaths([step("/a/", { kind: "index" }), step("/a/b/", { kind: "index" }), step("/ab")], []).map((p) => p.path), ["/a/", "/ab"]);
+});
