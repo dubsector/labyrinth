@@ -19,7 +19,7 @@ function kvOf(docs) {
   return { store, get: async (key, how) => (store.has(key) ? (how ? JSON.parse(store.get(key)) : store.get(key)) : null), put: async (key, text) => void store.set(key, text) };
 }
 
-async function run({ press = null, on = {}, others = null, ips = ["192.0.2.7"], now = NOW, down = "", env: more = {} } = {}) {
+async function run({ press = null, on = {}, others = null, ips = ["192.0.2.7"], now = NOW, down = "", page = "", env: more = {} } = {}) {
   const kv = kvOf({ [KEYS.outside]: { v: 1, ...on }, ...(others ? { [KEYS.others]: others } : {}) });
   const asked = [];
   const real = globalThis.fetch;
@@ -30,6 +30,7 @@ async function run({ press = null, on = {}, others = null, ips = ["192.0.2.7"], 
       return Response.json({ data: ips.filter((ip) => !one || ip === one[1]).map((ip) => ({ ip, n: 5 })) });
     }
     asked.push([host, String(url), init.headers]);
+    if (host === page) return new Response("<!doctype html><p>SECRET");
     if (host === down) return new Response("SECRET", { status: 429 });
     return Response.json(host === "api.abuseipdb.com" ? { data: abuse } : shodan);
   };
@@ -42,7 +43,7 @@ async function run({ press = null, on = {}, others = null, ips = ["192.0.2.7"], 
 }
 
 // What is on until somebody says otherwise: the lists of old, and the names.
-const OFF = { shodan: false, abuse: false, sans: false, ipsum: false, drop: true, tor: true, names: true };
+const OFF = { shodan: false, abuse: false, ipsum: false, drop: true, tor: true, names: true };
 
 test("a key alone asks nobody anything", async () => {
   const { said, asked, saved } = await run();
@@ -83,9 +84,15 @@ test("answers are kept for days, not asked for twice, and dropped when switched 
 
 test("a service that refuses is said so, without its words", async () => {
   const { said, saved } = await run({ on: { shodan: true, abuse: true }, down: "api.abuseipdb.com" });
-  assert.match(said, /1 addresses looked up; AbuseIPDB answered 429/);
+  assert.match(said, /1 addresses looked up; AbuseIPDB has had enough questions for now/);
   assert.ok(!said.includes("SECRET"));
   assert.deepEqual(Object.keys(saved.ips["192.0.2.7"]), ["shodan"]);
+});
+
+test("a web page instead of an answer is no answer, and stays waiting", async () => {
+  const { said, saved } = await run({ on: { shodan: true, abuse: true }, page: "internetdb.shodan.io" });
+  assert.match(said, /Shodan did not answer properly$/);
+  assert.deepEqual(Object.keys(saved.ips["192.0.2.7"]), ["abuse"]);
 });
 
 test("damaged documents are read as nothing", () => {

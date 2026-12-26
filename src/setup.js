@@ -51,7 +51,7 @@ export function setupState(env, { email = "", host = "", active = { rows: [] }, 
       history: Boolean(env.LABYRINTH_DB),
       lures: String(env.LABYRINTH_KEY || "").length >= 32,
       raw: Boolean(env.LABYRINTH_ARCHIVE),
-      outside: on.shodan || on.sans || on.ipsum || (on.abuse && has(env.ABUSEIPDB_API_KEY)),
+      outside: on.shodan || on.ipsum || (on.abuse && has(env.ABUSEIPDB_API_KEY)),
     },
   };
 }

@@ -16,7 +16,7 @@ import { esc, page, plain, htmlResponse, secure, freshNonce, LOGO, TIME_JS } fro
 import { readDoc, readDocForChange, writeDoc, KEYS } from "./store.js";
 import { card, when, fmt, duration, REPORT_CSS } from "./report.js";
 import { othersPanel, ring, LEVELS } from "./others.js";
-import { cleanShodan, cleanAbuse, cleanSans, switchesOf } from "./outside.js";
+import { cleanShodan, cleanAbuse, switchesOf } from "./outside.js";
 import { OWN } from "./score.js";
 import { BOT_CSS, VERDICT, few, factsNow } from "./bot.js";
 
@@ -29,7 +29,7 @@ const word = (value, max = 100) => String(value === undefined || value === null 
 const now = () => Math.floor(Date.now() / 1000);
 
 // The rest of the threat score. Links from before it was copied have none.
-const FROM = [OWN, "AbuseIPDB", "Shodan", "SANS", "IPsum", "Spamhaus", "Tor", "Others"];
+const FROM = [OWN, "AbuseIPDB", "Shodan", "IPsum", "Spamhaus", "Tor", "Others"];
 function cleanPanel(p) {
   if (!p || typeof p !== "object") return null;
   const known = (is) => (is === true || is === false ? is : null);
@@ -40,7 +40,7 @@ function cleanPanel(p) {
     held: p.held === true, city: word(p.city), tor: known(p.tor), drop: known(p.drop),
     open: Math.min(100, num(p.open)), used: p.used === true, known: p.known && Object.hasOwn(VERDICT, p.known.verdict || "") ? { name: word(p.known.name), verdict: p.known.verdict || "" } : null,
     registered: list(p.registered), hosts: list(p.hosts),
-    on, shodan: cleanShodan(p.shodan), abuse: cleanAbuse(p.abuse), sans: cleanSans(p.sans), ipsum: Number.isInteger(p.ipsum) ? num(p.ipsum) : null,
+    on, shodan: cleanShodan(p.shodan), abuse: cleanAbuse(p.abuse), ipsum: Number.isInteger(p.ipsum) ? num(p.ipsum) : null,
   };
 }
 
@@ -235,7 +235,7 @@ function threat(b) {
   return othersPanel({
     ip: b.ip, who: { network: b.network, city: p.city, country: b.country, asn: b.asn, registered: few(p.registered), hosts: p.hosts },
     mark: (p.tor ? 1 : 0) | (p.drop ? 2 : 0), listed: (bit) => (bit === 1 ? p.tor : p.drop), known: p.known, verdictWord: p.known ? VERDICT[p.known.verdict] : "",
-    on: p.on, said: { shodan: p.shodan, abuse: p.abuse, sans: p.sans }, ipsum: p.ipsum, used: p.used,
+    on: p.on, said: { shodan: p.shodan, abuse: p.abuse }, ipsum: p.ipsum, used: p.used,
     rated: { score: b.score, level: b.level, reasons: p.reasons, held: p.held, open: p.open },
   }) + MAYBE;
 }

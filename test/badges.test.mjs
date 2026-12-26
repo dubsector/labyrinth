@@ -21,9 +21,10 @@ test("an address is found in the ranges, and its neighbour is not", () => {
   assert.deepEqual(rangesOf('{"cidr":"0.0.0.0/0"}{"cidr":"::/0"}{"cidr":"1.2.3.4/99"}'), { four: [], six: [] });
 });
 
-async function run({ before = null, now = NOW, lists = {}, rows = ["192.0.2.70", "203.0.113.4", "198.51.100.9", "203.0.113.5", "2001:db8:5::1", "x'"], env: more = {} } = {}) {
+async function run({ before = null, now = NOW, lists = {}, rows = ["192.0.2.70", "203.0.113.4", "198.51.100.9", "203.0.113.5", "2001:db8:5::1", "x'"], env: more = {}, held = null } = {}) {
   const asked = [];
   let stored = null;
+  let kept = null;
   const real = globalThis.fetch;
   globalThis.fetch = async (url, init) => {
     asked.push([String(url), init && init.body]);
@@ -33,8 +34,8 @@ async function run({ before = null, now = NOW, lists = {}, rows = ["192.0.2.70",
     return body === undefined ? new Response("", { status: 404 }) : new Response(body);
   };
   try {
-    const env = { CF_ACCOUNT_ID: "a", LABYRINTH_AE_TOKEN: "t", LABYRINTH_KV: { get: async (key) => (key === KEYS.badges && before ? JSON.stringify(before) : null), put: async (key, text) => (stored = JSON.parse(text)) }, ...more };
-    return { said: await noteBadges(env, { now }), stored, asked };
+    const env = { CF_ACCOUNT_ID: "a", LABYRINTH_AE_TOKEN: "t", LABYRINTH_KV: { get: async (key, how) => { const had = key === KEYS.badges ? before : key === KEYS.lists ? held : null; return had && (how ? had : JSON.stringify(had)); }, put: async (key, text) => void (key === KEYS.lists ? (kept = JSON.parse(text)) : (stored = JSON.parse(text))) }, ...more };
+    return { said: await noteBadges(env, { now }), stored, asked, kept };
   } finally {
     globalThis.fetch = real;
   }
@@ -45,16 +46,30 @@ test("the run marks what is on a list, and sends no address to anybody", async (
   assert.deepEqual(Object.fromEntries(marksOf(stored)), { "192.0.2.70": 3, "203.0.113.4": 1, "198.51.100.9": 2, "2001:db8:5::1": 3 });
   const outside = asked.filter(([url]) => !url.includes("api.cloudflare.com"));
   assert.deepEqual(outside.map(([url, body]) => [new URL(url).search, body]), [["", undefined], ["", undefined], ["", undefined]]);
-  assert.match(asked[0][1], /INTERVAL '30' DAY/);
+  assert.match(asked.at(-1)[1], /INTERVAL '720' HOUR/);
 });
 
-test("it comes round every six hours, looks at the latest, and keeps what it found", async () => {
+test("it comes round every hour, looks at who came since, and keeps what it found", async () => {
   const before = { v: 1, at: S - 6 * 3600, since: S - 20 * DAY, ips: { "203.0.113.5": [1, S - 40 * DAY], "203.0.113.6": [1, S - 91 * DAY] } };
-  assert.equal((await run({ before, now: NOW + 3600e3 })).said, "not due");
   const { stored, asked } = await run({ before });
-  assert.match(asked[0][1], /INTERVAL '2' DAY/);
+  assert.match(asked.at(-1)[1], /INTERVAL '48' HOUR/);
   assert.deepEqual([stored.ips["203.0.113.5"], stored.ips["203.0.113.6"], stored.since], [[1, S - 60], undefined, S - 20 * DAY]);
   assert.equal((await run({ env: { LABYRINTH_LISTS_OFF: "1" } })).said, "skipped");
+});
+
+test("the lists are kept, Tor's for six hours and Spamhaus's for a day", async () => {
+  const { kept: held, stored: first } = await run();
+  const hosts = ({ asked }) => asked.map(([url]) => new URL(url).host).filter((host) => host !== "api.cloudflare.com").sort();
+  const hour = await run({ before: first, held, now: NOW + 3600e3 });
+  assert.deepEqual([hosts(hour), hour.kept], [[], null]);
+  assert.match(hour.asked[0][1], /INTERVAL '2' HOUR/);
+  assert.equal(marksOf(hour.stored).get("2001:db8:5::1"), 3, "a kept list says the same");
+  assert.deepEqual(hosts(await run({ before: first, held, now: NOW + 6 * 3600e3 })), ["check.torproject.org"]);
+  assert.deepEqual(hosts(await run({ before: first, held, now: NOW + 24 * 3600e3 })), ["check.torproject.org", "www.spamhaus.org", "www.spamhaus.org"]);
+  // The last list serves when a new one cannot be had, but not for ever.
+  const gone = { "/drop/drop_v4.json": undefined };
+  assert.equal(marksOf((await run({ before: first, held, now: NOW + 24 * 3600e3, lists: gone })).stored).get("198.51.100.9"), 2);
+  await assert.rejects(run({ before: first, held, now: NOW + 5 * 86400e3, lists: gone }));
 });
 
 test("a list that is missing or empty changes nothing", async () => {

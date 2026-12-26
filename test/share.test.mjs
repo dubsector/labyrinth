@@ -236,7 +236,7 @@ test("the threat score on a shared page is the one of the bot's own page, to the
   const panel = (html) => /<details class="rated.*?<div class="chips">.*?<\/div>/s.exec(html)[0];
   // Only what would tell of a trap is put another way.
   const told = (html) => html.replace("Tried to log in at a fake login", "Tried to log in where it has no account").replace(/Used a marked password (it found here|that was shown to somebody else)/, "Used a stolen password").replace(/Followed a written hint[^<]*/, "");
-  for (const more of [{}, { sans: true, ipsum: true }, { abuse: false, tor: false }, { shodan: false, drop: false }]) {
+  for (const more of [{}, { ipsum: true }, { abuse: false, tor: false }, { shodan: false, drop: false }]) {
     const env = envOf({ ...DOCS, [KEYS.outside]: { ...DOCS[KEYS.outside], ...more } });
     await press(env, { do: "share", days: "7" });
     const own = panel(await (await press(env)).text());

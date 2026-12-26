@@ -15,6 +15,13 @@ added at the end, never moved or reused.
 - A shared page has the same threat score panel as the bot's own page, with what
   every outside source said. AbuseIPDB's terms ask for permission to pass its
   data on, so think about that before you turn it on.
+- New bots get their Tor exit and Criminal network badges within the hour. Tor's
+  list is downloaded every six hours and Spamhaus's once a day, and kept until
+  the next.
+- **Look up those waiting** covers every source that is on, the lists too, and
+  says what it did.
+- SANS is gone again: it blocks the address that all Cloudflare Workers share.
+- When a source does not answer, it says so in plain words.
 - Carries Maze 0.5.3.
 
 **Sites:** nothing to do.

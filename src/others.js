@@ -45,7 +45,7 @@ const worded = (table, word, shown) => (Object.hasOwn(table, word) ? shown(table
 export function nextLists(now) {
   const at = new Date(now * 1000);
   at.setUTCMinutes(17, 0, 0);
-  while (at.getTime() / 1000 <= now || at.getUTCHours() % 6 !== 1) at.setTime(at.getTime() + 3600000);
+  while (at.getTime() / 1000 <= now) at.setTime(at.getTime() + 3600000);
   return at.getTime() / 1000;
 }
 
@@ -81,8 +81,8 @@ const first = (word) => word.charAt(0).toUpperCase() + word.slice(1);
 // the button. A shared page draws the same panel, from its copy. rated is what score() gave, or null for a gang. used says that it
 // used a marked password. verdictWord says whether a known bot is who it says.
 export function othersPanel({ ip, gang, who, mark = 0, listed, known, verdictWord, on, said, ipsum = null, rated = null, used = false, look = () => "", now = Date.now() / 1000 }) {
-  const { shodan, abuse, sans } = said || {};
-  const asked = { shodan: on.shodan && shodan, abuse: on.abuse && abuse, sans: on.sans && sans };
+  const { shodan, abuse } = said || {};
+  const asked = { shodan: on.shodan && shodan, abuse: on.abuse && abuse };
   const compared = [[1, "Tor", on.tor !== false], [2, "Spamhaus", on.drop !== false]];
   const lists = gang ? [] : compared.filter(([, , is]) => is).map(([bit, name]) => [name, listed(bit)]);
   const kind = asked.abuse ? usedAs(abuse.usage) || String(abuse.usage || "") : "";
@@ -94,9 +94,9 @@ export function othersPanel({ ip, gang, who, mark = 0, listed, known, verdictWor
       ? abuse.reports ? `${times(abuse.people, "person", "people")} reported it ${times(abuse.reports, "time", "times")} in 30 days.` : "Nobody has reported it in 30 days."
       : on.abuse ? "Not looked up yet, so this is only what Labyrinth saw." : rated.reasons.some((r) => r.from !== OWN) ? "From what Labyrinth saw and what others know." : "This is only what Labyrinth saw.";
     const names = (state) => [...lists.filter(([, is]) => is === state).map(([name]) => name)];
-    const clean = [...(asked.sans && !sans.targets ? ["SANS"] : []), ...(on.ipsum && ipsum === 0 ? ["IPsum"] : []), ...names(false)];
-    const waiting = [...(on.abuse && !asked.abuse ? ["AbuseIPDB"] : []), ...(on.shodan && !asked.shodan ? ["Shodan"] : []), ...(on.sans && !asked.sans ? ["SANS"] : []), ...(on.ipsum && ipsum === null ? ["IPsum"] : []), ...names(null)];
-    const off = [["AbuseIPDB", on.abuse], ["Shodan", on.shodan], ["SANS", on.sans], ["IPsum", on.ipsum], ...compared.map(([, name, is]) => [name, is])].filter(([, is]) => !is).map(([name]) => name);
+    const clean = [...(on.ipsum && ipsum === 0 ? ["IPsum"] : []), ...names(false)];
+    const waiting = [...(on.abuse && !asked.abuse ? ["AbuseIPDB"] : []), ...(on.shodan && !asked.shodan ? ["Shodan"] : []), ...(on.ipsum && ipsum === null ? ["IPsum"] : []), ...names(null)];
+    const off = [["AbuseIPDB", on.abuse], ["Shodan", on.shodan], ["IPsum", on.ipsum], ...compared.map(([, name, is]) => [name, is])].filter(([, is]) => !is).map(([name]) => name);
     const tags = asked.shodan ? shodan.tags.map((t) => worded(TAGS, t, (w) => `${w} (${esc(t)})`)) : [];
     const line = (name, html) => (html ? `<p><b>${name}:</b> ${html}.</p>` : "");
     const more =
@@ -140,10 +140,9 @@ export function othersPanel({ ip, gang, who, mark = 0, listed, known, verdictWor
     ? ""
     : (on.abuse ? chip("AbuseIPDB", asked.abuse ? abuse.score : "?", asked.abuse && abuse.score >= 75, "https://www.abuseipdb.com/check/") : "") +
       (on.shodan ? chip("Shodan", asked.shodan ? (shodan.ports.length ? times(shodan.ports.length, "port", "ports") : "none") : "?", false, "https://www.shodan.io/host/") : "") +
-      (on.sans ? chip("SANS", asked.sans ? (sans.targets ? times(sans.targets, "target", "targets") : "none") : "?", asked.sans && sans.targets >= 10, "https://isc.sans.edu/ipinfo/") : "") +
       (on.ipsum ? chip("IPsum", ipsum === null ? "?" : ipsum ? `${ipsum}+ lists` : "no", Boolean(ipsum), "") : "") +
       lists.map(([name, is]) => chip(name, is === null ? "?" : is ? "yes" : "no", is === true)).join("");
-  const at = Math.max(asked.shodan ? shodan.at : 0, asked.abuse ? abuse.at : 0, asked.sans ? sans.at : 0);
+  const at = Math.max(asked.shodan ? shodan.at : 0, asked.abuse ? abuse.at : 0);
   return `${top}${tiles ? `<div class="tiles">${tiles}</div>` : ""}${gang ? "" : `<div class="sources"><div class="chips">${chips}</div>${look(at ? when(at, "minute") : "", Boolean(at))}</div>`}`;
 }
 

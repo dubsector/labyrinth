@@ -190,7 +190,7 @@ export function factsToShare(data, { ip, known = null, inGang = null, rules = nu
       held: rated.held, city: ranked(who, (r) => text(r.city), "n")[0] || "", tor: listed(1), drop: listed(2),
       open: rated.open, used: Boolean(seen.marked), known: known && { name: known.name, verdict: known.verdict },
       registered: registeredTo(who).filter((name) => !mentions(name, words)), hosts: (hosts || []).filter((name) => !mentions(name, words)),
-      on, shodan: on.shodan && said ? said.shodan : null, abuse: on.abuse && said ? said.abuse : null, sans: on.sans && said ? said.sans : null, ipsum: on.ipsum ? ipsum : null,
+      on, shodan: on.shodan && said ? said.shodan : null, abuse: on.abuse && said ? said.abuse : null, ipsum: on.ipsum ? ipsum : null,
     },
     ...ownPaths(did, words, did.length >= BOT_LIMITS.groups),
   };
@@ -237,7 +237,7 @@ function ratingOf(data, { ip, known, inGang, worn, outside, clients, network }) 
   const { on = {}, said = null, ipsum = null } = outside || {};
   const listed = (bit) => (!worn || on[bit === 1 ? "tor" : "drop"] === false ? false : mark & bit ? true : (last <= worn.at && last >= worn.since) || last <= num((worn.one || {})[ip]) + 86400 ? false : null);
   const seen = seenHere(data, clients);
-  return { listed, seen, rated: score({ seen, known, gang: inGang, network, tor: listed(1), drop: listed(2), abuse: (on.abuse && said && said.abuse) || null, shodan: (on.shodan && said && said.shodan) || null, sans: (on.sans && said && said.sans) || null, ipsum: on.ipsum ? ipsum : null }) };
+  return { listed, seen, rated: score({ seen, known, gang: inGang, network, tor: listed(1), drop: listed(2), abuse: (on.abuse && said && said.abuse) || null, shodan: (on.shodan && said && said.shodan) || null, ipsum: on.ipsum ? ipsum : null }) };
 }
 
 // ---- the page ---------------------------------------------------------------

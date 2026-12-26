@@ -51,8 +51,8 @@ test("it never says more than is known", () => {
 });
 
 test("what is waiting says when, and what is off is not there", () => {
-  assert.match(panel(), new RegExp(`compared around <time data-t="${Date.UTC(2026, 11, 26, 7, 17) / 1000}"`));
-  assert.equal(nextLists(Date.UTC(2026, 11, 26, 7, 17) / 1000), Date.UTC(2026, 11, 26, 13, 17) / 1000);
+  assert.match(panel(), new RegExp(`compared around <time data-t="${Date.UTC(2026, 11, 26, 2, 17) / 1000}"`));
+  assert.equal(nextLists(Date.UTC(2026, 11, 26, 7, 17) / 1000), Date.UTC(2026, 11, 26, 8, 17) / 1000);
   assert.ok(!panel({ listed: () => false }).includes("compared around"));
   const off = panel({ on: {} });
   for (const part of ["shodan.io", "abuseipdb.com", "Runs</h3>", "reported it"]) assert.ok(!off.includes(part), part);
@@ -71,8 +71,9 @@ test("one address is compared with the lists at once, and remembered for a while
   const tor = Array.from({ length: 60 }, (_, i) => `198.51.100.${i + 1}`).join("\n");
   const drop = Array.from({ length: 60 }, (_, i) => `{"cidr":"10.${i}.0.0/16"}`).join("\n");
   let saved = null;
+  let lists = null;
   const asked = [];
-  const env = { LABYRINTH_IGNORE_IPS: "198.51.100.9", LABYRINTH_KV: { get: async (key, how) => (key === KEYS.badges && saved ? (how ? JSON.parse(saved) : saved) : null), put: async (_, text) => (saved = text) } };
+  const env = { LABYRINTH_IGNORE_IPS: "198.51.100.9", LABYRINTH_KV: { get: async (key, how) => { const had = key === KEYS.badges ? saved : key === KEYS.lists ? lists : null; return had && how ? JSON.parse(had) : had; }, put: async (key, text) => void (key === KEYS.lists ? (lists = text) : (saved = text)) } };
   const real = globalThis.fetch;
   globalThis.fetch = async (url) => (asked.push(String(url)), new Response(/torproject/.test(url) ? tor : /v4/.test(url) ? drop : '{"cidr":"2001:db8::/32"}'));
   try {
@@ -84,7 +85,7 @@ test("one address is compared with the lists at once, and remembered for a while
     assert.equal(await badgeOne(env, "192.0.2.7", { now: now + 60000 }), "fresh");
     for (const ip of ["198.51.100.9", "x", "999.1.1.1", EVIL]) assert.equal(await badgeOne(env, ip, { now }), "skipped");
     assert.ok(asked.every((url) => !url.includes("192.0.2") && !url.includes("198.51")), "no address is sent anywhere");
-    assert.equal(asked.length, 6);
+    assert.equal(asked.length, 3, "the lists are fetched once");
   } finally {
     globalThis.fetch = real;
   }
