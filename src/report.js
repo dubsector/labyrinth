@@ -557,6 +557,7 @@ export async function collect(run, { dataset, range: wanted, site: wantedSite, e
         results[name] = { rows: await run(sql) };
       } catch (err) {
         results[name] = { rows: [], error: err.message };
+        console.log("labyrinth", "activity, question failed:", name, String(err && err.message).slice(0, 200));
       }
     })
   );

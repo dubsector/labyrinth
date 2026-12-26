@@ -69,7 +69,7 @@ test("two asks are too little, and many kinds of things are a sweep", () => {
   assert.equal(aimOf([["WordPress", 2]]).name, "Too little to tell");
   assert.equal(aimOf([["WordPress", 3], ["Source code", 3], ["Other", 1]]).name, "Wide sweep");
   assert.equal(aimOf([["Other", 9]]).name, "Wide sweep");
-  assert.equal(aimOf([["Exploring the fake company", 2], ["Mail server", 2]]).name, "Site walker", "one walk over two kinds of pages");
+  assert.equal(aimOf([["Fake company", 2], ["Mail server", 2]]).name, "Site walker", "one walk over two kinds of pages");
   assert.equal(aimOf([["constructor", 9]]).name, "Wide sweep");
   for (const what of Object.values(BY_TRAP)) if (what) assert.notEqual(aimOf([[what, 5]]).name, "Wide sweep", `${what} needs a name in HUNTERS`);
 });
