@@ -7,6 +7,17 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Maze 0.22.0 (trap-v0.22.0)
+
+- How long the way to a bot takes is kept with each hit, together with how far away its address is
+  registered.
+
+## Dashboard 0.44.0 (dashboard-v0.44.0)
+
+- The Bot page says how far away a bot is: when it answers too soon to be in the country of its
+  address, and when every answer is so late that a VPN or another relay is probably in between.
+- A proxy that speaks for the bot cannot be seen this way, because the way ends at the proxy.
+
 ## Dashboard 0.43.3 (dashboard-v0.43.3)
 
 - The front page of a made-up software company says "modules" where it said "parts".

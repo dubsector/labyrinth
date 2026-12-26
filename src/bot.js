@@ -20,6 +20,7 @@ import { normalizeGangs, gangName, nameTesters, reasonFor, LEVELS } from "./gang
 import { readBadges, badgeOne } from "./badges.js";
 import { othersPanel, peekOf, OTHERS_CSS } from "./others.js";
 import { score } from "./score.js";
+import { farInWords, judge } from "./distance.js";
 import { normalizeKnown, readKnown, numberOf, hostNames, knownBot } from "./known.js";
 import { nameIn, normalizeNames } from "./names.js";
 import { shareMenu, sharingOn, normalizeShares, shareBot, stopSharing, ledTo, ownWords, mentions, COPY_JS } from "./share.js";
@@ -58,7 +59,7 @@ export async function collectBot(run, { ips, dataset, except = "", alone = false
     run(`SELECT blob1 AS path, blob2 AS kind, max(double6) AS lure, max(double3) AS stayed, max(double2) AS longest, ${n}, max(toUnixTimestamp(timestamp)) AS last ${from} GROUP BY path, kind ORDER BY ms DESC LIMIT ${BOT_LIMITS.groups}`),
     run(
       `SELECT toUnixTimestamp(timestamp) AS t, index1 AS ip, blob1 AS path, blob2 AS kind, double2 AS ms, double3 AS stayed, blob9 AS site, blob20 AS sent, ` +
-        `double6 AS lure, double7 AS flags, blob19 AS token, double13 AS net, double14 AS used, double15 AS from_net, double16 AS tests ${from} ORDER BY t DESC LIMIT ${BOT_LIMITS.steps}`
+        `double6 AS lure, double7 AS flags, blob19 AS token, double13 AS net, double14 AS used, double15 AS from_net, double16 AS tests, double19 AS far ${from} ORDER BY t DESC LIMIT ${BOT_LIMITS.steps}`
     ),
   ]);
   for (const s of steps) s.from = num(s.from_net);
@@ -236,6 +237,7 @@ function modelOf(data, { ip = "", gang = null, inGang = null, kit = null, known 
     asn: gang || !who.length ? 0 : num(who[0].asn), registered: registeredTo(who),
     after: all.some((word) => !UNSAID.has(word)) ? all.filter((word) => word !== "Other") : all,
     byWhat: gang ? "" : knownBy(who, sign),
+    distance: gang ? null : farInWords(judge(steps.map((s) => s.far)), countryName(text((who.find((r) => text(r.country)) || {}).country))),
     // How fast it uses what it reads (reaction.js). A checked crawler is no mystery.
     ...(known && known.verdict === "real" ? { uses: [], pace: "", reads: null } : { uses: usesOf(steps, data.handed).map((u) => useInWords(u, { asn: who.length ? text(who[0].asn) : "", nameOf: networkName })), pace: gang ? "" : paceInWords(paceOf(steps)), reads: gang ? null : readsOf(steps, { script: clients.length > 0 && (isScript(clients[0]) || clients[0] === "Unknown") }) }),
     dress: dressIn(who), reach: did.length ? reachOf(data) : null, back: cameBack(steps),
@@ -259,7 +261,7 @@ export function factsToShare(data, { words = [], ...more }) {
   const led = ledTo([...data.did, ...data.steps]);
   const { rated, on, said, ipsum, hosts } = m.panel;
   return {
-    ...m, traps: [], kit: null, byWhat: "", uses: [], pace: "", reads: null, reach: null, aim: null, back: 0, clients: clean(m.clients), registered: clean(m.registered), networks: clean(m.networks), campaign: clean([m.campaign])[0] || "", twins: m.twins.length,
+    ...m, traps: [], kit: null, byWhat: "", distance: null, uses: [], pace: "", reads: null, reach: null, aim: null, back: 0, clients: clean(m.clients), registered: clean(m.registered), networks: clean(m.networks), campaign: clean([m.campaign])[0] || "", twins: m.twins.length,
     what: m.what && !mentions(Object.values(m.what).join(" "), words) ? m.what : null,
     steps: m.steps.map((s) => {
       const base = { t: s.t, ms: s.ms, stayed: s.stayed };
@@ -406,6 +408,7 @@ export function drawModel(m, { gang = null, look = () => "", share = "", names =
     ["Goes for", m.aim ? goesFor(m.aim) : ""],
     ["Looks like", looksLike(clients, m.dress, person)],
     ["Known by", esc(m.byWhat || "")],
+    ["Distance", m.distance ? `${m.distance[0] ? `<b>${esc(m.distance[0])}</b>. ` : ""}${esc(m.distance[1])}` : ""],
     ["Used keys from", (m.uses || []).slice(0, 3).map(([strong, rest]) => `${strong ? `<b>${esc(strong)}</b>: ` : ""}${esc(rest)}`).join("<br>") + ((m.uses || []).length > 3 ? `<br><span class="faint">and ${fmt(m.uses.length - 3)} more</span>` : "")],
     ["How it reads", [m.reads && m.reads.is ? `<b>${m.reads.is}</b>` : "", ...((m.reads && m.reads.lines) || []), m.pace].filter(Boolean).join("<br>")],
     ["What it is", what ? `<b>${esc(what.label)}</b>. ${esc(what.what)} <a href="${esc(what.url)}" rel="noopener noreferrer" target="_blank">Source</a>` : ""],
