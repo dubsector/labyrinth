@@ -83,6 +83,6 @@ test("one run never asks for more than the free plan allows", async () => {
 test("a stored list that was tampered with is made safe", () => {
   const doc = { bots: [null, 5, { name: "<b>x</b>", kind: "<i>", about: "<script>", probes: "z", ips: { "1' OR '1": ["real", 1], "192.0.2.1": ["odd", 1], "192.0.2.2": 7 } }] };
   assert.deepEqual(knownAddresses(doc), ["192.0.2.1", "192.0.2.2"]);
-  assert.ok(!/<script>|<b>x|<i>/.test(drawKnown(doc)));
+  assert.ok(!/<script|<b>x|<i>/i.test(drawKnown(doc)));
   for (const bad of [null, 7, "x", { bots: 5 }]) assert.equal(withoutKnown(bad), "");
 });

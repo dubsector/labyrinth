@@ -895,3 +895,73 @@ if (picks().length) {
 }
 wire();
 `;
+
+// On the Activity page: resting on an address shows its score, who it is and the
+// first reason (peek() in bot.js), and so does reaching it with the keyboard. Each
+// is asked for once in ten minutes, and only when somebody rests there.
+export const PEEK_JS = `
+{
+const HELD = 600000;
+const peeks = new Map();
+let over = null;
+let timer = 0;
+const box = () => document.getElementById("tip");
+const close = () => {
+  clearTimeout(timer);
+  if (!over) return;
+  over.removeAttribute("aria-describedby");
+  over = null;
+  const tip = box();
+  tip.hidden = true;
+  tip.classList.remove("peek");
+};
+const place = (link, nodes) => {
+  const tip = box();
+  const at = link.getBoundingClientRect();
+  tip.classList.add("peek");
+  tip.replaceChildren(...nodes);
+  tip.hidden = false;
+  tip.style.left = Math.max(8, Math.min(at.left, innerWidth - tip.offsetWidth - 8)) + "px";
+  const above = at.top - tip.offsetHeight - 8;
+  tip.style.top = (above >= 8 ? above : at.bottom + 8) + "px";
+};
+const ask = (href) => {
+  const had = peeks.get(href);
+  if (had && Date.now() - had.at < HELD) return had.answer;
+  const answer = fetch(href + "&peek=1", { credentials: "same-origin" }).then(async (res) => {
+    if (res.redirected || !res.ok) throw new Error("no answer");
+    return new DOMParser().parseFromString(await res.text(), "text/html").body;
+  });
+  const kept = { at: Date.now(), answer };
+  peeks.set(href, kept);
+  answer.catch(() => { if (peeks.get(href) === kept) peeks.delete(href); });
+  return answer;
+};
+const open = (link) => {
+  if (link === over) return;
+  close();
+  over = link;
+  timer = setTimeout(async () => {
+    place(link, ["One moment..."]);
+    link.setAttribute("aria-describedby", "tip");
+    let nodes;
+    try { nodes = [...document.importNode(await ask(link.href), true).childNodes]; } catch { nodes = ["No answer just now."]; }
+    if (over === link && link.isConnected) place(link, nodes);
+  }, 300);
+};
+const address = (e) => e.target.closest && e.target.closest('td a[href*="/bot?ip="]');
+document.addEventListener("pointerover", (e) => {
+  if (e.pointerType === "touch") return;
+  const link = address(e);
+  if (link) open(link); else if (over && over !== document.activeElement) close();
+});
+document.addEventListener("focusin", (e) => {
+  const link = address(e);
+  if (link && link.matches(":focus-visible")) open(link); else close();
+});
+document.addEventListener("focusout", close);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+document.addEventListener("click", close, true);
+addEventListener("scroll", close, { passive: true, capture: true });
+}
+`;

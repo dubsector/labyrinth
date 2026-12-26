@@ -44,7 +44,7 @@ async function run({ before = null, now = NOW, lists = {}, rows = ["192.0.2.70",
 test("the run marks what is on a list, and sends no address to anybody", async () => {
   const { stored, asked } = await run();
   assert.deepEqual(Object.fromEntries(marksOf(stored)), { "192.0.2.70": 3, "203.0.113.4": 1, "198.51.100.9": 2, "2001:db8:5::1": 3 });
-  const outside = asked.filter(([url]) => !url.includes("api.cloudflare.com"));
+  const outside = asked.filter(([url]) => new URL(url).host !== "api.cloudflare.com");
   assert.deepEqual(outside.map(([url, body]) => [new URL(url).search, body]), [["", undefined], ["", undefined], ["", undefined]]);
   assert.match(asked.at(-1)[1], /INTERVAL '720' HOUR/);
 });

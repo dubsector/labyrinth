@@ -126,7 +126,7 @@ const inter = (pages) =>
 // anything the trap sends.
 // Under every page of the dashboard and under a shared one, never on what
 // anybody can reach. A shared page must not tell GitHub its own address.
-const FOOT_CSS = `.foot{margin:2.5rem 0 .5rem;text-align:center;color:var(--green)}.foot span{letter-spacing:.08em}.foot a{margin-left:1.25rem}`;
+const FOOT_CSS = `.foot{margin:2.5rem 0 .5rem;text-align:center;color:var(--green)}.foot a{color:var(--green)}.foot span{letter-spacing:.08em}.foot a{margin-left:1.25rem}`;
 const FOOT = `<footer class="foot"><span>Those who dare enter the Labyrinth.</span> <a href="https://github.com/dubsector/labyrinth" target="_blank" rel="noopener noreferrer">GitHub</a></footer>`;
 
 // options: { css, script, nonce, about } - about is what a chat app shows of a
