@@ -71,7 +71,7 @@ import { isSignin, forgetSignins } from "./signin.js";
 import { forgetJobs } from "./jobs.js";
 import { companyAt, answerFor, hidden, forgetCompanies } from "./daedalus.js";
 import { wildSites, apiSites, oneSite, homeOf, partOf, PARTS } from "./sites-list.js";
-import { worldOf, usableSeed } from "./world.js";
+import { worldOf, usableSeed, isCompanyHost } from "./world.js";
 import { turnWorld } from "./decoys.js";
 import { madeUpPath, testsTheTrap } from "./made-up.js";
 
