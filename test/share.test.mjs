@@ -294,13 +294,13 @@ test("sharing is off until it is switched on, and off means nothing is shown", a
 
 test("a scanner told by its test names is called the same on both pages, and made anew too", async () => {
   const env = envOf({ ...DOCS, [KEYS.gangs]: { v: 1, next: 1, at: T, gangs: [], tools: [], testers: { [IP]: "reconx" } } });
-  assert.match(await (await press(env)).text(), /reconx- scanner/);
+  assert.match(await (await press(env)).text(), /reconx/);
   assert.equal((await press(env, { do: "share", days: "7" })).status, 303);
   const [link] = links(env);
   const kept = () => JSON.parse(env.LABYRINTH_KV.store.get(copyKey(link)));
-  assert.deepEqual(kept().bot.clients, ["reconx- scanner"]);
+  assert.deepEqual(kept().bot.clients, ["reconx"]);
   const page = () => during(records(STEPS), async () => (await shared(new Request("https://lab.secretshop.test/share/x"), env, link.key)).text());
-  assert.match(await page(), /reconx- scanner/);
+  assert.match(await page(), /reconx/);
   env.LABYRINTH_KV.store.set(copyKey(link), JSON.stringify({ ...kept(), checked: 1, bot: { ...kept().bot, clients: ["curl"] } }));
-  assert.match(await page(), /reconx- scanner/);
+  assert.match(await page(), /reconx/);
 });

@@ -98,7 +98,7 @@ export function testersIn(rows) {
 // else says which tool it is.
 export function nameTesters(rows, doc) {
   const { testers } = normalizeGangs(doc);
-  for (const r of rows || []) if (!r.tool && Object.hasOwn(testers, String(r.ip))) Object.assign(r, { tool: `${testers[r.ip]}- scanner`, tester: true });
+  for (const r of rows || []) if (!r.tool && Object.hasOwn(testers, String(r.ip))) Object.assign(r, { tool: testers[r.ip], tester: true });
 }
 
 const isKnown = (r) => isCrawler(r.ua) || serviceFor(r.ua) !== "";
@@ -486,7 +486,7 @@ export async function noteGangs(env, { now = Date.now() } = {}) {
 const HOW = ["Soggy", "Confused", "Sleepy", "Grumpy", "Wobbly", "Caffeinated", "Lost", "Sneaky", "Clumsy", "Overpaid", "Unpaid", "Bargain-Bin", "Damp", "Nervous", "Discount", "Moldy", "Dizzy", "Feral", "Suspicious", "Underslept", "Crusty", "Jittery", "Forgetful", "Squeaky"];
 const WHO = ["Raccoons", "Pigeons", "Interns", "Noodles", "Goblins", "Hamsters", "Pickles", "Burglars", "Ferrets", "Waffles", "Lobsters", "Possums", "Muffins", "Pirates", "Turnips", "Weasels", "Sock Thieves", "Meatballs", "Geese", "Gremlins", "Dumplings", "Seagulls", "Bandits", "Potatoes", "Llamas"];
 export const nickname = (id) => `The ${HOW[(id * 7) % HOW.length]} ${WHO[(id * 11) % WHO.length]}`;
-const unnamed = (g) => (g.mark ? `The ${g.mark}- scanners` : nickname(g.id));
+const unnamed = (g) => (g.mark ? `The ${g.mark} scanners` : nickname(g.id));
 export const gangName = (g) => g.name || unnamed(g);
 
 const some = (n, one, more) => `${fmt(n)} ${n === 1 ? one : more}`;

@@ -7,6 +7,13 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Dashboard 0.30.1 (dashboard-v0.30.1)
+
+- A scanner that is known by its test names is called the same on a shared page as
+  on its own page. The stray dash behind the name is gone.
+
+**Sites:** nothing to do.
+
 ## Dashboard 0.30.0 (dashboard-v0.30.0)
 
 - New on the Sites page: **Subdomains** for a made-up company. Each new name is
