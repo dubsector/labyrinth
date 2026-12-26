@@ -15,6 +15,14 @@ added at the end, never moved or reused.
   older probes too.
 - An address nobody knows is sorted by what else the same bots were after, once three
   networks agree. It is on the Learning page, with Undo. It costs nothing.
+- **Tools**: a bot that only claims to be a browser is named by its campaign, or by what it goes
+  for: Secrets hunter, WordPress scanner, Site walker, Wide sweep. A name that was checked says so. The
+  Bot page shows from what, and whether it is a script dressed as a browser or a real one.
+- **How far they got** takes the place of Behavior: the furthest step each address reached, from
+  Looked to Tried to get in. The Bot page has the MITRE ATT&CK name of the step.
+- **New this week**: break-ins, addresses and tools seen here for the first time in seven days.
+- The threat score counts going through page after page of data, and no longer takes every
+  browser for a disguise.
 
 **Sites:** nothing to do.
 

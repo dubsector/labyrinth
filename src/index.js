@@ -539,6 +539,14 @@ export async function labyrinthScheduled(controller, rawEnv, ctx) {
       console.log("labyrinth", "gangs failed:", String(err && err.message));
     }
   }
+  if (new Date(now).getUTCHours() % 3 === 1) {
+    try {
+      const { noteNews } = await import("./news.js");
+      console.log("labyrinth", "new this week:", await noteNews(env, { now }));
+    } catch (err) {
+      console.log("labyrinth", "new this week failed:", String(err && err.message));
+    }
+  }
   try {
     const { noteAlerts } = await import("./alerts.js");
     console.log("labyrinth", "alerts:", await noteAlerts(env, { now }));

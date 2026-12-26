@@ -403,7 +403,7 @@ const PAGES = {
 
 async function activity(request, env, { url, session, base, home, pages }) {
   const started = Date.now();
-  const [{ report, REPORT_CSS, REPORT_JS, PEEK_JS }, { RATED_CSS, PEEK_CSS }, { forOwner }, { siteNames, normalizeSites }, { withoutKnown, verdictsOf }, { marksOf }, { nameTesters }, rulesDoc, inbox, networks, decisions, sites, knownBots, gangsDoc, badges] = await Promise.all([
+  const [{ report, REPORT_CSS, REPORT_JS, PEEK_JS }, { RATED_CSS, PEEK_CSS }, { forOwner }, { siteNames, normalizeSites }, { withoutKnown, verdictsOf }, { marksOf }, { nameTesters, normalizeGangs, gangName }, { normalizeNews }, rulesDoc, inbox, networks, decisions, sites, knownBots, gangsDoc, badges, newsDoc] = await Promise.all([
     import("./report.js"),
     import("./others.js"),
     import("./suggest.js"),
@@ -411,6 +411,7 @@ async function activity(request, env, { url, session, base, home, pages }) {
     import("./known.js"),
     import("./badges.js"),
     import("./gangs.js"),
+    import("./news.js"),
     readDoc(env, KEYS.rules),
     readDoc(env, KEYS.inbox),
     readDoc(env, KEYS.networks),
@@ -419,7 +420,9 @@ async function activity(request, env, { url, session, base, home, pages }) {
     import("./known.js").then(({ readKnown }) => readKnown(env)),
     readDoc(env, KEYS.gangs),
     import("./badges.js").then(({ readBadges }) => readBadges(env)),
+    readDoc(env, KEYS.news),
   ]);
+  const campaigns = new Map(normalizeGangs(gangsDoc).gangs.flatMap((g) => Object.keys(g.members).map((ip) => [ip, gangName(g)])));
   const rules = withDecisions(normalizeRules(rulesDoc), decisions);
   const head = heading(session, base, "home", { learn: forOwner(inbox, rules, { research: Boolean(env.LABYRINTH_CLAUDE_KEY) }).total });
 
@@ -439,7 +442,7 @@ async function activity(request, env, { url, session, base, home, pages }) {
           return found;
         };
   const hiding = url.searchParams.get("known") === "hide";
-  const body = head + (await report((text) => sql(env, text), { dataset: datasetOf(env), base: home, botPage: pages.bot, marks: marksOf(badges), verdicts: verdictsOf(knownBots), exportBase: pages.export, range: url.searchParams.get("range"), site: url.searchParams.get("site"), rules, names: siteNames(sites), listed: normalizeSites(sites), except: withoutIgnored(env) + (hiding ? withoutKnown(knownBots) : ""), hiding, networks, lookup, remember: true, testers: (rows) => nameTesters(rows, gangsDoc) }));
+  const body = head + (await report((text) => sql(env, text), { dataset: datasetOf(env), base: home, botPage: pages.bot, marks: marksOf(badges), verdicts: verdictsOf(knownBots), exportBase: pages.export, range: url.searchParams.get("range"), site: url.searchParams.get("site"), rules, names: siteNames(sites), listed: normalizeSites(sites), except: withoutIgnored(env) + (hiding ? withoutKnown(knownBots) : ""), hiding, networks, lookup, remember: true, campaigns, news: normalizeNews(newsDoc), testers: (rows) => nameTesters(rows, gangsDoc) }));
   // How long the page took to draw, nearly all of it waiting for answers.
   console.log("labyrinth", "activity drawn:", JSON.stringify({ range: url.searchParams.get("range") || "", ms: Date.now() - started }));
   const nonce = randB64url(16);

@@ -19,7 +19,8 @@
 import { esc } from "./shell.js";
 import { EXPORT_LIB, TABLE_JS, tableTools } from "./tables.js";
 import { providerFor } from "./providers.js";
-import { afterFor, shownAs, behaviorFor } from "./classify.js";
+import { afterFor, shownAs } from "./classify.js";
+import { BROWSER, DRESS_SQL, DRIVEN, REACH_SQL, SCRIPT, STEPS, TOOK_SQL, TOOK_WHERE, namesFor, stepOf } from "./aims.js";
 import { oneSite, nameOf, placeOf, isName, addressesOf } from "./sites-list.js";
 
 const HOUR = 3600;
@@ -36,6 +37,8 @@ const RECENT_LIMIT = 300;
 const SOURCE_LIMIT = 100;
 // Rows fetched for a breakdown that is worked out here rather than in SQL.
 const FOLD_LIMIT = 500;
+// Rows for one address and one thing it did, of which there are more.
+const EACH_LIMIT = 3000;
 
 // What each decoy is, by the kind the trap gives it.
 export const TRAPS = {
@@ -117,8 +120,13 @@ function queries(dataset, range, site, except) {
     paths: `SELECT blob1 AS k, blob2 AS kind, ${n} ${from} GROUP BY k, kind ORDER BY n DESC LIMIT ${FOLD_LIMIT}`,
     traps: `SELECT blob2 AS k, ${ms} ${from} GROUP BY k ORDER BY ms DESC LIMIT 12`,
     clients:
-      `SELECT blob3 AS tool, blob4 AS ua, blob12 AS sig, blob13 AS stack, ${n} ${from} ` +
-      `GROUP BY tool, ua, sig, stack ORDER BY n DESC LIMIT ${FOLD_LIMIT}`,
+      `SELECT index1 AS ip, blob3 AS tool, blob4 AS ua, blob12 AS sig, blob13 AS stack, ${DRESS_SQL}, ${n} ${from} ` +
+      `GROUP BY ip, tool, ua, sig, stack ORDER BY n DESC LIMIT ${EACH_LIMIT}`,
+    // What each of those that only claim to be a browser asked for, and how far
+    // every address got (aims.js).
+    asks: `SELECT index1 AS ip, blob1 AS path, blob2 AS kind, ${n} ${from} AND blob3 = '' AND blob10 = '${BROWSER}' GROUP BY ip, path, kind ORDER BY n DESC LIMIT ${EACH_LIMIT}`,
+    reach: `SELECT index1 AS ip, ${REACH_SQL} ${from} GROUP BY ip LIMIT ${EACH_LIMIT}`,
+    took: `SELECT index1 AS ip, ${TOOK_SQL} ${from} AND ${TOOK_WHERE} GROUP BY ip LIMIT ${EACH_LIMIT}`,
     // One row per IP, as long as the IP stays on one network.
     sources:
       `SELECT index1 AS ip, blob5 AS asn, blob6 AS org, blob7 AS country, ${n}, ${ms}, count(DISTINCT blob1) AS paths, ` +
@@ -438,7 +446,7 @@ function luresCard(noted, followed, issued, rules, file, bot, marks, verdicts) {
   );
 }
 
-const sourceTable = (rows, file, bot, marks, cut) =>
+const sourceTable = (rows, file, bot, marks, cut, called, stepAt) =>
   table(
     "sources",
     `busiest-ips-${file}`,
@@ -447,7 +455,9 @@ const sourceTable = (rows, file, bot, marks, cut) =>
       { name: "Probes", num: true, sorted: true },
       { name: "Time wasted", key: "Time wasted (ms)", num: true },
       { name: "Paths tried", num: true },
-      { name: "Behavior" },
+      { name: "Tool" },
+      { name: "Dressed as" },
+      { name: "How far it got" },
       { name: "Provider" },
       { name: "Network", wide: "m" },
       { name: "Country" },
@@ -459,7 +469,9 @@ const sourceTable = (rows, file, bot, marks, cut) =>
       numCell(r.n),
       heldCell(r.ms),
       numCell(r.paths),
-      cell(behaviorFor(r)),
+      cell(called.of(r.ip)),
+      cell({ [SCRIPT]: "Browser, by a script", [DRIVEN]: "Browser, driven by a program" }[called.dress(r.ip)] || ""),
+      cell(stepAt.get(text(r.ip)) || ""),
       ...networkCells(r),
       cell(r.country),
       timeCell(r.first),
@@ -588,11 +600,31 @@ function rawCard(exportBase, key, range, site) {
   );
 }
 
+// How many of the probes came from a disguise, and from which.
+function dressed(rows, called) {
+  const sums = new Map();
+  for (const r of rows) if (called.dress(r.ip)) sums.set(called.dress(r.ip), (sums.get(called.dress(r.ip)) || 0) + Number(r.n));
+  const said = [
+    [SCRIPT, "came from scripts dressed as a browser, without the headers a browser sends"],
+    [DRIVEN, "from real browsers driven by a program"],
+  ].filter(([how]) => sums.has(how)).map(([how, words]) => `${fmt(sums.get(how))} ${words}`);
+  return said.length ? ` ${said.join(", ")}.` : "";
+}
+
+// What was first seen here in the last seven days (news.js), on any site and
+// whatever range is chosen.
+function newsPart(news) {
+  if (!news) return "";
+  const up = news.up.length ? ` At least three times as many probes as the week before: ${news.up.map(esc).join(", ")}.` : "";
+  const about = "Seen here for the first time in the last 7 days, with the number of IPs. The first day of a new site is left out.";
+  return '<h2 class="next">New this week</h2>' + (news.rows.length ? bars(news.rows.map((r) => ({ label: r.name, n: r.n }))) : `<p class="empty">${news.at ? "Nothing new." : "Fills in within three hours."}</p>`) + note(about + up);
+}
+
 // Turns what collect() returned into the page body. base is the activity
 // page's own address, exportBase the export page's (leave it out and the raw
 // data card is left out), rules the owner's learned names (optional), and now
 // the time the page is drawn for, in unix seconds.
-export function render({ key, range, site, results }, { base, botPage = "", marks = null, verdicts = null, exportBase, rules, names = new Map(), listed = null, hiding, now = Math.floor(Date.now() / 1000) }) {
+export function render({ key, range, site, results }, { base, botPage = "", marks = null, verdicts = null, exportBase, rules, names = new Map(), listed = null, hiding, campaigns = null, news = null, now = Math.floor(Date.now() / 1000) }) {
   const providers = byProvider(results.networks.rows);
   const totals = results.totals.rows[0] || {};
   const count = (k) => Number(totals[k]) || 0;
@@ -632,6 +664,9 @@ export function render({ key, range, site, results }, { base, botPage = "", mark
     ? `<div class="meter" role="img" aria-label="${stayed}% of timed probes stayed to the end"><span style="width:${stayed}%"></span></div>`
     : "";
   const after = afterFor(rules);
+  const called = namesFor({ clients: results.clients.rows, asks: results.asks.rows, campaigns, verdicts, rules, after });
+  const pages = new Map(results.took.rows.map((r) => [text(r.ip), r.pages]));
+  const stepAt = new Map(results.reach.rows.map((r) => [text(r.ip), stepOf({ ...r, pages: pages.get(text(r.ip)) })]));
   const ofBusiest = (rows, what) => (rows.length >= FOLD_LIMIT ? ` Covers the ${fmt(FOLD_LIMIT)} busiest ${what}.` : "");
   const file = `${key}${site ? `-${site}` : ""}`;
   // One line in the box about behavior, until there is somebody to list.
@@ -658,7 +693,7 @@ export function render({ key, range, site, results }, { base, botPage = "", mark
     card(
       "Time wasted by trap",
       guarded(results.traps, (rows) =>
-        bars(rows.filter((r) => Number(r.ms)).map((r) => ({ label: trapName(text(r.k)), n: Number(r.ms) })), duration) || empty
+        bars(fold(rows.filter((r) => Number(r.ms)), (r) => trapName(text(r.k)), (r) => r.ms), duration) || empty
       )
     ) +
     card("Time wasted by provider", guarded(results.networks, () => providerChart(providers, "ms", duration))) +
@@ -673,24 +708,23 @@ export function render({ key, range, site, results }, { base, botPage = "", mark
       "Tools",
       guarded(results.clients, (rows) =>
         rows.length
-          ? bars(fold(rows, (r) => shownAs(r.tool, r.ua, rules, text(r.sig), text(r.stack))).slice(0, 12)) +
-            note(`By fingerprint, by the names you have approved, then by user agent, which a bot can fake. "Says" is a bot's own claim, from its user agent.${ofBusiest(rows, "clients")}`)
+          ? bars(fold(rows, called.tool).slice(0, 16)) + note(`A tool is named only on a real match. A bot that only claims to be a browser is named by its campaign, or by what it goes for.${dressed(rows, called)}`)
           : empty
       )
     ) +
     card(
-      "Behavior (IPs)",
-      guarded(results.sources, (rows) =>
-        rows.length
-          ? bars(fold(rows, behaviorFor, () => 1)) +
-            note(`One-off: a single probe. Burst: all within an hour. Repeat visitor: spread over longer.${ofBusiest(rows, "IPs")}`)
+      "How far they got (IPs)",
+      guarded(results.reach.error ? results.reach : results.took.error ? results.took : results.reach, () =>
+        stepAt.size
+          ? bars(STEPS.map(([label]) => ({ label, n: [...stepAt.values()].filter((step) => step === label).length })).filter((r) => r.n)) +
+            note(`The furthest step each IP reached. Looked: asked for one address. Searched: went through a list. Found: read a fake secret to the end. Took: walked the fake API or intranet. Used: came back with something planted. Tried to get in: an attack or a password.`)
           : empty
-      ) + (visitors && quiet ? `<h2 class="next">${VISITORS}</h2>${visitors}` : "")
+      ) + newsPart(news) + (visitors && quiet ? `<h2 class="next">${VISITORS}</h2>${visitors}` : "")
     ) +
     card("Countries", guarded(results.countries, () => bars(topRows(countries.slice(0, 12))) || empty)) +
     card("Top paths", guarded(results.paths, (rows) => bars(topRows(fold(rows, (r) => r.k).slice(0, 12).map((r) => ({ k: r.label, n: r.n })))) || empty)) +
     (visitors && !quiet ? card(VISITORS, visitors, "full") : "") +
-    card("Latest probes", guarded(results.recent, (rows) => recentTable(rows, rules, (manySites && !site) || rows.some((r) => isName(text(r.site))), file, names, botPage, marks, verdicts)), "full") +
+    card("Latest probes", guarded(results.recent, (rows) => recentTable(rows, rules, (manySites && !site) || rows.some((r) => isName(text(r.site))), file, names, botPage, marks, verdicts, called.name, after)), "full") +
     card(
       "Busiest IPs",
       guarded(results.sources, (rows) =>
@@ -699,7 +733,9 @@ export function render({ key, range, site, results }, { base, botPage = "", mark
           file,
           botPage,
           marks,
-          rows.length > SOURCE_LIMIT ? `Only the ${fmt(SOURCE_LIMIT)} IPs with the most probes are listed here. The raw data below has every probe.` : ""
+          rows.length > SOURCE_LIMIT ? `Only the ${fmt(SOURCE_LIMIT)} IPs with the most probes are listed here. The raw data below has every probe.` : "",
+          called,
+          stepAt
         )
       ),
       "full"

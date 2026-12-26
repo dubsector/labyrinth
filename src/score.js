@@ -35,7 +35,7 @@ export function sharedBy({ tor, shodan, abuse, network }) {
 
 // seen: what was recorded here, every time in unix seconds and 0 for never:
 //   { total, last, days, after: [{ what, last }], marked, markedOther, attack, login,
-//     followed, person, browser }
+//     followed, person, browser, took }
 // known: { name, verdict } from the Known bots page. gang: null or { why }.
 // tor and drop: true, false or null for nobody looked. abuse and shodan: an
 // answer of outside.js, or null. ipsum: 5, 3, 0 or null (ipsum.js).
@@ -60,7 +60,9 @@ function reasonsFor({ seen, known, gang, tor, drop, abuse, shodan, ipsum, networ
   if (kinds >= 3) own(0.15, seen.last, `Went after ${kinds} different kinds of things`);
   own(0.3, seen.person, "A person probably looked too");
   own(0.25, seen.followed, "Followed a written hint, as an AI or a person would", "Read and understood text, as an AI or a person would");
-  own(0.2, seen.browser, "Claims to be a browser, and its software says otherwise");
+  own(0.25, seen.took, "Went through page after page of fake company data", "Went through page after page of a company's data");
+  // One that is known to lie about its name has that counted already, below.
+  if (!(known && known.verdict === "fake")) own(0.2, seen.browser, "A script dressed as a browser", "Claims to be a browser, without what a browser sends");
   if (gang) own((gang.why || []).includes("marker") ? 0.3 : 0.2, seen.last, "Belongs to a campaign");
   if (seen.days >= 2) own(seen.days >= 4 ? 0.25 : 0.15, seen.last, `Came back on ${fmt(seen.days)} different days`);
   if (seen.total >= 20) own(seen.total >= 200 ? 0.3 : 0.15, seen.last, `${fmt(seen.total)} trapped requests`);

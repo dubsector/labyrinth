@@ -1,5 +1,5 @@
-// Sorts Labyrinth probes by what they were after, what sent them, and how the
-// IP behaved. Dependency-free. It runs when the dashboard is read, so changing
+// Sorts Labyrinth probes by what they were after, what sent them, and gives
+// clients their fingerprints. Dependency-free. It runs when the dashboard is read, so changing
 // a rule here also relabels the probes already recorded, and when a probe
 // arrives, where the kind of bot decides how it is paced. These are readings of
 // what little a request gives away, so the labels claim no more than that.
@@ -209,11 +209,4 @@ function hex16(text) {
 export function signatures({ userAgent, headerNames, protocol, tls }) {
   const stack = hex16([headerNames || "", protocol || "", tls || ""].join("\n"));
   return { stack, sig: hex16(`${stack}\n${userAgent || ""}`) };
-}
-
-// From one IP's probe count and its first and last times (unix seconds), within
-// whatever time range is being looked at.
-export function behaviorFor({ n, first, last }) {
-  if (Number(n) <= 1) return "One-off";
-  return Number(last) - Number(first) <= 3600 ? "Burst" : "Repeat visitor";
 }

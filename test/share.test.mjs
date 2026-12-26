@@ -32,7 +32,7 @@ const records = (steps, ua = "curl/8", asked = []) => async (url, init) => {
   assert.equal(new URL(url).host, "api.cloudflare.com", "nobody else is asked");
   const q = init.body;
   asked.push(q);
-  const data = /AS longest/.test(q) ? (steps.length ? [{ n: steps.length, ms: steps.length * 7000, stayed: 1, timed: 2, longest: 9000, first: T, last: T + 60 }] : [{ n: 0 }])
+  const data = /AS timed/.test(q) ? (steps.length ? [{ n: steps.length, ms: steps.length * 7000, stayed: 1, timed: 2, longest: 9000, first: T, last: T + 60 }] : [{ n: 0 }])
     : /AS ua/.test(q) ? [{ ip: IP, tool: "", ua, sig: "0123456789abcdef", stack: "", asn: "64500", org: "Example Net", country: "DE", city: "Berlin", n: 3, ms: 21000, first: T, last: T }]
     : /AS stayed, blob9/.test(q) ? steps.slice(0, 300)
     : /AS n FROM .* blob12 = /.test(q) ? [{ ip: "192.0.2.8", n: 1 }] : /GROUP BY path, kind/.test(q) ? (assert.match(q, /max\(double6\) AS lure/), steps.map((s) => ({ path: s.path, kind: s.kind, lure: s.lure, n: 1, ms: 7000, last: T }))) : [];
@@ -238,6 +238,8 @@ test("a shared page is the bot's own page, to the letter, without what is the ow
       .replace(/<div class="ways">.*?<\/details>.*?<\/div>/s, "")
       .replace(/<form method="post" action="\/bot" class="look">.*?<\/form>/s, "")
       .replace(/<dt>Held longest by<\/dt><dd>.*?<\/dd>/, "")
+      .replace(/<dt>How far it got<\/dt><dd>.*?<\/dd>/, "")
+      .replace(/<dt>Goes for<\/dt><dd>.*?<\/dd>/, "")
       .replace(/(run the same program): .*?<\/dd>/, "$1.</dd>")
       .replace('<th><button type="button">Labyrinth answered</button></th>', "")
       .replace("Tried to log in at a fake login", "Tried to log in where it has no account")
