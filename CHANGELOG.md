@@ -7,6 +7,15 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## dashboard-v0.26.1
+
+- Two scanners that test for a trap with names of their own are told by those
+  names: they are called by them in the lists, and are one campaign from whatever
+  address they come.
+- What the trap answers already is no longer waiting on Learning.
+
+**Sites:** nothing depends on it.
+
 ## dashboard-v0.26.0
 
 - A made-up name is never learned as bait, neither by itself nor as a suggestion.

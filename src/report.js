@@ -693,7 +693,10 @@ export function render({ key, range, site, results }, { base, botPage = "", mark
 // run(sql) resolves to an array of rows. rules are the owner's learned names
 // (optional). Returns the HTML for the page body.
 export async function report(run, options) {
-  return render(await remembered(run, options), options);
+  const answers = await remembered(run, options);
+  // The lists that name an address can say which scanner it is (gangs.js).
+  if (options.testers) for (const list of [answers.results.recent, answers.results.followed]) options.testers(list.rows);
+  return render(answers, options);
 }
 
 // Answers are used again for a minute, by this copy of the Worker and in its

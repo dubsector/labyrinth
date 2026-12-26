@@ -278,6 +278,15 @@ export function baitName(pathname, host = "") {
 // The dumps a listing dates (decoys.js).
 const DUMP = /^db-20\d{6}$/;
 
+// The names two scanners test with: always the same word, and random digits of
+// always the same length. Whoever uses one is one of theirs, from any address.
+const SIGNED = /(?:^|\/)(?:(reconx)-[0-9a-f]{12}|(zzcanary)-[0-9a-f]{16})(?=$|[/.])/;
+export const TESTERS = ["reconx", "zzcanary"];
+export function testerOf(pathname) {
+  const found = SIGNED.exec(String(pathname).toLowerCase());
+  return found ? found[1] || found[2] : "";
+}
+
 // Whether a path would be bait if only its names were real: how a scanner tests
 // for a trap.
 export function testsTheTrap(pathname, host = "") {

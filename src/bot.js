@@ -11,7 +11,7 @@ import { providerFor } from "./providers.js";
 import { normalizeRules, saysId } from "./rules.js";
 import { siteNames, normalizeSites } from "./sites-list.js";
 import { withDecisions } from "./decide.js";
-import { normalizeGangs, gangName, reasonFor, LEVELS } from "./gangs.js";
+import { normalizeGangs, gangName, nameTesters, reasonFor, LEVELS } from "./gangs.js";
 import { readBadges, badgeOne } from "./badges.js";
 import { othersPanel, OTHERS_CSS } from "./others.js";
 import { score } from "./score.js";
@@ -192,7 +192,9 @@ function modelOf(data, { ip = "", gang = null, inGang = null, known = null, host
   const networks = ranked(who, networkName, "n");
   const all = ranked(did, (r) => targetFor(r.path), "n");
   const { on = {}, said = null, ipsum = null } = outside || {};
-  const { listed, seen, rated } = ratingOf(data, { ip, known, inGang, worn, outside, clients, network: networks[0] || "" });
+  // What it was called by its test names does not change what it did.
+  const posed = who.some((r) => r.tester) ? ranked(who, (r) => shownAs(r.tester ? "" : r.tool, r.ua, rules, text(r.sig), text(r.stack)), "n") : clients;
+  const { listed, seen, rated } = ratingOf(data, { ip, known, inGang, worn, outside, clients: posed, network: networks[0] || "" });
   return {
     ip, clients, networks, steps, totals, twins, known,
     countries: ranked(who, (r) => countryName(text(r.country)), "n"), cities: ranked(who, (r) => text(r.city), "n"),
@@ -521,6 +523,8 @@ export async function bot(request, env, ctx) {
       unshared = await shareBot(env, factsToShare(data, { ip, known, inGang, rules, words, worn, outside, hosts, whatItIs: foundOf(namesDoc, rulesDoc) }), ctx.form.get("days"), { email: ctx.session.email }).catch(() => "The link could not be saved just now. Try again in a moment.");
       if (!unshared) return again("&done=shared");
     }
+    // Not on a shared page, where it would tell them what gives them away.
+    nameTesters(data.who, gangsDoc);
     const share = gang || !sharing || !env.LABYRINTH_KV || !num(data.totals.n) ? "" : shareMenu({ link: normalizeShares(sharesDoc).find((l) => l.bot.ip === ip), origin: url.origin, pages, ip, token: ctx.token, failure: unshared, made: url.searchParams.get("done") === "shared" });
     const done = text(url.searchParams.get("done"));
     // When it was last asked says that it worked, so a word of its own is only

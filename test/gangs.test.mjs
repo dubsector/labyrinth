@@ -2,7 +2,7 @@
 // and that the page shows nothing a scanner sent as anything but text.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { findGangs, findTools, reasonFor, mergeGangs, normalizeGangs, noteGangs, gangs, drawGangs, nickname, gangName, GANG_LIMITS } from "../src/gangs.js";
+import { findGangs, findTools, reasonFor, mergeGangs, normalizeGangs, noteGangs, gangs, drawGangs, nickname, gangName, nameTesters, testersIn, GANG_LIMITS } from "../src/gangs.js";
 import { emptyRules } from "../src/rules.js";
 import { KEYS } from "../src/store.js";
 
@@ -179,4 +179,23 @@ test("the run reads, stores and says what it did; the page names a gang", async 
   assert.equal((await show({ id: "7", name: "Mine" })).status, 303);
   assert.equal(JSON.parse(store.get(KEYS.gangs)).gangs[1].name, "Mine");
   assert.match(drawGangs(null, { here: "/gangs", token: "t" }), /No campaigns yet/);
+});
+
+test("two that test for a trap with the same kind of name are one, from any address", () => {
+  const seen = testersIn([{ ip: A, path: "/.hg/reconx-0a1b2c3d4e5f" }, { ip: B, path: "/RECONX-ffffffffffff.php" }, { ip: C, path: "/zzcanary-0123456789abcdef.sql" }, { ip: D, path: "/zzcanary-0123.sql" }, { ip: "10.1.1.1", path: "/reconx-tools" }, { ip: "10.1.1.2", path: "/my-reconx-0a1b2c3d4e5f" }, { ip: "'; DROP", path: "/reconx-0a1b2c3d4e5f" }]);
+  assert.deepEqual(seen, { [A]: "reconx", [B]: "reconx", [C]: "zzcanary" });
+  const nets = [alone(A), alone(B), alone(C), alone(D)];
+  const found = findGangs({ nets, testers: seen });
+  assert.deepEqual(short(found), [[[B, A], ["test"], "possible"]]);
+  assert.equal(findGangs({ nets: [net(A), net(B)], testers: seen })[0].level, "likely", "with one more sign");
+  const doc = normalizeGangs(JSON.parse(JSON.stringify(mergeGangs(null, found, { nets, paths: [], used: [], testers: seen }, emptyRules(), NOW))));
+  assert.equal(gangName(doc.gangs[0]), "The reconx- scanners");
+  assert.equal(reasonFor(doc.gangs[0]), "The same kind of test name, reconx- and random digits");
+  assert.equal(gangName({ ...doc.gangs[0], name: "Mine" }), "Mine");
+  // Each of them is called that wherever nothing else says which tool it is.
+  const rows = [{ ip: A, tool: "" }, { ip: C, tool: "" }, { ip: B, tool: "artex" }, { ip: D, tool: "" }];
+  nameTesters(rows, doc);
+  assert.deepEqual(rows.map((r) => r.tool), ["reconx- scanner", "zzcanary- scanner", "artex", ""]);
+  nameTesters(rows, null);
+  assert.deepEqual(normalizeGangs({ testers: { [A]: "<b>", x: "reconx" }, gangs: [{ id: 1, mark: "<b>" }] }).testers, {});
 });
