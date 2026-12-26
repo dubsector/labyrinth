@@ -77,7 +77,7 @@ export const TRADES = {
     steps: [["Receive", "Check a delivery against its order."], ["Store", "Send each pallet to a place that has room."], ["Pick", "Walk the short way round."], ["Pack", "Check each item before the box is closed."], ["Ship", "Print the label and close the list."], ["Count", "Count a shelf without closing it."]],
     who: ["Most customers are wholesalers with one to five buildings. They came with a spreadsheet, a paper list, or a program nobody dared to change.", "It is used by parts wholesalers, workshops and small depots. The largest has six docks, the smallest has one and a dog.", "Customers are small: a wholesaler with one building, a workshop with two shifts, a depot that never closes."],
     set: ["We set it up with each customer and look after it from then on. There is no download and no trial version.", "It is set up by us, on site, in about a week. There is nothing to download.", "We connect it to what a customer already has, and stay until the first count is right."],
-    count: ["parts to pick from", "parts, each with one job", "parts in all"],
+    count: ["modules to choose from", "modules, each with one job", "modules in all"],
     history: ["The first site, a parts wholesaler with one building and a paper list.", "Labels are printed by the program and no longer by hand.", "The hundredth building.", "The API, so that customers' own programs can read orders.", "All modules share one database.", "The customer portal."],
     releases: ["Release notes", "What changed", "Releases"],
     screen: { title: "PICK LIST", kind: "handheld" },

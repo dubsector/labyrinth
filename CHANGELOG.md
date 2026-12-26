@@ -7,6 +7,10 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Dashboard 0.43.3 (dashboard-v0.43.3)
+
+- The front page of a made-up software company says "modules" where it said "parts".
+
 ## Dashboard 0.43.2 (dashboard-v0.43.2)
 
 - The front page of a made-up company counts its products and no longer 2,400 customers, which nobody
