@@ -9,6 +9,10 @@
 // does a scanner get a decoy instead.
 import { withLabyrinth } from "./src/index.js";
 
+// For the Workers of the owner's own sites, as a service binding with the entrypoint
+// "lookups" (examples/site-wrangler.toml). It has no address.
+export { lookups } from "./src/outside.js";
+
 const text = { "content-type": "text/plain; charset=utf-8", "x-robots-tag": "noindex, nofollow" };
 
 // The one host that is this Worker's own. Everything else it is only standing

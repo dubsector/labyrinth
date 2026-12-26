@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readBadges, relist, compare } from "../src/badges.js";
 import { ARRIVE, answersHeld, arrived, arrivedToday, forget } from "../src/arrive.js";
-import { askedToday, lookUp, OUTSIDE_LIMITS } from "../src/outside.js";
+import { askedToday, lookUp, lookups, OUTSIDE_LIMITS } from "../src/outside.js";
 import { bot } from "../src/bot.js";
 import { labyrinthFetch } from "../src/index.js";
 import { dashboardPages, KEYS } from "../src/store.js";
@@ -83,7 +83,7 @@ test("somebody with many addresses cannot make it ask without end", async () => 
     for (let i = 0; i < 50; i++) await arrived(w.env, at(i), { now: NOW });
     assert.equal(w.asked.length, ARRIVE.perMinute);
     // Many copies of the Worker, each with a minute of its own.
-    for (let i = 50; i < 500; i++) {
+    for (let i = 50; i < 750; i++) {
       if (i % 10 === 0) forget();
       await arrived(w.env, at(i), { now: NOW });
     }
@@ -208,4 +208,37 @@ test("what a site's own Worker has no key for is asked by the hourly run", async
     await lookUp(w.env, { retries: 0 });
   });
   assert.deepEqual(w.asked.map((u) => new URL(u).host), ["api.abuseipdb.com"]);
+});
+
+test("a site without the key has the dashboard's Worker ask, and gets the answer alone", async () => {
+  const w = world();
+  const tied = (more = {}) => ({ ...w.env, ABUSEIPDB_API_KEY: undefined, LABYRINTH_LOOKUPS: { fetch: (url, init) => lookups.fetch(new Request(url, init), { ...w.env, ...more }) } });
+  await w.run(async () => {
+    assert.equal(await arrived(tied(), "192.0.2.7"), "asked");
+    assert.equal(w.asked.length, 2);
+    const { shodan, abuse } = (await answersHeld(w.env))["192.0.2.7"];
+    assert.deepEqual([shodan.ports, abuse.score, Object.keys(abuse)], [[22], 90, ["at", "score", "reports", "people", "last", "usage", "isp", "country"]]);
+    // Without an answer the rest is kept, and the hourly run asks again.
+    for (const [ip, more] of [["192.0.2.8", { ABUSEIPDB_API_KEY: "" }], ["192.0.2.9", { LABYRINTH_IGNORE_IPS: "192.0.2.9" }]]) {
+      forget();
+      assert.equal(await arrived(tied(more), ip), "asked, and not all answered");
+      assert.deepEqual(Object.keys((await answersHeld(w.env))[ip]), ["shodan"]);
+    }
+    // Not tied, it goes as before.
+    forget();
+    w.asked.length = 0;
+    await arrived({ ...w.env, ABUSEIPDB_API_KEY: undefined }, "192.0.2.10");
+    assert.equal(w.asked.length, 1);
+    // What is no address, or switched off, is not asked about.
+    w.asked.length = 0;
+    const say = async (body, method = "POST") => (await lookups.fetch(new Request("https://lookups/", { method, ...(method === "POST" ? { body } : {}) }), w.env)).status;
+    assert.deepEqual([await say(EVIL), await say(""), await say("", "GET"), await say("192.0.2.200")], [400, 400, 400, 400]);
+    w.store.set(KEYS.outside, JSON.stringify({ v: 1, shodan: true }));
+    assert.equal(await say("192.0.2.7"), 400);
+    assert.equal(w.asked.length, 0);
+  });
+});
+
+test("the limits stay under what the services allow", () => {
+  assert.ok(ARRIVE.perDay < OUTSIDE_LIMITS.perDay && OUTSIDE_LIMITS.perDay < 1000);
 });

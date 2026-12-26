@@ -28,9 +28,9 @@ export const OUTSIDE = {
 // three with the known bots, the quiet one, and the one with the gangs. That
 // is about 96 a day. perPress is for each request the button makes, which goes on
 // by itself until nothing is waiting, with `retries` to ask again where nothing
-// came back. perDay is for all of it together, well under the 1,000 that
-// AbuseIPDB allows.
-export const OUTSIDE_LIMITS = { perRun: [2, 6, 4], perPress: 15, retries: 8, perDay: 400, again: 3600, kept: 400, ports: 20, words: 8 };
+// came back. perDay is for all of it together, those that were asked about as
+// they arrived too, and stays under the 1,000 that AbuseIPDB allows.
+export const OUTSIDE_LIMITS = { perRun: [2, 6, 4], perPress: 15, retries: 8, perDay: 900, again: 3600, kept: 700, ports: 20, words: 8 };
 const ADDRESS = /^[0-9a-f:.]{3,45}$/;
 const count = (value) => Math.max(0, Math.round(Number(value) || 0));
 const plain = (value, max) => String(value ?? "").replace(/[^\x20-\x7e]/g, "").trim().slice(0, max);
@@ -49,7 +49,8 @@ export function switchesOf(doc, env = {}) {
   return { shodan: is("shodan"), abuse: is("abuse"), ipsum: is("ipsum"), drop: lists && unless("drop"), tor: lists && unless("tor"), names: unless("names") };
 }
 // The services that are asked about an address, of those that are on.
-export const askingOf = (env, on) => Object.keys(OUTSIDE).filter((what) => on[what] && (what !== "abuse" || hasKey(env)));
+// `there`: the dashboard's Worker can be asked to ask, with its key.
+export const askingOf = (env, on, there = false) => Object.keys(OUTSIDE).filter((what) => on[what] && (what !== "abuse" || there || hasKey(env)));
 export async function setSwitch(env, what, on) {
   if (!Object.hasOwn(switchesOf(null), what) && what !== "share") return "There is no such service.";
   if (on && what === "abuse" && !hasKey(env)) return "AbuseIPDB needs your own free key first, in the secret ABUSEIPDB_API_KEY.";
@@ -170,6 +171,29 @@ async function askAbuse(ip, at, key) {
   const { data } = await jsonOf(res);
   if (!data || typeof data !== "object") throw new Error(NO_ANSWER);
   return cleanAbuse({ at, score: data.abuseConfidenceScore, reports: data.totalReports, people: data.numDistinctUsers, last: Date.parse(data.lastReportedAt) / 1000, usage: data.usageType, isp: data.isp, country: data.countryCode });
+}
+
+// For the Worker of a site that has no key: AbuseIPDB's answer about one address,
+// asked for by the Worker that has it. Only a Worker that the owner tied to this
+// one can come here; it is on no address of its own.
+export const lookups = {
+  async fetch(request, env) {
+    const ip = (await request.text()).toLowerCase();
+    if (request.method !== "POST" || !hasKey(env) || !mayAsk(env, ip)) return new Response(null, { status: 400 });
+    const on = switchesOf(await env.LABYRINTH_KV.get(KEYS.outside, { type: "json", cacheTtl: 300 }), env);
+    if (!on.abuse) return new Response(null, { status: 400 });
+    try {
+      return Response.json(await askAbuse(ip, Math.floor(Date.now() / 1000), String(env.ABUSEIPDB_API_KEY).trim()));
+    } catch {
+      return new Response(null, { status: 502 });
+    }
+  },
+};
+export async function askThere(there, ip) {
+  const res = await there.fetch("https://lookups/", { method: "POST", body: ip, signal: AbortSignal.timeout(8000) });
+  const answer = res.ok ? cleanAbuse(await jsonOf(res)) : null;
+  if (!answer) throw new Error(NO_ANSWER);
+  return answer;
 }
 
 export async function noteOutside(env, { now = Date.now() } = {}) {
