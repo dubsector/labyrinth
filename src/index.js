@@ -42,6 +42,12 @@
 // "off". LABYRINTH_KEY_OLD keeps tokens made under an earlier key readable.
 // Without the key nothing is planted.
 //
+// With a secret LABYRINTH_SEED of 32 characters or more, every host has decoys
+// of its own: other people, servers, dates, numbers and words (world.js). One
+// seed covers all the sites of a Worker. It is best set before a site is put
+// behind the trap and then left alone, since changing it changes every decoy.
+// Without it all sites give the same ones.
+//
 // Only the trap and what it needs on every request are loaded up front. The
 // dashboard and the daily job are imported when they are first asked for, so a
 // scanner's request, or a visitor's, never pays for code it does not use.
@@ -62,6 +68,8 @@ import { spotTest, isTest } from "./selftest.js";
 import { stagesOf, limitsOf } from "./returning.js";
 import { createPatience, isHeldOut, waitFor, probeFor } from "./patience.js";
 import { wildSites } from "./sites-list.js";
+import { worldOf } from "./world.js";
+import { turnWorld } from "./decoys.js";
 import { madeUpPath, testsTheTrap } from "./made-up.js";
 
 // Settings saved under the project's first spelling (LABRYNTH_...) still count,
@@ -193,6 +201,13 @@ export function luresOf(env) {
   return planted.lures;
 }
 
+// What the decoys of a site are made of (world.js). A company's story comes with
+// the code of the Worker it belongs to, in withLabyrinth(site, { story }), and
+// travels in the settings under a name that no setting can have.
+const STORY = Symbol("story");
+const isWild = (hostname) => held.wild.has(hostname.toLowerCase());
+const siteOf = (env, hostname) => worldOf(env.LABYRINTH_SEED, hostname, { story: env[STORY] || null, hosts: env.LABYRINTH_COMPANY_HOSTS, wild: isWild(hostname) });
+
 // A request handed over by a site that is not on Cloudflare (relay.js): the
 // same trap, for the request its visitor made. Null when there is no good
 // key, and the address is then one like any other.
@@ -265,7 +280,7 @@ async function trapSent(request, env, url, ctx, taken) {
     const c = clientOf(request);
     said = voiceFor(policy, { type: clientFor(toolFor(request, url.pathname), c.userAgent, rules, c.sig, c.stack), ip: request.headers.get("cf-connecting-ip") || "" });
   }
-  const made = await sentDecoy(taken, request, url, { bait: isBait, lures: luresOf(env), voice: said.voice });
+  const made = await sentDecoy(taken, request, url, { bait: isBait, lures: luresOf(env), voice: said.voice, wild: isWild(url.hostname), site: siteOf(env, url.hostname) });
   return made ? serve(request, url, made.decoy, hooks(request, env, ctx, rules, policy, said.tag), { via: made.via, planting: made.planting }) : null;
 }
 
@@ -287,7 +302,8 @@ function hooks(request, env, ctx, rules, policy, said) {
   };
   return {
     // Minotaur mode, for the site this request is for (sites-list.js).
-    wild: held.wild.has(new URL(request.url).hostname.toLowerCase()),
+    wild: isWild(new URL(request.url).hostname),
+    site: siteOf(env, new URL(request.url).hostname),
     delayMs: bounds(env).baseMs,
     maxMs: longest,
     // Asked only once a decoy is about to go out, so a request that is not
@@ -359,6 +375,7 @@ function noteMiss(request, env, known) {
     const rules = held.rules || emptyRules();
     // A path shaped like a lure's address is written down without its token,
     // and one that carries a note's token in the wrong place is marked.
+    turnWorld(Date.now(), false, siteOf(env, url.hostname));
     const lure = luresOf(env).read(url.pathname, { host: url.hostname, ip, now: Date.now() });
     recordMiss(env, request, client, clientFor(null, client.userAgent, rules, client.sig, client.stack), lure ? { path: lure.path, near: Boolean(lure.near) } : testsTheTrap(url.pathname, url.hostname) ? { tested: true } : null);
   } catch {
@@ -516,7 +533,11 @@ function failed() {
   return new Response("Something went wrong.\n", { status: 500, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" } });
 }
 
-export function withLabyrinth(site) {
+//
+// `story` is for a made-up company that has this Worker to itself: its name, the
+// people and the servers (readStory() in world.js). It shows only on a host
+// that LABYRINTH_COMPANY_HOSTS names, with LABYRINTH_SEED set and Minotaur mode on.
+export function withLabyrinth(site, { story = null } = {}) {
   if (typeof site === "function" && site.prototype && typeof site.prototype.fetch === "function") {
     throw new TypeError("withLabyrinth() wraps an object with a fetch method, or a plain function. In a class, call labyrinthFetch and labyrinthMiss from its fetch method instead.");
   }
@@ -526,6 +547,7 @@ export function withLabyrinth(site) {
     ...handler,
     async fetch(request, rawEnv, ctx) {
       const env = settings(rawEnv) || {};
+      if (story) env[STORY] = story;
       const url = new URL(request.url);
       if (isDashboard(env, url)) {
         const page = await dashboardPage(request, env, ctx);

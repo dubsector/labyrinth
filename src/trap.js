@@ -52,6 +52,8 @@
 //             trap, such as a budget for each network, has its say. If it
 //             throws, the answer goes out.
 //   disabled  true to turn Labyrinth off and let every request fall through
+//   site      what worldOf() in world.js returns for the host: the people,
+//             dates and numbers its decoys have. Left out, the plain ones.
 //   lures     what createLures() in lures.js returns: lines planted in the
 //             decoys that say where more decoys are, and the addresses those
 //             lines lead to. This file does not load lures.js; without the
@@ -476,7 +478,7 @@ export function labyrinth(request, options = {}) {
   const method = request.method;
   if (options.disabled || (method !== "GET" && method !== "HEAD")) return null;
 
-  turnWorld(options.now || Date.now(), options.wild);
+  turnWorld(options.now || Date.now(), options.wild, options.site);
   const url = new URL(request.url);
   const pathname = url.pathname;
   if (pathname.length > MAX_PATH) return null;

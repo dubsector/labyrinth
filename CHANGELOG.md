@@ -7,6 +7,25 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Maze 0.8.0 (trap-v0.8.0)
+
+- Decoys can differ from site to site. With a secret `LABYRINTH_SEED` of 32
+  random characters or more, each host has its own people, servers, dates,
+  numbers, repository and wording, so that two sites cannot be linked by
+  comparing what they hand out. One seed covers every site of a Worker.
+- `withLabyrinth(site, { story })` takes the name, people and servers of a
+  made-up company. It shows only on a host that `LABYRINTH_COMPANY_HOSTS` names,
+  with a seed set and Minotaur mode on.
+
+**Sites:** update when it suits. Without a seed every decoy stays exactly as it was.
+Setting one changes all of them once; leads handed out before go on working.
+
+## dashboard-v0.26.3
+
+- Carries Maze 0.8.0.
+
+**Sites:** nothing depends on it.
+
 ## dashboard-v0.26.2
 
 - Learning shows for each path how many of those asking were caught in other
