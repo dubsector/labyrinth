@@ -650,17 +650,20 @@ const toolServer = (host) => `${JSON.stringify({ mcpServers: { "internal-tools":
 export function trailDecoy(pathname, host) {
   const lower = pathname.toLowerCase();
   const made = (body, more) => ({ kind: "trail", type: TYPE, body, ...more });
-  if (Object.hasOwn(ENTRIES, lower)) return made(ENTRIES[lower]());
-  if (lower === "/.mcp.json") return made(toolServer(host), { type: "application/json; charset=utf-8" });
+  if (Object.hasOwn(ENTRIES, lower)) return made(ENTRIES[lower](), { leads: 0 });
+  if (lower === "/.mcp.json") return made(toolServer(host), { type: "application/json; charset=utf-8", leads: 0 });
   const page = AT.get(lower);
   if (!page) return null;
-  return made(written(page), page.hint ? { family: "trail", action: "followed a hint in the text" } : {});
+  const body = written(page);
+  // The last ones name nothing more, and are held as long as any other file.
+  const on = (body.match(/\/(?:docs|api|swagger|intranet)\/[a-z0-9/.-]*/g) || []).some((path) => path.replace(/\.$/, "") !== lower);
+  return made(body, { ...(on ? { leads: true } : {}), ...(page.hint ? { family: "trail", action: "followed a hint in the text" } : {}) });
 }
 
 // The front page of a name like docs.example.com (parts.js).
 export function docsPage() {
   const rows = FIRST.map((path) => `<li><a href="${path}">${AT.get(path).title}</a>: ${escapeHtml(ABOUT[path])}</li>`).join("\n");
-  return { kind: "trail", type: HTML, body: `<!DOCTYPE html>\n<html lang="en">\n<head><meta charset="utf-8"><title>${world.name} documents</title></head>\n<body>\n<h1>Documents</h1>\n<p>Notes for everybody who works on ${world.app}.</p>\n<ol>\n${rows}\n</ol>\n<p>The description of the API is at <a href="/swagger/">/swagger/</a>.</p>\n</body>\n</html>\n` };
+  return { kind: "trail", type: HTML, leads: 0, body: `<!DOCTYPE html>\n<html lang="en">\n<head><meta charset="utf-8"><title>${world.name} documents</title></head>\n<body>\n<h1>Documents</h1>\n<p>Notes for everybody who works on ${world.app}.</p>\n<ol>\n${rows}\n</ol>\n<p>The description of the API is at <a href="/swagger/">/swagger/</a>.</p>\n</body>\n</html>\n` };
 }
 
 // For the tool server: what it can say about the documents.

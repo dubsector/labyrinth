@@ -348,7 +348,10 @@ function hooks(request, env, ctx, rules, policy, said) {
           if (!policy && !reader) return null;
           const c = who();
           const type = clientFor(tool, c.userAgent, rules, c.sig, c.stack);
-          const chosen = { ...pace(policy || defaultPolicy(bounds(env)), { type, ip, kind, steps, reader, patient: reader ? undefined : patient() }), type };
+          const patience = reader ? undefined : patient();
+          // Pages that lead on without a number of their own: how many this bot has had.
+          if (steps === true) steps = known && !head ? (known.led = Math.min(99, (known.led || 0) + 1)) : 1;
+          const chosen = { ...pace(policy || defaultPolicy(bounds(env)), { type, ip, kind, steps, reader, patient: patience }), type };
           // An answer to what was sent goes by how it sounded (voiceFor), not
           // by its pace: nobody expects a job on a server to be quick, so a
           // slow one takes twice as long as the pacing picked.
