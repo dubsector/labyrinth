@@ -3,10 +3,11 @@
 // dashboard. It only reads what was recorded. What it asks outside is the
 // address's host name, which LABYRINTH_LOOKUP_OFF turns off, and, when the owner
 // presses the button, the services switched on (outside.js).
+import { BROWSER, DRIVEN, SCRIPT, SWEEP, TOOK_PAGES, aimOf, browserIn, dressOf, reachOf, wornIn } from "./aims.js";
 import { esc, page, htmlResponse, secure, heading, freshNonce, BUSY_JS } from "./shell.js";
 import { sql, canQuery, readDoc, withoutIgnored, isIgnored, ignoredIps, datasetOf, KEYS } from "./store.js";
 import { card, note, table, cell, numCell, when, fmt, duration, trapName, lureText, addressCell, badges, REPORT_CSS, REPORT_JS } from "./report.js";
-import { targetFor, shownAs } from "./classify.js";
+import { targetFor, afterFor, wantedAs, UNSAID, shownAs } from "./classify.js";
 import { providerFor } from "./providers.js";
 import { normalizeRules, saysId } from "./rules.js";
 import { siteNames, normalizeSites, nameOf, oneSite } from "./sites-list.js";
@@ -47,10 +48,10 @@ export async function collectBot(run, { ips, dataset, except = "", alone = false
   const [[totals = {}], who, did, steps] = await Promise.all([
     run(`SELECT ${n}, sum(double3 * _sample_interval) AS stayed, sumIf(_sample_interval, double2 > 0) AS timed, max(double2) AS longest, ${seen} ${from} LIMIT 1`),
     run(
-      `SELECT index1 AS ip, blob3 AS tool, blob4 AS ua, blob12 AS sig, blob13 AS stack, blob5 AS asn, blob6 AS org, blob7 AS country, blob8 AS city, ${n}, ${seen} ` +
-        `${from} GROUP BY ip, tool, ua, sig, stack, asn, org, country, city ORDER BY n DESC LIMIT ${BOT_LIMITS.groups}`
+      `SELECT index1 AS ip, blob3 AS tool, blob4 AS ua, blob12 AS sig, blob13 AS stack, blob14 AS headers, blob15 AS transport, blob5 AS asn, blob6 AS org, blob7 AS country, blob8 AS city, ${n}, ${seen} ` +
+        `${from} GROUP BY ip, tool, ua, sig, stack, headers, transport, asn, org, country, city ORDER BY n DESC LIMIT ${BOT_LIMITS.groups}`
     ),
-    run(`SELECT blob1 AS path, blob2 AS kind, max(double6) AS lure, ${n}, max(toUnixTimestamp(timestamp)) AS last ${from} GROUP BY path, kind ORDER BY ms DESC LIMIT ${BOT_LIMITS.groups}`),
+    run(`SELECT blob1 AS path, blob2 AS kind, max(double6) AS lure, max(double3) AS stayed, max(double2) AS longest, ${n}, max(toUnixTimestamp(timestamp)) AS last ${from} GROUP BY path, kind ORDER BY ms DESC LIMIT ${BOT_LIMITS.groups}`),
     run(
       `SELECT toUnixTimestamp(timestamp) AS t, index1 AS ip, blob1 AS path, blob2 AS kind, double2 AS ms, double3 AS stayed, blob9 AS site, blob20 AS sent, ` +
         `double6 AS lure, double7 AS flags, blob19 AS token ${from} ORDER BY t DESC LIMIT ${BOT_LIMITS.steps}`
@@ -154,11 +155,11 @@ function asked(s) {
 
 // What the score goes by, of what was recorded here. Which files it was after
 // comes from everything there is, the rest from the latest steps.
-function seenHere({ steps, did, totals }, clients) {
+function seenHere({ who, steps, did, totals }, clients) {
   const last = num(totals.last);
   const latest = (rows, is) => rows.reduce((most, r) => (is(r) ? Math.max(most, num(r.t) || num(r.last) || last) : most), 0);
   const after = new Map();
-  for (const r of did) if (r.path) after.set(targetFor(r.path), Math.max(after.get(targetFor(r.path)) || 0, num(r.last) || last));
+  for (const r of did) if (r.path) after.set(targetFor(r.path, text(r.kind)), Math.max(after.get(targetFor(r.path, text(r.kind))) || 0, num(r.last) || last));
   const marked = (s) => num(s.lure) === 20;
   return {
     total: num(totals.n),
@@ -171,14 +172,38 @@ function seenHere({ steps, did, totals }, clients) {
     login: latest(did, (r) => text(r.kind) === "login"),
     followed: latest(steps, (s) => num(s.lure) && !marked(s) && num(s.flags) & 6),
     person: latest(steps, (s) => num(s.flags) & 8),
-    browser: clients[0] === "Claims to be a browser" ? last : 0,
+    browser: clients[0] === BROWSER && (dressIn(who) || {}).how === SCRIPT ? last : 0,
+    took: reachOf({ did, steps }).pages >= TOOK_PAGES ? last : 0,
   };
 }
 
+// How one that says it is a browser is dressed, and by what that shows.
+function dressIn(who) {
+  const mine = who.filter((r) => browserIn(r.ua)).map((r) => ({ r, how: dressOf({ ua: r.ua, ...wornIn(r.headers, r.transport) }) }));
+  const best = mine.find((e) => e.how === SCRIPT) || mine.find((e) => e.how);
+  if (!best) return null;
+  const sent = text(best.r.headers).split(",").filter(Boolean).length;
+  return { how: best.how, why: `says ${browserIn(best.r.ua).name}, sent ${times(sent, "header", "headers")}` };
+}
+const PAUSED = 3600;
+const cameBack = (steps) => {
+  const at = steps.map((s) => num(s.t)).sort((a, b) => a - b);
+  return at.filter((t, i) => i && t - at[i - 1] > PAUSED).length;
+};
+function howFar({ step, attck, why }, back, gang) {
+  const read = why.path ? ` <code>${esc(why.path)}</code> to the end${why.ms ? `, ${duration(why.ms)}` : ""}` : "";
+  return (
+    `<b>${step}</b>: ${esc(why.say)}${read}. ${gang ? "" : `<span class="faint">${attck} in MITRE ATT&amp;CK</span>`}` +
+    (back && !gang ? `<br><span class="faint">Came back ${times(back, "time", "times")} after more than an hour.</span>` : "")
+  );
+}
+const goesFor = (aim) =>
+  `<b>${aim.name}</b>: ${aim.what ? `${fmt(aim.n)} of ${fmt(aim.of)} asks were for ${esc(aim.what)}` : aim.name === SWEEP ? `no one kind of thing makes up most of its ${fmt(aim.of)} asks` : `only ${times(aim.of, "ask", "asks")} so far`}.`;
+
 // What it goes by, as a sentence would say it.
 const saysOf = (client) => (client.startsWith("Says: ") ? client.slice(6) : "");
-function looksLike(clients) {
-  const words = clients.map((c, i) => (saysOf(c) ? `${i ? "also calls" : "Calls"} itself ${saysOf(c)}` : c === "Claims to be a browser" ? `${i ? "pretends" : "Pretends"} to be a browser` : c));
+function looksLike(clients, dress, person) {
+  const words = clients.map((c, i) => (saysOf(c) ? `${i ? "also calls" : "Calls"} itself ${saysOf(c)}` : c === BROWSER ? (dress ? `${dress.how === DRIVEN && person ? "Real browser" : dress.how} (${dress.why})` : `${i ? "pretends" : "Pretends"} to be a browser`) : c));
   return few(words);
 }
 
@@ -191,7 +216,7 @@ function modelOf(data, { ip = "", gang = null, inGang = null, known = null, host
   const { steps, who, did, totals, twins = [] } = data;
   const clients = ranked(who, (r) => shownAs(r.tool, r.ua, rules, text(r.sig), text(r.stack)), "n");
   const networks = ranked(who, networkName, "n");
-  const all = ranked(did, (r) => targetFor(r.path), "n");
+  const all = ranked(did, (r) => afterFor(rules)(r.path, text(r.kind)), "n");
   const { on = {}, said = null, ipsum = null } = outside || {};
   // What it was called by its test names does not change what it did.
   const posed = who.some((r) => r.tester) ? ranked(who, (r) => shownAs(r.tester ? "" : r.tool, r.ua, rules, text(r.sig), text(r.stack)), "n") : clients;
@@ -200,7 +225,9 @@ function modelOf(data, { ip = "", gang = null, inGang = null, known = null, host
     ip, clients, networks, steps, totals, twins, known,
     countries: ranked(who, (r) => countryName(text(r.country)), "n"), cities: ranked(who, (r) => text(r.city), "n"),
     asn: gang || !who.length ? 0 : num(who[0].asn), registered: registeredTo(who),
-    after: all.length > 1 ? all.filter((word) => word !== "Other") : all,
+    after: all.some((word) => !UNSAID.has(word)) ? all.filter((word) => word !== "Other") : all,
+    dress: dressIn(who), reach: did.length ? reachOf(data) : null, back: cameBack(steps),
+    aim: !gang && clients[0] === BROWSER ? aimOf(did.map((r) => [afterFor(rules)(r.path, text(r.kind)), r.n])) : null,
     traps: ranked(did, (r) => (num(r.ms) ? trapName(text(r.kind)) : ""), "ms"),
     person: steps.some((s) => num(s.lure) && num(s.flags) & 8),
     campaign: inGang ? gangName(inGang) : "",
@@ -219,7 +246,7 @@ export function factsToShare(data, { words = [], ...more }) {
   const led = ledTo([...data.did, ...data.steps]);
   const { rated, on, said, ipsum, hosts } = m.panel;
   return {
-    ...m, traps: [], clients: clean(m.clients), registered: clean(m.registered), networks: clean(m.networks), campaign: clean([m.campaign])[0] || "", twins: m.twins.length,
+    ...m, traps: [], reach: null, aim: null, back: 0, clients: clean(m.clients), registered: clean(m.registered), networks: clean(m.networks), campaign: clean([m.campaign])[0] || "", twins: m.twins.length,
     what: m.what && !mentions(Object.values(m.what).join(" "), words) ? m.what : null,
     steps: m.steps.map((s) => {
       const base = { t: s.t, ms: s.ms, stayed: s.stayed };
@@ -351,7 +378,7 @@ export function drawModel(m, { gang = null, look = () => "", share = "", names =
   const line =
     `${esc(whoItIs(m, gang))}. ` +
     `It lost <b class="big-word">${duration(totals.ms)}</b> here over ${times(num(totals.n), "request", "requests")} in ${cut ? "at least " : ""}${times(visits.length, "visit", "visits")}` +
-    `${after.length && after[0] !== "Other" ? `, mostly after ${esc(/^(A[IP]|Word)/.test(after[0]) ? after[0] : after[0].toLowerCase())}` : ""}.` +
+    `${after.some(wantedAs) ? `, mostly after ${esc(wantedAs(after.find(wantedAs)))}` : ""}.` +
     (person ? ` <span class="person">A person probably looked too.</span>` : "");
 
   const others = Array.isArray(twins) ? twins.length : num(twins);
@@ -362,7 +389,9 @@ export function drawModel(m, { gang = null, look = () => "", share = "", names =
     ["Seen", `${when(totals.first)} to ${when(totals.last)}`],
     ["Went after", few(after, 4)],
     ["Held longest by", few(m.traps)],
-    ["Looks like", looksLike(clients)],
+    [gang ? "How far they got" : "How far it got", m.reach ? howFar(m.reach, m.back, gang) : ""],
+    ["Goes for", m.aim ? goesFor(m.aim) : ""],
+    ["Looks like", looksLike(clients, m.dress, person)],
     ["What it is", what ? `<b>${esc(what.label)}</b>. ${esc(what.what)} <a href="${esc(what.url)}" rel="noopener noreferrer" target="_blank">Source</a>` : ""],
     ["Same tool", !gang && others ? `${others === 1 ? "1 other address seems" : `${fmt(others)} other addresses seem`} to run the same program${shared ? "." : `: ${twins.slice(0, 3).map((other) => addressCell(other, bot, marks).html).join(", ")}${others > 3 ? ` and ${fmt(others - 3)} more` : ""}`}` : ""],
     ["Used what was shown to", handed.length ? handed.slice(0, 3).map((from) => addressCell(from, bot, marks).html).join(", ") : ""],

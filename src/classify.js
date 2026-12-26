@@ -1,32 +1,64 @@
-// Sorts Labyrinth probes by what they were after, what sent them, and how the
-// IP behaved. Dependency-free. It runs when the dashboard is read, so changing
+// Sorts Labyrinth probes by what they were after, what sent them, and gives
+// clients their fingerprints. Dependency-free. It runs when the dashboard is read, so changing
 // a rule here also relabels the probes already recorded, and when a probe
 // arrives, where the kind of bot decides how it is paced. These are readings of
 // what little a request gives away, so the labels claim no more than that.
-import { labelFor } from "./rules.js";
+import { labelFor, learnedBait } from "./rules.js";
 import { makerIn } from "./makers.js";
 
 // First match wins, so the more telling patterns come first.
 const TARGETS = [
   [/(^|\/)\.(git|svn|hg|vscode|idea)(\/|$)|\.(js|css|ts)\.map$/, "Source code"],
   [/(^|\/)(wp-|xmlrpc\.php)/, "WordPress"],
+  [/^\/(owa|ecp|ews|mapi|oab|autodiscover|microsoft-server-activesync)(\/|$)/, "Mail server"],
   [
-    /(^|\/)(\.env(\.[a-z]+)?$|\.(aws|ssh|docker)(\/|$)|\.(htpasswd|htaccess|netrc|npmrc|pgpass)$|id_(rsa|dsa|ecdsa|ed25519)|(credentials|secrets?|passwords?|service[-_]?account([-_]?key)?|firebase-adminsdk[a-z0-9-]*)(\.[a-z0-9]+)?$)|\.(pem|key|p12|pfx|jks|tfstate)$/,
+    /(^|\/)(\.env(\.[a-z]+)?$|\.(aws|ssh|docker|composer)(\/|$)|\.(htpasswd|htaccess|netrc|npmrc|pgpass|git-credentials)$|id_(rsa|dsa|ecdsa|ed25519)|([a-z0-9]+[-_.])*(credentials|secrets?|passwords?|service[-_]?account([-_]?key)?|firebase-adminsdk[a-z0-9-]*)(\.[a-z0-9]+)?$)|\.(pem|key|p12|pfx|jks|tfstate)$/,
     "Passwords and keys",
   ],
   [/\.(zip|tar|tgz|gz|rar|7z|sql|bak|old|orig|save|swp|dump)$/, "Backups and database dumps"],
   [/(^|\/)(mcp|sse|\.?mcp\.json|\.(cursor|claude|codex|continue|aider)[^/]*)(\/|$)|(^|\/)(v\d+(beta)?\/(models?|chat|completions|messages|embeddings|responses)|api\/(tags|generate|chat))([/:]|$)/, "AI tools and models"],
+  [/(^|\/)((agents|claude|gemini|copilot-instructions)\.md|\.cursorrules|llms(-full)?\.txt)$/, "AI tools and models"],
   [/(^|\/)(graphi?ql|swagger[^/]*|openapi[^/]*|api-docs?|redoc|postman[^/]*|wsdl|_catalog)(\/|\.[a-z]+$|$)/, "API details"],
   [/(^|\/)(phpinfo|php_info|info|test|i|pi|status|server-status|server-info|nginx_status)(\.php\d?)$|(^|\/)(server-status|server-info|nginx_status|\.ds_store|actuator|debug|telescope|_profiler|trace\.axd|elmah\.axd|@vite|metrics)(\/|$)/, "Server details"],
   [/(^|\/)(web|app|application|config|configuration|settings|database|db|parameters)\.config$|(^|\/)(app-?settings|appconfig|(runtime|app|site|web)[-_.]?(config|settings)|config|configuration|settings|database|db|env|environment|parameters)([._-](dev|development|prod|production|local|staging|test|backup|default))?(\.(php|m?js|ts|ya?ml|toml|json|ini|xml|properties|conf|cfg))?$/, "Config files"],
-  [/(^|\/)(administrator|admin|phpmyadmin|pma|adminer|dbadmin|mysql)(\/|$)/, "Admin logins"],
+  [/(^|\/)(docker-)?compose([._-][a-z0-9]+)*\.ya?ml$/, "Config files"],
+  [/(^|\/)(administrator|admin|phpmyadmin|pma|adminer|dbadmin|mysql|console|login|signin|sso)(\/|$)|(^|\/)(login|signin)\.[a-z]+$|(^|\/)___proxy_subdomain_(cpanel|whm|webmail)/, "Admin logins"],
+  [/(^|\/)(readme|changelog)(\.[a-z]+)?$|^\/(vendor|node_modules)\/$/, "Source code"],
   // Last, as an address under /api/ often says more about what it is after.
   [/^\/(rest-?)?api([-_.]?v?\d+(beta|alpha)?)?(\/|$)|(^|\/)(rest|api)\/(v?\d+|latest)(\/|$)|^\/v\d+(beta|alpha)?\/./, "API details"],
 ];
-export function targetFor(path) {
+// Where the address says nothing, the trap that answered may: each one that only
+// answers to one kind of question has it here. The rest, null, answer to any name.
+export const EXPLORING = "Exploring the fake company";
+export const BY_TRAP = {
+  company: EXPLORING, trail: EXPLORING, front: EXPLORING, locked: EXPLORING,
+  mail: "Mail server", exploit: "Break-in attempts", login: "Admin logins", git: "Source code", html: "WordPress",
+  rest: "API details", graphql: "API details", api: "API details",
+  stream: "AI tools and models", call: "AI tools and models", model: "AI tools and models",
+  sql: "Backups and database dumps", gz: "Backups and database dumps", big: "Backups and database dumps", zip: "Backups and database dumps",
+  yml: "Config files", toml: "Config files", php: "Config files", settings: "Config files", key: "Passwords and keys",
+  env: null, json: null, index: null, note: null,
+};
+// Those two say what a bot wanted here, and not what it wants from others.
+export const UNSAID = new Set(["Other", EXPLORING]);
+// As it stands in a sentence, "mostly after ...", and "" for those that say nothing.
+export const wantedAs = (what) => (UNSAID.has(what) ? "" : /^(A[IP]|Word)/.test(what) ? what : what.toLowerCase());
+
+export function targetFor(path, kind = "") {
   const p = String(path || "").toLowerCase();
   const hit = TARGETS.find(([re]) => re.test(p));
-  return hit ? hit[1] : "Other";
+  return hit ? hit[1] : (Object.hasOwn(BY_TRAP, kind) && BY_TRAP[kind]) || "Other";
+}
+// The same with what the owner said and what Labyrinth sorted by itself (sort.js), for
+// an address that says nothing.
+export function afterFor(rules) {
+  const sorted = new Map(((rules && rules.sorts) || []).map((s) => [s.path, s.target]));
+  return (path, kind) => {
+    const what = targetFor(path, kind);
+    if (what !== "Other") return what;
+    const bait = learnedBait(rules, path);
+    return (bait && bait.target !== "Other" && bait.target) || sorted.get(String(path || "").toLowerCase()) || what;
+  };
 }
 
 const NAMED = { artex: "Artex", openhack: "OpenHack" };
@@ -177,11 +209,4 @@ function hex16(text) {
 export function signatures({ userAgent, headerNames, protocol, tls }) {
   const stack = hex16([headerNames || "", protocol || "", tls || ""].join("\n"));
   return { stack, sig: hex16(`${stack}\n${userAgent || ""}`) };
-}
-
-// From one IP's probe count and its first and last times (unix seconds), within
-// whatever time range is being looked at.
-export function behaviorFor({ n, first, last }) {
-  if (Number(n) <= 1) return "One-off";
-  return Number(last) - Number(first) <= 3600 ? "Burst" : "Repeat visitor";
 }

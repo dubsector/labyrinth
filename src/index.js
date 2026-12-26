@@ -374,7 +374,7 @@ function hooks(request, env, ctx, rules, policy, said) {
     // been learned. The kind of bot stays the client's own either way.
     pace: rules.paused.pacing
       ? undefined
-      : ({ kind, steps, tool, via, slow }) => {
+      : ({ kind, steps, tool, via, slow, long }) => {
           const reader = Boolean(via && via.reader);
           if (!policy && !reader) return null;
           const c = who();
@@ -382,7 +382,7 @@ function hooks(request, env, ctx, rules, policy, said) {
           const patience = reader ? undefined : patient();
           // Pages that lead on without a number of their own: how many this bot has had.
           if (steps === true) steps = known && !head ? (known.led = Math.min(99, (known.led || 0) + 1)) : 1;
-          const chosen = { ...pace(policy || defaultPolicy(bounds(env)), { type, ip, kind, steps, reader, patient: patience }), type };
+          const chosen = { ...pace(policy || defaultPolicy(bounds(env)), { type, ip, kind, steps, long, reader, patient: patience }), type };
           // An answer to what was sent goes by how it sounded (voiceFor), not
           // by its pace: nobody expects a job on a server to be quick, so a
           // slow one takes twice as long as the pacing picked.
@@ -545,6 +545,14 @@ export async function labyrinthScheduled(controller, rawEnv, ctx) {
       console.log("labyrinth", "gangs failed:", String(err && err.message));
     }
   }
+  if (new Date(now).getUTCHours() % 3 === 1) {
+    try {
+      const { noteNews } = await import("./news.js");
+      console.log("labyrinth", "new this week:", await noteNews(env, { now }));
+    } catch (err) {
+      console.log("labyrinth", "new this week failed:", String(err && err.message));
+    }
+  }
   try {
     const { noteAlerts } = await import("./alerts.js");
     console.log("labyrinth", "alerts:", await noteAlerts(env, { now }));
@@ -562,6 +570,12 @@ export async function labyrinthScheduled(controller, rawEnv, ctx) {
     console.log("labyrinth", "names bots go by:", await noteSaid(env, { now }));
   } catch (err) {
     console.log("labyrinth", "names bots go by failed:", String(err && err.message));
+  }
+  try {
+    const { noteSorts } = await import("./sort.js");
+    console.log("labyrinth", "sorted:", await noteSorts(env, { now }));
+  } catch (err) {
+    console.log("labyrinth", "sorting failed:", String(err && err.message));
   }
   try {
     const { noteNames } = await import("./names.js");

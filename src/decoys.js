@@ -254,6 +254,39 @@ const yaml = (when) =>
     "",
   ].join("\n");
 
+// The same as JSON, for a name that asks for settings and not for a login. .NET and
+// the upload settings of an editor have a form of their own.
+const SETTINGS = /^\.?(?:[a-z]+[-_.]?)?(?:config|configuration|settings|env|environment)(?:[-_.][a-z0-9]+)*\.json$/;
+const isSettingsFile = (lower, core) => core === "sftp.json" || (SETTINGS.test(core) && !/secret|cred|passw|token|auth|user/.test(core) && !/(^|\/)\.docker\//.test(lower));
+function settingsJson(core, when, top) {
+  const { app, word } = world;
+  const mail = { host: "smtp.example.com", port: 587, username: null, password: null };
+  let body;
+  if (core === "sftp.json") {
+    body = { name: app, host: "files.example.com", protocol: "sftp", port: 22, username: app, password: word, remotePath: `/var/www/${app}`, uploadOnSave: false, ignore: [".vscode", ".git", ".DS_Store"] };
+  } else if (core.startsWith("appsettings")) {
+    body = {
+      ConnectionStrings: { Default: `Server=127.0.0.1;Port=3306;Database=${app};Uid=${app};Pwd=${word}` },
+      Logging: { LogLevel: { Default: "Information", System: "Warning" } },
+      Mail: { Host: mail.host, Port: mail.port, User: null, Password: null },
+      AllowedHosts: "*",
+    };
+  } else {
+    body = {
+      name: app,
+      env: "production",
+      debug: false,
+      url: "https://app.example.com",
+      database: { driver: "mysql", host: "127.0.0.1", port: 3306, name: app, username: app, password: word },
+      cache: { host: "127.0.0.1", port: 6379, password: null },
+      mail: { ...mail, from: "noreply@example.com" },
+      session: { lifetime: 120, secure: true },
+      updated_at: `${dayOf(when)}T${clockOf(when)}Z`,
+    };
+  }
+  return `{\n${top}${JSON.stringify(body, null, 2).slice(2)}\n`;
+}
+
 // PHP as a server shows it when it hands the source over instead of running
 // it. Only settings: nothing in it loads or calls anything.
 const php = (when) =>
@@ -570,8 +603,10 @@ export function fileDecoy(lower, dress) {
   if (assistant) return assistant;
   if (core.endsWith(".json")) {
     const lure = lureFor("json");
+    const top = lure ? lure.top : "";
+    const settings = isSettingsFile(lower, core);
     // The two bytes that open the object come before the planted fields.
-    return planted("json", "application/json; charset=utf-8", json(when, lure ? lure.top : ""), when, lure, lure ? lure.top.length + 2 : 0);
+    return planted(settings ? "settings" : "json", "application/json; charset=utf-8", settings ? settingsJson(core, when, top) : json(when, top), when, lure, lure ? lure.top.length + 2 : 0);
   }
   if (core.endsWith(".sql") || core.endsWith(".dump")) {
     // A dump is never planted in. One that a lead said was moved away is

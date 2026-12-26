@@ -7,6 +7,8 @@
 // make us. Together they leave 1 - (1 - a)(1 - b)... so one strong reason gives a
 // high score, many weak ones never quite do, and nothing passes 100. A new
 // source is one more line in reasonsFor().
+import { UNSAID } from "./classify.js";
+
 const DAY = 86400;
 const count = (value) => Math.max(0, Number(value) || 0);
 const fmt = (n) => new Intl.NumberFormat("en-US").format(n);
@@ -33,7 +35,7 @@ export function sharedBy({ tor, shodan, abuse, network }) {
 
 // seen: what was recorded here, every time in unix seconds and 0 for never:
 //   { total, last, days, after: [{ what, last }], marked, markedOther, attack, login,
-//     followed, person, browser }
+//     followed, person, browser, took }
 // known: { name, verdict } from the Known bots page. gang: null or { why }.
 // tor and drop: true, false or null for nobody looked. abuse and shodan: an
 // answer of outside.js, or null. ipsum: 5, 3, 0 or null (ipsum.js).
@@ -49,7 +51,8 @@ function reasonsFor({ seen, known, gang, tor, drop, abuse, shodan, ipsum, networ
   own(0.85, seen.marked, seen.markedOther ? "Used a marked password that was shown to somebody else" : "Used a marked password it found here", "Used a stolen password");
   own(0.7, seen.attack, "Tried a known attack");
   own(0.5, seen.login, "Tried to log in at a fake login", "Tried to log in where it has no account");
-  const after = (seen.after || []).filter((a) => a.what);
+  // The pages of the made-up company are ours: reading them says nothing about others.
+  const after = (seen.after || []).filter((a) => a.what).map((a) => (UNSAID.has(a.what) ? { ...a, what: "Other" } : a));
   const weight = ({ what, last }) => (Object.hasOwn(AFTER, what) ? AFTER[what] : ANYTHING) * (now - last > 30 * DAY ? 0 : now - last > 14 * DAY ? 0.5 : 1);
   const first = [...after].sort((a, b) => weight(b) - weight(a))[0];
   if (first) own(Object.hasOwn(AFTER, first.what) ? AFTER[first.what] : ANYTHING, first.last, first.what === "Other" ? "Asked for files that should not be there" : `Went after ${/^(A[IP]|Word)/.test(first.what) ? first.what : first.what.toLowerCase()}`);
@@ -57,7 +60,9 @@ function reasonsFor({ seen, known, gang, tor, drop, abuse, shodan, ipsum, networ
   if (kinds >= 3) own(0.15, seen.last, `Went after ${kinds} different kinds of things`);
   own(0.3, seen.person, "A person probably looked too");
   own(0.25, seen.followed, "Followed a written hint, as an AI or a person would", "Read and understood text, as an AI or a person would");
-  own(0.2, seen.browser, "Claims to be a browser, and its software says otherwise");
+  own(0.25, seen.took, "Went through page after page of fake company data", "Went through page after page of a company's data");
+  // One that is known to lie about its name has that counted already, below.
+  if (!(known && known.verdict === "fake")) own(0.2, seen.browser, "A script dressed as a browser", "Claims to be a browser, without what a browser sends");
   if (gang) own((gang.why || []).includes("marker") ? 0.3 : 0.2, seen.last, "Belongs to a campaign");
   if (seen.days >= 2) own(seen.days >= 4 ? 0.25 : 0.15, seen.last, `Came back on ${fmt(seen.days)} different days`);
   if (seen.total >= 20) own(seen.total >= 200 ? 0.3 : 0.15, seen.last, `${fmt(seen.total)} trapped requests`);

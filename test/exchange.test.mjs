@@ -160,3 +160,15 @@ test("a part of a program is no settings file", () => {
   assert.ok(fileDecoy("/config.ini"));
   assert.ok(isExchange("/ECP/") && !isExchange("/ecp/other"));
 });
+
+test("on its own name there is nothing but a mail server, and what else is asked for is still a probe", async () => {
+  const BAIT = ["/.env", "/.git/config", "/backup.sql", "/wp-login.php", "/login", "/api/v1/users", "/index.php?id=../../etc/passwd"];
+  for (const path of BAIT) {
+    const got = await ask(MAIL + path);
+    assert.deepEqual([got.status, got.text, got.headers.get("x-powered-by"), got.headers.get("content-type"), got.headers.get("x-robots-tag")], [404, "", "ASP.NET", null, null], path);
+    assert.match(got.kept, /"mail"/, `${path} is written down as trapped`);
+  }
+  // Elsewhere all is as it was, and so is a name of that kind on a real site.
+  assert.equal((await ask("https://acme.example/.env")).status, 200);
+  assert.equal((await ask("https://mail.shop.example/.env")).status, 200);
+});

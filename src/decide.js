@@ -15,11 +15,12 @@
 // keeps it from being made again.
 import { targetFor } from "./classify.js";
 import { madeUpPath, SERVER_FILE } from "./made-up.js";
-import { cleanBait, cleanName, learnedBait, labelFor, baitId, labelId, saysId, TARGETS, LIMITS as KEPT } from "./rules.js";
+import { cleanBait, cleanName, learnedBait, labelFor, baitId, labelId, saysId, sortId, TARGETS, LIMITS as KEPT } from "./rules.js";
 
 export const LIMITS = {
   bait: 200, // half and less of what the rules hold, so the owner has room
   labels: 100,
+  sorts: 200, // addresses sorted by what else their bots were after (sort.js)
   baitPerDay: 10,
   labelsPerDay: 10,
   // For the first weeks, while most of what comes in is new and is looked at
@@ -146,7 +147,7 @@ function nameFor(s) {
 
 // ---- the document ------------------------------------------------------------
 
-export const emptyDecisions = () => ({ v: 1, began: 0, day: "", bait: [], labels: [], today: { bait: 0, labels: 0 } });
+export const emptyDecisions = () => ({ v: 1, began: 0, day: "", bait: [], labels: [], sorts: [], today: { bait: 0, labels: 0 } });
 
 // What a path is after. Read off the path again when nothing was known then.
 const kindOf = ({ path, target }) => (TARGETS.includes(target) && target !== "Other" ? target : targetFor(cleanBait(path).path));
@@ -177,6 +178,14 @@ export function normalizeDecisions(doc) {
     seen.add(id);
     out.labels.push({ id, name, ...(sig ? { sig } : { ua }), at: count(item.at), why: why(item.why), ...(/^https:\/\/[^\s"'<>]{4,190}$/.test(item.url) ? { url: item.url } : {}) });
   }
+  for (const item of Array.isArray(doc.sorts) ? doc.sorts : []) {
+    if (out.sorts.length >= LIMITS.sorts) break;
+    const path = item && typeof item === "object" && typeof item.path === "string" && /^\/[a-z0-9._~/-]{1,150}$/.test(item.path) ? item.path : "";
+    const id = path && sortId(path);
+    if (!id || seen.has(id) || !TARGETS.includes(item.target) || item.target === "Other") continue;
+    seen.add(id);
+    out.sorts.push({ id, path, target: item.target, at: count(item.at), why: why(item.why) });
+  }
   return out;
 }
 
@@ -188,6 +197,7 @@ export function standing(doc, rules) {
     ...decisions,
     bait: decisions.bait.filter((b) => !undone.has(b.id) && !learnedBait(rules, b.path)),
     labels: decisions.labels.filter((l) => !undone.has(l.id) && !rules.labels.some((own) => (l.sig ? own.sig === l.sig : own.ua === l.ua))),
+    sorts: decisions.sorts.filter((s) => !undone.has(s.id)),
   };
 }
 
@@ -196,9 +206,9 @@ export function standing(doc, rules) {
 // the owner's, and after every tool Labyrinth already knows (classify.js).
 // Never save what this returns.
 export function withDecisions(rules, doc) {
-  const { bait, labels } = standing(doc, rules);
-  if (!bait.length && !labels.length) return rules;
-  return { ...rules, bait: [...rules.bait, ...bait.map((b) => ({ path: b.path, prefix: false, target: b.target, at: b.at }))], named: labels };
+  const { bait, labels, sorts } = standing(doc, rules);
+  if (!bait.length && !labels.length && !sorts.length) return rules;
+  return { ...rules, bait: [...rules.bait, ...bait.map((b) => ({ path: b.path, prefix: false, target: b.target, at: b.at }))], named: labels, sorts };
 }
 
 // ---- the daily step ----------------------------------------------------------

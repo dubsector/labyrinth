@@ -206,3 +206,16 @@ test("what leads on says so, and what does not is a file", () => {
   assert.equal(leads(api("/api/v1/users?page=4")), 3);
   assert.equal(leads(api("/api/v1/users/7")), undefined);
 });
+
+test("an answer worth waiting for is held as long as allowed, until the bot shows how long it stays", () => {
+  const policy = { ...defaultPolicy(), maxMs: 180000 };
+  const ask = { type: "x", ip: "192.0.2.7", kind: "file", steps: 0 };
+  const state = fresh();
+  const patient = { wait: (how) => waitFor(state, how), probe: () => 0 };
+  assert.deepEqual(pace(policy, { ...ask, long: true, patient }), { delayMs: 180000, tag: "deep:a" });
+  noteAnswer(state, { plannedMs: 180000, heldMs: 30000, completed: false }, policy.maxMs);
+  const next = pace(policy, { ...ask, long: true, patient }).delayMs;
+  assert.ok(next < 30000 && next > 15000, String(next));
+  assert.deepEqual(pace(policy, { ...ask, long: true, patient: "" }), pace(policy, { ...ask, patient: "" }), "one that is left as it was, to compare with");
+  assert.ok(pace(policy, { ...ask, long: true, reader: true }).delayMs <= 8000);
+});

@@ -22,6 +22,9 @@ export const TARGETS = [
   "Server details",
   "API details",
   "AI tools and models",
+  "Mail server",
+  "Break-in attempts",
+  "Exploring the fake company",
   "Other",
 ];
 
@@ -166,6 +169,7 @@ function shortHash(value) {
   return `${(h >>> 0).toString(16).padStart(8, "0")}${text.length.toString(16)}`;
 }
 export const baitId = (path) => `bait:${shortHash(path)}`;
+export const sortId = (path) => `sort:${shortHash(path)}`;
 
 // Apply one thing the owner did on the dashboard. Returns { rules, error }:
 // on an error the rules come back unchanged and error says why, in words that

@@ -130,6 +130,7 @@ function decidedSection(ctx, decided, handled, rules, bound, caught) {
   const items = [
     ...decided.bait.map((b) => ({ ...b, what: `<code>${esc(b.path)}</code>`, did: "Trapped", n: caught ? caught.get(b.path) || 0 : null })),
     ...decided.labels.map((l) => ({ ...l, what: `${esc(l.name)}${l.url ? ` <a href="${esc(l.url)}" rel="noopener noreferrer" target="_blank">Source</a>` : ""}`, did: "Named" })),
+    ...decided.sorts.map((s) => ({ ...s, what: `<code>${esc(s.path)}</code> under ${esc(s.target)}`, did: "Sorted" })),
   ].sort((a, b) => b.at - a.at);
   const undo = (id) => form(ctx, { do: "dismiss", id }, button("Undo", "quiet"));
   const rows = items

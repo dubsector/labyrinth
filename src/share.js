@@ -19,6 +19,7 @@ import { when, REPORT_CSS, REPORT_JS } from "./report.js";
 import { LEVELS } from "./others.js";
 import { cleanShodan, cleanAbuse, switchesOf } from "./outside.js";
 import { OWN } from "./score.js";
+import { UNSAID } from "./classify.js";
 import { BOT_CSS, BOT_LIMITS, VERDICT, drawModel, aboutBot, factsNow } from "./bot.js";
 
 export const SHARE = { days: [1, 7, 30], usual: 7, most: 30, minutes: 15 };
@@ -45,7 +46,7 @@ export function cleanCopy(bot) {
   const what = part(b.what);
   return {
     ip: ADDRESS.test(b.ip) ? b.ip : "",
-    clients: list(b.clients), networks: list(b.networks), countries: list(b.countries), cities: list(b.cities), registered: list(b.registered), after: list(b.after), traps: [],
+    clients: list(b.clients), networks: list(b.networks), countries: list(b.countries), cities: list(b.cities), registered: list(b.registered), after: list(b.after).filter((what) => !UNSAID.has(what)), traps: [],
     asn: num(b.asn), campaign: word(b.campaign), person: b.person === true, twins: num(b.twins), mark: num(b.mark) & 3,
     known: b.known && Object.hasOwn(VERDICT, b.known.verdict || "") ? { name: word(b.known.name), kind: word(b.known.kind), verdict: b.known.verdict || "" } : null,
     what: what.label && /^https:\/\//.test(what.url) ? { label: word(what.label), what: word(what.what, 400), url: word(what.url, 400) } : null,
