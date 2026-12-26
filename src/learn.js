@@ -252,7 +252,7 @@ const CSS =
   // On a suggestion, Approve and Dismiss sit side by side though they are two
   // forms: the first form's box is dissolved, so its button flows next to the second.
   `article>form:first-of-type{display:contents}article>form:first-of-type>button{margin:.25rem .5rem .25rem 0}` +
-  `form button{background:var(--mark);border-color:var(--mark);color:var(--bg);font-weight:600}form button:hover{background:var(--green);border-color:var(--green);color:var(--bg)}` +
+  `form button{background:var(--go);border-color:var(--go);color:var(--bg);font-weight:600}form button:hover{background:var(--green);border-color:var(--green);color:var(--bg)}` +
   `form button.quiet{background:var(--raised);border-color:var(--edge);color:var(--text);font-weight:400}form button.quiet:hover{background:var(--raised);border-color:var(--green);color:var(--green)}` +
   `.choice label{display:block;padding:.35rem 0;min-height:40px}.choice input[type=radio]{accent-color:var(--mark);width:1.1em;height:1.1em;vertical-align:-.15em}` +
   `.warn{color:var(--warn)}.flash{border:1px solid var(--mark);border-left-width:3px;border-radius:4px;background:var(--panel);padding:.6rem .9rem;margin:0 0 1.25rem}` +

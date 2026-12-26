@@ -112,7 +112,7 @@ export function drawSettings(env, { options, on, alerts, read, asked, state }, {
     `<div class="grid boxes">` +
     card(
       "Dashboard",
-      row("Colours", "System follows your computer or phone.", pick({ do: "theme" }, "theme", Object.entries(THEMES), options.theme, "Colours")) +
+      row("Colors", "System follows your computer or phone.", pick({ do: "theme" }, "theme", Object.entries(THEMES), options.theme, "Colors")) +
         row("Font", "How the letters look. Nothing else changes.", pick({ do: "font" }, "font", Object.entries(FONTS), options.font, "Font")) +
         row("Setup", state.left ? `<span class="wait">${state.steps.length - state.left} of ${state.steps.length} steps done.</span>` : `All done, in front of ${sites === 1 ? "1 site" : `${sites} sites`}.`, `<a class="btn" href="${pages.setup}">Open the setup check</a>`) +
         row("Version", `Dashboard ${DASHBOARD_VERSION}, Maze ${TRAP_VERSION}. ${newer ? `<span class="wait">Version ${esc(newer)} is out.</span>` : "Up to date."}`, `${newer ? out(HOW, "How to update") : ""}${out(NEWS, "What is new")}`),
@@ -264,7 +264,7 @@ export const SETTINGS_CSS =
   `@media (min-width:1700px){.boxes{grid-template-columns:1fr 1fr;align-items:start}.boxes .card{grid-column:1}.boxes .card:nth-child(3){grid-area:1/2/3/3}}` +
   `.setup .card{display:flex;flex-direction:column}.acts{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem .75rem;margin-top:auto}.acts form{margin:0}` +
   `.seg.pick{flex:none}.pick button{border:0;background:none;color:var(--dim)}.pick button:hover{color:var(--text)}.pick button[aria-pressed=true]{background:var(--raised);color:var(--green)}` +
-  `.go,form button.go{background:var(--mark);border-color:var(--mark);color:var(--bg);font-weight:600}.go:hover,form button.go:hover{color:var(--bg)}.looker{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem;justify-content:flex-end;margin:0}.result:empty{display:none}.result.good{color:var(--link)}.result.bad{color:var(--warn)}` +
+  `.go,form button.go{background:var(--go);border-color:var(--go);color:var(--bg);font-weight:600}.go:hover,form button.go:hover{color:var(--bg)}.looker{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem;justify-content:flex-end;margin:0}.result:empty{display:none}.result.good{color:var(--link)}.result.bad{color:var(--warn)}` +
   `.facts{margin:0 0 1rem}.facts div{display:grid;grid-template-columns:10.5rem minmax(0,1fr);gap:.1rem 1rem;padding:.2rem 0}.setup .facts div{grid-template-columns:7.5rem minmax(0,1fr)}.facts dt{color:var(--dim)}.facts dd{margin:0;overflow-wrap:anywhere}` +
   `.where{display:flex;flex-wrap:wrap;align-items:end;gap:.6rem .75rem}.where label{display:flex;flex-direction:column;gap:.2rem;color:var(--dim);flex:1 1 14rem;font-size:15px}.where input{color:var(--text);width:100%}` +
   `.flash{border:1px solid var(--mark);border-left-width:3px;border-radius:4px;background:var(--panel);padding:.6rem .9rem;margin:0 0 1.25rem}.flash.bad{border-color:var(--bad)}` +

@@ -7,6 +7,15 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## dashboard-v0.16.0
+
+- Light mode. In Settings, under Dashboard, Colors is System, Light or Dark.
+  System is what it starts with: the page follows your computer or phone.
+- The pages before the login always follow the computer.
+- Carries Maze 0.5.3.
+
+**Sites:** nothing to do.
+
 ## dashboard-v0.15.0
 
 - The dashboard uses the whole window on a big screen, and a list is as tall as

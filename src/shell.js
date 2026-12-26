@@ -46,10 +46,10 @@ export { LOGO };
 // list is for daylight: on it every text measures at least 4.5:1, bars 3:1.
 const DARK =
   `:root{color-scheme:dark;--bg:#0c0f0e;--panel:#171c1a;--raised:#222926;--line:#38423d;--edge:#7a8a82;--text:#f2f5f3;--dim:#c3ccc7;` +
-  `--green:#33f533;--link:#7fe88a;--mark:#2cc447;--track:#1f5c2b;--warn:#e3b341;--bad:#f0888a;--hover:#ffffff0d}`;
+  `--green:#33f533;--link:#7fe88a;--mark:#2cc447;--track:#1f5c2b;--warn:#e3b341;--bad:#f0888a;--hover:#ffffff0d;--go:#2cc447}`;
 const LIGHT =
   `:root{color-scheme:light;--bg:#f3f6f3;--panel:#ffffff;--raised:#e8eeea;--line:#ccd6cf;--edge:#75827b;--text:#111815;--dim:#46524c;` +
-  `--green:#0a7a1f;--link:#0b6b1d;--mark:#1f9d38;--track:#cde6d2;--warn:#8a5a00;--bad:#b3261e;--hover:#0000000d}`;
+  `--green:#0a7a1f;--link:#0b6b1d;--mark:#1f9d38;--track:#cde6d2;--warn:#8a5a00;--bad:#b3261e;--hover:#0000000d;--go:#0a7a1f}`;
 // A page follows the computer, unless the owner picked one on the Settings page.
 const FIXED = { light: `<style>${LIGHT}</style>`, dark: `<style>${DARK}</style>` };
 const BASE_CSS =
