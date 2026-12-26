@@ -439,6 +439,12 @@ export async function labyrinthScheduled(controller, rawEnv, ctx) {
     }
   }
   try {
+    const { noteAlerts } = await import("./alerts.js");
+    console.log("labyrinth", "alerts:", await noteAlerts(env, { now }));
+  } catch (err) {
+    console.log("labyrinth", "alerts failed:", String(err && err.message));
+  }
+  try {
     const { checkRelease } = await import("./update.js");
     console.log("labyrinth", "newer version:", await checkRelease(env, { now }));
   } catch (err) {

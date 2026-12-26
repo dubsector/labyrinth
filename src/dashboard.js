@@ -187,6 +187,13 @@ export async function dashboard(request, env) {
     return new Response("Method not allowed", { status: 405, headers: { allow: entry.post ? "GET, POST" : "GET", "x-robots-tag": "noindex" } });
   }
 
+  // A program that reads the feed has a key and no session (feed.js). Without
+  // a good key it is like anybody else who is not signed in.
+  if (name === "feed" && request.headers.has("authorization")) {
+    const { mayRead, feed } = await import("./feed.js");
+    if (await mayRead(request, env)) return feed(request, env, { url }, { program: true });
+  }
+
   const cfg = {
     issuer: env.OIDC_ISSUER,
     clientId: env.OIDC_CLIENT_ID,
@@ -365,6 +372,7 @@ const PAGES = {
   gangs: { post: true, back: true, show: async (request, env, context) => (await import("./gangs.js")).gangs(request, env, context) },
   inter: { refuse: true, show: async (request) => (await import("./fonts.js")).font(request, "inter") },
   mono: { refuse: true, show: async (request) => (await import("./fonts.js")).font(request, "mono") },
+  feed: { refuse: true, show: async (request, env, context) => (await import("./feed.js")).feed(request, env, context) },
   export: { refuse: true, show: async (request, env, context) => (await import("./export.js")).exportPage(request, env, context) },
 };
 
