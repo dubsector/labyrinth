@@ -22,7 +22,7 @@ added at the end, never moved or reused.
 - A line in the Activity list says which name of a made-up company the visitor came
   to. The site buttons and every total stay one per site.
 - On the Sites page the fake API lights up when it is on, and its button is in line
-  with the one above it.
+  with the one above it. All the buttons there are the same size.
 
 **Sites:** nothing to do.
 
