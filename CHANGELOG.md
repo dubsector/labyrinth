@@ -12,6 +12,7 @@ added at the end, never moved or reused.
 - Resting on an address in Activity shows its threat score, who it is and the main
   reason, without leaving the page. Reaching it with the keyboard does the same,
   and Escape closes it.
+- The GitHub link beside the tagline has the tagline's green.
 
 **Sites:** nothing to do.
 

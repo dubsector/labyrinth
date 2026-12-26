@@ -40,7 +40,7 @@ test("the first run only takes note; after that each thing is told once", async 
   assert.deepEqual(w.sent.map((s) => s.body.priority), [5, 4, 3], "the worst first");
   const all = JSON.stringify(w.sent.map((s) => s.body));
   assert.ok(!/\d+\.\d+\.\d+\.\d+|evil/.test(all), "no address, and nothing a scanner sent");
-  assert.ok(all.includes("https://lab.example.com/") && w.sent[0].init.headers.authorization === "Bearer tk_1" && w.sent[0].init.redirect === "manual");
+  assert.ok(/https:\/\/lab\.example\.com\//.test(all) && w.sent[0].init.headers.authorization === "Bearer tk_1" && w.sent[0].init.redirect === "manual");
   w.state.used = [];
   assert.equal(await w.run(NOW + 7200e3), "nothing new");
 });

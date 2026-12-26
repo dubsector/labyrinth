@@ -134,8 +134,8 @@ test("a runbook leads on three times and then to nothing, and speaks to nobody",
       const said = page.json.result.content[0].text;
       all.push(said);
       steps.push(page.action);
-      const next = said.match(/\/srv\/app\/[a-z0-9/_-]+\.txt/g);
-      if (!next) break;
+      const next = said.split(/[^a-z0-9/_.-]+/).map((word) => word.replace(/\.$/, "")).filter((word) => word.startsWith("/srv/app/") && word.endsWith(".txt"));
+      if (!next.length) break;
       assert.equal(next.length, 1, said);
       page = textOf("read_file", { path: next[0] });
       assert.ok(!page.json.result.isError, next[0]);

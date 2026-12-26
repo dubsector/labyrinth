@@ -962,7 +962,7 @@ test("a near miss is written down as one, and never becomes bait", async () => {
   assert.deepEqual(baitSuggestions({ rows }, emptyRules(), null, 5).map((s) => s.path), ["/actuator/env"]);
   // And a lure's address is never one of the paths browsers and crawlers
   // ask for, which nothing may slow down.
-  for (const path of [...refused, ...table.map(([path]) => path)]) assert.equal(neverBait(path.replace("*", "")), false, path);
+  for (const path of [...refused, ...table.map(([path]) => path)]) assert.equal(neverBait(path.replaceAll("*", "")), false, path);
 });
 
 test("a reader is paced as a reader, and stays the kind of bot it is", async () => {
