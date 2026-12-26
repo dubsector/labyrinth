@@ -38,7 +38,7 @@ test("one network gets its burst and no more until ten minutes have passed", () 
   let decoys = 0;
   for (let i = 0; i < 10000; i++) if (budget.spend(`198.51.100.${i % 256}`, {}, t0 + i * 59)) decoys++;
   assert.equal(decoys, BUDGET.burst);
-  assert.equal(BUDGET.burst, 300);
+  assert.equal(BUDGET.burst, 600);
   assert.equal(budget.size, 1);
   // Its neighbours are not held to account for it.
   assert.ok(budget.spend("198.51.101.1", {}, t0 + 9 * MINUTE) && budget.spend("2001:db8:5::1", {}, t0 + 9 * MINUTE));
@@ -60,7 +60,7 @@ test("one network gets its day and no more", () => {
   const perDay = [0, 0, 0];
   for (let t = 0; t < 48 * HOUR; t += 2000) if (budget.spend("203.0.113.5", {}, t0 + t)) perDay[Math.floor(t / (24 * HOUR))]++;
   assert.deepEqual(perDay, [BUDGET.day, BUDGET.day, 0]);
-  assert.equal(BUDGET.day, 2000);
+  assert.equal(BUDGET.day, 5000);
   // The owner's own numbers, from the Worker's settings.
   const small = createBudget();
   let got = 0;
@@ -70,8 +70,8 @@ test("one network gets its day and no more", () => {
   assert.equal(got, 10);
   // Settings that are not numbers leave the defaults in place.
   const odd = createBudget();
-  for (let i = 0; i < 400; i++) odd.spend("203.0.113.5", { burst: "many", day: -1 }, t0 + i);
-  assert.equal(odd.open("203.0.113.5", { burst: undefined, day: NaN }, t0 + 500), false);
+  for (let i = 0; i < 700; i++) odd.spend("203.0.113.5", { burst: "many", day: -1 }, t0 + i);
+  assert.equal(odd.open("203.0.113.5", { burst: undefined, day: NaN }, t0 + 800), false);
 });
 
 test("a hundred thousand networks take no more room than four thousand", () => {
@@ -80,7 +80,7 @@ test("a hundred thousand networks take no more room than four thousand", () => {
   // Two networks that have used up their burst. One keeps asking while a
   // hundred thousand others pass through once; the other goes quiet.
   for (const ip of ["203.0.113.77", "192.0.2.77"]) {
-    for (let i = 0; i < 400; i++) budget.spend(ip, {}, t0);
+    for (let i = 0; i < 700; i++) budget.spend(ip, {}, t0);
     assert.equal(budget.open(ip, {}, t0), false);
   }
   for (let i = 0; i < 100000; i++) {
@@ -153,7 +153,7 @@ async function quietly(work) {
   }
 }
 
-test("ten thousand probes from one network draw three hundred decoys", async () => {
+test("ten thousand probes from one network draw six hundred decoys", async () => {
   const { ask, rows, settle } = await site();
   const seen = { decoys: 0, plain: 0 };
   await quietly(async () => {
@@ -169,9 +169,9 @@ test("ten thousand probes from one network draw three hundred decoys", async () 
     }
     await settle();
   });
-  assert.deepEqual(seen, { decoys: 300, plain: 9700 });
+  assert.deepEqual(seen, { decoys: 600, plain: 9400 });
   // Past the budget nothing is recorded as a probe, and the misses stop at six hundred.
-  assert.deepEqual([rows.hits.length, rows.misses.length], [300, 600]);
+  assert.deepEqual([rows.hits.length, rows.misses.length], [600, 600]);
   // Another network, and a client with no address at all, are trapped as ever.
   await quietly(async () => {
     for (const ip of ["2001:db8:71::1", "2001:db8:72:5::1", undefined]) {

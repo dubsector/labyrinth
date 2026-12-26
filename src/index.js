@@ -33,8 +33,8 @@
 // the dashboard and runs the daily job. Every other one only traps.
 //
 // Each network has a budget of decoys, so that something stuck in a loop
-// cannot draw them without end: LABYRINTH_NET_BURST in ten minutes (300) and
-// LABYRINTH_NET_DAY in a day (2000). budget.js says why they are that high.
+// cannot draw them without end: LABYRINTH_NET_BURST in ten minutes (600) and
+// LABYRINTH_NET_DAY in a day (5000). budget.js says why they are that high.
 //
 // With a secret LABYRINTH_KEY of 32 characters or more, decoys carry lures:
 // lines that say where more decoys are (lures.js says how and why).
@@ -46,7 +46,7 @@
 // dashboard and the daily job are imported when they are first asked for, so a
 // scanner's request, or a visitor's, never pays for code it does not use.
 import { labyrinth, serve, isBait, markedTool, toolFor } from "./trap.js";
-import { pace, voiceFor, normalizePolicy, defaultPolicy } from "./pacing.js";
+import { pace, voiceFor, normalizePolicy, defaultPolicy, DEFAULTS } from "./pacing.js";
 import { normalizeRules, emptyRules, learnedBait, neverBait } from "./rules.js";
 import { withDecisions } from "./decide.js";
 import { clientFor } from "./classify.js";
@@ -261,7 +261,7 @@ function hooks(request, env, ctx, rules, policy, said) {
   let client;
   const who = () => (client ||= clientOf(request));
   const ip = request.headers.get("cf-connecting-ip") || "";
-  const longest = bounds(env).maxMs || 60000;
+  const longest = bounds(env).maxMs || DEFAULTS.maxMs;
   // What is known of this bot's patience, once it is asked for.
   let known = null;
   const patient = () => {

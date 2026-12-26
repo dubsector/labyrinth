@@ -42,7 +42,9 @@ export const ANY = "*";
 export const DEFAULTS = {
   baseMs: 7000, // the steady delay
   minMs: 1000,
-  maxMs: 60000,
+  // Many bots sat through a whole minute, so there is more to take. A bot that
+  // hangs up sooner is held for less the next time (patience.js).
+  maxMs: 180000,
   // A way never drops below this share of bots, so it can win later.
   floor: 0.05,
   steadyFloor: 0.1,
