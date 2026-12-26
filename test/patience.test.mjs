@@ -5,6 +5,11 @@ import { createPatience, cleanPatience, noteAnswer, waitFor, probeFor, isHeldOut
 import { limitsFrom, limitsOf } from "../src/returning.js";
 import { labyrinthFetch, forget } from "../src/index.js";
 import { KEYS } from "../src/store.js";
+import { defaultPolicy, pace } from "../src/pacing.js";
+import { frontPage } from "../src/parts.js";
+import { companyDecoy } from "../src/company.js";
+import { trailDecoy } from "../src/trail.js";
+import { apiDecoy } from "../src/api.js";
 import { simulate, average, LAG_MS } from "./sim.mjs";
 
 const MAX = 60000;
@@ -156,4 +161,48 @@ test("no question to the database mixes a column with a plain number in an if()"
     assert.doesNotMatch(text, /[\s(`]if\([^`;\n]*?, (?:\d+|\$\{cap\}), (?:ms|double\d+)\)/, file);
     assert.doesNotMatch(text, /[\s(`]if\([^`;\n]*?, (?:ms|double\d+), (?:\d+|\$\{cap\})\)/, file);
   }
+});
+
+test("a page that leads on is quick at first and slower with every step, and never past what a bot takes", () => {
+  const policy = { ...defaultPolicy(), maxMs: 180000 };
+  const type = "x";
+  const walk = (limitMs) => {
+    const state = fresh();
+    const patient = { wait: (how) => waitFor(state, how), probe: () => 0 };
+    return Array.from({ length: 16 }, (_, steps) => {
+      const { delayMs, tag } = pace(policy, { type, ip: "192.0.2.7", kind: "lead", steps, patient });
+      assert.equal(tag, "lead:a");
+      const completed = delayMs <= limitMs;
+      noteAnswer(state, { plannedMs: delayMs, heldMs: completed ? delayMs : limitMs + LAG_MS, completed }, policy.maxMs);
+      return delayMs;
+    });
+  };
+  const patient = walk(Infinity);
+  assert.ok(patient[0] <= 2000);
+  patient.slice(1).forEach((ms, i) => assert.ok(ms > patient[i] || ms === policy.maxMs, String(patient)));
+  assert.ok(patient[15] > 60000);
+  // One with a limit hangs up once, and gets the rest.
+  assert.equal(walk(10000).filter((ms) => ms > 10000).length, 1);
+  // One that is left as it was gets it like a file, as before.
+  for (let i = 0; i < 40; i++) {
+    const ask = { type, ip: `192.0.2.${i}`, steps: 0, patient: "" };
+    assert.deepEqual(pace(policy, { ...ask, kind: "lead" }), pace(policy, { ...ask, kind: "file" }));
+  }
+});
+
+test("what leads on says so, and what does not is a file", () => {
+  const leads = (decoy) => decoy.leads;
+  assert.equal(leads(frontPage("api")), 0);
+  assert.equal(leads(frontPage("docs")), 0);
+  assert.equal(leads(frontPage("intranet")), 0);
+  assert.equal(leads(companyDecoy("/intranet/people.html")), true);
+  assert.equal(leads(companyDecoy("/intranet/tickets/page-3.html")), 2);
+  assert.equal(leads(trailDecoy("/claude.md", "a.example")), 0);
+  assert.equal(leads(trailDecoy("/docs/overview.md", "a.example")), true);
+  assert.equal(leads(trailDecoy("/docs/glossary.md", "a.example")), undefined);
+  const api = (path) => apiDecoy(new Request(`https://a.example${path}`), new URL(`https://a.example${path}`), { secret: "a".repeat(32), now: Date.now(), planting: null, host: "a.example" }).decoy;
+  assert.equal(leads(api("/swagger.json")), 0);
+  assert.equal(leads(api("/api/v1/users")), 0);
+  assert.equal(leads(api("/api/v1/users?page=4")), 3);
+  assert.equal(leads(api("/api/v1/users/7")), undefined);
 });

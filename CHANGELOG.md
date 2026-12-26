@@ -17,6 +17,23 @@ added at the end, never moved or reused.
 
 **Sites:** nothing to do.
 
+## Maze 0.12.0 (trap-v0.12.0)
+
+- Pages that lead on to others are quick at first and slower with every step: a front
+  page, the description and lists of the made-up API, the intranet and the documents.
+  They used to be held as long as a file, up to three minutes for the very first one,
+  and hardly any bot asked for a second. Files that lead nowhere wait as before.
+- One network in ten is still left as it was, to compare with.
+
+**Sites:** update the tag to `trap-v0.12.0` to get this. Nothing else changes.
+
+## Dashboard 0.31.1 (dashboard-v0.31.1)
+
+- Activity says how such a page was paced, and the export names it `lead`.
+- The dashboard's own Worker carries Maze 0.12.0.
+
+**Sites:** nothing to do.
+
 ## Dashboard 0.31.0 (dashboard-v0.31.0)
 
 - A line in the Activity list says which name of a made-up company the visitor came

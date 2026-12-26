@@ -84,7 +84,8 @@ export function companyDecoy(lower, now = Date.now()) {
   const found = PAGE.exec(lower);
   if (!found) return null;
   const newest = newestTicket(now);
-  const made = (body, action) => ({ kind: "company", type: HTML, body, action });
+  // Every page here leads on to more, and takes longer the further in it is.
+  const made = (body, action, leads = true) => ({ kind: "company", type: HTML, body, action, leads });
   if (found[2]) {
     const n = Number(found[2]);
     return n >= 1 && n <= newest && String(n) === found[2] ? made(ticket(n, newest, now / 1000), "ticket") : null;
@@ -96,10 +97,10 @@ export function companyDecoy(lower, now = Date.now()) {
     const first = newest - (number - 1) * PER_PAGE;
     if (number < 1 || first < 1) return null;
     const older = first > PER_PAGE && number < 999 ? `<p><a href="page-${number + 1}.html">Older tickets</a></p>` : "";
-    return made(page("Tickets", "../", `${ticketList(first, newest, "")}\n${older}`), "ticket list");
+    return made(page("Tickets", "../", `${ticketList(first, newest, "")}\n${older}`), "ticket list", number > 1 ? number - 1 : true);
   }
   // Asked for without its closing slash, its links start from its own name.
   const from = /\/intranet$/.test(lower) ? "intranet/" : "";
   const start = page("Start", from, `<p>Passwords and keys are not kept here any more. Each one is in the ticket it was last changed in.</p>\n<h2>Newest tickets</h2>\n${ticketList(newest, newest, `${from}tickets/`)}`);
-  return made(start, "start");
+  return made(start, "start", 0);
 }
