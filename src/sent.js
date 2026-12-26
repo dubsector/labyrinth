@@ -10,6 +10,8 @@
 // without a copy ever being made. And whatever the site answers with, other
 // than a 404, is the answer.
 
+import { exchangeReply, EXCHANGE_SENDS } from "./exchange.js";
+import { isCompanyHost } from "./world.js";
 import { exploitOf, exploitDecoy } from "./exploits.js";
 import { turnWorld } from "./decoys.js";
 import { graphqlReply, GRAPHQL_PATHS } from "./graphql.js";
@@ -41,6 +43,10 @@ export const FAMILIES = [
   // switched it on. What is sent is read for a sign-in and for nothing else.
   { name: "api", path: /^\/api\/v1\/auth\/login\/?$/, api: true, answer: apiReply },
   { name: "api", path: API_SENDS, api: true, blind: true, answer: apiReply },
+  // The made-up company's mail server (exchange.js). `company`: only on a host
+  // that is all made up. No page there is anybody's own, so its form may be sent
+  // with a browser too. What is typed is not read.
+  { name: "exchange", path: EXCHANGE_SENDS, api: true, company: true, blind: true, answer: exchangeReply },
 ];
 
 export const MOST_BYTES = 8192;
@@ -86,12 +92,14 @@ const listed = (value, hostname) =>
     .split(",")
     .some((host) => host.trim() === hostname.toLowerCase());
 
+const switchedOff = (env, url) => String(env.LABYRINTH_SENT || "").trim().toLowerCase() === "off" || listed(env.LABYRINTH_SENT_SKIP_HOSTS, url.hostname);
+const isSigned = (request) => SIGNED.some((name) => request.headers.has(name));
+
 // Anything that has to be left alone, whatever its path.
 export function neverSent(request, url, env = {}) {
-  if (String(env.LABYRINTH_SENT || "").trim().toLowerCase() === "off") return true;
-  if (listed(env.LABYRINTH_SENT_SKIP_HOSTS, url.hostname)) return true;
+  if (switchedOff(env, url)) return true;
   if (CALLED_BACK.test(url.pathname)) return true;
-  if (SIGNED.some((name) => request.headers.has(name))) return true;
+  if (isSigned(request)) return true;
   if ((request.headers.get("sec-fetch-mode") || "").toLowerCase() === "navigate") return true;
   return fromOwnPage(request, url.hostname);
 }
@@ -103,8 +111,8 @@ export function neverSent(request, url, env = {}) {
 export function takeCopy(request, url, env = {}) {
   if (!SENDS.has(request.method) || env.LABYRINTH_OFF || url.pathname.length > 512) return null;
   const path = url.pathname.toLowerCase();
-  const family = FAMILIES.find((one) => one.path.test(path) && (!one.only || one.only(url, request)));
-  if (!family || neverSent(request, url, env)) return null;
+  const family = FAMILIES.find((one) => one.path.test(path) && (!one.company || isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname)) && (!one.only || one.only(url, request)));
+  if (!family || (family.company ? switchedOff(env, url) || isSigned(request) : neverSent(request, url, env))) return null;
   const said = request.headers.get("content-length");
   const length = said !== null && /^\d{1,15}$/.test(said) ? Number(said) : -1;
   const readable = !family.blind && length > 0 && length <= MOST_BYTES && request.body && !request.bodyUsed;
@@ -160,7 +168,7 @@ export function presented(request) {
 // nothing is there; null when there is none to give. `who` is the client's
 // address with the site, and only ever goes into a number.
 // `lures` (lures.js) knows a password of ours when it sees one.
-export async function sentDecoy(taken, request, url, { bait, lures = null, voice = "wordy", wild = false, site, secret = "", home = "", now = Date.now() }) {
+export async function sentDecoy(taken, request, url, { bait, lures = null, voice = "wordy", wild = false, site, secret = "", home = "", mail = null, now = Date.now() }) {
   const { family } = taken;
   const sent = await readSent(taken, request.method);
   // From here on nothing is waited for, so the site stays the one in force.
@@ -180,6 +188,7 @@ export async function sentDecoy(taken, request, url, { bait, lures = null, voice
     request,
     secret,
     host: home,
+    mail,
     attack: family.blind ? exploitOf(request, url) : "",
     sse: url.searchParams.get("alt") === "sse",
     bait,

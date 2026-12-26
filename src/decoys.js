@@ -563,6 +563,9 @@ export function fileDecoy(lower, dress) {
     const made = (lure && lure.when) || when;
     return planted("env", TEXT, dotenv(core, made, lure ? lure.top : ""), made, lure, lure ? lure.top.length : 0);
   }
+  // Parts of a program. No settings file has such a name, and there is nothing
+  // here that would pass for one of them.
+  if (/\.(application|asmx|ashx|svc|dll|exe|msi)$/.test(core)) return null;
   const assistant = assistantDecoy(core === name ? lower : lower.replace(COPY, ""), when, lureFor);
   if (assistant) return assistant;
   if (core.endsWith(".json")) {

@@ -69,7 +69,8 @@ import { stagesOf, limitsOf } from "./returning.js";
 import { createPatience, isHeldOut, waitFor, probeFor } from "./patience.js";
 import { companyAt, answerFor, hidden, forgetCompanies } from "./daedalus.js";
 import { wildSites, apiSites, oneSite, homeOf, partOf, PARTS } from "./sites-list.js";
-import { worldOf, usableSeed } from "./world.js";
+import { worldOf, usableSeed, isCompanyHost } from "./world.js";
+import { mayBeExchange, isService, nothingHere, buildFrom } from "./exchange.js";
 import { turnWorld } from "./decoys.js";
 import { madeUpPath, testsTheTrap } from "./made-up.js";
 
@@ -221,6 +222,13 @@ export async function partAt(rawEnv, hostname, ctx) {
 // "" on any other. It takes a seed: without one every Labyrinth would have the
 // same records.
 const apiOf = (env, hostname) => (belongs(held.api, hostname) && usableSeed(env.LABYRINTH_SEED) ? env.LABYRINTH_SEED : "");
+// Where the made-up company has its mail server (exchange.js), or null: only for one
+// that is all made up, and once that name is on the list.
+function mailOf(env, hostname) {
+  if (!isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, hostname) || !apiOf(env, hostname)) return null;
+  const host = `mail.${homeOf(hostname.toLowerCase()).replace(/^www\./, "")}`;
+  return partOf(host) === "mail" ? { host, here: hostname.toLowerCase() === host, build: buildFrom(env.LABYRINTH_MAIL_BUILD, Date.now()) } : null;
+}
 const siteOf = (env, hostname) => worldOf(env.LABYRINTH_SEED, homeOf(hostname.toLowerCase()), { story: env[STORY] || null, hosts: env.LABYRINTH_COMPANY_HOSTS, wild: isWild(hostname) });
 
 // A request handed over by a site that is not on Cloudflare (relay.js): the
@@ -259,6 +267,7 @@ function settledBait(rules, pathname, host) {
 async function trap(request, env, url, ctx) {
   await spotTest(request, env, url.hostname);
   const head = request.method === "HEAD";
+  if (request.method === "OPTIONS" && isService(url.pathname) && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname)) request = new Request(request, { method: "GET" });
   if (env.LABYRINTH_OFF || (request.method !== "GET" && !head)) return null;
 
   // Paths that browsers and crawlers ask for on their own can never be bait,
@@ -266,7 +275,9 @@ async function trap(request, env, url, ctx) {
   const builtIn = isBait(url.pathname, undefined, url.hostname);
   // The front page of a name like docs.example.com may be one of ours (parts.js).
   const front = url.pathname === "/" && PARTS.includes(url.hostname.split(".")[0].toLowerCase());
-  if (!builtIn && !front && neverBait(url.pathname) && !markedTool(request) && !exploitOf(request, url)) return null;
+  // So may the mail server of a company that is all made up.
+  const mail = mayBeExchange(url.pathname) && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname);
+  if (!builtIn && !front && !mail && neverBait(url.pathname) && !markedTool(request) && !exploitOf(request, url)) return null;
 
   const { rules, policy } = await learned(env, { ctx });
   const answer = labyrinth(request, {
@@ -302,7 +313,7 @@ async function trapSent(request, env, url, ctx, taken) {
     const c = clientOf(request);
     said = voiceFor(policy, { type: clientFor(toolFor(request, url.pathname), c.userAgent, rules, c.sig, c.stack), ip: request.headers.get("cf-connecting-ip") || "" });
   }
-  const made = await sentDecoy(taken, request, url, { bait: isBait, lures: luresOf(env), voice: said.voice, wild: isWild(url.hostname), site: siteOf(env, url.hostname), secret, home: homeOf(url.hostname) });
+  const made = await sentDecoy(taken, request, url, { bait: isBait, lures: luresOf(env), voice: said.voice, wild: isWild(url.hostname), site: siteOf(env, url.hostname), secret, home: homeOf(url.hostname), mail: mailOf(env, url.hostname) });
   return made ? serve(request, url, made.decoy, hooks(request, env, ctx, rules, policy, said.tag), { via: made.via, planting: made.planting }) : null;
 }
 
@@ -330,6 +341,7 @@ function hooks(request, env, ctx, rules, policy, said) {
     // A name like api.example.com has the keys of its domain, and a part to show.
     home: homeOf(new URL(request.url).hostname),
     part: partOf(new URL(request.url).hostname),
+    mail: mailOf(env, new URL(request.url).hostname),
     delayMs: bounds(env).baseMs,
     maxMs: longest,
     // Asked only once a decoy is about to go out, so a request that is not
@@ -643,7 +655,10 @@ async function inFront(site, request, rawEnv, env, url, ctx) {
   }
   if (!trapped) {
     labyrinthMiss(request, rawEnv);
-    return response;
+    // Which names there are is only known once the list has been read.
+    if (url.hostname.toLowerCase().startsWith("mail.") && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname)) await learned(env, { ctx });
+    const mail = mailOf(env, url.hostname);
+    return mail && mail.here && !env.LABYRINTH_OFF ? nothingHere() : response;
   }
   if (response.body) ctx.waitUntil(response.body.cancel().catch(() => {}));
   return trapped;

@@ -85,6 +85,7 @@ import { HTML, turnWorld, shutFolder, fileDecoy, gitDecoy, wordpressDecoy, serve
 import { apiDecoy, isSettings } from "./api.js";
 import { trailDecoy } from "./trail.js";
 import { frontPage, LOOSE } from "./parts.js";
+import { mayBeExchange, exchangeDecoy, VERSION_FILE } from "./exchange.js";
 import { companyDecoy, isCompany } from "./company.js";
 import { baitName, madeUpPath } from "./made-up.js";
 
@@ -372,6 +373,16 @@ function trickle(bytes, plan, stay, breaks = false) {
   });
 }
 
+async function comesLate(response, ms, stay) {
+  for (let left = ms; left > 0; left -= GAP_MS) {
+    const part = Math.min(left, GAP_MS);
+    await sleep(part);
+    stay.waited += part;
+  }
+  stay.end(true);
+  return response;
+}
+
 // Times one scanner's stay, from the request arriving to the decoy finishing or
 // the scanner hanging up, whichever comes first.
 function timeStay(signal, totalMs) {
@@ -401,6 +412,9 @@ function timeStay(signal, totalMs) {
 const GIT = /\.git(?:\/|$)/;
 const ENCODER = new TextEncoder();
 const QUICK_MS = 1200;
+// The longest an answer that comes in one piece (`late`) is waited for: with
+// nothing sent at all, a connection is not kept much longer.
+const LATE_MS = 60000;
 
 // What to answer a bait path with: { kind, type, body } and a status when it
 // is not 200, or null when there is nothing a real server would have there.
@@ -497,6 +511,14 @@ export function labyrinth(request, options = {}) {
   const planting = lures && { lures, who: { host: options.home || url.hostname, ip: request.headers.get("cf-connecting-ip") || "", now: Date.now() } };
   const via = planting ? lures.read(pathname, planting.who) : null;
   if (via && via.miss) return null;
+  // The made-up company's mail server, on its own name and pointed to from the others.
+  const mail = options.wild === true && options.api ? options.mail : null;
+  if (!via && mail && (mayBeExchange(pathname) || (mail.here && pathname === "/"))) {
+    const made = exchangeDecoy(request, url, mail, { secret: options.api, home: options.home, ip: request.headers.get("cf-connecting-ip") || "", now: options.now || Date.now() });
+    if (made || mail.here) return made && serve(request, url, made, options, { planting });
+  }
+  // Nowhere else is there anything that could be the version of one.
+  if (pathname.toLowerCase() === VERSION_FILE) return null;
   // A known attack is answered as one, whatever else its address would get.
   // Not from a page of the site itself, which may only look like it.
   const ownPage = /^same-(origin|site)$/i.test(request.headers.get("sec-fetch-site") || "");
@@ -563,7 +585,7 @@ export function serve(request, url, decoy, options = {}, { steps = 0, via = null
     } catch {
       // A broken hook must not stop the trap.
     }
-    if (!allowed) return null;
+    if (!allowed) return decoy.full ? new Response("Service Unavailable\n", { status: 503, headers: { "content-type": "text/plain; charset=utf-8", "retry-after": "600", "cache-control": "no-store" } }) : null;
   }
 
   const big = decoy.big ? bigPart(request, { when: decoy.when, mostMs: options.maxMs }) : null;
@@ -578,9 +600,20 @@ export function serve(request, url, decoy, options = {}, { steps = 0, via = null
     ...decoy.headers,
     ...(big ? big.headers : {}),
   };
+  // What a server says in passing has nothing on it that a page has.
+  if (decoy.plain) delete headers["x-robots-tag"];
+  if (!decoy.type) delete headers["content-type"];
   // A decoy that is a page may never run or load anything, whatever a path
   // managed to put into it.
-  if (decoy.type === HTML) headers["content-security-policy"] = `default-src 'none'; ${decoy.styled ? "style-src 'unsafe-inline'; " : ""}sandbox`;
+  if (decoy.plain);
+  else if (decoy.type === HTML && decoy.form) headers["content-security-policy"] = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; sandbox allow-forms";
+  else if (decoy.type === HTML) headers["content-security-policy"] = `default-src 'none'; ${decoy.styled ? "style-src 'unsafe-inline'; " : ""}sandbox`;
+  // Ways to sign in are offered in a line each.
+  const sent = () => {
+    const all = new Headers(headers);
+    for (const offer of decoy.offers || []) all.append("www-authenticate", offer);
+    return all;
+  };
   const bytes = big ? big.bytes : typeof decoy.body === "string" ? ENCODER.encode(decoy.body) : decoy.body;
 
   // A HEAD is answered at once: what the GET would say about itself, and the
@@ -588,7 +621,7 @@ export function serve(request, url, decoy, options = {}, { steps = 0, via = null
   // reported; the GET that follows is the probe.
   if (method === "HEAD") {
     headers["content-length"] = String(big ? big.promised : bytes.length);
-    return new Response(null, { status, headers });
+    return new Response(null, { status, headers: sent() });
   }
 
   const tool = toolFor(request, pathname);
@@ -614,7 +647,7 @@ export function serve(request, url, decoy, options = {}, { steps = 0, via = null
     if (paced) paced = { ...paced, tag: "" };
   }
 
-  const plan = big ? big.plan : schedule(bytes, delayMs, kind === "git" ? GIT_GAP_MS : 0, Math.random, decoy.first || 0);
+  const plan = decoy.late ? { waits: [], ends: [], totalMs: Math.min(delayMs, LATE_MS) } : big ? big.plan : schedule(bytes, delayMs, kind === "git" ? GIT_GAP_MS : 0, Math.random, decoy.first || 0);
   // A decoy that has to finish early reports the time it really planned to
   // take, so that whoever learns from these records is not told a scanner sat
   // through a delay it was never given.
@@ -650,7 +683,9 @@ export function serve(request, url, decoy, options = {}, { steps = 0, via = null
     }
   }
 
-  if (!big) return new Response(trickle(bytes, plan, stay), { status, headers });
+  // Nothing at first and then all of it: a refusal, whose status is what tells.
+  if (decoy.late) return comesLate(new Response(bytes.length ? bytes : null, { status, headers: sent() }), plan.totalMs, stay);
+  if (!big) return new Response(trickle(bytes, plan, stay), { status, headers: sent() });
   const breaks = bytes.length < big.promised;
   let body = trickle(bytes, plan, stay, breaks);
   // A Worker only sends a length it can vouch for. This is how one is
