@@ -26,6 +26,7 @@
 //     double8 how many lures deep that lure was
 //     double9 how many weeks old its token was
 //     double10 1 if the name is made of ordinary words and on no list (made-up.js)
+//     double11 a number for the values of accept, accept-language and accept-encoding (0: none)
 //     index1 IP
 //
 //   Misses (binding LABYRINTH_MISS_AE)
@@ -35,7 +36,8 @@
 //     blob4 user agent    blob8 site              blob12 trap version
 //     blob13 "near" if the path held a note's token somewhere a note does not put it,
 //            "tested" if it named a file nobody has where a trap might say yes (made-up.js)
-//     double1 1           index1 IP
+//     double1 1           double2 the same number for the header values
+//     index1 IP
 //
 // A path that is a lure's address is stored with its token replaced by {t},
 // in both lists: one row for the lure, not one for each client it was shown to.
@@ -47,28 +49,45 @@ import { tokenless, lureNumber, lureIds } from "./lures.js";
 // about the client, so they stay out of its fingerprint.
 const ADDED = /^(cf-|x-forwarded-|x-real-ip$|true-client-ip$|cdn-loop$|host$|connection$|x-request-id$|via$|forwarded$|priority$|accept-encoding$)/;
 
+// The names of what the client itself sent, each once and in no order of its own.
+export function ownNames(headers) {
+  const names = new Set();
+  for (const name of headers.keys()) {
+    if (ADDED.test(name)) continue;
+    names.add(name);
+    if (names.size >= MOST_NAMES) break;
+  }
+  return [...names];
+}
+
 // The names are listed in order and the list is cut at 400 characters, which
 // 200 names always fill.
 const MOST_NAMES = 200;
+
+// A number for what the client takes: its types, its languages and its
+// encodings, as Cloudflare first saw them. Programs differ in these even when
+// they borrow a browser's name. The values themselves are never kept. 0: none sent.
+export function valuesOf(headers, cf) {
+  const parts = [headers.get("accept"), headers.get("accept-language"), (cf && cf.clientAcceptEncoding) || headers.get("accept-encoding")].map((v) => String(v || "").slice(0, 300));
+  if (!parts.some(Boolean)) return 0;
+  let h = 0x811c9dc5;
+  for (const c of parts.join("\n")) h = Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0;
+  return h || 1;
+}
 
 // What can be told about the client from this one request.
 export function clientOf(request) {
   const cf = request.cf || {};
   // Each name once, and no more of them than can ever be kept: a request can
   // carry thousands of header fields, and this runs for every probe and miss.
-  const names = new Set();
-  for (const name of request.headers.keys()) {
-    if (ADDED.test(name)) continue;
-    names.add(name);
-    if (names.size >= MOST_NAMES) break;
-  }
-  const headerNames = [...names].sort().join(",").slice(0, 400);
+  const headerNames = ownNames(request.headers).sort().join(",").slice(0, 400);
   const protocol = String(cf.httpProtocol || "");
   const tls = [cf.tlsVersion, cf.tlsClientCiphersSha1, cf.tlsClientExtensionsSha1Le].map((v) => String(v || "")).join("|");
   const userAgent = request.headers.get("user-agent") || "";
   return {
     userAgent,
     headerNames,
+    values: valuesOf(request.headers, cf),
     transport: [protocol, cf.tlsVersion].filter(Boolean).join(" ").slice(0, 40),
     ...signatures({ userAgent, headerNames, protocol, tls }),
   };
@@ -149,6 +168,7 @@ export function recordHit(env, hit, request, client) {
         via ? small(via.hop, 7) : 0,
         via ? small(via.ageEpochs, 65535) : 0,
         hit.unknown === true ? 1 : 0,
+        Number(c.values) || 0,
       ],
       indexes: [text(hit.ip || "unknown", 96)],
     });
@@ -180,7 +200,7 @@ export function recordMiss(env, request, client, type, lure) {
         TRAP_VERSION,
         lure && lure.near === true ? "near" : lure && lure.tested === true ? "tested" : "",
       ],
-      doubles: [1],
+      doubles: [1, Number(client.values) || 0],
       indexes: [text(request.headers.get("cf-connecting-ip") || "unknown", 96)],
     });
   } catch {
