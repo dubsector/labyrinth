@@ -1,7 +1,8 @@
 // Badges: which addresses are Tor exits, and which are on Spamhaus's DROP
 // list of networks run by criminals. The dashboard's Worker downloads both,
 // Tor's every six hours and Spamhaus's once a day, as they ask. It keeps them
-// that long, and every hour compares who came since with them. No address is
+// that long. A new bot is compared with them as it arrives (arrive.js), and every
+// hour whoever came since, for those that were missed or listed later. No address is
 // sent anywhere. What stays is which of our own addresses were on one, when
 // they were here.
 //
@@ -101,6 +102,7 @@ const only = (ips, want) => Object.fromEntries(Object.entries(ips).map(([ip, [ma
 export async function relist(env) {
   const doc = normalizeBadges(await readDocForChange(env, KEYS.badges));
   await writeDoc(env, KEYS.badges, { v: 1, at: 0, since: 0, ips: only(doc.ips, await wanted(env)), one: {} });
+  await tidy(env, Number.MAX_SAFE_INTEGER);
 }
 
 // The lists as they are kept: { tor: { at, ips }, drop: { at, four, six } }.
@@ -113,9 +115,11 @@ const FETCH = {
     return { ips };
   },
   drop: async () => {
-    const [v4, v6] = (await Promise.all(DROP.map(download))).map(rangesOf);
+    const lists = await Promise.all(DROP.map(download));
+    const [v4, v6] = lists.map(rangesOf);
     if (v4.four.length < 50 || !v6.six.length) throw new Error("a list came back almost empty");
-    return { four: v4.four, six: v6.six.map(([start, rest]) => [String(start), Number(rest)]) };
+    // Whose it is and of when stays with it, as they ask.
+    return { of: `${lists[0].match(/"copyright":"([^"]{1,100})"/)?.[1] || "(c) The Spamhaus Project SLU"}, ${Number(lists[0].match(/"timestamp":(\d{1,12})/)?.[1]) || 0}`, four: v4.four, six: v6.six.map(([start, rest]) => [String(start), Number(rest)]) };
   },
 };
 const FRESH = { tor: 5 * HOUR, drop: 20 * HOUR };
@@ -144,14 +148,55 @@ async function theLists(env, want, now) {
     })
   );
   if (renewed) await writeDoc(env, KEYS.lists, { v: 1, ...held }, { expirationTtl: 4 * DAY });
-  const tor = held.tor ? new Set(held.tor.ips) : null;
-  const ranges = held.drop ? { four: held.drop.four, six: held.drop.six.map(([start, rest]) => [BigInt(start), BigInt(rest)]) } : null;
-  return { marks: (ip) => (tor && tor.has(ip) ? 1 : 0) | (ranges && within(ip, ranges) ? 2 : 0), renewed };
+  return { marks: marksFrom(held), renewed };
+}
+function marksFrom({ tor, drop }) {
+  const exits = tor ? new Set(tor.ips) : null;
+  const ranges = drop ? { four: drop.four, six: drop.six.map(([start, rest]) => [BigInt(start), BigInt(rest)]) } : null;
+  return (ip) => (exits && exits.has(ip) ? 1 : 0) | (ranges && within(ip, ranges) ? 2 : 0);
+}
+
+// ---- on arrival ---------------------------------------------------------------
+
+// The same question for a bot that has just come (arrive.js): from the copies
+// that are kept, never by a download. null if one that is switched on is not
+// here, and then the hourly run does it.
+export async function keptLists(env, on, now = Date.now()) {
+  const doc = (await env.LABYRINTH_KV.get(KEYS.lists, { type: "json", cacheTtl: HOUR })) || {};
+  const held = {};
+  for (const what of ["tor", "drop"].filter((name) => on[name])) {
+    if (!doc[what] || now / 1000 - count(doc[what].at) > 4 * DAY) return null;
+    held[what] = doc[what];
+  }
+  return marksFrom(held);
+}
+// What came of it has a table of its own, as many copies of the Worker write at
+// once. The hourly run finds the same by itself, so rows go after some days.
+export const COMPARED = "CREATE TABLE IF NOT EXISTS compared (ip TEXT PRIMARY KEY, at INTEGER NOT NULL, marks INTEGER NOT NULL) STRICT, WITHOUT ROWID";
+export const noteCompared = (env, ip, at, marks) => env.LABYRINTH_DB.prepare("INSERT OR REPLACE INTO compared (ip, at, marks) VALUES (?, ?, ?)").bind(ip, at, marks).run();
+// No table yet means nobody arrived.
+const tidy = (env, before) => env.LABYRINTH_DB && env.LABYRINTH_DB.prepare("DELETE FROM compared WHERE at < ?").bind(before).run().catch(() => null);
+
+// The badges for the pages: the document, and who was compared on arrival since.
+export async function readBadges(env) {
+  const [had, want, rows] = await Promise.all([
+    readDoc(env, KEYS.badges),
+    wanted(env),
+    env.LABYRINTH_DB ? env.LABYRINTH_DB.prepare("SELECT ip, at, marks FROM compared ORDER BY at DESC LIMIT 1000").all().then((r) => r.results || [], () => []) : [],
+  ]);
+  const doc = normalizeBadges(had);
+  for (const row of rows) {
+    const [ip, at, marks] = [String(row.ip), count(row.at), count(row.marks) & want];
+    if (at <= doc.at || !ADDRESS.test(ip)) continue;
+    doc.one[ip] = Math.max(at, count(doc.one[ip]));
+    if (marks) doc.ips[ip] = [marks | (doc.ips[ip] ? doc.ips[ip][0] : 0), at];
+  }
+  return doc;
 }
 
 // Whether an address still waits to be compared, for the Settings page.
 export async function notCompared(env) {
-  const { at, one } = normalizeBadges(await readDoc(env, KEYS.badges));
+  const { at, one } = await readBadges(env);
   return (ip, last) => last > at && last > count(one[ip]) + DAY;
 }
 
@@ -206,5 +251,6 @@ export async function compare(env, { now = Date.now() } = {}) {
   }
   const latest = Object.entries(ips).sort((a, b) => b[1][1] - a[1][1]).slice(0, BADGE_LIMITS.marks);
   await writeDoc(env, KEYS.badges, { v: 1, at: seconds, since: Math.min(before.since || seconds, seconds - hours * HOUR), ips: Object.fromEntries(latest), one: before.one });
+  await tidy(env, seconds - 3 * DAY);
   return { compared, found, marked: latest.length };
 }

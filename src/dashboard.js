@@ -406,7 +406,7 @@ async function activity(request, env, { url, session, base, home, pages }) {
     readDoc(env, KEYS.decisions),
     readDoc(env, KEYS.sites),
     readDoc(env, KEYS.known),
-    readDoc(env, KEYS.badges),
+    import("./badges.js").then(({ readBadges }) => readBadges(env)),
   ]);
   const rules = withDecisions(normalizeRules(rulesDoc), decisions);
   const head = heading(session, base, "home", { learn: forOwner(inbox, rules, { research: Boolean(env.LABYRINTH_CLAUDE_KEY) }).total });

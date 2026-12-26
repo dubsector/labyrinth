@@ -3,6 +3,7 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
+import { readBadges, relist, compare } from "../src/badges.js";
 import { ARRIVE, answersHeld, arrived, arrivedToday, forget } from "../src/arrive.js";
 import { askedToday, lookUp, OUTSIDE_LIMITS } from "../src/outside.js";
 import { bot } from "../src/bot.js";
@@ -117,6 +118,43 @@ test("the hourly run puts the answers with the others, and asks only who is miss
   });
   assert.deepEqual(Object.keys(JSON.parse(off.store.get(KEYS.others)).ips["192.0.2.7"]), ["shodan"]);
   assert.deepEqual(await answersHeld(off.env), {});
+});
+
+const LISTS = (at = Math.floor(NOW / 1000)) => ({ v: 1, tor: { at, ips: ["192.0.2.7", "2001:db8:5::1"] }, drop: { at, of: "(c)", four: [[3221225984, 3221226111]], six: [["42540766411282592856903984951653826560" , 80]] } });
+
+test("a new bot gets its badges as it arrives, from the lists that are kept, and nobody is asked", async () => {
+  const w = world({ on: {} });
+  w.store.set(KEYS.lists, JSON.stringify(LISTS()));
+  await w.run(async () => {
+    for (const ip of ["192.0.2.7", "192.0.2.250", "198.51.100.1"]) assert.equal(await arrived(w.env, ip), "asked");
+    const { reads } = w;
+    assert.equal(await arrived(w.env, "192.0.2.7"), "skipped");
+    assert.equal(w.reads, reads, "its next request costs nothing");
+    const { ips, one } = await readBadges(w.env);
+    assert.deepEqual([Object.fromEntries(Object.entries(ips).map(([ip, [marks]]) => [ip, marks])), Object.keys(one).length], [{ "192.0.2.7": 3 }, 3]);
+    // Switched off, its mark is not shown, and does not come back with the switch.
+    w.store.set(KEYS.outside, JSON.stringify({ v: 1, tor: false }));
+    assert.equal((await readBadges(w.env)).ips["192.0.2.7"][0], 2);
+    await relist(w.env);
+    w.store.set(KEYS.outside, JSON.stringify({ v: 1 }));
+    assert.deepEqual((await readBadges(w.env)).ips, {});
+  });
+  assert.equal(w.asked.length, 0);
+});
+
+test("without a list, or with an old one, the comparing is left to the hourly run", async () => {
+  for (const lists of [null, LISTS(1), { v: 1, tor: LISTS().tor }]) {
+    forget();
+    const w = world();
+    if (lists) w.store.set(KEYS.lists, JSON.stringify(lists));
+    await w.run(async () => assert.equal(await arrived(w.env, "192.0.2.7"), "asked"));
+    assert.deepEqual([w.asked.length, (await readBadges(w.env)).one], [2, {}]);
+  }
+  // Every list off, and no service on: nothing to do at all.
+  forget();
+  const off = world({ on: {}, more: { LABYRINTH_LISTS_OFF: "1" } });
+  assert.equal(await arrived(off.env, "192.0.2.7"), "switched off");
+  assert.equal(await compare(off.env), null);
 });
 
 test("who did not answer is left to the hourly run", async () => {

@@ -7,6 +7,17 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## dashboard-v0.23.0
+
+- A new bot gets its Tor exit and Criminal network badges the moment it arrives,
+  if a `LABYRINTH_DB` database is bound. It is compared with the lists that are
+  kept here, after its answer has been sent, so nothing gets slower and no
+  address goes anywhere. The hourly run still compares those that were missed or
+  got listed later.
+- Carries Maze 0.5.3.
+
+**Sites:** nothing to do.
+
 ## dashboard-v0.22.0
 
 - Sharing has a switch in Settings and is off until you turn it on. Off, there is
