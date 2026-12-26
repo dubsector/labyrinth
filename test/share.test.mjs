@@ -184,6 +184,16 @@ test("a link from before the whole panel was copied still opens", async () => {
   const res = await visit(env, `/share/${doc.links[0].key}`);
   const html = await res.text();
   assert.equal(res.status, 200);
+  // It is brought up to date once it is known whose name to leave out.
+  const old = { ...env, LABYRINTH_ALLOWED_EMAILS: "" };
+  doc.links[0].at -= 3600;
+  env.LABYRINTH_KV.store.set(KEYS.shares, JSON.stringify(doc));
+  const sharer = env.LABYRINTH_KV.store.get(KEYS.sharer);
+  env.LABYRINTH_KV.store.delete(KEYS.sharer);
+  const see = () => during(records(STEPS), async () => (await visit(old, `/share/${doc.links[0].key}`)).text());
+  assert.ok(!(await see()).includes("Why "));
+  env.LABYRINTH_KV.store.set(KEYS.sharer, sharer);
+  assert.ok((await see()).includes("Why "));
   assert.ok(html.includes("of 100") && html.includes("Look it up on AbuseIPDB") && !html.includes("Why "));
 });
 

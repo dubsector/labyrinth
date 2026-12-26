@@ -98,6 +98,8 @@ async function latest(env, link, host, links, at = now()) {
   // The more links, the less often each: KV has only so many writes a day.
   if (had && at - had.checked < Math.max(SHARE.minutes, links * 2) * 60) return had;
   if (at - (tried.get(link.key) || 0) < 300) return had;
+  // Without knowing who shared it, their name could not be kept out.
+  if (!(await readDoc(env, KEYS.sharer)) && !String(env.LABYRINTH_ALLOWED_EMAILS || "").trim()) return had;
   if (tried.size > 500) tried.clear();
   tried.set(link.key, at);
   let timer;
