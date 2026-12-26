@@ -93,12 +93,12 @@ test("thousands of rows are compared in time", () => {
   assert.ok(performance.now() - start < 1500);
 });
 
-test("the reason is a sentence", () => {
+test("the reason is one line", () => {
   const say = (why, more = {}) => reasonFor({ why, same: 16, within: 120, ...more });
-  assert.equal(say(["list", "order", "wave"]), "<b>Three signs.</b> The same 16 paths, in the same order from the start, all within 2 minutes.");
-  assert.equal(say(["spread", "wave", "tool"], { within: 20 }), "<b>Three signs.</b> One list of 16 paths shared out between them, all within the same minute, with the same program.");
-  assert.match(say(["marker", "list"]), /^<b>Proof\.<\/b>/);
-  assert.equal(say(["paths"]), "<b>One sign.</b> The same list of paths with the same program.");
+  assert.equal(say(["list", "order", "wave"]), "The same 16 paths, same order, within 2 minutes");
+  assert.equal(say(["spread", "wave", "tool"], { within: 20 }), "One list of 16 paths shared out between them, within the same minute, same program");
+  assert.match(say(["marker", "list"]), /^Proof: /);
+  assert.equal(say(["paths"]), "The same list of paths, same program");
 });
 
 test("a gang keeps its number and name, and two that are one become the older", () => {
@@ -168,7 +168,7 @@ test("the run reads, stores and says what it did; the page names a gang", async 
   assert.equal(JSON.parse(store.get(KEYS.gangs)).gangs[0].name.length, GANG_LIMITS.name);
   assert.ok(!(await (await show()).text()).includes("<b>x"));
   assert.equal((await show({ id: "99", name: "z" })).status, 400);
-  assert.match(await (await show()).text(), /<label>Its name <input name="name"/);
+  assert.match(await (await show()).text(), /<label>New name <input name="name"/);
   // Its own nickname is no name, and naming one leaves an old one an old one.
   const doc = JSON.parse(store.get(KEYS.gangs));
   doc.gangs.push({ id: 7, last: NOW, why: ["paths"], members: { "10.8.1.1": NOW, "10.9.1.1": NOW } });

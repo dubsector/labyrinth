@@ -206,7 +206,7 @@ export function drawBot(data, { ip = "", gang = null, inGang = null, known = nul
     ["Used what was shown to", handed.length ? handed.slice(0, 3).map((from) => addressCell(from, bot, marks).html).join(", ") : ""],
     ["Person", person ? `<span class="person">Probably. A planted address was opened in what looks like an ordinary browser.</span>` : ""],
     ["Campaign", inGang ? `<a href="${bot}?campaign=${inGang.id}">${esc(gangName(inGang))}</a>` : ""],
-    ["Tied together by", gang ? `${reasonFor(gang)} ${LEVELS[gang.level]}.` : ""],
+    ["Tied together by", gang ? reasonFor(gang) : ""], ["How sure", gang ? LEVELS[gang.level] : ""],
   ]);
   const VERDICT = { real: "yes, checked", fake: `<span class="fake">no, it only pretends</span>`, open: "cannot be checked", "": "is being checked" };
   // "No" only for a visit that fell in the time that was looked at.

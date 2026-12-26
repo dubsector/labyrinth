@@ -459,25 +459,24 @@ export const nickname = (id) => `The ${HOW[(id * 7) % HOW.length]} ${WHO[(id * 1
 export const gangName = (g) => g.name || nickname(g.id);
 
 const some = (n, one, more) => `${fmt(n)} ${n === 1 ? one : more}`;
-const spell = (n) => ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven"][n] || fmt(n);
 const around = (seconds) => (seconds < 90 ? "the same minute" : seconds < 5400 ? `${Math.round(seconds / 60)} minutes` : `${Math.round(seconds / 3600)} hours`);
 
-// Why these are taken for one, as a sentence.
+// Why these are taken for one, in a line.
 export function reasonFor(g) {
-  if (g.why.includes("marker")) return "<b>Proof.</b> One used an address or a password that only another was shown.";
+  if (g.why.includes("marker")) return "Proof: one used an address or a password that only another was shown";
   const same = g.same > 1 ? some(g.same, "path", "paths") : "";
   const parts = {
     spread: `one list of ${same || "paths"} shared out between them`,
     list: g.same > 3 ? `the same ${same}` : "nearly the same list of paths",
-    order: "in the same order from the start",
+    order: "same order",
     rare: "paths hardly anybody else asks for",
-    wave: `all within ${around(g.within)}`,
-    tool: "with the same program",
-    paths: "the same list of paths with the same program",
-    hours: "the same program and provider in the same hours",
+    wave: `within ${around(g.within)}`,
+    tool: "same program",
+    paths: "the same list of paths, same program",
+    hours: "the same program and provider, same hours",
   };
   const said = g.why.filter((w) => parts[w]).map((w) => parts[w]).join(", ");
-  return said ? `<b>${spell(g.why.length)} ${g.why.length === 1 ? "sign" : "signs"}.</b> ${said[0].toUpperCase()}${said.slice(1)}.` : "";
+  return said ? `${said[0].toUpperCase()}${said.slice(1)}` : "";
 }
 
 // What most of the paths it asked for the most are.
@@ -493,13 +492,15 @@ export function drawGangs(doc, { here, token, bot = "", marks = null }) {
   const row = (g) => {
     const ips = Object.keys(g.members);
     const networks = new Set(ips.map(networkOf)).size;
-    const came = g.waves.n > 1 ? `Came at least ${fmt(g.waves.n)} times, usually about ${around(g.waves.gap)} apart, the last time ${when(g.waves.last)}.` : g.first ? `Came once, on ${when(g.first)}.` : "";
     const lines = [
-      reasonFor(g),
-      g.paths.length ? `Asks for ${g.paths.map((p) => `<code>${esc(p)}</code>`).join(", ")}` : "",
-      came,
-      `${g.providers.length ? `From ${esc(g.providers.join(", "))}. ` : ""}${g.tools.length ? `${esc(g.tools.join(", "))}. ` : ""}${some(g.probes, "probe", "probes")} from ${some(networks, "network", "networks")}.${g.person ? " A person probably looked too." : ""}`,
-      `<span class="ips">${ips.map((ip) => `<span>${addressCell(ip, bot, marks).html}</span>`).join(" ")}</span>`,
+      ["Why", reasonFor(g)],
+      ["Asks for", g.paths.length ? `<span class="many">${g.paths.map((p) => `<code>${esc(p)}</code>`).join(" ")}</span>` : ""],
+      ["When", g.waves.n > 1 ? `At least ${fmt(g.waves.n)} times, about ${around(g.waves.gap)} apart, last ${when(g.waves.last, "minute")}` : g.first ? `Once, ${when(g.first, "minute")}` : ""],
+      ["From", `${g.providers.length ? `${esc(g.providers.join(", "))}, ` : ""}${some(networks, "network", "networks")}`],
+      ["Looks like", esc(g.tools.join(", "))],
+      ["Person", g.person ? "Probably one of them looked too" : ""],
+      ["Probes", fmt(g.probes)],
+      ["Addresses", `<span class="ips">${ips.map((ip) => `<span>${addressCell(ip, bot, marks).html}</span>`).join("")}</span>`],
     ];
     const cells = [
       { html: `<div class="named"><details><summary>${esc(gangName(g))}</summary></details><button type="button" class="rename" aria-label="Rename ${esc(gangName(g))}">Rename</button></div>`, sort: gangName(g) },
@@ -507,14 +508,15 @@ export function drawGangs(doc, { here, token, bot = "", marks = null }) {
       cell(afterOf(g)),
       numCell(ips.length),
       { html: duration(g.ms), sort: g.ms },
-      numCell(g.score),
+      // One of the old rules has none until the next run.
+      g.old ? { html: "–", sort: "" } : numCell(g.score),
       { html: when(g.last), sort: g.last },
     ];
     cells.more =
-      `<div>` +
-      lines.filter(Boolean).map((line) => `<p>${line}</p>`).join("") +
-      `<form method="post" action="${here}" class="line"><input type="hidden" name="token" value="${esc(token)}"><input type="hidden" name="id" value="${g.id}">` +
-      `<label>Its name <input name="name" value="${esc(gangName(g))}" maxlength="${GANG_LIMITS.name}"></label><button type="submit">Save the name</button>${bot ? `<a href="${bot}?campaign=${g.id}">Open</a>` : ""}</form></div>`;
+      `<div><form method="post" action="${here}" class="line" hidden><input type="hidden" name="token" value="${esc(token)}"><input type="hidden" name="id" value="${g.id}">` +
+      `<label>New name <input name="name" value="${esc(gangName(g))}" maxlength="${GANG_LIMITS.name}"></label><button type="submit">Save</button></form>` +
+      `<dl class="facts">${lines.filter(([, html]) => html).map(([name, html]) => `<dt>${name}</dt><dd>${html}</dd>`).join("")}</dl>` +
+      `${bot ? `<a class="btn" href="${bot}?campaign=${g.id}">See every visit</a>` : ""}</div>`;
     return cells;
   };
   const looked = at ? ` Last looked at ${when(at)}.` : "";
@@ -578,7 +580,7 @@ export function drawGangs(doc, { here, token, bot = "", marks = null }) {
   );
 }
 
-export const GANGS_CSS = `.line{display:flex;align-items:center;gap:.5rem;margin:0}.line label{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;color:var(--dim)}.line input{color:var(--text)}.named{display:flex;justify-content:space-between;gap:1.25rem}.rename{padding:0;border:0;background:none;color:var(--link);cursor:pointer;text-decoration:underline;text-underline-offset:.2em}.rename:hover{color:var(--green)}.more p{margin:0 0 .6rem;white-space:normal}.more td>div{position:sticky;left:.9rem;max-width:calc(100vw - 6.5rem)}.more .line{flex-wrap:wrap}.more input{min-width:0;width:17rem;max-width:100%}.ips{display:flex;flex-wrap:wrap;gap:.3rem 1.5rem}.flash{border:1px solid var(--bad);border-left-width:3px;border-radius:4px;padding:.6rem .9rem}`;
+export const GANGS_CSS = `.line{display:flex;align-items:center;gap:.5rem;margin:0}.line label{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;color:var(--dim)}.line input{color:var(--text)}.named{display:flex;justify-content:space-between;gap:1.25rem}.rename{padding:0;border:0;background:none;color:var(--link);cursor:pointer;text-decoration:underline;text-underline-offset:.2em}.rename:hover{color:var(--green)}.line[hidden]{display:none}.more .line{margin:0 0 .9rem}.facts{display:grid;grid-template-columns:minmax(8rem,auto) 1fr;gap:.45rem 1.25rem;margin:0 0 .9rem}.facts dt{color:var(--dim)}.facts dd{margin:0;min-width:0;white-space:normal;overflow-wrap:anywhere}.many{display:flex;flex-wrap:wrap;gap:.3rem .5rem}.more td>div{position:sticky;left:.9rem;max-width:calc(100vw - 6.5rem)}.more .line{flex-wrap:wrap}.more input{min-width:0;width:17rem;max-width:100%}.ips{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,18rem),1fr));gap:.3rem 1rem}@media (max-width:640px){.facts{grid-template-columns:minmax(0,1fr);gap:.1rem}.facts dd{margin:0 0 .5rem}}.flash{border:1px solid var(--bad);border-left-width:3px;border-radius:4px;padding:.6rem .9rem}`;
 
 // Rename opens the row and puts the cursor in the box with its name.
 export const RENAME_JS = String.raw`
@@ -587,6 +589,7 @@ for (const button of document.querySelectorAll("button.rename")) button.addEvent
   row.querySelector("details").open = true;
   row.classList.add("open");
   row.nextElementSibling.hidden = false;
+  row.nextElementSibling.querySelector("form").hidden = false;
   row.nextElementSibling.querySelector("input[name=name]").select();
 });
 `;
