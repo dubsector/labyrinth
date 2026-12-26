@@ -7,6 +7,18 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Maze 0.19.0 (trap-v0.19.0)
+
+- On a made-up company's pages that lead on, two sentences name the parts this bot has not been to
+  yet. A bot nothing is known of, a crawler that says so, and one network in ten get the page as it was.
+- Records one more number (`double18`): which parts a page named, and whether the bot went there.
+
+**Sites:** update when convenient. An older Maze works with every dashboard.
+
+## Dashboard 0.40.1 (dashboard-v0.40.1)
+
+- The export of probes has the new number.
+
 ## Maze 0.18.0 (trap-v0.18.0)
 
 - What is known of a bot's patience is looked up before its first answer is timed, for 50 ms at the

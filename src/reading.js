@@ -73,7 +73,7 @@ export function noteDecoy(pathname, planting) {
   const [title, body] = DOCS[lower];
   const place = lower === NOTES.old ? "replaced" : lower === NOTES.now ? "current" : "";
   const key = place && planting ? planting.lures.password(null, planting.who, place) : null;
-  return { kind: "trail", type: "text/markdown; charset=utf-8", body: `# ${title}\n\n${body(key)}\n`, family: "trail", action: TOOK[lower], leads: true, ...(key ? { lure: { shown: ["P1"], note: "", place } } : {}) };
+  return { kind: "trail", type: "text/markdown; charset=utf-8", body: `# ${title}\n\n${body(key)}\n`, family: "trail", action: TOOK[lower], leads: true, still: true, ...(key ? { lure: { shown: ["P1"], note: "", place } } : {}) };
 }
 
 // ---- a page with all of it ----------------------------------------------------------------------

@@ -54,11 +54,12 @@ export const PATIENCE = {
 };
 
 const num = (value) => (Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : 0);
-const blank = () => ({ level: 0, sat: 0, limit: 0, agreed: 0, n: 0, door: 0, rest: 0, quick: 0, low: 0, borrowed: 0, t: 0 });
+const blank = () => ({ level: 0, sat: 0, limit: 0, agreed: 0, n: 0, door: 0, rest: 0, quick: 0, low: 0, borrowed: 0, t: 0, seen: "", shown: "", shownAt: 0 });
 const underLimit = (limit) => Math.max(PATIENCE.floorMs, Math.min(PATIENCE.under * limit, limit - PATIENCE.marginMs));
 
 export const isHeldOut = (ip) => hashUnit(`${networkOf(ip)}|as before`) < PATIENCE.holdout;
 
+const letters = (value) => (typeof value === "string" && /^[a-z]{0,20}$/.test(value) ? value : "");
 // What is kept elsewhere is read back as numbers within reason, or not at all.
 export function cleanPatience(doc) {
   if (!doc || typeof doc !== "object") return null;
@@ -67,6 +68,8 @@ export function cleanPatience(doc) {
   return {
     level: within(doc.level), sat: within(doc.sat), limit: within(doc.limit), agreed: upTo(doc.agreed, 2), n: upTo(doc.n, 99),
     door: within(doc.door), rest: upTo(doc.rest, 8), quick: upTo(doc.quick, 99), low: upTo(doc.low, 1), borrowed: upTo(doc.borrowed, 1), t: upTo(doc.t, 1e14),
+    // Which parts of a made-up company it has been to, and which it was told of (unseen.js).
+    seen: letters(doc.seen), shown: letters(doc.shown), shownAt: upTo(doc.shownAt, 1e14),
   };
 }
 
@@ -189,10 +192,10 @@ export function createPatience({ cache = null } = {}) {
   };
   // Where nothing is known of the bot itself.
   const lend = (entry, now) => {
-    if (entry.state.t) return;
+    if (!entry.fresh) return;
     const net = nets.get(entry.network);
     const [limit, agreed] = entry.limit ? [entry.limit, 2] : net && now - net.t <= DAY ? [net.limit, 1] : [entry.group, 1];
-    if (limit) entry.state = { ...blank(), limit, agreed, rest: PATIENCE.rest[agreed], borrowed: 1, level: Math.round(underLimit(limit)) };
+    if (limit) Object.assign(entry.state, { limit, agreed, rest: PATIENCE.rest[agreed], borrowed: 1, level: Math.round(underLimit(limit)) });
   };
   return {
     // What is known of this visitor. limitOf(network) says what the hourly run
@@ -205,7 +208,7 @@ export function createPatience({ cache = null } = {}) {
         had.at = now;
         return had;
       }
-      const entry = { key, network, at: now, read: 0, state: blank(), limit: num(limitOf && limitOf(network)), group: num(groupOf && groupOf(network)) };
+      const entry = { key, network, at: now, read: 0, fresh: true, been: "0", state: blank(), limit: num(limitOf && limitOf(network)), group: num(groupOf && groupOf(network)) };
       lend(entry, now);
       held.delete(key);
       held.set(key, entry);
@@ -220,7 +223,13 @@ export function createPatience({ cache = null } = {}) {
       const work = Promise.all([get(entry.key), get(`net|${entry.network}`)])
         .then(([own, net]) => {
           lowest(entry.network, net, now);
-          if (own && own.t > entry.state.t) entry.state = own;
+          if (own && (entry.fresh || own.t > entry.state.t)) {
+            // Where it has been since is not lost.
+            for (const part of entry.state.seen) own.seen = own.seen.replace(part, "") + part;
+            if (entry.state.shownAt > own.shownAt) Object.assign(own, { shown: entry.state.shown, shownAt: entry.state.shownAt });
+            entry.state = own;
+            entry.fresh = false;
+          }
           else lend(entry, now);
         })
         .catch(() => {});
@@ -234,7 +243,13 @@ export function createPatience({ cache = null } = {}) {
       });
     },
     note(entry, answer, maxMs, now = Date.now()) {
-      if (!noteAnswer(entry.state, answer, maxMs, now)) return null;
+      const { seen, shownAt } = entry.state;
+      const been = `${seen}${shownAt}`;
+      const learned = noteAnswer(entry.state, answer, maxMs, now);
+      entry.fresh = false;
+      if (!learned && been === entry.been) return null;
+      entry.been = been;
+      if (!learned) entry.state.t = Math.max(now, entry.state.t + 1);
       const { limit, borrowed } = entry.state;
       const news = !answer.completed && limit && !borrowed && lowest(entry.network, { limit, t: now }, now);
       if (!cache) return null;

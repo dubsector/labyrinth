@@ -55,7 +55,7 @@ import { labyrinth, serve, isBait, markedTool, toolFor } from "./trap.js";
 import { pace, voiceFor, normalizePolicy, defaultPolicy, DEFAULTS } from "./pacing.js";
 import { normalizeRules, emptyRules, learnedBait, neverBait } from "./rules.js";
 import { withDecisions } from "./decide.js";
-import { clientFor, firmTool } from "./classify.js";
+import { clientFor, firmTool, isCrawler } from "./classify.js";
 import { clientOf, recordHit, recordMiss } from "./record.js";
 import { KEYS, readDoc, isIgnored, normalizeMine, isDashboardRole, dashboardBase, dashboardPages, onDashboardHost, trimSlash } from "./store.js";
 import { createBudget, BUDGET } from "./budget.js";
@@ -67,6 +67,7 @@ import { createLures, tokenless } from "./lures.js";
 import { isPart } from "./reading.js";
 import { spotTest, isTest } from "./selftest.js";
 import { stagesOf, limitsOf, groupsOf } from "./returning.js";
+import { pointed } from "./unseen.js";
 import { createPatience, isHeldOut, waitFor, capFor, probeFor } from "./patience.js";
 import { isSignin, forgetSignins } from "./signin.js";
 import { forgetJobs } from "./jobs.js";
@@ -376,6 +377,9 @@ function hooks(request, env, ctx, rules, policy, said) {
       const asked = patienceOf().ready(known, { later: ctx && typeof ctx.waitUntil === "function" ? (work) => ctx.waitUntil(work) : null });
       return asked && asked.then((ms) => void (readMs = ms + 1));
     },
+    // Two parts this bot has not seen, on a page that leads on. Not for one that is
+    // left as it was, nor for a crawler that says so: they get the same page each time.
+    point: (decoy) => pointed(decoy, known && !isCrawler(who().userAgent) ? known.state : null, { mail: mailOf(env, new URL(request.url).hostname) }),
     // With nothing to learn into, or with pacing switched off, every decoy
     // takes the flat delay as before. The one exception is a request that
     // came through a note: it is paced as a reader even before anything has

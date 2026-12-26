@@ -1,0 +1,82 @@
+// A page of the made-up company that leads on names two parts this bot has not
+// been to yet. Whoever only ever reads tickets hears of the shared files, and
+// whoever took the API apart hears of the code.
+//
+// Nothing is made for it: every part named here is there already, and ends. A
+// bot nothing is known of, and one that says it is a crawler, gets the page as
+// it always was. The sentences are the company's own notes, and none of them
+// speaks to whoever reads it.
+//
+// What a bot has been to is kept with its patience (patience.js), as one letter
+// for each part, the latest last.
+import { HTML } from "./decoys.js";
+import { repositoryPath } from "./repository.js";
+import { world } from "./world.js";
+
+// The number is what the record holds, so none is ever used for another part.
+export const ROOMS = {
+  a: { n: 1, name: "the API", at: () => "/swagger/", say: (at) => `What a customer has ordered is looked up in the API now. It is described at ${at}.` },
+  s: { n: 2, name: "the staff sign-in", story: true, at: () => "/login", say: (at) => `Leave and expenses are entered on the staff pages, after signing in at ${at}.` },
+  m: { n: 3, name: "the mail server", mail: true, at: (mail) => `https://${mail.host}/owa/`, say: (at) => `From outside the office, mail is read at ${at}.` },
+  f: { n: 4, name: "the staff files", story: true, at: () => "/files/", say: (at) => `Scans and signed contracts are among the shared files at ${at}.` },
+  c: { n: 5, name: "the code", story: true, at: () => `${repositoryPath()}/`, say: (at) => `The settings of each service are kept with its code at ${at}.` },
+  d: { n: 6, name: "the documents", at: () => "/docs/overview.md", say: (at) => `How the services fit together is written down, starting with ${at}.` },
+};
+const LETTERS = Object.keys(ROOMS);
+export const SEEN = new RegExp(`^[${LETTERS.join("")}]{0,${LETTERS.length}}$`);
+// One followed this long after it was named may have been found another way.
+export const FOLLOWED_MS = 10 * 60 * 1000;
+
+// The part an answer belongs to, or "" for none of them.
+export function roomOf(decoy) {
+  const { kind, family } = decoy;
+  if (family === "exchange") return "m";
+  if (family === "inside") return "f";
+  if (family === "signin") return "s";
+  if (family === "repo") return "c";
+  if (kind === "rest") return "a";
+  return kind === "trail" ? "d" : "";
+}
+
+// The two parts to name: those it has not seen, in this site's own order, and
+// then those it has not been to for longest.
+export function unseen(seen, { story = false, mail = null, here = "" } = {}) {
+  const there = LETTERS.filter((r) => r !== here && (!ROOMS[r].story || story) && (!ROOMS[r].mail || mail));
+  const turn = Math.abs(world.salt || 0) % LETTERS.length;
+  const order = [...LETTERS.slice(turn), ...LETTERS.slice(0, turn)];
+  const fresh = order.filter((r) => there.includes(r) && !seen.includes(r));
+  return [...fresh, ...[...seen].filter((r) => there.includes(r))].slice(0, 2).join("");
+}
+
+// Notes one visit in what is kept of a bot: { seen, shown, shownAt }. Returns the
+// part, if it was named to it a short while ago.
+export function visited(state, room, now) {
+  if (!room) return "";
+  const led = state.shown.includes(room) && now - state.shownAt < FOLLOWED_MS ? room : "";
+  state.seen = state.seen.replace(room, "") + room;
+  if (led) state.shown = state.shown.replace(room, "");
+  return led;
+}
+
+const leadsOn = (decoy) => decoy.leads !== undefined && !decoy.status && !decoy.still && typeof decoy.body === "string" && ((decoy.kind === "company" && !decoy.family && decoy.type === HTML) || (decoy.kind === "trail" && decoy.type.startsWith("text/markdown")));
+
+// The page with two sentences more, or the page itself. `state` is what is known of
+// this bot, or null for one that gets everything as it is.
+export function pointed(decoy, state, { mail = null, now = Date.now() } = {}) {
+  if (!state) return { decoy, ways: 0 };
+  const room = roomOf(decoy);
+  const known = state.seen !== "" || state.t > 0;
+  const led = visited(state, room, now);
+  const followed = led ? 256 * ROOMS[led].n : 0;
+  if (!known || !leadsOn(decoy)) return { decoy, ways: followed };
+  const two = unseen(state.seen, { story: Boolean(world.story), mail, here: room });
+  if (!two) return { decoy, ways: followed };
+  Object.assign(state, { shown: two, shownAt: now });
+  const html = decoy.type === HTML;
+  const lines = [...two].map((r) => {
+    const at = ROOMS[r].at(mail);
+    return ROOMS[r].say(html ? `<a href="${at}">${at}</a>` : `\`${at}\``);
+  });
+  const body = html ? decoy.body.replace(/(<\/main>\n)?<\/body>/, (end) => `<p>${lines.join(" ")}</p>\n${end}`) : `${decoy.body.replace(/\n+$/, "")}\n\n${lines.join(" ")}\n`;
+  return { decoy: { ...decoy, body }, ways: followed + ROOMS[two[0]].n + (two[1] ? 16 * ROOMS[two[1]].n : 0) };
+}

@@ -60,6 +60,7 @@ const COLUMNS = {
     ["double15", "key_shown_to"],
     ["double16", "page_tests"],
     ["double17", "lookup_ms"],
+    ["double18", "parts_named"],
     ["_sample_interval", "sample_interval"],
   ],
   misses: [
@@ -125,6 +126,7 @@ const PROBE = {
   key_used: "Number of the place where the planted key that was used here had been taken, 0 for none.",
   key_shown_to: "The network number the used key was made for. Other than network_number, it was passed on. 0 when the key does not say.",
   lookup_ms: "How long it took to look up how long this bot waits, before its answer was timed, in milliseconds and one more. 0 means it was at hand.",
+  parts_named: "Which parts of a made-up company the page named because this bot had not seen them: the first, plus 16 times the second. Plus 256 times the part it was told of in the ten minutes before and now came to. 1 the API, 2 the staff sign-in, 3 the mail server, 4 the staff files, 5 the code, 6 the documents.",
   page_tests: "Sum of: 1 the page named a style sheet and a picture, which only a browser asks for, 2 it named three documents: by a link, as an address in the text, and in words only.",
   sample_interval: "How many real requests the row stands for. 1 unless Analytics Engine was sampling; weigh by this when counting.",
 };

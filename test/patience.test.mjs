@@ -127,7 +127,7 @@ test("a door never takes longer than what was sat through, and long means long u
 
 test("nothing kept elsewhere can stall or break it", () => {
   for (const doc of [null, 7, "x"]) assert.equal(cleanPatience(doc), null);
-  assert.deepEqual(cleanPatience({ level: "x", limit: -4, agreed: 99, n: Infinity, sat: 1e99, __proto__: { a: 1 } }), { level: 0, sat: 3600000, limit: 0, agreed: 2, n: 0, door: 0, rest: 0, quick: 0, low: 0, borrowed: 0, t: 0 });
+  assert.deepEqual(cleanPatience({ level: "x", limit: -4, agreed: 99, n: Infinity, sat: 1e99, __proto__: { a: 1 } }), { level: 0, sat: 3600000, limit: 0, agreed: 2, n: 0, door: 0, rest: 0, quick: 0, low: 0, borrowed: 0, t: 0, seen: "", shown: "", shownAt: 0 });
   assert.equal(waitFor(cleanPatience({ level: 1e12 }), { start: 1, maxMs: MAX }), MAX);
 });
 

@@ -654,7 +654,12 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
     if (!allowed) return asked.full ? new Response("Service Unavailable\n", { status: 503, headers: { "content-type": "text/plain; charset=utf-8", "retry-after": "600", "cache-control": "no-store" } }) : null;
   }
   // The repository has a limit of its own: a whole copy is a hundred requests.
-  const decoy = options.deep && (asked.family === "repo" ? !options.deep("repo") : isDeep(asked) && !options.deep()) ? { ...FULL, ...(asked.full ? { status: 503 } : {}), kind, family: asked.family } : asked;
+  const allowed = options.deep && (asked.family === "repo" ? !options.deep("repo") : isDeep(asked) && !options.deep()) ? { ...FULL, ...(asked.full ? { status: 503 } : {}), kind, family: asked.family } : asked;
+  // What is known of this bot may have to be fetched first (patience.js).
+  const waiting = method !== "HEAD" && options.ready ? options.ready() : null;
+  if (waiting) return waiting.then(() => serve(request, url, allowed, { ...options, allow: null, deep: null, ready: null }, { steps, via, planting, unknown }));
+  // And a page that leads on may name what it has not seen (unseen.js).
+  const { decoy, ways } = method !== "HEAD" && options.point && typeof options.api === "string" && options.api ? options.point(allowed) : { decoy: allowed, ways: 0 };
 
   const big = decoy.big ? bigPart(request, { when: decoy.when, mostMs: options.maxMs }) : null;
   const status = big ? big.status : decoy.status || 200;
@@ -693,10 +698,6 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
     headers["content-length"] = String(big ? big.promised : bytes.length);
     return new Response(null, { status, headers: sent() });
   }
-
-  // What is known of this bot may have to be fetched first (patience.js).
-  const waiting = options.ready ? options.ready() : null;
-  if (waiting) return waiting.then(() => serve(request, url, decoy, { ...options, allow: null, deep: null, ready: null }, { steps, via, planting, unknown }));
 
   const tool = toolFor(request, pathname);
   let delayMs = Number(options.delayMs) > 0 ? Number(options.delayMs) : DEFAULTS.delayMs;
@@ -749,6 +750,7 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
           unknown,
           ...(action ? { sent: { method, family: big ? "download" : decoy.family || "", action } } : {}),
           tests: decoy.tests || 0,
+          ways,
           keys: keysOf(request, decoy, via, planting, typeof options.api === "string" ? options.api : ""),
           lures: planting ? { shown: decoy.lure ? decoy.lure.shown : [], note: decoy.lure ? decoy.lure.note : "", via } : null,
         },
