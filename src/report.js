@@ -347,7 +347,7 @@ const recentTable = (rows, rules, manySites, file, names, bot, marks, name = nam
     [
       { name: "Time", key: "Time (UTC)", x: "t", desc: true, sorted: true },
       ...(manySites ? [{ name: "Site" }] : []),
-      { name: "IP" },
+      { name: "IP", wide: "ip" },
       { name: "Provider" },
       { name: "Network", wide: "m" },
       { name: "Country" },
@@ -754,7 +754,7 @@ export const REPORT_CSS =
   // On a big screen: four boxes beside each other, and the long list of probes
   // closer together, so that what is left over goes to the user agent.
   `@media (min-width:1700px){.grid{grid-template-columns:repeat(auto-fit,minmax(520px,1fr))}#recent td,#recent th button{padding-left:.6rem;padding-right:.6rem}` +
-  `#recent td:last-child{width:100%;max-width:0;min-width:18rem}#recent th:last-child{min-width:18rem}#recent td.m:not(.line){max-width:17rem;overflow:hidden;text-overflow:ellipsis}}` +
+  `#recent td.ip{white-space:normal;min-width:13.5rem}#recent td.ip a{white-space:nowrap}#recent td:last-child{width:100%;max-width:0;min-width:18rem}#recent th:last-child{min-width:18rem}#recent td.m:not(.line){max-width:17rem;overflow:hidden;text-overflow:ellipsis}}` +
   `@media (max-width:1100px){.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}.hero{grid-column:1/-1}}` +
   `@media (max-width:640px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem}.grid{gap:.75rem}.big{font-size:1.6rem}.hero .big{font-size:3rem}` +
   `.seg{flex:1 1 100%}.seg a{flex:1 1 auto;justify-content:center;padding:0 .6rem}.plot{height:160px}.rows{grid-template-columns:fit-content(60%) minmax(2.5rem,1fr) auto}}`;
