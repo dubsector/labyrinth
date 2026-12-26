@@ -36,8 +36,8 @@ export function sharedBy({ tor, shodan, abuse, network }) {
 //     followed, person, browser }
 // known: { name, verdict } from the Known bots page. gang: null or { why }.
 // tor and drop: true, false or null for nobody looked. abuse and shodan: an
-// answer of outside.js, or null; so is sans. ipsum: 5, 3, 0 or null (ipsum.js).
-function reasonsFor({ seen, known, gang, tor, drop, abuse, shodan, sans, ipsum, network }, now) {
+// answer of outside.js, or null. ipsum: 5, 3, 0 or null (ipsum.js).
+function reasonsFor({ seen, known, gang, tor, drop, abuse, shodan, ipsum, network }, now) {
   const out = [];
   // A home address changes hands, so what was seen here fades.
   // tell: how it is put on a shared page, where the words would give a trap away.
@@ -64,17 +64,12 @@ function reasonsFor({ seen, known, gang, tor, drop, abuse, shodan, sans, ipsum, 
   if (known && known.verdict === "fake") out.push({ w: 0.6, from: OWN, text: `Pretends to be ${known.name}`, open: true });
 
   const share = sharedBy({ tor, shodan, abuse, network });
-  // Three that tell of the same attacks: only the strongest counts in full.
+  // Two that tell of the same attacks: only the strongest counts in full.
   const told = [];
   const less = share < 1 ? ", counted less because others may use this address" : "";
   if (abuse && abuse.score) {
     const few = abuse.people < 3 ? 0.5 : 1;
-    told.push({ w: 0.9 * (Math.min(100, abuse.score) / 100) * few * share, from: "AbuseIPDB", text: `Reported ${times(abuse.reports, "time", "times")} by ${times(abuse.people, "person", "people")}${less}`, tell: "Outside sources also know this address" });
-  }
-  if (sans && sans.targets) {
-    const age = now - count(sans.last);
-    const w = sans.targets >= 100 ? 0.5 : sans.targets >= 10 ? 0.35 : 0.2;
-    told.push({ w: age > 90 * DAY ? 0 : (age > 30 * DAY ? w / 2 : w) * share, from: "SANS", text: `Attacked ${times(sans.targets, "machine", "machines")} of those who report to SANS${less}` });
+    told.push({ w: 0.9 * (Math.min(100, abuse.score) / 100) * few * share, from: "AbuseIPDB", text: `Reported ${times(abuse.reports, "time", "times")} by ${times(abuse.people, "person", "people")}${less}` });
   }
   if (ipsum) told.push({ w: (ipsum >= 5 ? 0.5 : 0.35) * share, from: "IPsum", text: `On at least ${ipsum} public block lists${less}` });
   told.sort((a, b) => b.w - a.w).forEach((r, i) => out.push(i ? { ...r, w: r.w * 0.25 } : r));
@@ -90,11 +85,11 @@ function reasonsFor({ seen, known, gang, tor, drop, abuse, shodan, sans, ipsum, 
 const together = (reasons) => Math.round(100 * (1 - reasons.reduce((left, r) => left * (1 - r.w), 1)));
 
 // { score, level, reasons, held, open, answered }. `open` is the score from what
-// Labyrinth found by itself, without a word from AbuseIPDB, Shodan, SANS, IPsum or Spamhaus:
+// Labyrinth found by itself, without a word from AbuseIPDB, Shodan, IPsum or Spamhaus:
 // their terms leave open what may be passed on, so if a score ever leaves this
 // dashboard it has to be that one.
 export function score(evidence, now = Date.now() / 1000) {
-  const { seen, known, abuse, shodan, sans } = evidence;
+  const { seen, known, abuse, shodan } = evidence;
   const reasons = reasonsFor(evidence, now);
   // One that is who it says it is, is held low, unless it did what no
   // honest one would.
@@ -102,7 +97,7 @@ export function score(evidence, now = Date.now() / 1000) {
   const held = Boolean(known && known.verdict === "real" && !crossed);
   const cap = (n) => (held ? Math.min(15, n) : n);
   const total = cap(together(reasons));
-  const level = held ? "known" : total >= 80 ? "critical" : total >= 60 ? "high" : total >= 25 ? "medium" : (abuse || shodan || sans) && seen.total >= 3 ? "low" : "unknown";
-  const alone = reasonsFor({ ...evidence, abuse: null, shodan: null, sans: null, ipsum: null, drop: null }, now);
+  const level = held ? "known" : total >= 80 ? "critical" : total >= 60 ? "high" : total >= 25 ? "medium" : (abuse || shodan) && seen.total >= 3 ? "low" : "unknown";
+  const alone = reasonsFor({ ...evidence, abuse: null, shodan: null, ipsum: null, drop: null }, now);
   return { score: total, level, held, open: cap(together(alone)), reasons: reasons.map(({ w, from, text, tell }) => ({ from, text, strength: strengthOf(w), ...(tell ? { tell } : {}) })) };
 }

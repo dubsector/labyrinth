@@ -7,18 +7,21 @@
 // in many hands costs no more than in one. That reads only what is recorded here.
 //
 // The copy holds only what the page shows. What is left out (the owner's sites
-// and login, which traps caught it, what was planted, what AbuseIPDB
-// said, whose terms forbid passing it on) is never saved here, so no mistake in
-// drawing the page can show it. The score is the one from the bot's own page.
-import { esc, page, plain, htmlResponse, secure, freshNonce, LOGO, TIME_JS } from "./shell.js";
+// and login, which traps caught it, what was planted) is never saved here, so no
+// mistake in drawing the page can show it. Apart from that it is the bot's own
+// page, drawn by the same code (drawModel in bot.js), with what the outside
+// services said. AbuseIPDB's terms ask
+// for permission to pass that on, so all of it is off until the owner switches
+// it on in the Settings.
+import { esc, page, plain, htmlResponse, secure, freshNonce, LOGO } from "./shell.js";
 import { readDoc, readDocForChange, writeDoc, KEYS } from "./store.js";
-import { card, when, fmt, duration, REPORT_CSS } from "./report.js";
-import { othersPanel, ring, LEVELS } from "./others.js";
-import { cleanShodan } from "./outside.js";
+import { when, REPORT_CSS, REPORT_JS } from "./report.js";
+import { LEVELS } from "./others.js";
+import { cleanShodan, cleanAbuse, switchesOf } from "./outside.js";
 import { OWN } from "./score.js";
-import { BOT_CSS, factsNow } from "./bot.js";
+import { BOT_CSS, BOT_LIMITS, VERDICT, drawModel, aboutBot, factsNow } from "./bot.js";
 
-export const SHARE = { days: [1, 7, 30], usual: 7, most: 30, paths: 100, minutes: 15 };
+export const SHARE = { days: [1, 7, 30], usual: 7, most: 30, minutes: 15 };
 const DAY = 86400;
 const KEY = /^[0-9a-f]{40}$/;
 const ADDRESS = /^[0-9a-f:.]{3,45}$/;
@@ -26,34 +29,45 @@ const num = (value) => Math.max(0, Number(value) || 0);
 const word = (value, max = 100) => String(value === undefined || value === null ? "" : value).replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, " ").trim().slice(0, max);
 const now = () => Math.floor(Date.now() / 1000);
 
-// The rest of the threat score. Links from before it was copied have none.
-const FROM = [OWN, "Shodan", "SANS", "IPsum", "Spamhaus", "Tor", "Others"];
-function cleanPanel(p) {
-  if (!p || typeof p !== "object") return null;
-  const known = (is) => (is === true || is === false ? is : null);
-  return {
-    reasons: (Array.isArray(p.reasons) ? p.reasons : []).filter((r) => r && FROM.includes(r.from) && ["strong", "medium", "weak"].includes(r.strength)).slice(0, 30).map((r) => ({ from: r.from, text: word(r.text, 200), strength: r.strength })),
-    held: p.held === true, city: word(p.city), tor: known(p.tor), drop: known(p.drop), shodan: cleanShodan(p.shodan),
-  };
-}
+const FROM = [OWN, "AbuseIPDB", "Shodan", "IPsum", "Spamhaus", "Tor"];
+const list = (names, most = 20) => (Array.isArray(names) ? names : []).slice(0, most).map((name) => word(name)).filter(Boolean);
+const known = (is) => (is === true || is === false ? is : null);
+const part = (value) => (value && typeof value === "object" ? value : {});
+// What was sent, as factsToShare leaves it: "POST||login refused".
+const SENT = /^[A-Z]{1,10}\|\|((login refused|break-in [\w .:/()-]{1,60})(,|$))*$/;
 
 // Field by field, going in and coming out: nothing else can be in a copy.
-function cleanCopy(bot) {
-  const b = bot && typeof bot === "object" ? bot : {};
+export function cleanCopy(bot) {
+  const b = part(bot);
+  const t = part(b.totals);
+  const p = part(b.panel);
+  const r = part(p.rated);
+  const what = part(b.what);
   return {
     ip: ADDRESS.test(b.ip) ? b.ip : "",
-    client: word(b.client), network: word(b.network), asn: num(b.asn), country: word(b.country), campaign: word(b.campaign),
-    after: (Array.isArray(b.after) ? b.after : []).slice(0, 6).map((a) => word(a, 60)),
-    n: num(b.n), ms: num(b.ms), visits: num(b.visits), first: num(b.first), last: num(b.last),
-    score: Math.min(100, Math.round(num(b.score))), level: Object.hasOwn(LEVELS, b.level || "") ? b.level : "unknown", says: word(b.says, 80), panel: cleanPanel(b.panel),
-    paths: (Array.isArray(b.paths) ? b.paths : []).slice(0, SHARE.paths).map((p) => ({ path: word(p.path, 160), n: num(p.n), last: num(p.last) })),
-    more: b.more === true,
+    clients: list(b.clients), networks: list(b.networks), countries: list(b.countries), cities: list(b.cities), registered: list(b.registered), after: list(b.after), traps: [],
+    asn: num(b.asn), campaign: word(b.campaign), person: b.person === true, twins: num(b.twins), mark: num(b.mark) & 3,
+    known: b.known && Object.hasOwn(VERDICT, b.known.verdict || "") ? { name: word(b.known.name), kind: word(b.known.kind), verdict: b.known.verdict || "" } : null,
+    what: what.label && /^https:\/\//.test(what.url) ? { label: word(what.label), what: word(what.what, 400), url: word(what.url, 400) } : null,
+    totals: { n: num(t.n), ms: num(t.ms), stayed: num(t.stayed), timed: num(t.timed), longest: num(t.longest), first: num(t.first), last: num(t.last) },
+    steps: (Array.isArray(b.steps) ? b.steps : []).slice(0, BOT_LIMITS.steps).map((s) => ({ t: num(s.t), ms: num(s.ms), stayed: num(s.stayed), ...(s.hidden === true || !s.path ? { hidden: true } : { path: word(s.path, 300), sent: SENT.test(s.sent) ? s.sent : "" }) })),
+    panel: {
+      rated: {
+        score: Math.min(100, Math.round(num(r.score))), level: Object.hasOwn(LEVELS, r.level || "") ? r.level : "unknown", held: r.held === true, open: Math.min(100, num(r.open)),
+        reasons: (Array.isArray(r.reasons) ? r.reasons : []).filter((one) => one && FROM.includes(one.from) && ["strong", "medium", "weak"].includes(one.strength)).slice(0, 30).map((one) => ({ from: one.from, text: word(one.text, 200), strength: one.strength })),
+      },
+      used: p.used === true, tor: known(p.tor), drop: known(p.drop), hosts: list(p.hosts), on: switchesOf(p.on),
+      said: p.said ? { shodan: cleanShodan(p.said.shodan), abuse: cleanAbuse(p.said.abuse) } : null, ipsum: Number.isInteger(p.ipsum) ? num(p.ipsum) : null,
+    },
   };
 }
+// Off until the owner switches it on. Where links were made before there was a
+// switch, it is on until the owner chooses.
+export const sharingOn = (switches, links) => (switches && typeof switches.share === "boolean" ? switches.share : links.length > 0);
 // The links that still work, the newest first.
 export function normalizeShares(doc, at = now()) {
   const list = doc && doc.v === 1 && Array.isArray(doc.links) ? doc.links : [];
-  return list.filter((l) => l && KEY.test(l.key) && num(l.until) > at && l.bot && ADDRESS.test(l.bot.ip)).slice(0, SHARE.most).map((l) => ({ key: l.key, at: num(l.at), until: num(l.until), bot: cleanCopy(l.bot) }));
+  return list.filter((l) => l && KEY.test(l.key) && num(l.until) > at && l.bot && ADDRESS.test(l.bot.ip)).slice(0, SHARE.most).map((l) => ({ key: l.key, at: num(l.at), until: num(l.until), bot: { ip: l.bot.ip } }));
 }
 // The list says which links there are, and only the owner changes it. What each
 // shows is in a document of its own, so that bringing one up to date can never
@@ -74,7 +88,7 @@ export async function shareBot(env, bot, days, { at = now(), email = "" } = {}) 
     const had = await readDocForChange(env, KEYS.sharer);
     await writeDoc(env, KEYS.sharer, { v: 1, emails: [...new Set([word(email), ...((had && had.emails) || [])])].slice(0, 5) }, { expirationTtl: 32 * DAY });
   }
-  await writeDoc(env, copyOf(key), { v: 1, updated: at, checked: at, bot: cleanCopy(bot) }, { expirationTtl: long * DAY });
+  await writeDoc(env, copyOf(key), { v: 3, updated: at, checked: at, bot: cleanCopy(bot) }, { expirationTtl: long * DAY });
   await save(env, [{ key, at, until: at + long * DAY, bot: { ip: bot.ip } }, ...links], at);
   return "";
 }
@@ -93,8 +107,8 @@ const tried = new Map();
 // The copy to show: { updated, bot }, brought up to date if it is time, or null.
 async function latest(env, link, host, links, at = now()) {
   const doc = await readDoc(env, copyOf(link.key));
-  // Links from before 0.20.0 have theirs in the list.
-  const had = doc && doc.v === 1 && doc.bot && doc.bot.ip === link.bot.ip ? { updated: num(doc.updated), checked: num(doc.checked), bot: cleanCopy(doc.bot) } : link.bot.n ? { updated: link.at, checked: link.at, bot: link.bot } : null;
+  // A copy from before 0.22.0 is of another page, so it is made anew.
+  const had = doc && doc.v === 3 && doc.bot && doc.bot.ip === link.bot.ip ? { updated: num(doc.updated), checked: num(doc.checked), bot: cleanCopy(doc.bot) } : null;
   // The more links, the less often each: KV has only so many writes a day.
   if (had && at - had.checked < Math.max(SHARE.minutes, links * 2) * 60) return had;
   if (at - (tried.get(link.key) || 0) < 300) return had;
@@ -104,10 +118,10 @@ async function latest(env, link, host, links, at = now()) {
   tried.set(link.key, at);
   let timer;
   try {
-    const bot = await Promise.race([factsNow(env, link.bot.ip, { host }), new Promise((_, no) => (timer = setTimeout(() => no(new Error("took too long")), 8000)))]);
+    const bot = await Promise.race([factsNow(env, link.bot.ip, { host, hosts: had ? had.bot.panel.hosts : [] }), new Promise((_, no) => (timer = setTimeout(() => no(new Error("took too long")), 8000)))]);
     // Nothing left in the records: the last copy stays.
     const fresh = bot ? { updated: at, checked: at, bot: cleanCopy(bot) } : had && { ...had, checked: at };
-    if (fresh) await writeDoc(env, copyOf(link.key), { v: 1, ...fresh }, { expirationTtl: Math.max(60, link.until - at) });
+    if (fresh) await writeDoc(env, copyOf(link.key), { v: 3, ...fresh }, { expirationTtl: Math.max(60, link.until - at) });
     return fresh;
   } catch (err) {
     console.log("labyrinth", "shared page not brought up to date:", String(err && err.message));
@@ -149,20 +163,12 @@ export const mentions = (value, words) => {
   return words.some((w) => inside.some((text) => text.includes(w)));
 };
 
-// The paths a bot came up with by itself. What it was led to is left out: an
+// Whether a bot was led to a path rather than coming up with it by itself: an
 // address that was planted, and whatever lies in a folder made up for it.
-export function ownPaths(steps, words, more = false) {
+export function ledTo(steps) {
   const led = new Set(steps.filter((s) => num(s.lure) || /\{t\}/.test(s.path) || s.kind === "company" || s.kind === "note").map((s) => String(s.path)));
-  const folders = steps.filter((s) => s.kind === "index" && /^\/.+\/$/.test(s.path)).map((s) => String(s.path));
-  const paths = new Map();
-  for (const s of steps) {
-    const path = String(s.path || "");
-    if (!path || led.has(path) || folders.some((f) => path !== f && path.startsWith(f)) || mentions(path, words)) continue;
-    const had = paths.get(path) || { path, n: 0, last: 0 };
-    paths.set(path, { path, n: had.n + (num(s.n) || 1), last: Math.max(had.last, num(s.last) || num(s.t)) });
-  }
-  const all = [...paths.values()].sort((a, b) => b.last - a.last);
-  return { paths: all.slice(0, SHARE.paths), more: more || all.length > SHARE.paths };
+  const folders = [...new Set(steps.filter((s) => s.kind === "index" && /^\/.+\/$/.test(s.path)).map((s) => String(s.path)))];
+  return ({ path }) => led.has(String(path)) || folders.some((f) => path !== f && String(path).startsWith(f));
 }
 
 // ---- the owner's side ------------------------------------------------------------------
@@ -181,7 +187,7 @@ export function shareMenu({ link, origin, pages, ip, token, failure = "", made =
     ? `<p>The link is made, and takes a moment to show up here.</p><a class="btn" href="${pages.bot}?ip=${encodeURIComponent(ip)}&amp;done=shared">Show it</a>`
     : form(
         input("do", "share"),
-        `<p>Makes a link to a page with the facts about this bot, which keeps itself up to date. Whoever has the link needs no login. Your sites, your traps and what AbuseIPDB said are not in it.</p>${failure ? `<p class="person" role="alert">${esc(failure)}</p>` : ""}` +
+        `<p>Makes a link to a page with the facts about this bot, which keeps itself up to date. Whoever has the link needs no login. Your sites and your traps are not in it.</p>${failure ? `<p class="person" role="alert">${esc(failure)}</p>` : ""}` +
           `<label>Stops after <select name="days">${SHARE.days.map((d) => `<option value="${d}"${d === SHARE.usual ? " selected" : ""}>${d === 1 ? "1 day" : `${d} days`}</option>`).join("")}</select></label><button type="submit" class="btn" data-busy="Making the link...">Make the link</button>`
       );
   return `<details class="columns share"${failure || made ? " open" : ""}><summary class="btn">${link ? "Shared" : "Share"}</summary><div>${inner}</div></details>`;
@@ -208,61 +214,21 @@ for (const button of document.querySelectorAll("button[data-copy]")) {
 
 // ---- the page anybody with the link sees -------------------------------------------------
 
-const times = (n, one, many) => `${fmt(n)} ${n === 1 ? one : many}`;
-const list = (rows) => `<dl class="facts">${rows.filter(([, html]) => html).map(([name, html]) => `<dt>${name}</dt><dd>${html}</dd>`).join("")}</dl>`;
-
-const summary = (b) => `${b.client || "A bot"}${b.network ? `, from ${b.network}` : ""}${b.country ? ` in ${b.country}` : ""}`;
-export const aboutShared = ({ bot: b }) => `${summary(b)}. It lost ${duration(b.ms)} in a trap over ${times(b.n, "request", "requests")}.`;
-
-const MAYBE = "<p class=\"note\">This address did this. Whoever owns it may not know: the computer may be hacked, or shared by many.</p>";
-// The panel of the bot's own page, or the score alone for a link from before.
-function threat(b) {
-  const p = b.panel;
-  if (!p) return `<div class="rated ${b.level}"><div class="scored">${ring(b)}<span class="say"><span class="level">${LEVELS[b.level]}</span>${b.says ? `<strong>${esc(b.says)}</strong>` : ""}</span></div></div><div class="sources">${MAYBE}<a href="https://www.abuseipdb.com/check/${encodeURIComponent(b.ip)}" target="_blank" rel="noopener noreferrer">Look it up on AbuseIPDB</a></div>`;
-  return othersPanel({
-    copy: true, ip: b.ip, who: { network: b.network, city: p.city, country: b.country, asn: b.asn }, mark: (p.tor ? 1 : 0) | (p.drop ? 2 : 0), listed: (bit) => (bit === 1 ? p.tor : p.drop),
-    on: { shodan: Boolean(p.shodan), tor: p.tor !== null, drop: p.drop !== null }, said: { shodan: p.shodan }, rated: { score: b.score, level: b.level, says: b.says, reasons: p.reasons, held: p.held },
-  }) + MAYBE;
-}
-
-export function drawShared({ updated, until, bot: b }) {
-  return (
-    `<header class="top"><h1 class="brand">${LOGO}Labyrinth</h1><p class="who"><span>Shared page</span></p></header>` +
-    `<div class="whois"><h2>${esc(b.ip)}</h2></div>` +
-    `<p class="card sum">${esc(summary(b))}. It went looking for things that should not be on a website, and lost <b class="big-word">${duration(b.ms)}</b> in a trap over ${times(b.n, "request", "requests")}.</p>` +
-    `<div class="grid two">` +
-    card("What it did", list([
-      ["Time wasted", duration(b.ms)],
-      ["Requests", `${fmt(b.n)} in ${times(b.visits, "visit", "visits")}`],
-      ["Seen", b.first ? `${when(b.first)} to ${when(b.last)}` : ""],
-      ["Went after", b.after.map(esc).join(", ")],
-      ["Provider", `${esc(b.network)}${b.asn ? ` (AS${b.asn})` : ""}`],
-      ["Country", esc(b.country)],
-      ["Campaign", esc(b.campaign)],
-    ])) +
-    card("Threat score",
-      threat(b)
-    ) +
-    `</div>` +
-    card("What it asked for",
-      b.paths.length
-        ? `<div class="scroll"><table><thead><tr><th>Path</th><th class="num">Times</th><th>Last</th></tr></thead><tbody>${b.paths.map((p) => `<tr><td class="wide"><code>${esc(p.path)}</code></td><td class="num">${fmt(p.n)}</td><td>${when(p.last)}</td></tr>`).join("")}</tbody></table></div>${b.more ? `<p class="note">The latest ones, not all of them.</p>` : ""}`
-        : `<p class="empty">Nothing that can be shown here.</p>`,
-      "full") +
-    `<p class="note">Last updated ${when(updated)}. This page keeps itself up to date until ${when(until)}, when the link stops.</p>`
-  );
-}
-export const SHARED_CSS = `.scored{display:flex;align-items:center;gap:1.25rem}`;
+export const aboutShared = ({ bot }) => aboutBot(bot);
+export const drawShared = ({ updated, until, bot }) =>
+  `<header class="top"><h1 class="brand">${LOGO}Labyrinth</h1><p class="who"><span>Shared page</span></p></header>` + drawModel(bot, { shared: { updated, until } });
 
 // A link that never was, one that ran out and one that was turned off get the
 // same answer. Nobody is asked who they are, and nothing is told about it.
 export async function shared(request, env, key) {
   const links = KEY.test(key) ? normalizeShares(await readDoc(env, KEYS.shares)) : [];
-  const link = links.find((l) => l.key === key);
+  // If the switch cannot be read, it counts as off.
+  const on = links.length > 0 && (await readDocForChange(env, KEYS.outside).then((switches) => sharingOn(switches, links), () => false));
+  const link = on && links.find((l) => l.key === key);
   const copy = link && (await latest(env, link, new URL(request.url).hostname, links.length));
   const nonce = freshNonce();
   const res = copy
-    ? htmlResponse(page(`Labyrinth: ${link.bot.ip}`, drawShared({ ...copy, until: link.until }), { css: REPORT_CSS + BOT_CSS + SHARED_CSS, script: TIME_JS, nonce, about: aboutShared(copy) }), 200, [secure(nonce)])
+    ? htmlResponse(page(`Labyrinth: ${link.bot.ip}`, drawShared({ ...copy, until: link.until }), { css: REPORT_CSS + BOT_CSS, script: REPORT_JS, nonce, about: aboutShared(copy) }), 200, [secure(nonce)])
     : htmlResponse(plain("There is nothing here. The link may be wrong, or it has stopped working."), 404);
   res.headers.set("referrer-policy", "no-referrer");
   res.headers.set("x-robots-tag", "noindex, nofollow, noarchive");

@@ -7,7 +7,8 @@
 import { card, note, fmt, when, REPORT_CSS } from "./report.js";
 import { esc, page, htmlResponse, secure, heading, freshNonce, TIME_JS } from "./shell.js";
 import { canQuery, readDoc, KEYS } from "./store.js";
-import { OUTSIDE_LIMITS, askedToday, askingOf, botsWaiting, hasKey, lookUp, setSwitch, switchesOf } from "./outside.js";
+import { OUTSIDE, OUTSIDE_LIMITS, askedToday, askingOf, botsWaiting, hasKey, lookUp, setSwitch, switchesOf } from "./outside.js";
+import { compare } from "./badges.js";
 import { FONTS, THEMES, feedKey, normalizeOptions, setOption } from "./options.js";
 import { ALERTS, TEST, normalizeAlerts, sendAlert } from "./alerts.js";
 import { FEED, FORMATS } from "./feed.js";
@@ -16,7 +17,7 @@ import { setupState, noteKey } from "./setup.js";
 import { DASHBOARD_VERSION, TRAP_VERSION } from "./version.js";
 import { HOW } from "./update.js";
 import { NAME_LIMITS, lookUpNames, namesWaiting } from "./names.js";
-import { normalizeShares, stopSharing, linkOf, copyButton, COPY_JS } from "./share.js";
+import { normalizeShares, sharingOn, stopSharing, linkOf, copyButton, COPY_JS } from "./share.js";
 
 const WIKI = "https://github.com/dubsector/labyrinth/wiki";
 const NEWS = "https://github.com/dubsector/labyrinth/releases";
@@ -56,7 +57,8 @@ export async function settings(request, env, ctx) {
         done = "tested";
       } else if (act === "look" && canQuery(env)) {
         // The page's own script asks for one batch after another (LOOK_JS), first
-        // the addresses, then the names.
+        // the addresses, then the lists, then the names.
+        if (ctx.form.get("step") === "lists") return Response.json(await compareLists(env), { headers: JSON_HEADERS });
         if (ctx.form.get("step") === "names") {
           const { asked = 0, labelled = 0, left = 0, error = "" } = await lookUpNames(env).catch(() => ({ error: "The names could not be looked up just now. Try again in a moment." }));
           return Response.json({ asked, labelled, left, error }, { headers: JSON_HEADERS });
@@ -68,8 +70,9 @@ export async function settings(request, env, ctx) {
         }
         const on = switchesOf(await readDoc(env, KEYS.outside));
         const [{ looked, failed, error = "" }, named] = [askingOf(env, on).length ? await lookUp(env) : { looked: 0, failed: [] }, on.names && env.LABYRINTH_CLAUDE_KEY ? await lookUpNames(env) : {}];
-        failure = error || named.error || (failed.length ? `Not everything was answered: ${failed.join(", ")}. Try again later.` : "");
-        done = looked || named.asked ? "looked" : "none";
+        const lists = await compareLists(env);
+        failure = error || lists.error || named.error || (failed.length ? `Not everything was answered: ${failed.join(", ")}. Try again later.` : "");
+        done = looked || lists.compared || named.asked ? "looked" : "none";
       } else failure = "There is no such setting.";
     } catch {
       failure = "The saved settings could not be read just now, so nothing was changed. Try again in a moment.";
@@ -80,10 +83,26 @@ export async function settings(request, env, ctx) {
   const [optionsDoc, switches, alertsDoc, feedDoc, sharesDoc, asked, active] = await Promise.all([readDoc(env, KEYS.settings), readDoc(env, KEYS.outside), readDoc(env, KEYS.alerts), readDoc(env, KEYS.feed), readDoc(env, KEYS.shares), askedToday(env), activity(env)]);
   const [bots, names] = await Promise.all([botsWaiting(env).catch(() => 0), namesWaiting(env).catch(() => ({ today: 0, waiting: 0 }))]);
   const state = setupState(env, { email: ctx.session.email, host: ctx.url.host, active, switches });
-  const view = { options: normalizeOptions(optionsDoc), on: switchesOf(switches, env), alerts: normalizeAlerts(alertsDoc), read: Number(feedDoc && feedDoc.at) || 0, asked, state, bots, names, shares: normalizeShares(sharesDoc), origin: ctx.url.origin };
+  const view = { options: normalizeOptions(optionsDoc), on: switchesOf(switches, env), alerts: normalizeAlerts(alertsDoc), read: Number(feedDoc && feedDoc.at) || 0, asked, state, bots, names, shares: normalizeShares(sharesDoc), sharing: sharingOn(switches, normalizeShares(sharesDoc)), origin: ctx.url.origin };
   const body = heading({ ...ctx.session, font: view.options.font, theme: view.options.theme }, ctx.base, "settings") + flashOf(failure, ctx.url.searchParams.get("done")) + drawSettings(env, view, { here, token: ctx.token, pages: ctx.pages, newer: ctx.session.newer });
   const nonce = freshNonce();
   return htmlResponse(page("Labyrinth: settings", body, { css: REPORT_CSS + SETTINGS_CSS, script: TIME_JS + LOOK_JS + COPY_JS, nonce }), failure ? 400 : 200, [secure(nonce, true)]);
+}
+
+// The part of the button that asks nobody: who came is compared with the lists
+// that are downloaded. { names, compared, found, error }.
+async function compareLists(env) {
+  const on = switchesOf(await readDoc(env, KEYS.outside), env);
+  const names = [["IPsum", on.ipsum], ["Spamhaus", on.drop], ["Tor", on.tor]].filter(([, is]) => is).map(([name]) => name);
+  try {
+    const { onIpsum, fetchIpsum } = await import("./ipsum.js");
+    if (on.ipsum && (await onIpsum(env, "")) === null) await fetchIpsum(env);
+    const { compared = 0, found = 0 } = (await compare(env)) || {};
+    return { names, compared, found, error: "" };
+  } catch (err) {
+    console.log("labyrinth", "lists:", String(err && err.message));
+    return { names, compared: 0, found: 0, error: "The lists could not be compared just now. Try again later." };
+  }
 }
 
 // A card with a word at the right of its title: On, All done.
@@ -96,7 +115,7 @@ function ago(at, now = Math.floor(Date.now() / 1000)) {
   return minutes < 2880 ? `${Math.round(minutes / 60)} hours ago` : `${Math.round(minutes / 1440)} days ago`;
 }
 
-export function drawSettings(env, { options, on, alerts, read, asked, state, bots = 0, names = { today: 0, waiting: 0 }, shares = [], origin = "" }, { here, token, pages, newer = "" }) {
+export function drawSettings(env, { options, on, alerts, read, asked, state, bots = 0, names = { today: 0, waiting: 0 }, shares = [], sharing = false, origin = "" }, { here, token, pages, newer = "" }) {
   const hidden = (fields) => Object.entries({ token, ...fields }).map(([k, v]) => `<input type="hidden" name="${k}" value="${esc(v)}">`).join("");
   // Two buttons, of which one is pressed.
   const pick = (fields, name, choices, now, label) =>
@@ -112,9 +131,9 @@ export function drawSettings(env, { options, on, alerts, read, asked, state, bot
   const canRead = Boolean(feedKey(env));
   // Asks all of them that are on.
   const claude = Boolean(env.LABYRINTH_CLAUDE_KEY);
-  const kinds = [...(askingOf(env, on).length ? ["bots"] : []), ...(on.names && claude ? ["names"] : [])];
+  const kinds = [...(askingOf(env, on).length ? ["bots"] : []), ...(on.tor || on.drop || on.ipsum ? ["lists"] : []), ...(on.names && claude ? ["names"] : [])];
   const waiting = [bots ? `${fmt(bots)} ${bots === 1 ? "bot" : "bots"}` : "", names.waiting ? `${fmt(names.waiting)} ${names.waiting === 1 ? "name" : "names"}` : ""].filter(Boolean).join(" and ");
-  const look = kinds.length ? `<form method="post" action="${here}" class="looker" data-look="${kinds.join(" ")}">${hidden({ do: "look" })}<span class="result" role="status"></span><button type="submit">Look up those waiting</button></form>` : "";
+  const look = kinds.length ? `<form method="post" action="${here}" class="looker" data-look="${kinds.join(" ")}" data-asks="${esc(askingOf(env, on).map((what) => OUTSIDE[what].name).join(" and "))}">${hidden({ do: "look" })}<span class="result" role="status"></span><button type="submit">Look up those waiting</button></form>` : "";
   const address = `<form method="post" action="${here}" class="where">${hidden({ do: "server" })}<label>Server <input name="server" value="${esc(server)}" placeholder="https://ntfy.example.com" maxlength="200" required></label><label>Topic <input name="topic" value="${esc(topic)}" placeholder="labyrinth-alerts" maxlength="64" required></label><button type="submit">Save</button></form>`;
   // One thing per row: its name, a line about it, and at the right what can be
   // done with it. more goes under the row.
@@ -142,7 +161,6 @@ export function drawSettings(env, { options, on, alerts, read, asked, state, bot
           keyed ? `Who else reported the bot. Your own key, ${fmt(asked)} of ${OUTSIDE_LIMITS.perDay} lookups used today.` : "Who else reported the bot. Needs your own free key, in the secret <code>ABUSEIPDB_API_KEY</code>. Free for non-commercial use.",
           keyed || on.abuse ? onOff({ do: "outside", what: "abuse" }, on.abuse, "AbuseIPDB") : out(workerPage(env), "Open the Worker's settings")
         ) +
-        row("SANS", "Attacks that volunteers around the world recorded. Free, no key.", onOff({ do: "outside", what: "sans" }, on.sans, "SANS")) +
         row("IPsum", "Addresses on 3 or more public block lists. The list is downloaded, so nothing is sent.", onOff({ do: "outside", what: "ipsum" }, on.ipsum, "IPsum")) +
         list("Spamhaus", "drop", "Networks run by criminals, for the Criminal network badge. Downloaded too.") +
         list("Tor", "tor", "Who hides behind Tor, for the Tor exit badge. Downloaded too.") +
@@ -176,7 +194,8 @@ export function drawSettings(env, { options, on, alerts, read, asked, state, bot
     ) +
     card(
       "Shared links",
-      `<p class="lead">${shares.length ? "Whoever has one of these can read the facts about that bot, kept up to date, without a login." : "None right now. The Share button on a bot's page makes a link to the facts about it, for somebody without a login."}</p>` +
+      row("Sharing", "Lets you share a bot's page by link, without a login. It shows what AbuseIPDB says too, and their terms ask for permission.", onOff({ do: "outside", what: "share" }, sharing, "Sharing")) +
+        (shares.length && !sharing ? `<p class="note">These links show nothing until sharing is on again.</p>` : "") +
         shares.map((l) => row(`<a href="${pages.bot}?ip=${encodeURIComponent(l.bot.ip)}">${esc(l.bot.ip)}</a>`, `Made ${when(l.at)}. Stops ${when(l.until)}.`, `${out(linkOf(origin, pages, l), "Open")}${copyButton(linkOf(origin, pages, l))}<form method="post" action="${here}">${hidden({ do: "unshare", key: l.key })}<button type="submit">Turn off</button></form>`)).join(""),
       "full"
     ) +
@@ -347,6 +366,19 @@ for (const form of document.querySelectorAll("form[data-look]")) {
     } catch {
       stopped = "The connection was lost. Press again to go on.";
     }
+    // Then the lists that are downloaded.
+    let lists = null;
+    try {
+      if (kinds.includes("lists")) {
+        say("Comparing with the lists...");
+        const fields = new URLSearchParams(new FormData(form));
+        fields.set("step", "lists");
+        const res = await fetch(form.getAttribute("action"), { method: "POST", body: fields, cache: "no-store" });
+        lists = res.ok ? await res.json() : { error: "The lists could not be compared just now. Try again later." };
+      }
+    } catch {
+      lists = { error: "The connection was lost while comparing the lists. Press again to go on." };
+    }
     // Then the names. Claude reads the web for each, so this is the slow part.
     let trouble = "";
     let asked = 0;
@@ -364,9 +396,12 @@ for (const form of document.querySelectorAll("form[data-look]")) {
     } catch {
       trouble = "The connection was lost while asking about the names. Press again to go on.";
     }
-    const so = (total ? "Looked up " + (total - left) + " of " + total + (total === 1 ? " bot. " : " bots. ") : "") + (asked ? "Claude looked up " + (asked === 1 ? "1 name. " : asked + " names. ") : "");
+    const bots = (n) => n + (n === 1 ? " bot" : " bots");
+    const and = (names) => names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
+    const so = (total ? "Looked up " + (left ? (total - left) + " of " : "") + bots(total) + " at " + form.dataset.asks + ". " : "") + (lists && lists.compared ? "Compared " + bots(lists.compared) + " with " + and(lists.names) + ": " + (lists.found ? lists.found : "no") + " new " + (lists.found === 1 ? "badge" : "badges") + ". " : "") + (asked ? "Claude looked up " + (asked === 1 ? "1 name. " : asked + " names. ") : "");
     if (stopped) say(so + stopped, "bad");
     else if (why.length) say(so + "Some answers are missing: " + why.join(", ") + ". Try again later.", "bad");
+    else if (lists && lists.error) say(so + lists.error, "bad");
     else if (trouble) say(so + trouble, "bad");
     else if (left) say(so + "Press again for the rest.", "bad");
     else say(so ? so + "The answers are on each bot's page." : "Nothing is waiting: everything has been looked up.", "good");

@@ -301,22 +301,24 @@ const steps = [
 ].reverse();
 const total = steps.reduce((sum, s) => sum + s.ms, 0);
 const client = { ip: "203.0.113.47", tool: "", ua: "python-requests/2.32.3", sig: sig("ab12"), stack: sig("cd34"), asn: "64500", org: "Example Broadband", country: "BR", city: "Sao Paulo", n: steps.length, ms: total, first: steps.at(-1).t, last: steps[0].t };
-const { shareMenu, normalizeShares, drawShared, aboutShared, SHARED_CSS } = await import("../src/share.js");
-const { TIME_JS: TIME } = await import("../src/shell.js");
+const { shareMenu, normalizeShares, cleanCopy, drawShared, aboutShared } = await import("../src/share.js");
 const sharePages = { bot: "/lab/bot", share: "/lab/share" };
-const whatItIs = () => `<b>ureq (Rust HTTP library)</b>. A small library that programs written in Rust use to fetch web pages. <a href="https://github.com/algesten/ureq" rel="noopener noreferrer">Source</a>`;
+const whatItIs = () => ({ label: "ureq (Rust HTTP library)", what: "A small library that programs written in Rust use to fetch web pages.", url: "https://github.com/algesten/ureq" });
+const seenBot = { steps, who: [{ ...client, ua: CHROME }, { ...client, n: 3, ua: "Mozilla/5.0 (compatible; +https://example.org/about)" }], did: steps.map((s) => ({ ...s, n: 1 })), totals: { n: steps.length, ms: total, stayed: 8, timed: steps.length, longest: 118000, first: client.first, last: client.last }, origins: [{ token: marked, ip: "198.51.100.9" }], twins: Array.from({ length: 11 }, (_, i) => `198.51.100.${i + 20}`) };
+const aboutIt = {
+  ip: client.ip, whatItIs: process.env.NAMED ? whatItIs : () => null, inGang: { id: 3, name: "" }, rules, hosts: ["203-0-113-47.dsl.example.net"],
+  worn: { at: now, since: now - 30 * 86400, ips: { "203.0.113.47": [2, now], "198.51.100.9": [1, now] } },
+  outside: { on: { shodan: true, abuse: true, ipsum: true, tor: true, drop: true }, ipsum: 5, said: { shodan: { at: now - 600, ports: [22, 80, 3389], tags: ["scanner"], hostnames: [], vulns: 4 }, abuse: { at: now - 600, score: 100, reports: 52, people: 9, usage: "Data Center/Web Hosting/Transit" } } },
+};
 const botPage = page(
   "Labyrinth: bot",
   heading(session, "/lab", "bot", { learn: waitingCount }) +
-    drawBot(
-      { steps, who: [{ ...client, ua: CHROME }, { ...client, n: 3, ua: "Mozilla/5.0 (compatible; +https://example.org/about)" }], did: steps.map((s) => ({ ...s, n: 1 })), totals: { n: steps.length, ms: total, stayed: 8, timed: steps.length, longest: 118000, first: client.first, last: client.last }, origins: [{ token: marked, ip: "198.51.100.9" }], twins: Array.from({ length: 11 }, (_, i) => `198.51.100.${i + 20}`) },
-      { ip: "203.0.113.47", whatItIs, ...(process.env.NAMED ? {} : { whatItIs: () => "" }), share: shareMenu({ origin: "https://lab.example.com", pages: sharePages, ip: "203.0.113.47", token: "preview", ...(process.env.SHARED ? { made: true, link: { key: "1dfcd1284365fadccf1a0d0535b412eecc475b5d", at: now, until: now + 7 * 86400 } } : {}) }), inGang: { id: 3, name: "" }, worn: { at: now, since: now - 30 * 86400, ips: { "203.0.113.47": [2, now], "198.51.100.9": [1, now] } }, outside: { on: { shodan: true, abuse: true, sans: true, ipsum: true, tor: true, drop: true }, ipsum: 5, said: { sans: { at: now - 600, reports: 9120, targets: 143, last: now - 86400 },  shodan: { at: now - 600, ports: [22, 80, 3389], tags: ["scanner"], hostnames: [], vulns: 4 }, abuse: { at: now - 600, score: 100, reports: 52, people: 9, usage: "Data Center/Web Hosting/Transit" } } }, hosts: ["203-0-113-47.dsl.example.net"], rules, bot: "/lab/bot", home: "/lab", gangsPage: "/lab/campaigns" }
-    ),
+    drawBot(seenBot, { ...aboutIt, share: shareMenu({ origin: "https://lab.example.com", pages: sharePages, ip: client.ip, token: "preview", ...(process.env.SHARED ? { made: true, link: { key: "1dfcd1284365fadccf1a0d0535b412eecc475b5d", at: now, until: now + 7 * 86400 } } : {}) }), bot: "/lab/bot", home: "/lab", gangsPage: "/lab/campaigns" }),
   { css: REPORT_CSS + BOT_CSS, script: REPORT_JS, nonce: "preview" }
 );
-const facts = factsToShare({ steps, who: [{ ...client, ua: CHROME }, { ...client, n: 3, ua: "Mozilla/5.0 (compatible; +https://example.org/about)" }], did: steps.map((s) => ({ ...s, n: 1 })), totals: { n: steps.length, ms: total, first: client.first, last: client.last } }, { ip: client.ip, inGang: { id: 3, name: "" }, words: ["example"], worn: { at: now, since: now - 30 * 86400, ips: { "203.0.113.47": [2, now], "198.51.100.9": [1, now] } }, outside: { on: { shodan: true, abuse: true, sans: true, ipsum: true, tor: true, drop: true }, ipsum: 5, said: { sans: { at: now - 600, reports: 9120, targets: 143, last: now - 86400 },  shodan: { at: now - 600, ports: [22, 80, 3389], tags: ["scanner"], hostnames: [], vulns: 4 }, abuse: { at: now - 600, score: 100, reports: 52, people: 9, usage: "Data Center/Web Hosting/Transit" } } } });
-const shares = normalizeShares({ v: 1, links: [{ key: "5e".repeat(20), at: now, until: now + 7 * 86400, bot: facts }, { key: "7a".repeat(20), at: now - 86400, until: now + 2 * 86400, bot: { ...facts, ip: "198.51.100.9" } }] }, now);
-const sharedPage = page(`Labyrinth: ${shares[0].bot.ip}`, drawShared({ ...shares[0], updated: now - 240 }), { css: REPORT_CSS + BOT_CSS + SHARED_CSS, script: TIME, nonce: "preview", about: aboutShared(shares[0]) });
+const shares = normalizeShares({ v: 1, links: [{ key: "5e".repeat(20), at: now, until: now + 7 * 86400, bot: { ip: client.ip } }, { key: "7a".repeat(20), at: now - 86400, until: now + 2 * 86400, bot: { ip: "198.51.100.9" } }] }, now);
+const sharedCopy = { updated: now - 240, until: now + 7 * 86400, bot: cleanCopy(factsToShare(seenBot, { ...aboutIt, words: ["mysite"] })) };
+const sharedPage = page(`Labyrinth: ${client.ip}`, drawShared(sharedCopy), { css: REPORT_CSS + BOT_CSS, script: REPORT_JS, nonce: "preview", about: aboutShared(sharedCopy) });
 // Settings, and Setup part way through and done.
 const { drawSettings, drawSetup, SETTINGS_CSS } = await import("../src/settings.js");
 const { setupState } = await import("../src/setup.js");
@@ -330,7 +332,7 @@ const secret = "k".repeat(40);
 const whole = { ...env, LABYRINTH_CLAUDE_KEY: secret, LABYRINTH_AE: {}, LABYRINTH_DB: {}, LABYRINTH_DASHBOARD_HOST: "lab.example.com", LABYRINTH_ALLOWED_EMAILS: "owner@example.com", ABUSEIPDB_API_KEY: secret, LABYRINTH_NTFY_TOKEN: secret, LABYRINTH_FEED_KEY: secret };
 const stateOf = (env, rows) => setupState(env, { email: session.email, host: "lab.example.com", active: { rows }, switches: { shodan: rows.length > 0 } });
 const two = [{ host: "example.com", seen: now }, { host: "shop.example.com", seen: now }];
-const seen = { options: normalizeOptions({ ntfy: { on: true, server: "https://ntfy.example.com", topic: "labyrinth-alerts" }, feed: { on: true } }), bots: 2, names: { today: 4, waiting: 3 }, on: { shodan: true, abuse: true, sans: true, ipsum: true, drop: true, tor: true, names: true }, alerts: normalizeAlerts({ day: new Date().toISOString().slice(0, 10), sent: 3, last: Math.floor(Date.now() / 1000) - 7 * 3600, since: 1 }), read: Math.floor(Date.now() / 1000) - 240, asked: 212, state: stateOf(whole, two), shares, origin: "https://lab.example.com" };
+const seen = { options: normalizeOptions({ ntfy: { on: true, server: "https://ntfy.example.com", topic: "labyrinth-alerts" }, feed: { on: true } }), bots: 2, names: { today: 4, waiting: 3 }, on: { shodan: true, abuse: true, ipsum: true, drop: true, tor: true, names: true }, alerts: normalizeAlerts({ day: new Date().toISOString().slice(0, 10), sent: 3, last: Math.floor(Date.now() / 1000) - 7 * 3600, since: 1 }), read: Math.floor(Date.now() / 1000) - 240, asked: 212, state: stateOf(whole, two), shares, sharing: true, origin: "https://lab.example.com" };
 const shell = (title, top, body) => page(`Labyrinth: ${title}`, heading({ ...session, ...top }, "/lab", title) + body, { css: REPORT_CSS + SETTINGS_CSS, script: TIME_JS, nonce: "preview" });
 const fresh = stateOf({ ...whole, LABYRINTH_AE_TOKEN: "", LABYRINTH_DB: undefined }, []);
 stored.set(KEYS.sites, { v: 1, sites: [{ host: "example.com", name: "Main site" }, { host: "shop.example.com", name: "Shop" }] });

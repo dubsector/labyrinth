@@ -1,8 +1,9 @@
 // Badges: which addresses are Tor exits, and which are on Spamhaus's DROP
-// list of networks run by criminals. Every few hours the dashboard's Worker
-// downloads both lists and compares them with the addresses it has recorded.
-// No address is sent anywhere, and the lists are not kept: only which of our
-// own addresses were on one, when they were here.
+// list of networks run by criminals. The dashboard's Worker downloads both,
+// Tor's every six hours and Spamhaus's once a day, as they ask. It keeps them
+// that long, and every hour compares who came since with them. No address is
+// sent anywhere. What stays is which of our own addresses were on one, when
+// they were here.
 //
 //   https://check.torproject.org/torbulkexitlist
 //   https://www.spamhaus.org/drop/  (c) The Spamhaus Project SLU
@@ -102,16 +103,56 @@ export async function relist(env) {
   await writeDoc(env, KEYS.badges, { v: 1, at: 0, since: 0, ips: only(doc.ips, await wanted(env)), one: {} });
 }
 
-// The lists, as a question: the marks an address gets from them.
-async function theLists(want) {
-  const [tor, ...drop] = await Promise.all([
-    want & 1 ? download(TOR).then((text) => new Set(text.match(/^[0-9a-f.:]{3,45}$/gim) || [])) : null,
-    ...(want & 2 ? DROP.map((url) => download(url).then(rangesOf)) : []),
-  ]);
-  const ranges = want & 2 ? { four: drop[0].four, six: drop[1].six } : null;
-  // A list that is all but empty is a mistake, not good news.
-  if ((tor && tor.size < 50) || (ranges && (ranges.four.length < 50 || !ranges.six.length))) throw new Error("a list came back almost empty");
-  return (ip) => (tor && tor.has(ip) ? 1 : 0) | (ranges && within(ip, ranges) ? 2 : 0);
+// The lists as they are kept: { tor: { at, ips }, drop: { at, four, six } }.
+const HOUR = 3600;
+const FETCH = {
+  tor: async () => {
+    const ips = (await download(TOR)).match(/^[0-9a-f.:]{3,45}$/gim) || [];
+    // A list that is all but empty is a mistake, not good news.
+    if (ips.length < 50) throw new Error("a list came back almost empty");
+    return { ips };
+  },
+  drop: async () => {
+    const [v4, v6] = (await Promise.all(DROP.map(download))).map(rangesOf);
+    if (v4.four.length < 50 || !v6.six.length) throw new Error("a list came back almost empty");
+    return { four: v4.four, six: v6.six.map(([start, rest]) => [String(start), Number(rest)]) };
+  },
+};
+const FRESH = { tor: 5 * HOUR, drop: 20 * HOUR };
+// The lists, as a question: the marks an address gets from them. A new copy is
+// fetched in the hours with the least else to do, or when there is none, or an
+// old one. If that fails the last one serves for some days.
+async function theLists(env, want, now) {
+  const seconds = Math.floor(now / 1000);
+  const doc = (await readDoc(env, KEYS.lists)) || {};
+  const quiet = new Date(now).getUTCHours() % 6 === 1;
+  const held = {};
+  let renewed = false;
+  await Promise.all(
+    [["tor", 1], ["drop", 2]].filter(([, bit]) => want & bit).map(async ([what]) => {
+      const had = doc[what] && seconds - count(doc[what].at) < 4 * DAY ? doc[what] : null;
+      const age = had ? seconds - count(had.at) : Infinity;
+      held[what] = had;
+      if (age < (quiet ? FRESH[what] : 30 * HOUR)) return;
+      try {
+        held[what] = { at: seconds, ...(await FETCH[what]()) };
+        renewed = true;
+      } catch (err) {
+        if (!had) throw err;
+        console.log("labyrinth", `the last list of ${what} is used:`, String(err && err.message));
+      }
+    })
+  );
+  if (renewed) await writeDoc(env, KEYS.lists, { v: 1, ...held }, { expirationTtl: 4 * DAY });
+  const tor = held.tor ? new Set(held.tor.ips) : null;
+  const ranges = held.drop ? { four: held.drop.four, six: held.drop.six.map(([start, rest]) => [BigInt(start), BigInt(rest)]) } : null;
+  return { marks: (ip) => (tor && tor.has(ip) ? 1 : 0) | (ranges && within(ip, ranges) ? 2 : 0), renewed };
+}
+
+// Whether an address still waits to be compared, for the Settings page.
+export async function notCompared(env) {
+  const { at, one } = normalizeBadges(await readDoc(env, KEYS.badges));
+  return (ip, last) => last > at && last > count(one[ip]) + DAY;
 }
 
 // One address, when the owner asks: compared like the rest, and still sent
@@ -123,7 +164,7 @@ export async function badgeOne(env, ip, { now = Date.now() } = {}) {
   const seconds = Math.floor(now / 1000);
   const doc = normalizeBadges(await readDocForChange(env, KEYS.badges));
   if (seconds - count(doc.one[ip]) < 3600) return "fresh";
-  const marks = (await theLists(want))(ip);
+  const marks = (await theLists(env, want, now)).marks(ip);
   if (marks) doc.ips = { [ip]: [marks | (doc.ips[ip] ? doc.ips[ip][0] : 0), seconds], ...Object.fromEntries(Object.entries(doc.ips).filter(([other]) => other !== ip)) };
   doc.one = Object.fromEntries([[ip, seconds], ...Object.entries(doc.one).filter(([other, at]) => other !== ip && seconds - at < 7 * DAY)].slice(0, BADGE_LIMITS.one));
   await writeDoc(env, KEYS.badges, doc);
@@ -131,28 +172,39 @@ export async function badgeOne(env, ip, { now = Date.now() } = {}) {
 }
 
 export async function noteBadges(env, { now = Date.now() } = {}) {
-  if (!env.LABYRINTH_KV || !canQuery(env)) return "skipped";
+  const done = await compare(env, { now });
+  return done ? `${done.compared} addresses compared, ${done.marked} have a badge` : "skipped";
+}
+
+// Everybody who came since the last time, or null if both lists are off. found
+// is how many got a mark they did not have.
+export async function compare(env, { now = Date.now() } = {}) {
+  if (!env.LABYRINTH_KV || !canQuery(env)) return null;
   const want = await wanted(env);
-  if (!want) return "skipped";
+  if (!want) return null;
   const before = normalizeBadges(await readDocForChange(env, KEYS.badges));
-  if (before.at && new Date(now).getUTCHours() % 6 !== 1) return "not due";
   const seconds = Math.floor(now / 1000);
+  const lists = await theLists(env, want, now);
   // A list says how things are today, so after the first time only the latest
-  // visitors are compared with it.
-  const days = before.at && seconds - before.at < BADGE_LIMITS.again * DAY ? BADGE_LIMITS.again : BADGE_LIMITS.first;
-  const [rows, lists] = await Promise.all([
-    sql(env, `SELECT index1 AS ip, max(toUnixTimestamp(timestamp)) AS last FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${days}' DAY${withoutIgnored(env)} GROUP BY ip ORDER BY last DESC LIMIT 3000`),
-    theLists(want),
-  ]);
+  // visitors are compared with it: those of two days when it is a new one, and
+  // otherwise who came since, with an hour to spare.
+  const age = seconds - before.at;
+  const hours = !before.at || age >= BADGE_LIMITS.again * DAY ? BADGE_LIMITS.first * 24 : lists.renewed ? BADGE_LIMITS.again * 24 : Math.max(0, Math.ceil(age / HOUR)) + 1;
+  const rows = await sql(env, `SELECT index1 AS ip, max(toUnixTimestamp(timestamp)) AS last FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${hours}' HOUR${withoutIgnored(env)} GROUP BY ip ORDER BY last DESC LIMIT 3000`);
   const ips = {};
   for (const [ip, had] of Object.entries(only(before.ips, want))) if (seconds - had[1] < BADGE_LIMITS.days * DAY) ips[ip] = had;
+  let found = 0;
+  let compared = 0;
   for (const row of rows) {
     const ip = String(row.ip).toLowerCase();
     if (!ADDRESS.test(ip)) continue;
-    const marks = lists(ip) | (ips[ip] ? ips[ip][0] : 0);
+    if (count(row.last) > before.at) compared++;
+    const had = ips[ip] ? ips[ip][0] : 0;
+    const marks = lists.marks(ip) | had;
+    if (marks !== had) found++;
     if (marks) ips[ip] = [marks, count(row.last)];
   }
   const latest = Object.entries(ips).sort((a, b) => b[1][1] - a[1][1]).slice(0, BADGE_LIMITS.marks);
-  await writeDoc(env, KEYS.badges, { v: 1, at: seconds, since: Math.min(before.since || seconds, seconds - days * DAY), ips: Object.fromEntries(latest), one: before.one });
-  return `${rows.length} addresses compared, ${latest.length} have a badge`;
+  await writeDoc(env, KEYS.badges, { v: 1, at: seconds, since: Math.min(before.since || seconds, seconds - hours * HOUR), ips: Object.fromEntries(latest), one: before.one });
+  return { compared, found, marked: latest.length };
 }

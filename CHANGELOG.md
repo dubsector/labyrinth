@@ -7,6 +7,28 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## dashboard-v0.22.0
+
+- Sharing has a switch in Settings and is off until you turn it on. Off, there is
+  no Share button and links show nothing. If you have links already, it stays on
+  until you choose.
+- A shared page is now the bot's own page, visits step by step included. Left out
+  are your sites, which trap answered, what was planted and the addresses of
+  other bots. It shows what every outside source said, and AbuseIPDB's terms ask for permission to pass its
+  data on, so think about that before you turn it on.
+- New bots get their Tor exit and Criminal network badges within the hour. Tor's
+  list is downloaded every six hours and Spamhaus's once a day, and kept until
+  the next.
+- **Look up those waiting** covers every source that is on, the lists too, and
+  says what it did.
+- SANS is gone again: it blocks the address that all Cloudflare Workers share.
+- When a source does not answer, it says so in plain words.
+- A bot's page shows the provider of older visits too, as Activity does. Who and
+  Where are always there, and say Unknown when nobody knows.
+- Carries Maze 0.5.3.
+
+**Sites:** nothing to do.
+
 ## dashboard-v0.21.0
 
 - Two more outside sources for the threat score, both off until you switch them
