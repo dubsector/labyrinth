@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { pathReading, judgeBait, judgeLabel, decide, standing, withDecisions, normalizeDecisions, LIMITS } from "../src/decide.js";
+import { pathReading, judgeBait, judgeLabel, decide, standing, withDecisions, normalizeDecisions, LIMITS, caughtOf } from "../src/decide.js";
 import { emptyRules, applyAction, learnedBait, baitId, TARGETS } from "../src/rules.js";
 import { baitSuggestions, forOwner, waiting } from "../src/suggest.js";
 import { clientFor, targetFor } from "../src/classify.js";
@@ -219,4 +219,13 @@ test("the page lists what was decided with a way back, and asks only about the r
   assert.equal(res.status, 303);
   assert.equal(store.get(KEYS.decisions), before);
   assert.ok(!(await (await show()).text()).includes("/trace.axd"));
+});
+
+test("a path says how far it is from being settled, and a health check never is", () => {
+  assert.deepEqual(caughtOf({ path: "/portal/x", ips: 4, caught: 0 }), { caught: 0, ips: 4, needed: 4 });
+  assert.deepEqual(caughtOf({ path: "/portal/x", ips: 11, caught: 5 }), { caught: 5, ips: 11, needed: 6 }, "half of them, where there are many");
+  for (const p of ["/api/health", "/healthz", "/api/status", "/ping"]) {
+    assert.equal(caughtOf({ path: p, ips: 9, caught: 9 }).needed, 0, p);
+    assert.equal(judgeBait({ path: p, ips: 9, sure: 9, caught: 9, clients: [] }).clear, false, p);
+  }
 });
