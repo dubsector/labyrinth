@@ -7,6 +7,14 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Dashboard 0.41.0 (dashboard-v0.41.0)
+
+- Kits: one program that strangers run, told by how it connects and what it asks for. A kit has a
+  number for good, and takes a tool's name when two of its addresses gave it away. It is on the page of
+  a bot, in the Tools card and in the Learning list, with Undo.
+- The Tools card no longer names campaigns: who works together has a page of its own.
+- An address of a kit starts from where the others in it give up, as in a campaign.
+
 ## Maze 0.19.0 (trap-v0.19.0)
 
 - On a made-up company's pages that lead on, two sentences name the parts this bot has not been to

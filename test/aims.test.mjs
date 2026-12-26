@@ -87,9 +87,9 @@ test("where headers prove nothing, nothing is said", () => {
 
 test("a campaign, a checked name and a real tool all come before what it goes for", () => {
   const rows = asks([["/.env", "env", 9]]);
-  const named = (more, verdict) => namesFor({ clients: [client(more)], asks: rows, campaigns: new Map([[ip, "Campaign 4"]]), verdicts: verdict && new Map([[ip, verdict]]) }).tool(client(more));
-  assert.equal(named({}), "Campaign 4");
-  assert.equal(named({ ua: "python-requests/2.31" }), "Campaign 4");
+  const named = (more, verdict) => namesFor({ clients: [client(more)], asks: rows, kits: new Map([[ip, "Kit 4"]]), verdicts: verdict && new Map([[ip, verdict]]) }).tool(client(more));
+  assert.equal(named({}), "Kit 4");
+  assert.equal(named({ ua: "python-requests/2.31" }), "Kit 4");
   assert.equal(named({ ua: "Nuclei/3.1" }), "Nuclei");
   assert.equal(named({ tool: "openhack" }), "OpenHack");
   const claude = { ua: "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; ClaudeBot/1.0; +claudebot@anthropic.com)" };

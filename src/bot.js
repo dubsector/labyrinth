@@ -15,6 +15,7 @@ import { knownBy } from "./signs.js";
 import { placeName } from "./planted.js";
 import { handedWhere, usesOf, useInWords, paceOf, paceInWords, readsOf } from "./reaction.js";
 import { withDecisions } from "./decide.js";
+import { kitInWords, kitName, kitOf } from "./kits.js";
 import { normalizeGangs, gangName, nameTesters, reasonFor, LEVELS } from "./gangs.js";
 import { readBadges, badgeOne } from "./badges.js";
 import { othersPanel, peekOf, OTHERS_CSS } from "./others.js";
@@ -220,7 +221,7 @@ const registeredTo = (who) => ranked(who, (r) => (text(r.org) === networkName(r)
 
 // Everything the page of one bot (or of a campaign) is drawn from. A shared page
 // is drawn from the same, once factsToShare has taken out what is the owner's.
-function modelOf(data, { ip = "", gang = null, inGang = null, known = null, hosts = null, worn = null, outside = null, whatItIs = () => null, rules = null, sign = null }) {
+function modelOf(data, { ip = "", gang = null, inGang = null, kit = null, known = null, hosts = null, worn = null, outside = null, whatItIs = () => null, rules = null, sign = null }) {
   const { steps, who, did, totals, twins = [] } = data;
   const clients = ranked(who, (r) => shownAs(r.tool, r.ua, rules, text(r.sig), text(r.stack)), "n");
   const networks = ranked(who, networkName, "n");
@@ -242,6 +243,7 @@ function modelOf(data, { ip = "", gang = null, inGang = null, known = null, host
     traps: ranked(did, (r) => (num(r.ms) ? trapName(text(r.kind)) : ""), "ms"),
     person: steps.some((s) => num(s.lure) && num(s.flags) & 8),
     campaign: inGang ? gangName(inGang) : "",
+    kit: kit ? [kitName(kit, rules), kitInWords(kit)] : null,
     what: gang ? null : whatItIs(ranked(who, (r) => (nameIn(r.ua) || {}).key || "", "n")[0]),
     mark: worn && worn.ips[ip] ? num(worn.ips[ip][0]) : 0,
     panel: { rated, used: Boolean(seen.marked), tor: listed(1), drop: listed(2), on, said, ipsum, hosts },
@@ -257,7 +259,7 @@ export function factsToShare(data, { words = [], ...more }) {
   const led = ledTo([...data.did, ...data.steps]);
   const { rated, on, said, ipsum, hosts } = m.panel;
   return {
-    ...m, traps: [], byWhat: "", uses: [], pace: "", reads: null, reach: null, aim: null, back: 0, clients: clean(m.clients), registered: clean(m.registered), networks: clean(m.networks), campaign: clean([m.campaign])[0] || "", twins: m.twins.length,
+    ...m, traps: [], kit: null, byWhat: "", uses: [], pace: "", reads: null, reach: null, aim: null, back: 0, clients: clean(m.clients), registered: clean(m.registered), networks: clean(m.networks), campaign: clean([m.campaign])[0] || "", twins: m.twins.length,
     what: m.what && !mentions(Object.values(m.what).join(" "), words) ? m.what : null,
     steps: m.steps.map((s) => {
       const base = { t: s.t, ms: s.ms, stayed: s.stayed };
@@ -407,7 +409,8 @@ export function drawModel(m, { gang = null, look = () => "", share = "", names =
     ["Used keys from", (m.uses || []).slice(0, 3).map(([strong, rest]) => `${strong ? `<b>${esc(strong)}</b>: ` : ""}${esc(rest)}`).join("<br>") + ((m.uses || []).length > 3 ? `<br><span class="faint">and ${fmt(m.uses.length - 3)} more</span>` : "")],
     ["How it reads", [m.reads && m.reads.is ? `<b>${m.reads.is}</b>` : "", ...((m.reads && m.reads.lines) || []), m.pace].filter(Boolean).join("<br>")],
     ["What it is", what ? `<b>${esc(what.label)}</b>. ${esc(what.what)} <a href="${esc(what.url)}" rel="noopener noreferrer" target="_blank">Source</a>` : ""],
-    ["Same tool", !gang && others ? `${others === 1 ? "1 other address seems" : `${fmt(others)} other addresses seem`} to run the same program${shared ? "." : `: ${twins.slice(0, 3).map((other) => addressCell(other, bot, marks).html).join(", ")}${others > 3 ? ` and ${fmt(others - 3)} more` : ""}`}` : ""],
+    ["Kit", m.kit ? `<b>${esc(m.kit[0])}</b>: ${esc(m.kit[1])}` : ""],
+    ["Same tool", !gang && !m.kit && others ? `${others === 1 ? "1 other address seems" : `${fmt(others)} other addresses seem`} to run the same program${shared ? "." : `: ${twins.slice(0, 3).map((other) => addressCell(other, bot, marks).html).join(", ")}${others > 3 ? ` and ${fmt(others - 3)} more` : ""}`}` : ""],
     ["Used what was shown to", handed.length ? handed.slice(0, 3).map((from) => addressCell(from, bot, marks).html).join(", ") : ""],
     ["Person", person ? `<span class="person">Probably.${shared ? "" : " A planted address was opened in what looks like an ordinary browser."}</span>` : ""],
     ["Campaign", campaign ? `<a href="${bot}?campaign=${campaign}">${esc(m.campaign)}</a>` : esc(m.campaign)],
@@ -590,6 +593,7 @@ export async function bot(request, env, ctx) {
     const rules = withDecisions(normalizeRules(rulesDoc), decisions);
     const on = switchesOf(switches, env);
     const outside = { on, ipsum: on.ipsum && !gang ? await onIpsum(env, ip).catch(() => null) : null, said: saidOf(normalizeOutside(others).ips[ip], held[ip]) };
+    const kit = gang ? null : kitOf(gangsDoc && gangsDoc.kits, rules).get(ip) || null;
     const sharing = sharingOn(switches, normalizeShares(sharesDoc));
     fillWho(data.who, networksDoc, !gang && on.abuse && outside.said ? outside.said.abuse : null);
     nameTesters(data.who, gangsDoc);
@@ -609,7 +613,7 @@ export async function bot(request, env, ctx) {
     };
     return show(
       drawBot(data, {
-        look, whatItIs: foundOf(namesDoc, rulesDoc), share, inGang, rules, sign: normalizeGangs(gangsDoc).signs[ip] || null,
+        look, whatItIs: foundOf(namesDoc, rulesDoc), share, inGang, kit, rules, sign: normalizeGangs(gangsDoc).signs[ip] || null,
         ip, gang, known, hosts, home,
         worn, outside,
         names: siteNames(sites),
