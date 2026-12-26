@@ -172,6 +172,7 @@ export function factsToShare(data, { ip, known = null, inGang = null, rules = nu
   const after = ranked(did, (r) => targetFor(r.path), "n");
   // The same score as on the bot's own page. The words beside it come from what
   // was seen here, and from those who let theirs be passed on.
+  const is = (what) => !outside || outside.on[what] !== false;
   const { rated, listed } = ratingOf(data, { ip, known, inGang, worn, outside, clients, network: networks[0] || "" });
   const client = clients[0] === "Generic script" ? "A script" : clients[0] === "Claims to be a browser" ? "A bot dressed up as a browser" : !clients[0] || VAGUE.has(clients[0]) || mentions(clients[0], words) ? "A bot" : saysOf(clients[0]) ? `A bot that calls itself ${saysOf(clients[0])}` : clients[0];
   return {
@@ -184,7 +185,7 @@ export function factsToShare(data, { ip, known = null, inGang = null, rules = nu
     panel: {
       // What AbuseIPDB answered may not be passed on, not even its name.
       reasons: rated.reasons.map((r) => ({ from: r.from === "AbuseIPDB" ? "Others" : r.from, text: r.tell || r.text, strength: r.strength })),
-      held: rated.held, city: ranked(who, (r) => text(r.city), "n")[0] || "", tor: listed(1), drop: listed(2),
+      held: rated.held, city: ranked(who, (r) => text(r.city), "n")[0] || "", tor: is("tor") ? listed(1) : null, drop: is("drop") ? listed(2) : null,
       shodan: outside && outside.on.shodan && outside.said ? outside.said.shodan || null : null,
     },
     ...ownPaths(did, words, did.length >= BOT_LIMITS.groups),
@@ -215,10 +216,11 @@ export async function factsNow(env, ip, { host }) {
   ]);
   if (!num(data.totals.n)) return null;
   const [gangsDoc, knownDoc, rulesDoc, decisions, sites, badges, switches, others] = docs;
+  const on = switchesOf(switches, env);
   return factsToShare(data, {
     ip, known: knownAs(knownDoc, ip), inGang: normalizeGangs(gangsDoc).gangs.find((g) => Object.hasOwn(g.members, ip)) || null,
     rules: withDecisions(normalizeRules(rulesDoc), decisions), words: await wordsOf(env, { sites, steps: data.steps, host }),
-    worn: normalizeBadges(badges), outside: { on: switchesOf(switches), said: saidOf(normalizeOutside(others).ips[ip], held[ip]) },
+    worn: normalizeBadges(badges), outside: { on, ipsum: on.ipsum ? await onIpsum(env, ip).catch(() => null) : null, said: saidOf(normalizeOutside(others).ips[ip], held[ip]) },
   });
 }
 
