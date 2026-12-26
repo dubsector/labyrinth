@@ -8,7 +8,7 @@ import { sql, canQuery, readDoc, withoutIgnored, isIgnored, datasetOf, KEYS } fr
 import { card, note, table, cell, numCell, when, fmt, duration, trapName, lureText, addressCell, badges, REPORT_CSS, REPORT_JS } from "./report.js";
 import { targetFor, shownAs } from "./classify.js";
 import { providerFor } from "./providers.js";
-import { normalizeRules } from "./rules.js";
+import { normalizeRules, saysId } from "./rules.js";
 import { siteNames } from "./sites-list.js";
 import { withDecisions } from "./decide.js";
 import { normalizeGangs, gangName, reasonFor, LEVELS } from "./gangs.js";
@@ -16,6 +16,7 @@ import { normalizeBadges, badgeOne } from "./badges.js";
 import { othersPanel, OTHERS_CSS } from "./others.js";
 import { score } from "./score.js";
 import { normalizeKnown, numberOf, hostNames } from "./known.js";
+import { nameIn, normalizeNames, lookUpNames } from "./names.js";
 import { answersHeld } from "./arrive.js";
 import { normalizeOutside, switchesOf, hasKey, lookUp } from "./outside.js";
 
@@ -160,7 +161,7 @@ const facts = (rows) => `<dl class="facts">${rows.filter(([, html]) => html).map
 
 // who: { title, sub } of what is shown; gang and known are the documents'
 // entries for it, if there are any.
-export function drawBot(data, { ip = "", gang = null, inGang = null, known = null, hosts = null, worn = null, outside = null, look = () => "", rules = null, names = new Map(), bot, home, gangsPage }) {
+export function drawBot(data, { ip = "", gang = null, inGang = null, known = null, hosts = null, worn = null, outside = null, look = () => "", whatItIs = () => "", rules = null, names = new Map(), bot, home, gangsPage }) {
   const { steps, who, did, totals, origins, twins } = data;
   const marks = worn && new Map(Object.entries(worn.ips).map(([address, [n]]) => [address, n]));
   const mark = (marks && marks.get(ip)) || 0;
@@ -203,6 +204,7 @@ export function drawBot(data, { ip = "", gang = null, inGang = null, known = nul
     ["Went after", few(after, 4)],
     ["Held longest by", few(traps)],
     ["Looks like", few(clients)],
+    ["What it is", gang ? "" : whatItIs(ranked(who, (r) => (nameIn(r.ua) || {}).key || "", "n")[0])],
     ["Same tool", !gang && twins.length ? `${twins.length === 1 ? "1 other address seems" : `${fmt(twins.length)} other addresses seem`} to run the same program: ${twins.slice(0, 3).map((other) => addressCell(other, bot, marks).html).join(", ")}${twins.length > 3 ? ` and ${fmt(twins.length - 3)} more` : ""}` : ""],
     ["Used what was shown to", handed.length ? handed.slice(0, 3).map((from) => addressCell(from, bot, marks).html).join(", ") : ""],
     ["Person", person ? `<span class="person">Probably. A planted address was opened in what looks like an ordinary browser.</span>` : ""],
@@ -352,7 +354,11 @@ export async function bot(request, env, ctx) {
   const back = `<a href="${home}">Back to Activity</a>`;
   const ip = text(ctx.form ? ctx.form.get("ip") : url.searchParams.get("ip")).toLowerCase();
   let failure = "";
-  if (ctx.form) {
+  let unnamed = "";
+  if (ctx.form && ctx.form.get("do") === "name") {
+    unnamed = (await lookUpNames(env, { only: ip || "none" }).catch(() => ({ error: "That could not be looked up just now. Try again in a moment." }))).error || "";
+    if (!unnamed) return new Response(null, { status: 303, headers: { location: `${pages.bot}?ip=${encodeURIComponent(ip)}`, "cache-control": "no-store", "x-robots-tag": "noindex" } });
+  } else if (ctx.form) {
     let result;
     try {
       result = canQuery(env) && env.LABYRINTH_KV ? await lookUpAll(env, ip) : { error: "Labyrinth is not set up to look anything up." };
@@ -364,7 +370,7 @@ export async function bot(request, env, ctx) {
     if (!failure) return new Response(null, { status: 303, headers: { location: `${pages.bot}?ip=${encodeURIComponent(ip)}&done=${result.looked ? "looked" : "fresh"}`, "cache-control": "no-store", "x-robots-tag": "noindex" } });
   }
   const wanted = Number(url.searchParams.get("campaign") || url.searchParams.get("gang"));
-  const [gangsDoc, knownDoc, rulesDoc, decisions, sites, badgesDoc, switches, others] = await Promise.all([KEYS.gangs, KEYS.known, KEYS.rules, KEYS.decisions, KEYS.sites, KEYS.badges, KEYS.outside, KEYS.others].map((key) => readDoc(env, key)));
+  const [gangsDoc, knownDoc, rulesDoc, decisions, sites, badgesDoc, switches, others, namesDoc] = await Promise.all([KEYS.gangs, KEYS.known, KEYS.rules, KEYS.decisions, KEYS.sites, KEYS.badges, KEYS.outside, KEYS.others, KEYS.names].map((key) => readDoc(env, key)));
   const { gangs } = normalizeGangs(gangsDoc);
   const gang = !ip && wanted ? gangs.find((g) => g.id === wanted) : null;
   if (!gang && !(ADDRESS.test(ip) && numberOf(ip))) return show(card("Which bot?", `<p>${wanted && !ip ? "That campaign is not on the list any more." : "Press an address or a campaign to see everything it did."} ${back}</p>`, "full"), 404);
@@ -389,9 +395,20 @@ export async function bot(request, env, ctx) {
       const said = failure ? esc(failure) : [last, Object.hasOwn(LOOKED, done) && (!last || done === "fresh") ? LOOKED[done] : ""].filter(Boolean).join(" ");
       return on.shodan || (on.abuse && hasKey(env)) || !env.LABYRINTH_LISTS_OFF ? `<form method="post" action="${pages.bot}" class="look"><input type="hidden" name="token" value="${esc(ctx.token)}"><input type="hidden" name="ip" value="${esc(ip)}">${said ? `<span role="status"${failure ? ` class="person"` : ""}>${said}</span>` : ""}<button type="submit" data-busy="Looking it up..."${again ? ` class="again"` : ""}>${again ? "Refresh" : "Look up now"}</button></form>` : "";
     };
+    const looked = normalizeNames(namesDoc).names;
+    // What Claude found for the name it goes by, or the button that asks.
+    const whatItIs = (key) => {
+      const found = key && Object.hasOwn(looked, key) ? looked[key] : null;
+      if (found && found.state === "clear" && [key, `${key}/`].some((match) => normalizeRules(rulesDoc).dismissed.includes(saysId(match)))) return "";
+      if (found && found.state === "clear") return `<b>${esc(found.label)}</b>. ${esc(found.what)} <a href="${esc(found.url)}" rel="noopener noreferrer" target="_blank">Source</a>`;
+      if (found && found.state === "unsure") return "Unknown. Claude looked it up and was not sure.";
+      if (found && found.state === "asking" && Date.now() - found.at < 900000) return "Claude is looking it up.";
+      if (!key || !env.LABYRINTH_CLAUDE_KEY || (known && known.verdict === "real")) return "";
+      return `<form method="post" action="${pages.bot}" class="look"><input type="hidden" name="token" value="${esc(ctx.token)}"><input type="hidden" name="do" value="name"><input type="hidden" name="ip" value="${esc(ip)}">${unnamed ? `<span role="status" class="person">${esc(unnamed)}</span>` : ""}<button type="submit" data-busy="Asking Claude. This takes a minute...">What is this?</button></form>`;
+    };
     return show(
       drawBot(data, {
-        look,
+        look, whatItIs,
         ip, gang, known, hosts, home,
         worn: normalizeBadges(badgesDoc),
         outside: { on, said: saidOf(normalizeOutside(others).ips[ip], held[ip]) },

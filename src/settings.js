@@ -111,6 +111,13 @@ export function drawSettings(env, { options, on, alerts, read, asked, state }, {
   return (
     `<div class="grid">` +
     card(
+      "Dashboard",
+      row("Font", "How the letters look. Nothing else changes.", pick({ do: "font" }, "font", Object.entries(FONTS), options.font, "Font")) +
+        row("Setup", state.left ? `<span class="wait">${state.steps.length - state.left} of ${state.steps.length} steps done.</span>` : `All done, in front of ${sites === 1 ? "1 site" : `${sites} sites`}.`, `<a class="btn" href="${pages.setup}">Open the setup check</a>`) +
+        row("Version", `Dashboard ${DASHBOARD_VERSION}, Maze ${TRAP_VERSION}. ${newer ? `<span class="wait">Version ${esc(newer)} is out.</span>` : "Up to date."}`, `${newer ? out(HOW, "How to update") : ""}${out(NEWS, "What is new")}`),
+      "full"
+    ) +
+    card(
       "Outside sources",
       `<p class="lead">What others know about a bot. Each one is optional, and is asked about a bot the first time it is trapped.</p>` +
         row("Shodan", "What the bot's machine runs. Free, no key. Not for commercial use.", onOff({ do: "outside", what: "shodan" }, on.shodan, "Shodan")) +
@@ -140,13 +147,6 @@ export function drawSettings(env, { options, on, alerts, read, asked, state }, {
           `For your firewall: addresses trapped at least ${FEED.least} times in ${FEED.days} days, without known bots and Cloudflare's own.`,
           Object.entries(FORMATS).map(([format, name]) => `<a class="btn" href="${pages.feed}?what=block&amp;format=${format}">${name}</a>`).join("")
         ),
-      "full"
-    ) +
-    card(
-      "Dashboard",
-      row("Font", "How the letters look. Nothing else changes.", pick({ do: "font" }, "font", Object.entries(FONTS), options.font, "Font")) +
-        row("Setup", state.left ? `<span class="wait">${state.steps.length - state.left} of ${state.steps.length} steps done.</span>` : `All done, in front of ${sites === 1 ? "1 site" : `${sites} sites`}.`, `<a class="btn" href="${pages.setup}">Open the setup check</a>`) +
-        row("Version", `Dashboard ${DASHBOARD_VERSION}, Maze ${TRAP_VERSION}. ${newer ? `<span class="wait">Version ${esc(newer)} is out.</span>` : "Up to date."}`, `${newer ? out(HOW, "How to update") : ""}${out(NEWS, "What is new")}`),
       "full"
     ) +
     `</div>`

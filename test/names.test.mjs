@@ -1,0 +1,174 @@
+// Asking Claude about a new name: each once, never the made-up ones, within the
+// day's and the month's limits, and only a sure answer with a source is used.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { lookUpNames, looksMade, nameIn, normalizeNames, NAME_LIMITS } from "../src/names.js";
+import { buildRequest, patternsFrom } from "../src/research.js";
+import { withDecisions, normalizeDecisions } from "../src/decide.js";
+import { clientFor } from "../src/classify.js";
+import { normalizeRules, saysId } from "../src/rules.js";
+import { bot } from "../src/bot.js";
+import { learn } from "../src/learn.js";
+import { dashboardPages, KEYS } from "../src/store.js";
+
+const NOW = Date.now();
+const EVIL = '"><img src=x>';
+const row = (ua, more = {}) => ({ ua, sig: "0011223344556677", stack: "8899aabb", headers: "host", transport: "HTTP/1.1", n: 3, ips: 1, last: NOW / 1000, ...more });
+const good = { label: "Frobnik (port scanner)", evidence: `A scanner. ${EVIL}`, repo: "https://github.com/a/frobnik", sources: [], confidence: "high" };
+
+function world({ uas = ["frobnik/1.2"], docs = {}, answer = () => good, result = {}, env = {} } = {}) {
+  const store = new Map(Object.entries(docs).map(([k, v]) => [k, JSON.stringify(v)]));
+  const w = { store, calls: [], queries: [] };
+  w.env = { CF_ACCOUNT_ID: "a", LABYRINTH_AE_TOKEN: "t", LABYRINTH_CLAUDE_KEY: "SECRET", LABYRINTH_KV: { get: async (k, how) => (store.has(k) ? (how ? JSON.parse(store.get(k)) : store.get(k)) : null), put: async (k, v) => void store.set(k, v) }, ...env };
+  w.doc = (key) => (store.has(key) ? JSON.parse(store.get(key)) : null);
+  w.go = async (options = {}) => {
+    const real = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      w.queries.push(init.body);
+      return Response.json({ data: init.body.includes("AS path") ? [{ sig: "0011223344556677", path: "/.env", n: 2 }] : uas.map((u) => (typeof u === "string" ? row(u) : u)) });
+    };
+    try {
+      return await lookUpNames(w.env, { now: NOW, ask: async (key, model, asked) => (w.calls.push(asked), { status: "done", usd: 0.3, findings: Object.fromEntries(asked.map((a) => [a.id, answer(a)])), ...result }), ...options });
+    } finally {
+      globalThis.fetch = real;
+    }
+  };
+  return w;
+}
+
+test("the name is read out of a user agent, and ordinary browsers have none", () => {
+  const key = (ua) => (nameIn(ua) || {}).key || "";
+  assert.deepEqual(nameIn("ureq/2.12.1"), { key: "ureq", word: "ureq", match: "ureq/" });
+  assert.equal(key("Mozilla/5.0 (compatible; FooBot/1.0; +https://foo.example)"), "foobot");
+  assert.equal(key("Mozilla/5.0 (Slackware; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"), "slackware");
+  for (const ua of [
+    "", null, "Mozilla/5.0", "-", "/", "test/1.0", "bot/1.0", EVIL,
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Edg/120.0",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.1 Safari/605.1.15",
+    "Mozilla/5.0 (X11; Linux x86_64; rv:109.0) Gecko/20100101 Firefox/115.0",
+    "Mozilla/5.0 (Linux; Android 13; Redmi Note 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0 Mobile Safari/537.36",
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 17_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/120.0 Mobile/15E148 Safari/604.1",
+  ]) assert.equal(key(ua), "", String(ua));
+  for (const made of ["xkqvztr", "aGbVcsGdQ", "kz81x92a", "zzz9999", "a1b2"]) assert.ok(looksMade(made), made);
+  for (const real of ["ureq", "HTTrack", "wpscan", "masscan", "GuzzleHttp", "libwww-perl", "l9explore", "zgrab"]) assert.ok(!looksMade(real), real);
+});
+
+test("a sure answer with a source becomes a name, once", async () => {
+  const w = world();
+  assert.equal((await w.go()).labelled, 1);
+  const decisions = w.doc(KEYS.decisions);
+  const rules = withDecisions(normalizeRules(null), decisions);
+  assert.equal(clientFor(null, "frobnik/9.9", rules, "", ""), "Frobnik (port scanner)");
+  assert.equal(normalizeDecisions(decisions).labels[0].url, "https://github.com/a/frobnik");
+  assert.equal(decisions.bait.length, 0, "nothing about what is trapped");
+  assert.equal((await w.go()).note, "no new names");
+  assert.equal(w.calls.length, 1);
+  // Undone stays undone.
+  const undone = withDecisions(normalizeRules({ v: 1, dismissed: [saysId("frobnik/")] }), decisions);
+  assert.equal(clientFor(null, "frobnik/9.9", undone, "", ""), "Unknown");
+});
+
+test("an answer that is not sure, has no source or is suspect names nobody", async () => {
+  for (const change of [{ answer: () => ({ ...good, confidence: "medium" }) }, { answer: () => ({ ...good, repo: "", sources: [] }) }, { answer: () => ({ ...good, repo: "javascript:alert(1)" }) }, { answer: () => ({ ...good, label: "Googlebot" }) }, { answer: () => undefined }, { result: { suspect: true } }, { result: { status: "declined", findings: undefined } }]) {
+    const w = world(change);
+    assert.equal((await w.go()).labelled, 0);
+    assert.equal(w.doc(KEYS.names).names.frobnik.state, "unsure");
+    assert.equal((await w.go()).note, "no new names", "and it is not paid for twice");
+  }
+});
+
+test("nothing is asked without a key, with learning off, or about what is known", async () => {
+  for (const change of [{ env: { LABYRINTH_CLAUDE_KEY: "" } }, { docs: { [KEYS.rules]: { v: 1, paused: { learning: true } } } }, { uas: ["zgrab/0.x", "python-requests/2.1", "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)", "xkqvztr/1.0"] }]) {
+    const w = world(change);
+    await w.go();
+    assert.equal(w.calls.length, 0, JSON.stringify(change));
+  }
+  // Deciding off: looked up, but no name is given.
+  const w = world({ docs: { [KEYS.rules]: { v: 1, paused: { deciding: true } } } });
+  assert.deepEqual([(await w.go()).labelled, w.doc(KEYS.decisions)], [0, null]);
+});
+
+test("a few at a time, and an end to the day and to the month", async () => {
+  const uas = Array.from({ length: 60 }, (_, i) => `tool${String.fromCharCode(97 + (i % 26))}${"aeiou"[i % 5]}x${i > 25 ? "o" : ""}/1.0`);
+  const w = world({ uas });
+  for (let i = 0; i < 10; i++) await w.go();
+  assert.ok(w.calls.every((asked) => asked.length <= NAME_LIMITS.perRun));
+  assert.equal(w.calls.flat().length, NAME_LIMITS.perDay);
+  assert.equal((await w.go()).note, "enough for today");
+  assert.equal((await w.go({ now: NOW + 86400000 })).asked, NAME_LIMITS.perRun);
+  const dear = world({ uas, result: { usd: 1.2 } });
+  for (let i = 0; i < 5; i++) await dear.go();
+  assert.equal(dear.calls.length, 2, "two dollars a day");
+  // The month's budget is shared with the daily research.
+  const month = new Date(NOW).toISOString().slice(0, 7);
+  const spent = world({ docs: { [KEYS.inbox]: { v: 1, research: { month, spentUsd: 18 } }, [KEYS.names]: { v: 1, month, spentUsd: 1 } } });
+  assert.equal((await spent.go()).note, "monthly budget reached, skipped");
+  assert.equal(spent.calls.length, 0);
+});
+
+test("a failed call is tried once more, and a refused key waits for tomorrow", async () => {
+  const w = world();
+  const broken = { ask: async () => { throw new Error("529"); } };
+  assert.ok((await w.go(broken)).error);
+  assert.ok((await w.go(broken)).error);
+  assert.equal((await w.go()).note, "no new names");
+  const blocked = world({ result: { status: "blocked", note: "bad key", findings: undefined } });
+  await blocked.go();
+  assert.match((await blocked.go()).note, /^held until tomorrow/);
+  assert.equal(blocked.calls.length, 1);
+});
+
+test("no address is sent, and nothing a bot wrote gets into a query", async () => {
+  const w = world({ uas: [row(`frobnik/1.0 (from 192.0.2.7 and 2001:db8::7) ' OR 1=1`, { sig: "' OR 1=1" })] });
+  await w.go({ only: "192.0.2.7" });
+  assert.ok(w.queries.every((q) => !q.includes("OR 1=1") && !q.includes("frobnik")));
+  const sent = JSON.stringify(buildRequest("m", patternsFrom(w.calls[0])));
+  assert.ok(sent.includes("name_in_question") && !sent.includes("192.0.2.7") && !sent.includes("2001:db8"));
+  assert.ok((await w.go({ only: "x' OR 1=1" })).error);
+});
+
+test("damaged documents are read as nothing", () => {
+  for (const doc of [null, 5, { v: 1, names: [EVIL] }, { v: 1, names: { [EVIL]: {}, ok1: 5, okay: { state: EVIL, url: "javascript:1", label: EVIL } } }]) {
+    const read = normalizeNames(doc);
+    assert.ok(!JSON.stringify(read).includes("<img"));
+  }
+});
+
+async function pageOf(names, { form = null, key = "SECRET", rules = null } = {}) {
+  const ip = "192.0.2.7";
+  const w = world({ docs: { ...(names ? { [KEYS.names]: { v: 1, names } } : {}), ...(rules ? { [KEYS.rules]: rules } : {}) }, env: { LABYRINTH_CLAUDE_KEY: key, LABYRINTH_LOOKUP_OFF: "1" } });
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, init) => Response.json({ data: init.body.includes("blob4 AS ua") ? [{ ip, ...row("frobnik/1.2"), first: NOW / 1000, tool: "", asn: 1, org: "x", country: "US", city: "" }] : init.body.includes("AS t, index1") ? [{ t: NOW / 1000, ip, path: "/.env", kind: "env", ms: 5, stayed: 1 }] : init.body.includes("count(") || init.body.includes("sum(") ? [{ n: 3, ms: 5, timed: 1, stayed: 1, longest: 5, first: NOW / 1000, last: NOW / 1000 }] : [] });
+  try {
+    const url = new URL(`https://lab.test/bot?ip=${ip}`);
+    const res = await bot(new Request(url), w.env, { url, base: "", home: "/", pages: dashboardPages(""), session: { email: "o@s.test", exp: 9e9 }, token: "t", form });
+    return { status: res.status, html: await res.text(), w };
+  } finally {
+    globalThis.fetch = real;
+  }
+}
+test("a bot's page has the button, or what was found, as text", async () => {
+  const has = async (...how) => (await pageOf(...how)).html.includes("What is this?");
+  assert.equal(await has(null), true);
+  assert.equal(await has(null, { key: "" }), false);
+  const entry = { at: NOW, state: "clear", tries: 1, label: "Frobnik", what: EVIL, url: "https://github.com/a/frobnik" };
+  const { html } = await pageOf({ frobnik: entry });
+  assert.ok(html.includes("<b>Frobnik</b>") && html.includes('href="https://github.com/a/frobnik"') && !html.includes("<img src=x") && !html.includes("What is this?"));
+  assert.ok((await pageOf({ frobnik: { ...entry, state: "unsure" } })).html.includes("was not sure"));
+  assert.ok(!(await pageOf({ frobnik: entry }, { rules: { v: 1, dismissed: [saysId("frobnik/")] } })).html.includes("<b>Frobnik</b>"));
+  const full = new URLSearchParams({ do: "name", ip: "192.0.2.7" });
+  assert.equal((await pageOf(null, { form: full, key: "" })).status, 200, "says why, and changes nothing");
+});
+
+test("the Learning page shows the source beside a name it gave", async () => {
+  const w = world({ docs: { [KEYS.decisions]: { v: 1, labels: [{ name: "Frobnik", ua: "frobnik/", at: NOW, why: "w", url: "https://github.com/a/frobnik" }, { name: "Other", ua: "other/", at: NOW, why: "w", url: 'https://x"onclick=1' }] } } });
+  const real = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ data: [] });
+  try {
+    const url = new URL("https://lab.test/learn");
+    const html = await (await learn(new Request(url), w.env, { url, base: "", session: { email: "o@s.test", exp: 9e9 }, token: "t" })).text();
+    assert.ok(html.includes('Frobnik <a href="https://github.com/a/frobnik"') && !html.includes("onclick=1"));
+  } finally {
+    globalThis.fetch = real;
+  }
+});

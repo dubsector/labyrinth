@@ -299,12 +299,13 @@ const steps = [
 ].reverse();
 const total = steps.reduce((sum, s) => sum + s.ms, 0);
 const client = { ip: "203.0.113.47", tool: "", ua: "python-requests/2.32.3", sig: sig("ab12"), stack: sig("cd34"), asn: "64500", org: "Example Broadband", country: "BR", city: "Sao Paulo", n: steps.length, ms: total, first: steps.at(-1).t, last: steps[0].t };
+const whatItIs = () => process.env.ASKED ? `<form class="look"><button type="submit">What is this?</button></form>` : `<b>ureq (Rust HTTP library)</b>. A small library that programs written in Rust use to fetch web pages. <a href="https://github.com/algesten/ureq" rel="noopener noreferrer">Source</a>`;
 const botPage = page(
   "Labyrinth: bot",
   heading(session, "/lab", "bot", { learn: waitingCount }) +
     drawBot(
       { steps, who: [client], did: steps.map((s) => ({ ...s, n: 1 })), totals: { n: steps.length, ms: total, stayed: 8, timed: steps.length, longest: 118000, first: client.first, last: client.last }, origins: [{ token: marked, ip: "198.51.100.9" }], twins: Array.from({ length: 11 }, (_, i) => `198.51.100.${i + 20}`) },
-      { ip: "203.0.113.47", inGang: { id: 3, name: "" }, worn: { at: now, since: now - 30 * 86400, ips: { "203.0.113.47": [2, now], "198.51.100.9": [1, now] } }, outside: { on: { shodan: true, abuse: true }, said: { shodan: { at: now - 600, ports: [22, 80, 3389], tags: ["scanner"], hostnames: [], vulns: 4 }, abuse: { at: now - 600, score: 100, reports: 52, people: 9, usage: "Data Center/Web Hosting/Transit" } } }, hosts: ["203-0-113-47.dsl.example.net"], rules, bot: "/lab/bot", home: "/lab", gangsPage: "/lab/campaigns" }
+      { ip: "203.0.113.47", whatItIs, inGang: { id: 3, name: "" }, worn: { at: now, since: now - 30 * 86400, ips: { "203.0.113.47": [2, now], "198.51.100.9": [1, now] } }, outside: { on: { shodan: true, abuse: true }, said: { shodan: { at: now - 600, ports: [22, 80, 3389], tags: ["scanner"], hostnames: [], vulns: 4 }, abuse: { at: now - 600, score: 100, reports: 52, people: 9, usage: "Data Center/Web Hosting/Transit" } } }, hosts: ["203-0-113-47.dsl.example.net"], rules, bot: "/lab/bot", home: "/lab", gangsPage: "/lab/campaigns" }
     ),
   { css: REPORT_CSS + BOT_CSS, script: REPORT_JS, nonce: "preview" }
 );

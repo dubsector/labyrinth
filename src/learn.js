@@ -6,6 +6,7 @@
 //
 // Almost everything shown here began as text a scanner sent, or as text a
 // model wrote after reading such text, so all of it goes through esc().
+import { NAME_LIMITS, normalizeNames } from "./names.js";
 import { esc, page, htmlResponse, secure, heading, freshNonce, BUSY_JS } from "./shell.js";
 import { EXPORT_LIB, TABLE_JS, tableTools } from "./tables.js";
 import { sql, readDoc, readDocForChange, writeDoc, canQuery, ignoredIps, withoutIgnored, datasetOf, KEYS } from "./store.js";
@@ -127,7 +128,7 @@ function decidedSection(ctx, decided, handled, rules, bound, caught) {
   if (!bound) return "";
   const items = [
     ...decided.bait.map((b) => ({ ...b, what: `<code>${esc(b.path)}</code>`, did: "Trapped", n: caught ? caught.get(b.path) || 0 : null })),
-    ...decided.labels.map((l) => ({ ...l, what: esc(l.name), did: "Named" })),
+    ...decided.labels.map((l) => ({ ...l, what: `${esc(l.name)}${l.url ? ` <a href="${esc(l.url)}" rel="noopener noreferrer" target="_blank">Source</a>` : ""}`, did: "Named" })),
   ].sort((a, b) => b.at - a.at);
   const undo = (id) => form(ctx, { do: "dismiss", id }, button("Undo", "quiet"));
   const rows = items
@@ -215,12 +216,12 @@ function taughtSection(ctx, rules) {
   );
 }
 
-function jobSection(ctx, env, job, inbox, rules) {
+function jobSection(ctx, env, job, inbox, rules, names) {
   const r = inbox.research;
   const lines = job.log.slice(0, 6).map((e) => `<li>${esc(date(e.at))}: ${esc(e.step)} ${e.ok ? "" : "failed: "}${esc(e.note)}</li>`).join("");
   const research = !env.LABYRINTH_CLAUDE_KEY
     ? `<p>Claude research is off. To turn it on, set the <code>LABYRINTH_CLAUDE_KEY</code> secret to an Anthropic API key.</p>`
-    : `<p>Claude research is on: at most one run a day, and none when nothing is new. This month: ${plural(r.runs, "run")}, about $${Number(r.spentUsd).toFixed(2)}.` +
+    : `<p>Claude research is on. A new name is looked up within the hour, at most ${NAME_LIMITS.perDay} a day (${names.today} today), and clients without one once a day. This month: about $${(Number(r.spentUsd) + names.spentUsd).toFixed(2)}.` +
       (r.last ? ` Last: ${esc(date(r.last.at))}, ${esc(r.last.status)}${r.last.note ? `, ${esc(r.last.note)}` : ""}` : "") +
       `</p>` +
       form(ctx, { do: "research" }, `${button("Run the research now", "quiet", "Asking Claude. This takes a minute or two...")} <span class="note-inline">takes a minute or two and counts as today's run</span>`);
@@ -321,7 +322,7 @@ export async function learn(request, env, ctx) {
   }
 
   const unread = [];
-  const [rulesDoc, inboxDoc, pacingDoc, jobDoc, decisionsDoc] = await Promise.all([KEYS.rules, KEYS.inbox, KEYS.pacing, KEYS.job, KEYS.decisions].map((key) => readDoc(env, key, unread)));
+  const [rulesDoc, inboxDoc, pacingDoc, jobDoc, decisionsDoc, namesDoc] = await Promise.all([KEYS.rules, KEYS.inbox, KEYS.pacing, KEYS.job, KEYS.decisions, KEYS.names].map((key) => readDoc(env, key, unread)));
   const rules = normalizeRules(rulesDoc);
   const { labels, bait, handled, total, inbox } = forOwner(inboxDoc, withDecisions(rules, decisionsDoc), { research: Boolean(env.LABYRINTH_CLAUDE_KEY) });
   const decided = standing(decisionsDoc, rules);
@@ -353,7 +354,7 @@ export async function learn(request, env, ctx) {
     decidedSection(ctx, decided, handled, rules, bound, caught) +
     pacingSection(ctx, policy, rules, bound) +
     taughtSection(ctx, rules) +
-    jobSection(ctx, env, job, inbox, rules) +
+    jobSection(ctx, env, job, inbox, rules, normalizeNames(namesDoc)) +
     `</div>`;
   // The page's only script sorts nothing and sends nothing: it saves the
   // tables above as files (tables.js).
