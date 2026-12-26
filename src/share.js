@@ -3,8 +3,10 @@
 // when the owner turns it off.
 //
 // The copy holds only what the page shows. What is left out (the owner's sites
-// and login, which traps caught it, what was planted, what other services said)
-// is never saved here, so no mistake in drawing the page can show it.
+// and login, which traps caught it, what was planted, what other services
+// said) is never saved here, so no mistake in drawing the page can show it. The
+// score is the one from the bot's own page: what others said counts in it, and
+// is not told.
 import { esc, page, plain, htmlResponse, secure, freshNonce, LOGO, TIME_JS } from "./shell.js";
 import { readDoc, readDocForChange, writeDoc, KEYS } from "./store.js";
 import { card, when, fmt, duration, REPORT_CSS } from "./report.js";
@@ -27,7 +29,7 @@ function cleanCopy(bot) {
     client: word(b.client), network: word(b.network), asn: num(b.asn), country: word(b.country), campaign: word(b.campaign),
     after: (Array.isArray(b.after) ? b.after : []).slice(0, 6).map((a) => word(a, 60)),
     n: num(b.n), ms: num(b.ms), visits: num(b.visits), first: num(b.first), last: num(b.last),
-    score: Math.min(100, Math.round(num(b.score))), level: Object.hasOwn(LEVELS, b.level || "") ? b.level : "unknown",
+    score: Math.min(100, Math.round(num(b.score))), level: Object.hasOwn(LEVELS, b.level || "") ? b.level : "unknown", says: word(b.says, 80),
     paths: (Array.isArray(b.paths) ? b.paths : []).slice(0, SHARE.paths).map((p) => ({ path: word(p.path, 160), n: num(p.n), last: num(p.last) })),
   };
 }
@@ -116,7 +118,7 @@ export function shareMenu({ link, origin, pages, ip, token, failure = "" }) {
     ? `<p>Anybody with this link sees a copy of a few facts, made ${when(link.at, "minute")}. It stops ${when(link.until, "minute")}.</p><p><a href="${esc(linkOf(origin, pages, link))}" target="_blank" rel="noopener">Open the shared page</a></p>${copyButton(linkOf(origin, pages, link))}${form(input("do", "unshare") + input("key", link.key), `<button type="submit" class="btn" data-busy="Turning it off...">Turn off</button>`)}`
     : form(
         input("do", "share"),
-        `<p>Makes a link to a copy of a few facts about this bot. Whoever has the link needs no login. Your sites, your traps and what other services said are not in it.</p>${failure ? `<p class="person" role="alert">${esc(failure)}</p>` : ""}` +
+        `<p>Makes a link to a copy of a few facts about this bot. Whoever has the link needs no login. Your sites, your traps and what other services said are not in it, only the score.</p>${failure ? `<p class="person" role="alert">${esc(failure)}</p>` : ""}` +
           `<label>Stops after <select name="days">${SHARE.days.map((d) => `<option value="${d}"${d === SHARE.usual ? " selected" : ""}>${d === 1 ? "1 day" : `${d} days`}</option>`).join("")}</select></label><button type="submit" class="btn" data-busy="Making the link...">Make the link</button>`
       );
   return `<details class="columns share"${failure ? " open" : ""}><summary class="btn">${link ? "Shared" : "Share"}</summary><div>${inner}</div></details>`;
@@ -157,7 +159,7 @@ export function drawShared({ at, until, bot: b }) {
       ["Campaign", esc(b.campaign)],
     ])) +
     card("Threat score",
-      `<div class="rated ${b.level}"><div class="scored">${ring(b)}<span class="say"><span class="level">${LEVELS[b.level]}</span><span class="told">From what Labyrinth saw itself, and nothing else.</span></span></div></div>` +
+      `<div class="rated ${b.level}"><div class="scored">${ring(b)}<span class="say"><span class="level">${LEVELS[b.level]}</span>${b.says ? `<strong>${esc(b.says)}</strong>` : ""}</span></div></div>` +
         `<div class="sources"><p class="note">This address did this. Whoever owns it may not know: the computer may be hacked, or shared by many.</p><a href="https://www.abuseipdb.com/check/${encodeURIComponent(b.ip)}" target="_blank" rel="noopener noreferrer">Look it up on AbuseIPDB</a></div>`
     ) +
     `</div>` +
@@ -169,7 +171,7 @@ export function drawShared({ at, until, bot: b }) {
     `<p class="note">A copy made ${when(at)}. It does not change, and this link stops ${when(until)}.</p>`
   );
 }
-export const SHARED_CSS = `.scored{display:flex;align-items:center;gap:1.25rem}.say .told{margin-top:.5rem}`;
+export const SHARED_CSS = `.scored{display:flex;align-items:center;gap:1.25rem}`;
 
 // A link that never was, one that ran out and one that was turned off get the
 // same answer. Nobody is asked who they are, and nothing is told about it.

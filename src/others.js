@@ -52,7 +52,7 @@ export function nextLists(now) {
 export const LEVELS = { critical: "Critical", high: "High", medium: "Medium", low: "Low", unknown: "Unknown", known: "Known bot" };
 
 // The headline: the most telling thing that is known, and never more than that.
-function headline({ level, score, reasons }, { abuse, mark, known, used, shared }) {
+export function headline({ level, score, reasons }, { abuse, mark, known, used, shared }) {
   if (known && known.verdict === "real") return `The real ${known.name}`;
   if (known && known.verdict === "fake") return `Pretends to be ${known.name}`;
   if (used) return "Used a stolen password";

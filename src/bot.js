@@ -13,7 +13,7 @@ import { siteNames, normalizeSites } from "./sites-list.js";
 import { withDecisions } from "./decide.js";
 import { normalizeGangs, gangName, reasonFor, LEVELS } from "./gangs.js";
 import { normalizeBadges, badgeOne } from "./badges.js";
-import { othersPanel, OTHERS_CSS } from "./others.js";
+import { headline, othersPanel, OTHERS_CSS } from "./others.js";
 import { score } from "./score.js";
 import { normalizeKnown, numberOf, hostNames, knownBot } from "./known.js";
 import { nameIn, normalizeNames } from "./names.js";
@@ -164,13 +164,14 @@ function looksLike(clients) {
 }
 
 // The few facts a shared link shows (share.js), from the same records.
-export function factsToShare(data, { ip, known = null, inGang = null, rules = null, words = [] }) {
+export function factsToShare(data, { ip, known = null, inGang = null, rules = null, words = [], worn = null, outside = null }) {
   const { steps, who, did, totals } = data;
   const clients = ranked(who, (r) => shownAs(r.tool, r.ua, rules, text(r.sig), text(r.stack)), "n");
   const networks = ranked(who, networkName, "n");
   const after = ranked(did, (r) => targetFor(r.path), "n");
-  // Without a word from anybody else, so that nothing of theirs is passed on.
-  const rated = score({ seen: seenHere(data, clients), known, gang: inGang, network: networks[0] || "", tor: null, drop: null, abuse: null, shodan: null });
+  // The same score as on the bot's own page. The words beside it come from what
+  // was seen here alone: what others said is not ours to pass on.
+  const { rated } = ratingOf(data, { ip, known, inGang, worn, outside, clients, network: networks[0] || "" });
   const client = clients[0] === "Generic script" ? "A script" : clients[0] === "Claims to be a browser" ? "A bot dressed up as a browser" : !clients[0] || VAGUE.has(clients[0]) || mentions(clients[0], words) ? "A bot" : saysOf(clients[0]) ? `A bot that calls itself ${saysOf(clients[0])}` : clients[0];
   return {
     ip, client, network: networks[0] || "", asn: who.length ? num(who[0].asn) : 0,
@@ -178,9 +179,21 @@ export function factsToShare(data, { ip, known = null, inGang = null, rules = nu
     campaign: inGang ? gangName(inGang) : "",
     after: after.length > 1 ? after.filter((what) => what !== "Other") : after,
     n: num(totals.n), ms: num(totals.ms), visits: visitsOf(steps).length, first: num(totals.first), last: num(totals.last),
-    score: rated.score, level: rated.level,
+    score: rated.score, level: rated.level, says: headline(rated, { abuse: null, mark: 0, known, used: false, shared: false }),
     paths: ownPaths(steps, words),
   };
+}
+
+// The score of one address, from what was seen here and what others say.
+// listed(bit) is true, false or null for nobody looked: a "no" only counts for a
+// visit that fell in the time that was compared with the lists.
+function ratingOf(data, { ip, known, inGang, worn, outside, clients, network }) {
+  const last = num(data.totals.last);
+  const mark = worn && worn.ips[ip] ? num(worn.ips[ip][0]) : 0;
+  const listed = (bit) => (!worn ? false : mark & bit ? true : (last <= worn.at && last >= worn.since) || last <= num((worn.one || {})[ip]) + 86400 ? false : null);
+  const { on = {}, said = null } = outside || {};
+  const seen = seenHere(data, clients);
+  return { listed, seen, rated: score({ seen, known, gang: inGang, network, tor: listed(1), drop: listed(2), abuse: (on.abuse && said && said.abuse) || null, shodan: (on.shodan && said && said.shodan) || null }) };
 }
 
 // ---- the page ---------------------------------------------------------------
@@ -240,22 +253,11 @@ export function drawBot(data, { ip = "", gang = null, inGang = null, known = nul
     ["Tied together by", gang ? reasonFor(gang) : ""], ["How sure", gang ? LEVELS[gang.level] : ""],
   ]);
   const VERDICT = { real: "yes, checked", fake: `<span class="fake">no, it only pretends</span>`, open: "cannot be checked", "": "is being checked" };
-  // "No" only for a visit that fell in the time that was looked at.
-  const listed = (bit) => (mark & bit ? true : (num(totals.last) <= worn.at && num(totals.last) >= worn.since) || num(totals.last) <= num((worn.one || {})[ip]) + 86400 ? false : null);
   const city = few(ranked(who, (r) => text(r.city), "n"), 1);
   const { on = {}, said = null } = outside || {};
-  const isListed = gang || !worn ? () => false : listed;
-  const seen = seenHere(data, clients);
-  const rated = gang
-    ? null
-    : score({
-        seen, known, gang: inGang, network: networks[0] || "",
-        tor: isListed(1), drop: isListed(2),
-        abuse: (on.abuse && said && said.abuse) || null,
-        shodan: (on.shodan && said && said.shodan) || null,
-      });
+  const { listed, seen, rated } = ratingOf(data, { ip, known, inGang, worn, outside, clients, network: networks[0] || "" });
   const others = othersPanel({
-    ip, gang, known, look, mark, on, said, rated,
+    ip, gang, known, look, mark, on, said, rated: gang ? null : rated,
     used: Boolean(seen.marked),
     who: {
       network: networks[0] || "",
@@ -267,7 +269,7 @@ export function drawBot(data, { ip = "", gang = null, inGang = null, known = nul
       asn: gang || !who.length ? 0 : num(who[0].asn),
       hosts,
     },
-    listed: isListed,
+    listed,
     verdictWord: known ? VERDICT[known.verdict] : "",
   });
 
@@ -421,6 +423,9 @@ export async function bot(request, env, ctx) {
     ]);
     const inGang = gang ? null : gangs.find((g) => Object.hasOwn(g.members, ip)) || null;
     const rules = withDecisions(normalizeRules(rulesDoc), decisions);
+    const on = switchesOf(switches);
+    const worn = normalizeBadges(badgesDoc);
+    const outside = { on, said: saidOf(normalizeOutside(others).ips[ip], held[ip]) };
     if (act === "share" && !gang && num(data.totals.n)) {
       const list = normalizeSites(sites);
       const words = ownWords({
@@ -429,11 +434,10 @@ export async function bot(request, env, ctx) {
         emails: [ctx.session.email, ...String(env.LABYRINTH_ALLOWED_EMAILS || "").split(",")],
         addresses: ignoredIps(env),
       });
-      unshared = await shareBot(env, factsToShare(data, { ip, known, inGang, rules, words }), ctx.form.get("days")).catch(() => "The link could not be saved just now. Try again in a moment.");
+      unshared = await shareBot(env, factsToShare(data, { ip, known, inGang, rules, words, worn, outside }), ctx.form.get("days")).catch(() => "The link could not be saved just now. Try again in a moment.");
       if (!unshared) return again();
     }
     const share = gang || !env.LABYRINTH_KV || !num(data.totals.n) ? "" : shareMenu({ link: normalizeShares(sharesDoc).find((l) => l.bot.ip === ip), origin: url.origin, pages, ip, token: ctx.token, failure: unshared });
-    const on = switchesOf(switches);
     const done = text(url.searchParams.get("done"));
     // When it was last asked says that it worked, so a word of its own is only
     // for when that is not shown, or when nobody was asked again. `last` comes
@@ -454,8 +458,7 @@ export async function bot(request, env, ctx) {
       drawBot(data, {
         look, whatItIs, share, inGang, rules,
         ip, gang, known, hosts, home,
-        worn: normalizeBadges(badgesDoc),
-        outside: { on, said: saidOf(normalizeOutside(others).ips[ip], held[ip]) },
+        worn, outside,
         names: siteNames(sites),
         bot: pages.bot,
         gangsPage: pages.gangs,

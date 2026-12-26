@@ -64,8 +64,14 @@ test("a link opens a copy with a few facts, and nothing the owner would not show
   assert.match(html, /<meta property="og:description" content="[^"<>]*Example Net in Germany\. It lost 1m 24s in a trap over 12 requests\.">/);
   // Neither on the page nor in what was saved for it.
   for (const [where, all] of [["page", html], ["copy", env.LABYRINTH_KV.store.get(KEYS.shares)]])
-    for (const secret of ["secretshop", "%73ecret", "Corner Bakery", "janedoe", "mailhost", "planted-list", "vault-", "led-here", "/staff", "wp-login", "0123456789abcdef0123", "5277", "Fake", "marked password", "Sign out", 'href="/'])
+    for (const secret of ["secretshop", "%73ecret", "Corner Bakery", "janedoe", "mailhost", "planted-list", "vault-", "led-here", "/staff", "wp-login", "0123456789abcdef0123", "5277", "Shodan", "Spamhaus", "eported", "Known attacker", "nown to scan", "Fake", "marked password", "Sign out", 'href="/'])
       assert.ok(!all.includes(secret), `${secret} in the ${where}`);
+  // The score is the one from the bot's own page.
+  const own = /aria-label="Score (\d+) of 100"/.exec(await (await press(env)).text())[1];
+  assert.deepEqual([/aria-label="Score (\d+) of 100"/.exec(html)[1], String(link.bot.score)], [own, own]);
+  const without = envOf({ [KEYS.sites]: DOCS[KEYS.sites] });
+  await press(without, { do: "share", days: "7" });
+  assert.ok(links(without)[0].bot.score < link.bot.score, "what others said counts in it");
   assert.equal(res.headers.get("cache-control"), "no-store");
   assert.equal(res.headers.get("referrer-policy"), "no-referrer");
   assert.match(res.headers.get("x-robots-tag"), /noindex/);

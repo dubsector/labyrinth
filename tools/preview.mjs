@@ -314,7 +314,7 @@ const botPage = page(
     ),
   { css: REPORT_CSS + BOT_CSS, script: REPORT_JS, nonce: "preview" }
 );
-const facts = factsToShare({ steps, who: [client], did: steps.map((s) => ({ ...s, n: 1 })), totals: { n: steps.length, ms: total, first: client.first, last: client.last } }, { ip: client.ip, inGang: { id: 3, name: "" }, words: ["example"] });
+const facts = factsToShare({ steps, who: [{ ...client, ua: CHROME }, { ...client, n: 3, ua: "Mozilla/5.0 (compatible; +https://example.org/about)" }], did: steps.map((s) => ({ ...s, n: 1 })), totals: { n: steps.length, ms: total, first: client.first, last: client.last } }, { ip: client.ip, inGang: { id: 3, name: "" }, words: ["example"], worn: { at: now, since: now - 30 * 86400, ips: { "203.0.113.47": [2, now], "198.51.100.9": [1, now] } }, outside: { on: { shodan: true, abuse: true }, said: { shodan: { at: now - 600, ports: [22, 80, 3389], tags: ["scanner"], hostnames: [], vulns: 4 }, abuse: { at: now - 600, score: 100, reports: 52, people: 9, usage: "Data Center/Web Hosting/Transit" } } } });
 const shares = normalizeShares({ v: 1, links: [{ key: "5e".repeat(20), at: now, until: now + 7 * 86400, bot: facts }, { key: "7a".repeat(20), at: now - 86400, until: now + 2 * 86400, bot: { ...facts, ip: "198.51.100.9" } }] }, now);
 const sharedPage = page(`Labyrinth: ${shares[0].bot.ip}`, drawShared(shares[0]), { css: REPORT_CSS + BOT_CSS + SHARED_CSS, script: TIME, nonce: "preview", about: aboutShared(shares[0]) });
 // Settings, and Setup part way through and done.
