@@ -13,8 +13,7 @@ added at the end, never moved or reused.
   column wider or narrower, or double-click it to fit what is in it. The
   Columns button hides and shows them, and goes back to the default.
 - Your browser remembers it for each list. An export still has every column.
-- On a bot's page, "What others know" is now "Threat score", with what came
-  from outside sources under a heading of its own.
+- On a bot's page, "What others know" is now called "Threat score".
 - Carries Maze 0.5.3.
 
 **Sites:** nothing to do.
