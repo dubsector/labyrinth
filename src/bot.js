@@ -352,7 +352,7 @@ function byAddress(who) {
 export const BOT_CSS =
   OTHERS_CSS +
   // The Share button (share.js).
-  `.ways{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem 1.25rem;margin:0 0 .75rem}.share>div{width:min(24rem,calc(100vw - 3rem));white-space:normal}.share form{margin:0}.share p{color:var(--dim)}` +
+  `.ways{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem 1.25rem;margin:0 0 .75rem}.share>div{width:min(24rem,calc(100vw - 3rem));white-space:normal}.share form{margin:0}.share p{color:var(--dim);margin:.75rem 0 0}.share>div p:first-child{margin:0 0 .5rem}.share .address{width:100%;height:auto;min-height:40px;margin:0;font:inherit;font-size:.9rem}.share .btn.main{background:var(--go);border-color:var(--go);color:var(--bg);font-weight:600}` +
   `.faint{color:var(--dim)}` +
   `.whois{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.25rem 1.5rem}.whois .badge{margin:0;font-size:.9rem}.whois h2{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .75rem;font-size:1.6rem;margin:0 0 .75rem;color:var(--green);overflow-wrap:anywhere}` +
   `.sum{margin:0 0 1.25rem;font-size:1.1rem}.big-word{color:var(--green)}.person{color:var(--warn)}.fake{color:var(--bad);font-weight:600}` +
@@ -388,7 +388,7 @@ export async function bot(request, env, ctx) {
   let failure = "";
   let unshared = "";
   const act = ctx.form ? ctx.form.get("do") : "";
-  const again = () => new Response(null, { status: 303, headers: { location: `${pages.bot}?ip=${encodeURIComponent(ip)}`, "cache-control": "no-store", "x-robots-tag": "noindex" } });
+  const again = (done = "") => new Response(null, { status: 303, headers: { location: `${pages.bot}?ip=${encodeURIComponent(ip)}${done}`, "cache-control": "no-store", "x-robots-tag": "noindex" } });
   if (act === "unshare") {
     await stopSharing(env, text(ctx.form.get("key")));
     return again();
@@ -435,9 +435,9 @@ export async function bot(request, env, ctx) {
         addresses: ignoredIps(env),
       });
       unshared = await shareBot(env, factsToShare(data, { ip, known, inGang, rules, words, worn, outside }), ctx.form.get("days")).catch(() => "The link could not be saved just now. Try again in a moment.");
-      if (!unshared) return again();
+      if (!unshared) return again("&done=shared");
     }
-    const share = gang || !env.LABYRINTH_KV || !num(data.totals.n) ? "" : shareMenu({ link: normalizeShares(sharesDoc).find((l) => l.bot.ip === ip), origin: url.origin, pages, ip, token: ctx.token, failure: unshared });
+    const share = gang || !env.LABYRINTH_KV || !num(data.totals.n) ? "" : shareMenu({ link: normalizeShares(sharesDoc).find((l) => l.bot.ip === ip), origin: url.origin, pages, ip, token: ctx.token, failure: unshared, made: url.searchParams.get("done") === "shared" });
     const done = text(url.searchParams.get("done"));
     // When it was last asked says that it worked, so a word of its own is only
     // for when that is not shown, or when nobody was asked again. `last` comes
