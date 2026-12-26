@@ -58,9 +58,13 @@ test("it is fair", () => {
   for (const { score: n } of [rate({ total: 1e9, days: 90, after: after("constructor", "__proto__", "Other"), attack: t, marked: t, login: t, person: t, drop: true, abuse: abuse(100) })]) assert.ok(n <= 100);
 });
 
-test("only the bot page reads it: it decides nothing and is kept nowhere", async () => {
+test("only the bot page reads it, and the campaigns the part that is Labyrinth's own: it decides nothing", async () => {
   const src = new URL("../src/", import.meta.url);
   const users = [];
   for (const file of await readdir(src)) if (/from "\.\/score\.js"/.test(await readFile(new URL(file, src), "utf8"))) users.push(file);
-  assert.deepEqual(users.sort(), ["bot.js", "others.js"]);
+  assert.deepEqual(users.sort(), ["bot.js", "gangs.js", "others.js"]);
+  // What others say about an address is not kept with a campaign.
+  const kept = await readFile(new URL("gangs.js", src), "utf8");
+  assert.match(kept, /tor: null, drop: null, abuse: null, shodan: null/);
+  assert.match(kept, /now\n  \)\.open;/);
 });

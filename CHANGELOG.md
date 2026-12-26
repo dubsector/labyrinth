@@ -7,6 +7,22 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## dashboard-v0.12.0
+
+- Gangs are called Campaigns, and are found by new rules: nearly the same list
+  of paths, the same order, paths hardly anybody else asks for, the same
+  minutes, or one list shared out over many addresses of a provider. Each one
+  says how sure that is, and why.
+- The page is a list with one row for each, which opens to show the rest.
+- Bots that only share a program are in a list of their own, "Same tool".
+- Names you gave are kept. What the old rules found and the new ones do not is
+  gone, unless you named it or there was proof.
+- In the exports and the feed the columns are still called `gang`, so nothing
+  that reads them has to change.
+- Carries Maze 0.5.3.
+
+**Sites:** nothing to do.
+
 ## dashboard-v0.11.0
 
 - A Settings page, behind the gear next to Sign out. The Shodan and AbuseIPDB

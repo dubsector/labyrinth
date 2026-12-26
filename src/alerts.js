@@ -1,5 +1,5 @@
 // A message to the owner's phone, through an ntfy server they chose, when
-// something happens that is worth one: a marked password was used, a new gang
+// something happens that is worth one: a marked password was used, a new campaign
 // turned up, or a site is on a list of dangerous ones. Off until switched on.
 //
 // The message names no address and nothing a scanner sent. Whoever wants to
@@ -103,7 +103,7 @@ export async function noteAlerts(env, { now = Date.now() } = {}) {
       out.push({ title: "Labyrinth: a marked password was used", message: `${many(n, "time", "times")}, on ${names(used.map((r) => cleanHost(r.site) || "a site"))}. It opens nothing.`, tags: ["key"], priority: 4 });
     }
     const fresh = gangs.filter((g) => g.id > had.gang);
-    if (fresh.length) out.push({ title: fresh.length === 1 ? "Labyrinth: a new gang" : `Labyrinth: ${fresh.length} new gangs`, message: `${names(fresh.map((g) => `${gangName(g)} (${many(Object.keys(g.members).length, "address", "addresses")})`))}.`, tags: ["busts_in_silhouette"], priority: 3 });
+    if (fresh.length) out.push({ title: fresh.length === 1 ? "Labyrinth: a new campaign" : `Labyrinth: ${fresh.length} new campaigns`, message: `${names(fresh.map((g) => `${gangName(g)} (${many(Object.keys(g.members).length, "address", "addresses")})`))}.`, tags: ["busts_in_silhouette"], priority: 3 });
   }
   let sent = 0;
   for (const message of out) {

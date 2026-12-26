@@ -123,9 +123,9 @@ const ABOUT = {
   addresses: {
     ip: PROBE.ip,
     network: "The /24 it is in, or the /48 for IPv6.",
-    gang_id: "Number of the gang it was put in, null for none. A number is never used twice.",
-    gang: "Name of that gang: a nickname, or what the owner called it.",
-    gang_why: "What ties the gang together: marker (one used what another was shown, close to proof), paths (same program and same list of paths), hours (same program, provider and hours).",
+    gang_id: "Number of the campaign it was put in (called a gang before 0.12.0), null for none. A number is never used twice.",
+    gang: "Name of that campaign: a nickname, or what the owner called it.",
+    gang_why: "What ties the campaign together: marker (one used what another was shown, close to proof), spread (one list shared out between them), list (nearly the same paths), order (the same first paths in the same order), rare (paths hardly anybody else asks for), wave (the same minutes), tool (the same program). Before 0.12.0: paths, hours.",
     known_bot: "Search engine, AI crawler or scanning service it says it is.",
     known_kind: "What that one is.",
     known_verdict: "Checked against its owner's own records: real, fake, open (cannot be checked), or empty while it waits.",

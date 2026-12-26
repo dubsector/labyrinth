@@ -112,6 +112,15 @@ for (const table of document.querySelectorAll("table[data-file]")) {
   const body = table.tBodies[0];
   const tools = document.querySelector('[data-for="' + table.id + '"]');
   if (!body || !tools) continue;
+  // A row can have a second one with more about it, opened from the first. It
+  // goes wherever its row goes, and is not counted, sorted or saved.
+  const more = new Map([...body.rows].filter((row) => row.className === "more").map((row) => [row.previousElementSibling, row]));
+  const main = () => [...body.rows].filter((row) => row.className !== "more");
+  const settle = (row) => { if (more.has(row)) more.get(row).hidden = row.hidden || !row.classList.contains("open"); };
+  for (const row of more.keys()) row.querySelector("details").addEventListener("toggle", (event) => {
+    row.classList.toggle("open", event.target.open);
+    settle(row);
+  });
   for (const button of table.querySelectorAll("th button")) {
     button.addEventListener("click", () => {
       const th = button.parentElement;
@@ -120,10 +129,10 @@ for (const table of document.querySelectorAll("table[data-file]")) {
       for (const other of table.querySelectorAll("th[aria-sort]")) other.removeAttribute("aria-sort");
       th.setAttribute("aria-sort", down ? "descending" : "ascending");
       const key = (row) => { const c = row.cells[th.cellIndex]; return c.dataset.v ?? c.textContent; };
-      const rows = [...body.rows].map((row) => [key(row), row]);
+      const rows = main().map((row) => [key(row), row]);
       // Blanks stay at the bottom whichever way the column is sorted.
       rows.sort(([a], [b]) => (a === "") - (b === "") || (down ? order.compare(b, a) : order.compare(a, b)));
-      body.append(...rows.map(([, row]) => row));
+      body.append(...rows.flatMap(([, row]) => (more.has(row) ? [row, more.get(row)] : [row])));
     });
   }
   const shown = tools.querySelector(".shown");
@@ -131,8 +140,13 @@ for (const table of document.querySelectorAll("table[data-file]")) {
   if (filter) filter.addEventListener("input", () => {
     const want = filter.value.trim().toLowerCase();
     let n = 0;
-    for (const row of body.rows) if (!(row.hidden = !row.textContent.toLowerCase().includes(want))) n++;
-    if (shown) shown.textContent = n + " of " + body.rows.length + " rows";
+    const all = main();
+    for (const row of all) {
+      const text = row.textContent + (more.has(row) ? " " + more.get(row).textContent : "");
+      if (!(row.hidden = !text.toLowerCase().includes(want))) n++;
+      settle(row);
+    }
+    if (shown) shown.textContent = n + " of " + all.length + " rows";
   });
   // The table as it stands: every row the filter lets through, hidden by
   // nothing else, in the order they are now in.
@@ -140,7 +154,7 @@ for (const table of document.querySelectorAll("table[data-file]")) {
     .map((th, i) => ({ i, kind: th.dataset.x || "", name: th.dataset.key || th.textContent.trim() }))
     .filter((c) => c.kind !== "skip");
   const headers = columns.map((c) => c.name);
-  const rows = () => [...body.rows].filter((row) => !row.hidden)
+  const rows = () => main().filter((row) => !row.hidden)
     .map((row) => columns.map((c) => cellValue(c.kind, row.cells[c.i].dataset.v, row.cells[c.i].textContent)));
   for (const button of tools.querySelectorAll("button[data-as]")) {
     button.addEventListener("click", () => {

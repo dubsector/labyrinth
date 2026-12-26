@@ -126,7 +126,7 @@ export function drawSettings(env, { options, on, alerts, read, asked, state }, {
         ...(server ? [["Server", `<span class="m">${esc(server)}</span>`], ["Topic", `<span class="m">${esc(topic)}</span>`]] : []),
         ["Access token", tokenSet ? "Set, as a Worker secret. It is never shown or typed in here." : "Not set. If your server wants one, put it in the secret <code>LABYRINTH_NTFY_TOKEN</code>."],
         ["Daily cap", `${ALERTS.perDay} alerts a day. ${alerts.sent} sent today.`],
-        ["Sends for", "A marked password used, a new gang, a site flagged as dangerous. Never an IP address."],
+        ["Sends for", "A marked password used, a new campaign, a site flagged as dangerous. Never an IP address."],
       ]) +
         (alerts.failed && options.ntfy.on ? `<p class="warn">The last alert did not go out. ${esc(alerts.failed)}</p>` : "") +
         (server

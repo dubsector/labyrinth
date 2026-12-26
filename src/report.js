@@ -271,6 +271,9 @@ export function table(id, file, columns, rows, cut = "") {
       body += `${open[i]}${c.sort === undefined ? "" : ` data-v="${esc(c.sort)}"`}${c.title ? ` title="${c.title}"` : ""}>${c.html}</td>`;
     }
     body += "</tr>";
+    // More about it, under the row and as wide as the table: shown when the
+    // details in the row is opened, and no row of its own to sort or save.
+    if (cells.more) body += `<tr class="more" hidden><td colspan="${columns.length}">${cells.more}</td></tr>`;
   }
   return (
     tableTools(id, fmt(rows.length), { cut }) +
@@ -558,7 +561,7 @@ function rawCard(exportBase, key, range, site) {
     `<p class="lead">Every row recorded in the last ${range.label}${site ? ` on ${esc(site)}` : ""}, with every column, not only what the lists above show. The last two are not tied to a range or a site.</p>` +
       row("probes", "Probes", "one row per trapped request") +
       row("misses", "Misses", "one row per request that found nothing, trapped or not") +
-      row("addresses", "Addresses", "gang, known bot, Tor, Spamhaus and returning, one row per address, to join to the probes by ip") +
+      row("addresses", "Addresses", "campaign, known bot, Tor, Spamhaus and returning, one row per address, to join to the probes by ip") +
       row("columns", "Column guide", "what every column in these files means") +
       note(
         `NDJSON is one JSON object per line and comes straight from Analytics Engine. CSV is made from it in your browser, with cells that a spreadsheet could run as a formula made harmless. ` +
@@ -744,6 +747,7 @@ export const REPORT_CSS =
   `.lead{margin:0 0 .5rem}.raw{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem;padding:.75rem 0;border-top:1px solid var(--line)}` +
   `.raw .what{flex:1 1 16rem;min-width:0}.raw .what b{display:block;font-weight:600}.raw .what span,.raw .status{color:var(--dim);font-size:15px}.raw .status{flex-basis:100%}.raw .status:empty{display:none}` +
   `.badge{display:inline-block;margin-left:.35rem;padding:0 .45em;border:1px solid var(--warn);border-radius:999px;color:var(--warn);font-size:.85em;white-space:nowrap}` +
+  `td details summary{display:list-item;min-height:24px;cursor:pointer;color:var(--dim)}td details[open] summary{margin:0}tr.open td,tr.more td{background:var(--raised)}` +
   `code{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:0 .3em}` +
   `@media (max-width:1100px){.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}.hero{grid-column:1/-1}}` +
   `@media (max-width:640px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem}.grid{gap:.75rem}.big{font-size:1.6rem}.hero .big{font-size:3rem}` +

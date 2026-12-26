@@ -1,6 +1,6 @@
 // How sure Labyrinth is that an address is hostile, from 0 to 100: one number
 // from what it saw itself and what others say. It is worked out when a page of
-// the dashboard is read, it is kept nowhere, and it decides nothing: what is
+// the dashboard is read, and it decides nothing: what is
 // trapped, how slowly, and with what never looks at it.
 //
 // Every piece of evidence has a weight between 0 and 1, how sure it alone would
@@ -57,7 +57,7 @@ function reasonsFor({ seen, known, gang, tor, drop, abuse, shodan, network }, no
   own(0.3, seen.person, "A person probably looked too");
   own(0.25, seen.followed, "Followed a note that was planted for bots");
   own(0.2, seen.browser, "Claims to be a browser, and its software says otherwise");
-  if (gang) own((gang.why || []).includes("marker") ? 0.3 : 0.2, seen.last, "Belongs to a gang");
+  if (gang) own((gang.why || []).includes("marker") ? 0.3 : 0.2, seen.last, "Belongs to a campaign");
   if (seen.days >= 2) own(seen.days >= 4 ? 0.25 : 0.15, seen.last, `Came back on ${fmt(seen.days)} different days`);
   if (seen.total >= 20) own(seen.total >= 200 ? 0.3 : 0.15, seen.last, `${fmt(seen.total)} trapped requests`);
   if (known && known.verdict === "fake") out.push({ w: 0.6, from: OWN, text: `Pretends to be ${known.name}`, open: true });

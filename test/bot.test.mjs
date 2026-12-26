@@ -50,7 +50,7 @@ test("an address opens on who it is and what it did, in order", async () => {
 });
 
 test("nothing but an address or a gang on the list is ever asked about", async () => {
-  for (const query of ["", "?ip=", "?ip=x", "?ip=1.2.3", "?ip=999.1.1.1", "?ip=192.0.2.7'%20OR%201", "?ip=1:2", "?gang=9", "?gang=x"]) {
+  for (const query of ["", "?ip=", "?ip=x", "?ip=1.2.3", "?ip=999.1.1.1", "?ip=192.0.2.7'%20OR%201", "?ip=1:2", "?gang=9", "?campaign=9", "?gang=x"]) {
     const { status, asked, outside } = await open(query);
     assert.deepEqual([status, asked.length, outside.length], [404, 0, 0], query);
   }
@@ -77,7 +77,7 @@ test("a gang shows its addresses, and an address its gang", async () => {
   assert.match(gang.asked[0], /index1 IN \('192\.0\.2\.7', '198\.51\.100\.7'\)/);
   assert.equal(gang.outside.length, 0);
   for (const part of ["Night owls", "Its addresses", "/bot?ip=198.51.100.7"]) assert.ok(gang.html.includes(part), part);
-  assert.match((await open("?ip=192.0.2.7", { docs })).html, /\/bot\?gang=4">Night owls/);
+  assert.match((await open("?ip=192.0.2.7", { docs })).html, /\/bot\?campaign=4">Night owls/);
 });
 
 test("half an hour of nothing starts a new visit, and no answer is said plainly", async () => {
