@@ -49,7 +49,7 @@ const BASE_CSS =
   `*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}` +
   `body{margin:0;padding:1.25rem clamp(.75rem,3vw,2.5rem) 3rem;background:var(--bg);color:var(--text);` +
   `font:16px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;overflow-wrap:break-word}` +
-  `.wrap{max-width:1560px;margin:0 auto}a{color:var(--link);text-underline-offset:.2em}a:hover{color:var(--green)}` +
+  `.wrap{max-width:2600px;margin:0 auto}a{color:var(--link);text-underline-offset:.2em}a:hover{color:var(--green)}` +
   `:focus-visible{outline:2px solid var(--green);outline-offset:2px;border-radius:2px}` +
   `.logo{width:1.5em;height:1.5em;flex:none}p{margin:0 0 .75rem}` +
   // The bar across the top: the mark, the pages, and who is signed in.
@@ -90,6 +90,9 @@ const BASE_CSS =
   // The plain pages: one quiet panel in the middle of the screen.
   `.plain{max-width:34rem;margin:12vh auto 0;text-align:center;padding:2.25rem 1.5rem}.plain .logo{width:4rem;height:4rem}` +
   `.plain h1{font-size:1.3rem;letter-spacing:.04em;color:var(--green);margin:.75rem 0 1rem}.plain p{margin:0}.plain a{display:inline-block;padding:.65rem .15rem}` +
+  // A big screen shows more of a list: as many rows as fit under the bar and the
+  // filter, and more of what is cut to one line.
+  `@media (min-width:1100px){.scroll{max-height:max(600px,100vh - 11rem)}}@media (min-width:1700px){td.line{max-width:27vw}}` +
   `@media (max-width:640px){body{padding-top:.5rem}.top{margin-bottom:1.25rem}.tabs{order:3;flex-basis:100%}.who{flex:1 1 100%;flex-wrap:nowrap;justify-content:flex-start;font-size:14px;margin:0}.who .me{flex:1 1 auto;min-width:0}.who .pre{display:none}.who span{flex:none}.card{padding:1rem}th,td{padding:.5rem .7rem}th button{padding:0 .7rem}}` +
   `@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}`;
 

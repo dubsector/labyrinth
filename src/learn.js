@@ -261,6 +261,7 @@ const CSS =
   `td{white-space:normal;overflow-wrap:break-word;vertical-align:middle}#names td:nth-child(2),#bait td:nth-child(2){min-width:8rem}td.mix{min-width:15rem;vertical-align:top}td.mix div{white-space:nowrap}td form{margin:0}#decided td:first-child,#handled td:first-child,#names td:first-child,#bait td:first-child,#pacing td:first-child{white-space:nowrap}td:last-child:has(form){text-align:right;width:1%}` +
   `.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}` +
   `ul{margin:.25rem 0 .75rem;padding-left:1.2rem}li{margin:.2rem 0}.actions{margin-top:.75rem}` +
+  `@media (min-width:1700px){.grid{grid-template-columns:1fr 1fr}}` +
   `@media (max-width:640px){dt{flex-basis:6rem}.grid{gap:.75rem}}`;
 
 async function act(env, ctx, form) {
