@@ -23,8 +23,10 @@ Labyrinth's README has these steps in full, under
 In short:
 
 - The Maze works at once, on the Worker's `workers.dev` address. The dashboard
-  answers "Dashboard locked" until the four login secrets are set, and shows
-  no data until the two for reading it back are.
+  answers "Dashboard locked" until a login is set up, with Cloudflare Access or
+  a login server of your own
+  ([how](https://github.com/dubsector/labyrinth/wiki/The-dashboard#the-login)),
+  and shows no data until the two secrets for reading it back are set.
 - Secrets are set on the setup page, later under the Worker's Settings,
   Variables and Secrets, or with `npx wrangler secret put NAME`. Never write
   one into a file here.

@@ -9,27 +9,18 @@
     "dev": "wrangler dev"
   },
   "dependencies": {
-    "@dubsector/labyrinth": "https://github.com/dubsector/labyrinth/archive/refs/tags/dashboard-v0.9.2.tar.gz"
+    "@dubsector/labyrinth": "https://github.com/dubsector/labyrinth/archive/refs/tags/dashboard-v0.10.0.tar.gz"
   },
   "devDependencies": {
     "wrangler": "^4.173.1"
   },
   "cloudflare": {
     "bindings": {
-      "OIDC_ISSUER": {
-        "description": "The address of your OpenID Connect provider, for example `https://auth.example.com`. The dashboard stays locked until this, the client id, the client secret and the cookie secret are all set."
-      },
-      "OIDC_CLIENT_ID": {
-        "description": "The id of the client you registered at that provider for this dashboard. Its callback address is `https://<this Worker's address>/callback`, with PKCE on."
-      },
-      "OIDC_CLIENT_SECRET": {
-        "description": "That client's secret."
-      },
       "LABYRINTH_COOKIE_SECRET": {
         "description": "Signs the session cookie. A long random string of your own, for example from `openssl rand -hex 32`. Never a short or guessable one: whoever knows it can sign a session for themselves."
       },
       "LABYRINTH_ALLOWED_EMAILS": {
-        "description": "Who may sign in: e-mail addresses separated by commas. Without it, anyone your provider lets into this client gets in."
+        "description": "Who may sign in: your e-mail address, or several separated by commas. Without it, anyone your login lets through gets in."
       },
       "CF_ACCOUNT_ID": {
         "description": "Your Cloudflare account id, so that the dashboard can read back what the traps recorded. It is under **Account Details** on the Workers & Pages page."

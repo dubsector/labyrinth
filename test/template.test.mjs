@@ -158,7 +158,7 @@ test("every name the template hands the Worker is one the code reads", () => {
 
 test("the secrets the setup page asks for are named, explained and empty", async () => {
   const names = Object.keys(template.secrets);
-  assert.deepEqual(names, ["OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "LABYRINTH_COOKIE_SECRET", "LABYRINTH_ALLOWED_EMAILS", "CF_ACCOUNT_ID", "LABYRINTH_AE_TOKEN"]);
+  assert.deepEqual(names, ["LABYRINTH_COOKIE_SECRET", "LABYRINTH_ALLOWED_EMAILS", "CF_ACCOUNT_ID", "LABYRINTH_AE_TOKEN"]);
   // An example value could be deployed as the real one, and a cookie secret
   // that is public lets anyone sign a session.
   for (const name of names) assert.equal(template.secrets[name], "", `${name} has no value in the example`);
@@ -169,10 +169,10 @@ test("the secrets the setup page asks for are named, explained and empty", async
   for (const name of given) assert.ok(described[name] && described[name].description.length > 20, `${name} is explained`);
   assert.deepEqual(Object.keys(described).sort(), [...given].sort());
 
-  // The first four are the login: all of them, or the dashboard stays shut.
+  // A login server's three settings come later, and are read by the code. All
+  // of them and the cookie secret, or the dashboard stays shut.
   const { default: worker } = await import("@dubsector/labyrinth/worker");
   const login = { OIDC_ISSUER: "https://id.example", OIDC_CLIENT_ID: "client", OIDC_CLIENT_SECRET: "s", LABYRINTH_COOKIE_SECRET: "k".repeat(40) };
-  assert.deepEqual(Object.keys(login), names.slice(0, 4));
   const real = globalThis.fetch;
   const asked = [];
   globalThis.fetch = async (url) => {
@@ -198,7 +198,7 @@ test("the secrets the setup page asks for are named, explained and empty", async
     globalThis.fetch = real;
   }
   // The last two are for reading the data back, and it takes both.
-  assert.deepEqual(names.slice(5), ["CF_ACCOUNT_ID", "LABYRINTH_AE_TOKEN"]);
+  assert.deepEqual(names.slice(2), ["CF_ACCOUNT_ID", "LABYRINTH_AE_TOKEN"]);
   assert.deepEqual([canQuery({ CF_ACCOUNT_ID: "a", LABYRINTH_AE_TOKEN: "t" }), canQuery({ CF_ACCOUNT_ID: "a" }), canQuery({ LABYRINTH_AE_TOKEN: "t" })], [true, false, false]);
 });
 

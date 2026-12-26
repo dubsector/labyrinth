@@ -308,7 +308,7 @@ const files = {
   "activity.html": activity,
   "learning.html": learning,
   "plain-signed-out.html": plain("Signed out. ", `<a href="/lab">Sign in again</a>.`),
-  "plain-locked.html": plain("Dashboard locked: Pocket ID login is not configured yet."),
+  "plain-locked.html": plain("Dashboard locked: no login is set up yet."),
   "plain-error.html": plain("Sign-in failed: token 503. ", `<a href="/lab">Try again</a>.`),
 };
 await mkdir(out, { recursive: true });
