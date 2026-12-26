@@ -87,7 +87,7 @@ import { trailDecoy } from "./trail.js";
 import { isSignin, signinDecoy, isEnvCopy, envLines } from "./signin.js";
 import { world } from "./world.js";
 import { frontPage, LOOSE } from "./parts.js";
-import { mayBeExchange, exchangeDecoy, VERSION_FILE } from "./exchange.js";
+import { NOT_ON_MAIL, mayBeExchange, exchangeDecoy, VERSION_FILE } from "./exchange.js";
 import { companyDecoy, isCompany } from "./company.js";
 import { baitName, madeUpPath } from "./made-up.js";
 
@@ -587,10 +587,12 @@ export function labyrinth(request, options = {}) {
 // Past what one network may see of a made-up company in a day (budget.js).
 const FULL = { status: 429, type: "text/plain; charset=utf-8", body: "Too many requests\n", quick: true, action: "past its limit for the day", headers: { "retry-after": "3600" } };
 const isDeep = (decoy) => decoy.kind === "rest" || decoy.kind === "trail" || decoy.family === "signin" || decoy.family === "exchange";
-export function serve(request, url, asked, options = {}, { steps = 0, via = null, planting = null, unknown = false } = {}) {
+export function serve(request, url, made, options = {}, { steps = 0, via = null, planting = null, unknown = false } = {}) {
   const { onHit, pace, allow } = options;
   const { method } = request;
   const { pathname } = url;
+  // On its own name a mail server is all there is.
+  const asked = options.wild === true && options.mail && options.mail.here && made.kind !== "mail" ? NOT_ON_MAIL : made;
   const { kind } = asked;
 
   if (typeof allow === "function") {
@@ -647,7 +649,7 @@ export function serve(request, url, asked, options = {}, { steps = 0, via = null
     try {
       // A page that leads on to others says how far in it is (a number), or
       // that it counts from what this bot has been given (true).
-      const chosen = pace({ kind: kind === "index" ? "door" : decoy.leads === undefined ? "file" : "lead", steps: decoy.leads === undefined ? steps : decoy.leads, tool, path: pathname, via, slow: Boolean(decoy.slow) });
+      const chosen = pace({ kind: kind === "index" ? "door" : decoy.leads === undefined ? "file" : "lead", steps: decoy.leads === undefined ? steps : decoy.leads, tool, path: pathname, via, slow: Boolean(decoy.slow), long: Boolean(decoy.long) });
       if (chosen && Number(chosen.delayMs) > 0) {
         delayMs = Number(chosen.delayMs);
         paced = chosen;

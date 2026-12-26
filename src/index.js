@@ -368,7 +368,7 @@ function hooks(request, env, ctx, rules, policy, said) {
     // been learned. The kind of bot stays the client's own either way.
     pace: rules.paused.pacing
       ? undefined
-      : ({ kind, steps, tool, via, slow }) => {
+      : ({ kind, steps, tool, via, slow, long }) => {
           const reader = Boolean(via && via.reader);
           if (!policy && !reader) return null;
           const c = who();
@@ -376,7 +376,7 @@ function hooks(request, env, ctx, rules, policy, said) {
           const patience = reader ? undefined : patient();
           // Pages that lead on without a number of their own: how many this bot has had.
           if (steps === true) steps = known && !head ? (known.led = Math.min(99, (known.led || 0) + 1)) : 1;
-          const chosen = { ...pace(policy || defaultPolicy(bounds(env)), { type, ip, kind, steps, reader, patient: patience }), type };
+          const chosen = { ...pace(policy || defaultPolicy(bounds(env)), { type, ip, kind, steps, long, reader, patient: patience }), type };
           // An answer to what was sent goes by how it sounded (voiceFor), not
           // by its pace: nobody expects a job on a server to be quick, so a
           // slow one takes twice as long as the pacing picked.

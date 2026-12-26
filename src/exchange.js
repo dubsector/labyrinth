@@ -53,6 +53,10 @@ export const isService = (pathname) => SERVICES.has(cut(pathname.toLowerCase()))
 // Where it has nothing, it says so in a line of its own and not with a page.
 export const nothingHere = () => new Response(null, { status: 404, headers: { "x-powered-by": "ASP.NET", "cache-control": "no-store" } });
 
+// The same for what is bait anywhere else, which such a server has never heard of. It
+// is still a probe, and written down as one.
+export const NOT_ON_MAIL = { kind: "mail", status: 404, type: "", body: "", full: true, plain: true, late: true, headers: { "x-powered-by": "ASP.NET" } };
+
 const FRESH = 45 * 86400000;
 // "15.2.1234.5 2026-12-26": the build, and the day it was checked.
 export function buildFrom(said, now) {
