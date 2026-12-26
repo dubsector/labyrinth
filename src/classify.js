@@ -57,6 +57,9 @@ const CLIENTS = [
   [/(curl|wget|python|aiohttp|httpx|go-http-client|okhttp|java|libwww|perl|ruby|axios|node|undici|php|guzzle|scrapy|rust|reqwest)/i, "Generic script"],
   // Names short or common enough to turn up inside others count only in front.
   [/^(ureq|hyper|isahc|attohttpc|surf|fasthttp|go-resty|req|got|needle|superagent|unirest|http\.rb|faraday|typhoeus|mechanize|httpie|aria2|dart|apache-httpclient|jersey|restsharp|winhttp|powershell|urllib3?|lwp|mojolicious|libsoup|lua-resty-http)\b/i, "Generic script"],
+  // The public list that Nuclei and others pick a browser from has made-up ones:
+  // a distribution or a placeholder where a real browser on Linux says X11.
+  [/^mozilla\/5\.0 \((zz|ss|fedora|kubuntu|centos|ubuntu|knoppix|debian); linux/i, "Nuclei-style fake browser"],
   [/(bot|crawl|spider|scan)/i, "Other self-named bot"],
   [/^mozilla\//i, "Claims to be a browser"],
 ];
