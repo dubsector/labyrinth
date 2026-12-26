@@ -316,7 +316,7 @@ const botPage = page(
 );
 const facts = factsToShare({ steps, who: [client], did: steps.map((s) => ({ ...s, n: 1 })), totals: { n: steps.length, ms: total, first: client.first, last: client.last } }, { ip: client.ip, inGang: { id: 3, name: "" }, words: ["example"] });
 const shares = normalizeShares({ v: 1, links: [{ key: "5e".repeat(20), at: now, until: now + 7 * 86400, bot: facts }, { key: "7a".repeat(20), at: now - 86400, until: now + 2 * 86400, bot: { ...facts, ip: "198.51.100.9" } }] }, now);
-const sharedPage = page("Labyrinth: shared", drawShared(shares[0]), { css: REPORT_CSS + BOT_CSS + SHARED_CSS, script: TIME, nonce: "preview", about: aboutShared(shares[0]) });
+const sharedPage = page(`Labyrinth: ${shares[0].bot.ip}`, drawShared(shares[0]), { css: REPORT_CSS + BOT_CSS + SHARED_CSS, script: TIME, nonce: "preview", about: aboutShared(shares[0]) });
 // Settings, and Setup part way through and done.
 const { drawSettings, drawSetup, SETTINGS_CSS } = await import("../src/settings.js");
 const { setupState } = await import("../src/setup.js");
