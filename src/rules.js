@@ -24,7 +24,7 @@ export const TARGETS = [
   "AI tools and models",
   "Mail server",
   "Break-in attempts",
-  "Exploring the fake company",
+  "Fake company",
   "Other",
 ];
 

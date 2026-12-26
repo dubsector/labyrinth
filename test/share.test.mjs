@@ -251,7 +251,7 @@ test("a shared page is the bot's own page, to the letter, without what is the ow
         cells[3] = '<td class="wide">Stayed to the end';
         return cells.join("</td>");
       }));
-  const same = (html) => html.replace(/Followed a written hint[^<]*|Read and understood text[^<]*/, "HINT").replace(/ data-as="[^"]*"/g, "").replace(", Exploring the fake company", "");
+  const same = (html) => html.replace(/Followed a written hint[^<]*|Read and understood text[^<]*/, "HINT").replace(/ data-as="[^"]*"/g, "").replace(", Fake company", "");
   for (const more of [{}, { ipsum: true }, { abuse: false, tor: false }, { shodan: false, drop: false }]) {
     const env = envOf({ ...DOCS, [KEYS.outside]: { ...DOCS[KEYS.outside], ...more } });
     await press(env, { do: "share", days: "7" });

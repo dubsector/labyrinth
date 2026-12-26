@@ -29,7 +29,7 @@ const TARGETS = [
 ];
 // Where the address says nothing, the trap that answered may: each one that only
 // answers to one kind of question has it here. The rest, null, answer to any name.
-export const EXPLORING = "Exploring the fake company";
+export const EXPLORING = "Fake company";
 export const BY_TRAP = {
   company: EXPLORING, trail: EXPLORING, front: EXPLORING, locked: EXPLORING,
   mail: "Mail server", exploit: "Break-in attempts", login: "Admin logins", git: "Source code", html: "WordPress",

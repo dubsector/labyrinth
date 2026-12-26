@@ -25,10 +25,10 @@ test("every trap has its place, or is known to answer to any name", () => {
   };
   for (const [kind, paths] of Object.entries(kinds)) for (const path of paths) assert.equal(targetFor(path), kind, path);
   assert.equal(targetFor("/", "mail"), "Mail server");
-  assert.equal(targetFor("/", "front"), "Exploring the fake company");
+  assert.equal(targetFor("/", "front"), "Fake company");
   assert.equal(targetFor("/.env", "company"), "Passwords and keys", "an address that says it goes first");
   for (const odd of ["constructor", "__proto__", "", null, undefined]) assert.equal(targetFor("/x", odd), "Other");
-  assert.deepEqual([wantedAs("API details"), wantedAs("Source code"), wantedAs("Other"), wantedAs("Exploring the fake company")], ["API details", "source code", "", ""]);
+  assert.deepEqual([wantedAs("API details"), wantedAs("Source code"), wantedAs("Other"), wantedAs("Fake company")], ["API details", "source code", "", ""]);
 });
 
 const ip = (n) => `198.51.${n}.7`;
@@ -95,6 +95,6 @@ test("once an hour the unknown ones are sorted, which can be undone", async () =
 test("walking through the made-up company is no threat by itself, and is on no shared page", () => {
   const at = Math.floor(Date.now() / 1000);
   const of = (what) => JSON.stringify(score({ seen: { total: 3, last: at, days: 1, after: [{ what, last: at }] } }, at));
-  assert.equal(of("Exploring the fake company"), of("Other"));
-  assert.deepEqual(cleanCopy({ after: ["Exploring the fake company", "Source code"] }).after, ["Source code"]);
+  assert.equal(of("Fake company"), of("Other"));
+  assert.deepEqual(cleanCopy({ after: ["Fake company", "Source code"] }).after, ["Source code"]);
 });
