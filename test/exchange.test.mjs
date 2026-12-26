@@ -40,7 +40,7 @@ async function ask(url, { names = NAMES, hosts = "acme.example", build = `15.2.1
 }
 const MAIL = "https://mail.acme.example";
 const SERVICES = ["/autodiscover/autodiscover.xml", "/EWS/Exchange.asmx", "/mapi/emsmdb", "/mapi/nspi/", "/rpc/rpcproxy.dll", "/oab/", "/powershell", "/Microsoft-Server-ActiveSync"];
-const HOLES = ["/autodiscover/autodiscover.json?@a.example/x", "/owa/auth/x.js", "/ecp/y.js", "/ecp/proxylogon.ecp"];
+const HOLES = ["/autodiscover/autodiscover.json?@a.example/x", "/owa/auth/x.js"];
 const ALL = ["/owa/", "/ecp/", "/owa/auth/logon.aspx", VERSION_FILE, ...SERVICES, ...HOLES];
 
 test("only a company that is all made up has a mail server, and only once its name is on the list", async () => {
@@ -66,7 +66,23 @@ test("the front leads to the sign-in page, which is the company's own", async ()
   assert.ok(page.text.includes("Acme Tools"));
   assert.doesNotMatch(page.text, /microsoft|outlook|exchange|office|src=|url\(/i);
   assert.match(page.headers.get("content-security-policy"), /form-action 'self'/);
-  assert.equal((await ask(`${MAIL}/owa/auth/zzcanary-1a2b3c4d.aspx`)).text, "own 404");
+  assert.equal((await ask(`${MAIL}/owa/auth/zzcanary-1a2b3c4d.aspx`)).text, "");
+  assert.match(page.text, /<link rel="icon" href="\/owa\/auth\/15\.2\.1111\/themes\/resources\/favicon\.ico">/);
+});
+
+test("where it has nothing, it answers as such a server does and not with the site's page", async () => {
+  for (const path of ["/nothing-here", "/favicon.ico", "/owa/auth/x.js"]) {
+    const got = await ask(MAIL + path);
+    assert.deepEqual([got.status, got.text, got.headers.get("content-type") || "", got.headers.get("x-powered-by")], [404, "", got.headers.get("content-type") || "", "ASP.NET"], path);
+  }
+  for (const [path, folder] of [["/ecp/y.js", "ecp"], ["/ecp/proxylogon.ecp", "ecp"], ["/owa/zzcanary-1a2b3c4d", "owa"], ["/ecp/a/b.aspx", "ecp"]]) {
+    const got = await ask(MAIL + path);
+    assert.deepEqual([got.status, got.where], [302, `${MAIL}/owa/auth/logon.aspx?url=https%3A%2F%2Fmail.acme.example%2F${folder}%2F&reason=0`], path);
+    for (const name of ["content-security-policy", "x-robots-tag"]) assert.equal(got.headers.get(name), null);
+  }
+  const options = await ask(`${MAIL}/Microsoft-Server-ActiveSync`, { method: "OPTIONS" });
+  assert.deepEqual([options.status, options.text, options.headers.get("content-type")], [401, "", null]);
+  assert.equal((await ask("https://acme.example/ecp/nothing")).text, "own 404");
 });
 
 test("the version is a setting, and runs out", async () => {

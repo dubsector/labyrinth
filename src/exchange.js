@@ -42,8 +42,16 @@ export const isExchange = (pathname) => {
   const lower = pathname.toLowerCase();
   return lower === VERSION_FILE || lower === LOGON || Object.hasOwn(FRONT, lower) || SERVICES.has(cut(lower)) || HOLES.has(lower);
 };
+// Such a server sends whoever asks for anything else in its two folders to the
+// sign-in page, save for the folder that page is in.
+const inside = (lower) => /^\/(ecp|owa)\//.test(lower) && !lower.startsWith("/owa/auth/");
+export const mayBeExchange = (pathname) => isExchange(pathname) || inside(pathname.toLowerCase());
 // The same for a request that sends something (sent.js).
-export const EXCHANGE_SENDS = { test: isExchange };
+export const EXCHANGE_SENDS = { test: mayBeExchange };
+// Mail programs ask with an OPTIONS what there is, and are asked to sign in first.
+export const isService = (pathname) => SERVICES.has(cut(pathname.toLowerCase()));
+// Where it has nothing, it says so in a line of its own and not with a page.
+export const nothingHere = () => new Response(null, { status: 404, headers: { "x-powered-by": "ASP.NET", "cache-control": "no-store" } });
 
 const FRESH = 45 * 86400000;
 // "15.2.1234.5 2026-12-26": the build, and the day it was checked.
@@ -99,10 +107,12 @@ function triedWith(request) {
 const TEXT = "text/plain; charset=utf-8";
 const STYLE =
   "body{margin:0;background:#f3f4f6;color:#1f2933;font:16px/1.5 system-ui,sans-serif}main{max-width:22rem;margin:12vh auto;padding:2rem;background:#fff;border:1px solid #d5dae0;border-radius:6px}h1{font-size:1.2rem;margin:0}label{display:block;margin-top:1rem}input{box-sizing:border-box;width:100%;padding:.5rem;font:inherit}button{margin-top:1.2rem;padding:.5rem 1.2rem;font:inherit}.bad{color:#a61b1b}";
-function signInPage(host, wrong) {
+function signInPage(host, build, wrong) {
   const name = escapeHtml(world.name);
+  // The site itself may have a picture there; there is none here.
+  const icon = build ? `<link rel="icon" href="/owa/auth/${build.split(".").slice(0, 3).join(".")}/themes/resources/favicon.ico">\n` : "";
   return (
-    `<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<meta name="robots" content="noindex, nofollow">\n<title>Mail sign-in - ${name}</title>\n<style>${STYLE}</style>\n</head>\n<body>\n<main>\n<h1>${name}</h1>\n<p>Mail sign-in</p>\n` +
+    `<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<meta name="robots" content="noindex, nofollow">\n<title>Mail sign-in - ${name}</title>\n${icon}<style>${STYLE}</style>\n</head>\n<body>\n<main>\n<h1>${name}</h1>\n<p>Mail sign-in</p>\n` +
     (wrong ? `<p class="bad">Sign-in failed.</p>\n` : "") +
     `<form method="post" action="${FORM}">\n<input type="hidden" name="destination" value="https://${host}/owa/">\n<input type="hidden" name="flags" value="4">\n<input type="hidden" name="forcedownlevel" value="0">\n` +
     `<label for="username">User name</label>\n<input id="username" name="username" autocomplete="off">\n<label for="password">Password</label>\n<input id="password" name="password" type="password" autocomplete="off">\n<input type="hidden" name="isUtf8" value="1">\n<button type="submit">Sign in</button>\n</form>\n</main>\n</body>\n</html>\n`
@@ -110,7 +120,8 @@ function signInPage(host, wrong) {
 }
 const versionFile = (build) =>
   `<?xml version="1.0" encoding="utf-8"?>\n<asmv1:assembly xmlns="urn:schemas-microsoft-com:asm.v2" xmlns:asmv1="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">\n` +
-  `  <assemblyIdentity name="microsoft.exchange.ediscovery.exporttool.application" version="${build}" publicKeyToken="0000000000000000" language="neutral" processorArchitecture="msil" xmlns="urn:schemas-microsoft-com:asm.v1" />\n  <deployment install="false" />\n</asmv1:assembly>\n`;
+  `  <assemblyIdentity name="microsoft.exchange.ediscovery.exporttool.application" version="${build}" publicKeyToken="" language="neutral" processorArchitecture="msil" xmlns="urn:schemas-microsoft-com:asm.v1" />\n  <description asmv2:publisher="Microsoft Corporation" asmv2:product="Microsoft Exchange Server eDiscovery Export Tool" xmlns:asmv2="urn:schemas-microsoft-com:asm.v2" xmlns="urn:schemas-microsoft-com:asm.v1" />\n  <deployment install="false" />\n` +
+  `  <dependency>\n    <dependentAssembly dependencyType="install" codebase="microsoft.exchange.ediscovery.exporttool.exe.manifest">\n      <assemblyIdentity name="microsoft.exchange.ediscovery.exporttool.exe" version="${build}" publicKeyToken="" language="neutral" processorArchitecture="msil" type="win32" />\n    </dependentAssembly>\n  </dependency>\n</asmv1:assembly>\n`;
 
 // The answer, or null where such a server has nothing either.
 //   mail: { host, here, build } - its address, whether this is it, and the build
@@ -118,25 +129,23 @@ const versionFile = (build) =>
 export function exchangeDecoy(request, url, mail, { secret, home, ip, now, sent = false }) {
   const lower = url.pathname.toLowerCase();
   const front = lower === "/" && mail.here;
-  if (!front && !isExchange(lower)) return null;
-  const base = { "x-feserver": serverName(), "request-id": crypto.randomUUID() };
-  const made = (status, type, body, more = {}) => ({ kind: "mail", family: "exchange", status, type, body, full: true, ...more, headers: { ...base, ...more.headers } });
+  if (!front && !(mail.here ? mayBeExchange(lower) : isExchange(lower))) return null;
+  const base = { "x-feserver": serverName(), "request-id": crypto.randomUUID(), "x-powered-by": "ASP.NET" };
+  const made = (status, type, body, more = {}) => ({ kind: "mail", family: "exchange", status, type, body, full: true, plain: status !== 200, ...more, headers: { ...base, ...more.headers } });
   const goTo = (where, more = {}) => made(302, HTML, `<html><head><title>Object moved</title></head><body>\n<h2>Object moved to <a href="${escapeHtml(where)}">here</a>.</h2>\n</body></html>\n`, { quick: true, ...more, headers: { location: where } });
   const signIn = (to, reason) => `https://${mail.host}${LOGON}?url=${encodeURIComponent(`https://${mail.host}/${to}/`)}&reason=${reason}`;
 
   if (!mail.here) return goTo(`https://${mail.host}${lower}`, { action: "sent on to the mail server" });
   if (front) return goTo("/owa/", { action: "opened the front page" });
-  if (lower === FORM && sent) return goTo(signIn("owa", 2), { quick: false, slow: true, action: "sign-in refused: the form" });
+  if (lower === FORM && sent) return goTo(signIn("owa", 2), { quick: false, slow: true, late: true, action: "sign-in refused: the form" });
   if (Object.hasOwn(FRONT, lower)) return goTo(signIn(FRONT[lower], 0), { action: "opened the mail" });
-  if (lower === LOGON) return made(200, HTML, signInPage(mail.host, url.searchParams.get("reason") === "2"), { styled: true, form: true, leads: 0, action: "opened the sign-in page", headers: mail.build ? { "x-owa-version": mail.build } : {} });
+  if (lower === LOGON) return made(200, HTML, signInPage(mail.host, mail.build, url.searchParams.get("reason") === "2"), { styled: true, form: true, leads: 0, action: "opened the sign-in page", headers: mail.build ? { "x-owa-version": mail.build } : {} });
   if (lower === VERSION_FILE) return mail.build ? made(200, "application/x-ms-application", versionFile(mail.build), { leads: 0, action: "read the version" }) : null;
-  if (HOLES.has(lower)) {
-    const odd = lower.endsWith(".json");
-    return made(odd ? 400 : 404, TEXT, odd ? "Bad Request\n" : "Not Found\n", { action: "tried an old hole" });
-  }
+  if (inside(lower)) return goTo(signIn(lower.slice(1, 4), 0), { action: HOLES.has(lower) ? "tried an old hole" : "asked for more of the mail" });
+  if (HOLES.has(lower)) return lower.endsWith(".json") ? made(400, TEXT, "Bad Request\n", { action: "tried an old hole" }) : made(404, TEXT, "", { late: true, action: "tried an old hole" });
   const plain = SERVICES.get(cut(lower));
   const { how, scheme } = triedWith(request);
-  const refused = (offers, more) => made(401, TEXT, "Unauthorized\n", { offers, ...more });
+  const refused = (offers, more) => made(401, "", "", { offers, late: true, ...more });
   if (how === "first") {
     const number = Array.from(hmac(secret, new TextEncoder().encode(`mail|${ip}|${Math.floor(now / 3600000)}`)).subarray(0, 8));
     return refused([`${scheme} ${challenge(home, number)}`], { quick: true, action: "asked for the server's name" });

@@ -70,7 +70,7 @@ import { createPatience, isHeldOut, waitFor, probeFor } from "./patience.js";
 import { companyAt, answerFor, hidden, forgetCompanies } from "./daedalus.js";
 import { wildSites, apiSites, oneSite, homeOf, partOf, PARTS } from "./sites-list.js";
 import { worldOf, usableSeed, isCompanyHost } from "./world.js";
-import { isExchange, buildFrom } from "./exchange.js";
+import { mayBeExchange, isService, nothingHere, buildFrom } from "./exchange.js";
 import { turnWorld } from "./decoys.js";
 import { madeUpPath, testsTheTrap } from "./made-up.js";
 
@@ -267,6 +267,7 @@ function settledBait(rules, pathname, host) {
 async function trap(request, env, url, ctx) {
   await spotTest(request, env, url.hostname);
   const head = request.method === "HEAD";
+  if (request.method === "OPTIONS" && isService(url.pathname) && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname)) request = new Request(request, { method: "GET" });
   if (env.LABYRINTH_OFF || (request.method !== "GET" && !head)) return null;
 
   // Paths that browsers and crawlers ask for on their own can never be bait,
@@ -275,7 +276,7 @@ async function trap(request, env, url, ctx) {
   // The front page of a name like docs.example.com may be one of ours (parts.js).
   const front = url.pathname === "/" && PARTS.includes(url.hostname.split(".")[0].toLowerCase());
   // So may the mail server of a company that is all made up.
-  const mail = isExchange(url.pathname) && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname);
+  const mail = mayBeExchange(url.pathname) && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname);
   if (!builtIn && !front && !mail && neverBait(url.pathname) && !markedTool(request) && !exploitOf(request, url)) return null;
 
   const { rules, policy } = await learned(env, { ctx });
@@ -654,7 +655,10 @@ async function inFront(site, request, rawEnv, env, url, ctx) {
   }
   if (!trapped) {
     labyrinthMiss(request, rawEnv);
-    return response;
+    // Which names there are is only known once the list has been read.
+    if (url.hostname.toLowerCase().startsWith("mail.") && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname)) await learned(env, { ctx });
+    const mail = mailOf(env, url.hostname);
+    return mail && mail.here && !env.LABYRINTH_OFF ? nothingHere() : response;
   }
   if (response.body) ctx.waitUntil(response.body.cancel().catch(() => {}));
   return trapped;
