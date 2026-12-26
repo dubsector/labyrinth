@@ -27,8 +27,8 @@ const status = (now) => {
 export function frontPage(part, now = Date.now()) {
   if (part === "docs") return docsPage();
   if (part === "intranet") return companyDecoy("/intranet", now);
-  if (part === "status") return { kind: "front", type: HTML, body: status(now) };
-  if (part === "api") return { kind: "front", type: "application/json; charset=utf-8", body: `${JSON.stringify({ name: `${world.name} API`, version: world.version, base: "/api/v1", documentation: "/swagger/" }, null, 1)}\n` };
+  if (part === "status") return { kind: "front", leads: 0, type: HTML, body: status(now) };
+  if (part === "api") return { kind: "front", leads: 0, type: "application/json; charset=utf-8", body: `${JSON.stringify({ name: `${world.name} API`, version: world.version, base: "/api/v1", documentation: "/swagger/" }, null, 1)}\n` };
   return null;
 }
 

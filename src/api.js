@@ -252,11 +252,11 @@ const turnedAway = (door) =>
 //        the domain that a name like api.example.com belongs to
 export function apiDecoy(request, url, ctx) {
   const { pathname } = url;
-  if (Object.hasOwn(DESCRIPTIONS, pathname)) return { decoy: { kind: "rest", type: DESCRIPTIONS[pathname].endsWith("y") ? "application/yaml; charset=utf-8" : JSON_TYPE, body: described()[DESCRIPTIONS[pathname]] }, via: null };
+  if (Object.hasOwn(DESCRIPTIONS, pathname)) return { decoy: { kind: "rest", type: DESCRIPTIONS[pathname].endsWith("y") ? "application/yaml; charset=utf-8" : JSON_TYPE, body: described()[DESCRIPTIONS[pathname]], leads: 0 }, via: null };
   if (PAGES.has(pathname)) {
     // Old pages of this kind loaded a file from wherever the address said.
     const tried = ["url", "configUrl", "urls.primaryName"].some((name) => url.searchParams.has(name));
-    return { decoy: { kind: "rest", type: HTML, styled: true, body: described().page, ...(tried ? { family: "api", action: "tried to load a file into the page" } : {}) }, via: null };
+    return { decoy: { kind: "rest", type: HTML, styled: true, body: described().page, leads: 0, ...(tried ? { family: "api", action: "tried to load a file into the page" } : {}) }, via: null };
   }
   const route = routeOf(pathname);
   if (!route) return null;
@@ -280,7 +280,7 @@ export function apiDecoy(request, url, ctx) {
     const most = totalOrders(now);
     const first = firstOrderOf(row.n);
     const count = first > most ? 0 : Math.floor((most - first) / CUSTOMERS) + 1;
-    return good(listed(count, pageOf(url), (i) => order(first + (i - 1) * CUSTOMERS, now)));
+    return good(listed(count, pageOf(url), (i) => order(first + (i - 1) * CUSTOMERS, now)), { leads: pageOf(url) - 1 });
   }
   if (row) return good(row.make(row.n));
   if (route.what === "export") {
@@ -295,10 +295,10 @@ export function apiDecoy(request, url, ctx) {
     // The one that was used, and the next one for whoever came this far.
     const next = ctx.planting && via ? ctx.planting.lures.password(via, ctx.planting.who) : null;
     const keys = ["billing-sync", "nightly-import", "support-desk"].map((name, i) => ({ id: i + 1, name, scope: i ? "read" : "read write", last_used: dayOf(orderedAt(totalOrders(now) - i * 9)), key: i === 0 && next ? next : null }));
-    return good({ data: keys, page: 1, per_page: PER_PAGE, pages: 1, total: keys.length }, next ? { lure: { shown: ["P1"], note: "" } } : {});
+    return good({ data: keys, page: 1, per_page: PER_PAGE, pages: 1, total: keys.length }, { leads: 0, ...(next ? { lure: { shown: ["P1"], note: "" } } : {}) });
   }
   const { count, make, newest } = shelf(route.what, now);
-  return good(listed(count, pageOf(url), (i) => make(newest ? count - i + 1 : i)));
+  return good(listed(count, pageOf(url), (i) => make(newest ? count - i + 1 : i)), { leads: pageOf(url) - 1 });
 }
 
 // The answer to something that was sent. The body is only looked at for a

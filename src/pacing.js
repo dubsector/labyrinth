@@ -26,6 +26,12 @@
 //   eager   short ones that turn nobody away and give in sooner, so that a bot
 //           thinks it is getting somewhere
 //
+// A page that is made up and leads on to others ("lead": a front page, the
+// description and the lists of an API, an intranet, documents that name the
+// next one) is always quick at first and slower with every step, whatever the
+// bot's ways are: held for minutes on the first one, hardly any bot asked for a
+// second. Its tag is "lead", so the ways are not credited with it.
+//
 // Each bot (IP) gets one door way and one file way, picked by hashing its
 // address, so it sees consistent pacing and its total time can be credited to
 // them. The share of bots each way gets follows how likely it is to be the best
@@ -152,6 +158,9 @@ export function normalizePolicy(doc, options = {}) {
   return out;
 }
 
+// How much longer each step takes than the one before it, where the first is quick.
+const GROW = 1.6;
+
 // The delays one pair of ways stands for.
 export function planFor(policy, underMs, door, file) {
   const { baseMs, minMs, maxMs } = policy;
@@ -162,15 +171,15 @@ export function planFor(policy, underMs, door, file) {
     under: flat(under),
     long: flat(maxMs),
     // Opens fast, then each door takes 1.6 times longer than the one before.
-    quick: { first: Math.max(minMs, Math.min(2000, under / 4)), grow: 1.6, cap: under },
+    quick: { first: Math.max(minMs, Math.min(2000, under / 4)), grow: GROW, cap: under },
   };
   const files = { steady: baseMs, under, long: maxMs };
   return { door: doors[door] || doors.steady, file: files[file] === undefined ? files.steady : files[file] };
 }
 
-// kind is "door" or "file"; steps is how many doors the bot has already come through.
+// kind is "door", "lead" or "file"; steps is how many doors the bot has already come through.
 export function delayFor(plan, kind, steps, policy) {
-  const ms = kind === "door" ? Math.min(plan.door.cap, plan.door.first * Math.pow(plan.door.grow, Math.max(0, steps || 0))) : plan.file;
+  const ms = kind !== "file" ? Math.min(plan.door.cap, plan.door.first * Math.pow(plan.door.grow, Math.max(0, steps || 0))) : plan.file;
   return Math.round(clamp(ms, policy.minMs, policy.maxMs));
 }
 
@@ -197,6 +206,12 @@ export function pace(policy, { type, ip, kind, steps, reader = false, patient })
     plan.file = Math.min(plan.file, READER_FILE_MS);
     return { delayMs: delayFor(plan, kind, steps, policy), tag: "" };
   }
+  if (kind === "lead" && patient !== "") {
+    const under = patient ? patient.wait({ start: entry.underMs, maxMs: policy.maxMs, door: true, grow: GROW }) : entry.underMs;
+    return { delayMs: delayFor(planFor(policy, under, "quick", "under"), kind, steps, policy), tag: `lead:${patient ? "a" : ""}` };
+  }
+  // One that is kept as it was, to compare with, gets such a page like a file.
+  if (kind === "lead") kind = "file";
   const who = `${ip || "unknown"}|${type || ""}`;
   const door = pick(DOORS, entry.door, hashUnit(`${who}|door`));
   const file = pick(FILES, entry.file, hashUnit(`${who}|file`));

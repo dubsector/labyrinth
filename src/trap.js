@@ -34,7 +34,7 @@
 // Options (all optional):
 //   delayMs   how long to trickle each decoy over, in ms (default 7000)
 //   pace      function that picks the delay for this one request instead. It
-//             gets { kind: "door" | "file", steps, tool, path, via } - a door
+//             gets { kind: "door" | "lead" | "file", steps, tool, path, via } - a door
 //             is a fake folder listing, steps is how many doors of the maze
 //             the request has already come through, via is the lure it came
 //             through or null - and returns { delayMs } plus anything else it
@@ -596,7 +596,9 @@ export function serve(request, url, decoy, options = {}, { steps = 0, via = null
   let paced = null;
   if (typeof pace === "function") {
     try {
-      const chosen = pace({ kind: kind === "index" ? "door" : "file", steps, tool, path: pathname, via, slow: Boolean(decoy.slow) });
+      // A page that leads on to others says how far in it is (a number), or
+      // that it counts from what this bot has been given (true).
+      const chosen = pace({ kind: kind === "index" ? "door" : decoy.leads === undefined ? "file" : "lead", steps: decoy.leads === undefined ? steps : decoy.leads, tool, path: pathname, via, slow: Boolean(decoy.slow) });
       if (chosen && Number(chosen.delayMs) > 0) {
         delayMs = Number(chosen.delayMs);
         paced = chosen;
