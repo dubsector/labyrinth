@@ -6,8 +6,9 @@
 //   AbuseIPDB          how often others have reported the address. With the
 //                      owner's own free key, in the secret ABUSEIPDB_API_KEY.
 //
-// Only an address that hit a trap is ever sent, a few an hour or when the
-// owner presses "Look up now", and never one of the owner's own. The answers
+// Only an address that hit a trap is ever sent: when it first does (arrive.js),
+// by the hourly run for those that were missed, or when the owner presses "Look
+// up now". Never one of the owner's own. The answers
 // are for this dashboard alone: they are in no export and no archive, and are dropped after a few days. They
 // are other people's words about a scanner, which can choose its host names,
 // so they are checked here and escaped where they are shown.
@@ -86,7 +87,14 @@ export function normalizeOutside(doc, now = Date.now()) {
 }
 
 // How many addresses were asked about today, for the Settings page.
-export const askedToday = async (env) => normalizeOutside(await readDoc(env, KEYS.others)).asked;
+export async function askedToday(env) {
+  const { arrivedToday } = await import("./arrive.js");
+  const [doc, came] = await Promise.all([readDoc(env, KEYS.others), arrivedToday(env)]);
+  return normalizeOutside(doc).asked + came;
+}
+
+// One question to one service.
+export const ask = (what, ip, at, key) => (what === "abuse" ? askAbuse(ip, at, key) : askShodan(ip, at));
 
 async function askShodan(ip, at) {
   const res = await fetch(`https://internetdb.shodan.io/${encodeURIComponent(ip)}`, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(6000) });
@@ -124,6 +132,14 @@ export async function lookUp(env, { now = Date.now(), most = OUTSIDE_LIMITS.perP
   const stored = await readDocForChange(env, KEYS.others);
   if (!asking.length && (!stored || only)) return { note: "switched off", looked: 0, failed: [], error: "Both services are switched off. Turn one on, on the Settings page." };
   const doc = normalizeOutside(stored, now);
+  // What was asked the moment a bot arrived is put with the rest here.
+  const { answersHeld, arrivedToday, putAway } = await import("./arrive.js");
+  const [held, came] = await Promise.all([answersHeld(env), arrivedToday(env, now)]);
+  for (const [ip, said] of Object.entries(held)) {
+    const had = doc.ips[ip] || {};
+    const newer = Object.entries(said).filter(([what, answer]) => !had[what] || had[what].at < answer.at);
+    if (newer.length) doc.ips[ip] = { ...had, ...Object.fromEntries(newer) };
+  }
   // What a service said goes when it is switched off.
   for (const [ip, entry] of Object.entries(doc.ips)) {
     for (const what of Object.keys(entry)) if (!on[what]) delete entry[what];
@@ -140,7 +156,7 @@ export async function lookUp(env, { now = Date.now(), most = OUTSIDE_LIMITS.perP
     const had = doc.ips[ip] && doc.ips[ip][what];
     return Boolean(had) && !(only && seconds - had.at >= OUTSIDE_LIMITS.again);
   };
-  const room = Math.max(0, OUTSIDE_LIMITS.perDay - doc.asked);
+  const room = Math.max(0, OUTSIDE_LIMITS.perDay - doc.asked - came);
   if (asking.length && !room) return { note: "enough for today", looked: 0, failed: [], error: `That is enough for today: ${OUTSIDE_LIMITS.perDay} addresses were looked up. It goes on after midnight UTC.` };
   if (asking.length) {
     // `only` is from the owner's form. It goes into the query as an address or
@@ -154,8 +170,8 @@ export async function lookUp(env, { now = Date.now(), most = OUTSIDE_LIMITS.perP
     // No answer at all, or a fault on their side, is worth asking once more. A
     // refusal ("too many requests") is not.
     let again = retries;
-    const ask = async (what, ip) => {
-      const once = () => (what === "abuse" ? askAbuse(ip, at, key) : askShodan(ip, at));
+    const askTwice = async (what, ip) => {
+      const once = () => ask(what, ip, at, key);
       try {
         return await once();
       } catch (err) {
@@ -172,7 +188,7 @@ export async function lookUp(env, { now = Date.now(), most = OUTSIDE_LIMITS.perP
           .filter((what) => !known(ip, what))
           .map(async (what) => {
             try {
-              const answer = await ask(what, ip);
+              const answer = await askTwice(what, ip);
               answered.add(what);
               doc.ips[ip] = { ...doc.ips[ip], [what]: answer };
             } catch (err) {
@@ -186,6 +202,7 @@ export async function lookUp(env, { now = Date.now(), most = OUTSIDE_LIMITS.perP
   }
   // Nothing new is nothing to write: an hour with no new bot costs no write.
   if (looked || JSON.stringify(doc) !== JSON.stringify(stored)) await writeDoc(env, KEYS.others, normalizeOutside(doc, now));
+  await putAway(env, Object.keys(held), now);
   const note = asking.length ? `${looked} addresses looked up${failed.size ? `; ${[...failed].join(", ")}` : ""}` : "switched off, and what was known is dropped";
   return { note, looked, failed: [...failed], down: [...silent].filter((what) => !answered.has(what)), waiting: waited, left, asking };
 }

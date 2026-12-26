@@ -16,6 +16,7 @@ import { normalizeBadges, badgeOne } from "./badges.js";
 import { othersPanel, OTHERS_CSS } from "./others.js";
 import { score } from "./score.js";
 import { normalizeKnown, numberOf, hostNames } from "./known.js";
+import { answersHeld } from "./arrive.js";
 import { normalizeOutside, switchesOf, hasKey, lookUp } from "./outside.js";
 
 const ADDRESS = /^[0-9a-f:.]{3,45}$/;
@@ -326,6 +327,13 @@ export const BOT_CSS =
   `.visit{border-top:1px solid var(--line)}.visit:first-of-type{border-top:0}`;
 
 // The services that are switched on, and the lists that are compared here.
+// What was answered when it arrived, unless something newer is kept.
+function saidOf(kept, held) {
+  const out = { ...kept };
+  for (const [what, answer] of Object.entries(held || {})) if (!out[what] || out[what].at < answer.at) out[what] = answer;
+  return Object.keys(out).length ? out : null;
+}
+
 async function lookUpAll(env, ip) {
   const [asked, compared] = await Promise.all([lookUp(env, { only: ip }), badgeOne(env, ip).catch(() => "failed")]);
   const failed = [...(asked.failed || []), ...(compared === "failed" ? ["the lists of Tor and Spamhaus"] : [])];
@@ -366,9 +374,11 @@ export async function bot(request, env, ctx) {
   let known = null;
   if (!gang) for (const b of normalizeKnown(knownDoc).bots) if (Object.hasOwn(b.ips, ip)) known = { name: b.name, kind: b.kind, verdict: b.ips[ip][0] };
   try {
-    const [data, hosts] = await Promise.all([
+    const [data, hosts, held] = await Promise.all([
+
       collectBot((query) => sql(env, query), { ips: gang ? Object.keys(gang.members) : [ip], dataset: datasetOf(env), except: withoutIgnored(env) }),
       gang || env.LABYRINTH_LOOKUP_OFF ? null : hostNames(ip).catch(() => null),
+      gang ? {} : answersHeld(env, ip),
     ]);
     const on = switchesOf(switches);
     const done = text(url.searchParams.get("done"));
@@ -384,7 +394,7 @@ export async function bot(request, env, ctx) {
         look,
         ip, gang, known, hosts, home,
         worn: normalizeBadges(badgesDoc),
-        outside: { on, said: normalizeOutside(others).ips[ip] || null },
+        outside: { on, said: saidOf(normalizeOutside(others).ips[ip], held[ip]) },
         inGang: gang ? null : gangs.find((g) => Object.hasOwn(g.members, ip)) || null,
         rules: withDecisions(normalizeRules(rulesDoc), decisions),
         names: siteNames(sites),

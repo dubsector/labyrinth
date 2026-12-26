@@ -308,6 +308,8 @@ function hooks(request, env, ctx, rules, policy, said) {
       if (!hit.pace) hit.pace = { type: clientFor(hit.tool, c.userAgent, rules, c.sig, c.stack), tag: "" };
       // The owner testing the trap is not a scanner: trapped, but not counted.
       if (own) return;
+      // Who else knows this one, if the owner has that switched on.
+      if (env.LABYRINTH_DB && isDashboardRole(env)) ctx.waitUntil(import("./arrive.js").then(({ arrived }) => arrived(env, hit.ip)).catch(() => {}));
       // Stored once the scanner has left, so the row says how long it stayed.
       ctx.waitUntil(
         stay.then((how) => {

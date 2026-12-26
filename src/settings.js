@@ -112,14 +112,14 @@ export function drawSettings(env, { options, on, alerts, read, asked, state }, {
     `<div class="grid">` +
     card(
       "Outside sources",
-      `<p class="lead">What others know about a bot. Each one is optional, and only sees the address of a bot that was trapped.</p>` +
+      `<p class="lead">What others know about a bot. Each one is optional, and is asked about a bot the first time it is trapped.</p>` +
         row("Shodan", "What the bot's machine runs. Free, no key. Not for commercial use.", onOff({ do: "outside", what: "shodan" }, on.shodan, "Shodan")) +
         row(
           "AbuseIPDB",
           keyed ? `Who else reported the bot. Your own key, ${fmt(asked)} of ${OUTSIDE_LIMITS.perDay} lookups used today.` : "Who else reported the bot. Needs your own free key, in the secret <code>ABUSEIPDB_API_KEY</code>. Free for non-commercial use.",
           keyed || on.abuse ? onOff({ do: "outside", what: "abuse" }, on.abuse, "AbuseIPDB") : out(workerPage(env), "Open the Worker's settings")
         ) +
-        (look ? row("Look up now", "Asks every source that is on about the bots still waiting.", look) : ""),
+        (look ? row("Look up now", "For bots that came before a source was switched on, or got no answer. It asks every source that is on.", look) : ""),
       "full"
     ) +
     card(
