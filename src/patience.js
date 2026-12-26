@@ -53,13 +53,15 @@ export function cleanPatience(doc) {
 }
 
 // How long the next answer is held: `start` is the guess for this kind of bot.
-// The way that means "as long as allowed" (bold) stays that until two hang-ups
-// agree. A door is never held for longer than this bot has already sat through:
+// The way that means "as long as allowed" (bold) is that until the first
+// hang-up. Going for the longest again would hold the bot for hardly more than
+// it takes to reach the same point, and one that got its answer comes back more
+// often than one that gave up. A door is never held for longer than this bot has already sat through:
 // behind one that a crawler gives up on is everything it would still have asked
 // for. It is the files that find out how much further it goes.
 export function waitFor(state, { start, maxMs, bold = false, door = false }) {
   const known = state || blank();
-  if (bold && known.agreed < 2) return maxMs;
+  if (bold && !known.agreed) return maxMs;
   if (door && !known.limit) return Math.min(maxMs, Math.max(start, known.sat));
   return Math.min(maxMs, known.level || start);
 }
