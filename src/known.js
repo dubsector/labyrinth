@@ -16,7 +16,7 @@ import { esc, page, htmlResponse, secure, heading, freshNonce } from "./shell.js
 import { sql, canQuery, readDoc, writeDoc, withoutIgnored, datasetOf, KEYS } from "./store.js";
 import { addressCell, card, note, table, cell, numCell, when, fmt, duration, REPORT_CSS, REPORT_JS } from "./report.js";
 import { serviceFor } from "./classify.js";
-import { BOTS } from "./makers.js";
+import { BOTS, makerIn } from "./makers.js";
 
 const DAY = 86400;
 export const KNOWN_WINDOW = 30;
@@ -46,7 +46,7 @@ const SCANNERS = {
 export function knownBot(userAgent) {
   const ua = String(userAgent || "").slice(0, 400);
   if (!ua) return null;
-  const bot = BOTS.find((b) => b.re.test(ua));
+  const bot = makerIn(ua);
   if (bot) return bot;
   const service = serviceFor(ua);
   if (!service) return null;
@@ -327,7 +327,7 @@ export async function noteKnown(env, { now = Date.now() } = {}) {
   }
   // Whatever room is left goes to the lists that are a day old, so that they are
   // here when somebody arrives.
-  await Promise.all(LISTS.filter((url) => !kept.lists[url] || seconds - kept.lists[url].at >= DAY).slice(0, Math.max(0, KNOWN_LIMITS.lists - read)).map((url) => listOf(url)));
+  if (env.LABYRINTH_DB) await Promise.all(LISTS.filter((url) => !kept.lists[url] || seconds - kept.lists[url].at >= DAY).slice(0, Math.max(0, KNOWN_LIMITS.lists - read)).map((url) => listOf(url)));
   if (read) await writeDoc(env, KEYS.makers, kept);
   if (env.LABYRINTH_DB) await env.LABYRINTH_DB.prepare("DELETE FROM claims WHERE at < ?").bind(seconds - 30 * DAY).run().catch(() => null);
   await writeDoc(env, KEYS.known, { v: 1, at: seconds, bots: out });

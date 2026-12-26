@@ -4,7 +4,7 @@
 // arrives, where the kind of bot decides how it is paced. These are readings of
 // what little a request gives away, so the labels claim no more than that.
 import { labelFor } from "./rules.js";
-import { BOTS } from "./makers.js";
+import { makerIn } from "./makers.js";
 
 // First match wins, so the more telling patterns come first.
 const TARGETS = [
@@ -142,8 +142,8 @@ export function shownAs(tool, userAgent, rules, sig, stack) {
   const kind = clientFor(tool, userAgent, rules, sig, stack);
   if (!VAGUE.has(kind)) return kind;
   const ua = String(userAgent || "").slice(0, KEPT);
-  const maker = BOTS.find((b) => b.at.length && b.re.test(ua));
-  const says = maker ? maker.name : declared(ua);
+  const maker = makerIn(ua);
+  const says = maker && maker.at.length ? maker.name : declared(ua);
   return says ? `Says: ${says}` : kind;
 }
 

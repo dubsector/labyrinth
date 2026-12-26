@@ -33,3 +33,10 @@ export const BOTS = [
   { name: "Internet Archive", kind: SEARCH, re: /archive\.org_bot|ia_archiver/i, about: "Keeps old copies of pages", at: ["archive.org"], own: /^internet archive\b/i },
   { name: "Uptime check", kind: UP, re: /uptimerobot|pingdom|statuscake|site24x7|better ?uptime|hetrixtools|freshping|cloudflare-healthchecks/i, about: "Checks that a site is up", at: [] },
 ];
+
+// Which of them a user agent says it is. Not by the address it gives: a bot of
+// example.org/claudebot is not Anthropic's.
+export function makerIn(userAgent) {
+  const said = userAgent.replace(/https?:\/\/\S+/gi, " ").replace(/\S{0,100}@\S+/g, " ");
+  return BOTS.find((b) => b.re.test(said)) || null;
+}

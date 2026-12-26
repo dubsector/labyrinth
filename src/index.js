@@ -552,6 +552,12 @@ export async function labyrinthScheduled(controller, rawEnv, ctx) {
     console.log("labyrinth", "version check failed:", String(err && err.message));
   }
   try {
+    const { noteSaid } = await import("./names.js");
+    console.log("labyrinth", "names bots go by:", await noteSaid(env, { now }));
+  } catch (err) {
+    console.log("labyrinth", "names bots go by failed:", String(err && err.message));
+  }
+  try {
     const { noteNames } = await import("./names.js");
     console.log("labyrinth", "new names:", await noteNames(env, { now }));
   } catch (err) {

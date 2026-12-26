@@ -7,6 +7,26 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Dashboard 0.36.0 (dashboard-v0.36.0)
+
+- A bot that says who it is, like "Googlebot", is now checked when it arrives instead
+  of every three hours. The lists, the bot's page and the preview say **Confirmed**,
+  **Says** or **False claim**.
+- A network that belongs to the bot's own maker is proof too, where the maker rents
+  none of it out. So is a mail address as good as a link for what a bot claims.
+- A name that bots on three networks use is shown as what they say they are. It is on
+  the Learning page, with Undo.
+- The site buttons in Activity are in order of their full total, with everything under
+  one domain added up.
+
+**Sites:** nothing to do, unless a site carries the Maze itself: see Maze 0.14.3.
+
+## Maze 0.14.3 (trap-v0.14.3)
+
+- A bot that says who it is gets checked as it arrives.
+
+**Sites:** optional. Update the tag to `trap-v0.14.3`.
+
 ## Dashboard 0.35.0 (dashboard-v0.35.0)
 
 - Resting on an address in Activity shows its threat score, who it is and the main

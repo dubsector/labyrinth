@@ -314,7 +314,7 @@ export function whoCell(name, one) {
   const says = name.startsWith("Says: ") ? name.slice(6) : name;
   if (!one || one.name !== says || !Object.hasOwn(PROVED, one.verdict)) return cell(name);
   const [word, title] = PROVED[one.verdict];
-  return { html: `${esc(one.verdict === "real" ? says : name)} <span class="badge" title="${title}">${word}</span>`, sort: `${says} (${word.toLowerCase()})` };
+  return { html: `${esc(one.verdict === "real" ? says : name)} <span class="badge ${one.verdict === "real" ? "sure" : "false"}" title="${title}">${word}</span>`, sort: `${says} (${word.toLowerCase()})` };
 }
 export const badges = (n) => BADGES.map(([bit, name, title]) => (n & bit ? ` <span class="badge" title="${title}">${name}</span>` : "")).join("");
 export function addressCell(ip, bot, marks) {
@@ -610,6 +610,8 @@ export function render({ key, range, site, results }, { base, botPage = "", mark
   // that one just added does not seem to be missing.
   if (listed) for (const s of listed.sites) if (!sites.includes(s.host)) sites.push(s.host);
   if (site && !sites.includes(site)) sites.push(site);
+  // The busiest first, with everything under one domain added up.
+  sites.sort((a, b) => (caught.get(b) || 0) - (caught.get(a) || 0));
   const manySites = sites.length > 1;
   const siteNav = manySites
     ? `<nav class="seg" aria-label="Site">` +
@@ -770,7 +772,7 @@ export const REPORT_CSS =
   `#tip b{display:block;color:var(--text)}` +
   `.lead{margin:0 0 .5rem}.raw{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem;padding:.75rem 0;border-top:1px solid var(--line)}` +
   `.raw .what{flex:1 1 16rem;min-width:0}.raw .what b{display:block;font-weight:600}.raw .what span,.raw .status{color:var(--dim);font-size:15px}.raw .status{flex-basis:100%}.raw .status:empty{display:none}` +
-  `.card h2.next{margin-top:1.75rem}.ip{display:inline-flex;align-items:baseline;gap:.2rem .9rem}.ip .badge{margin:0}.badge{display:inline-block;margin-left:.35rem;padding:0 .45em;border:1px solid var(--warn);border-radius:4px;line-height:1.45;color:var(--warn);font-size:.85em;white-space:nowrap}` +
+  `.card h2.next{margin-top:1.75rem}.ip{display:inline-flex;align-items:baseline;gap:.2rem .9rem}.ip .badge{margin:0}.badge.sure{color:var(--green);border-color:var(--green)}.badge.false{color:var(--bad);border-color:var(--bad)}.badge{display:inline-block;margin-left:.35rem;padding:0 .45em;border:1px solid var(--warn);border-radius:4px;line-height:1.45;color:var(--warn);font-size:.85em;white-space:nowrap}` +
   `td details summary{display:list-item;min-height:24px;cursor:pointer;color:var(--dim)}td details[open] summary{margin:0}tr.open td,tr.more td{background:var(--raised)}` +
   `code{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:0 .3em}` +
   // On a big screen: four boxes beside each other, and the long list of probes

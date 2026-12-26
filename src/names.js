@@ -20,6 +20,7 @@ import { sql, canQuery, readDocForChange, writeDoc, withoutIgnored, datasetOf, K
 import { clientFor, declared, VAGUE } from "./classify.js";
 import { knownBot } from "./known.js";
 import { switchesOf } from "./outside.js";
+import { networkOf } from "./budget.js";
 import { cleanName, normalizeRules, saysId } from "./rules.js";
 import { withDecisions, normalizeDecisions } from "./decide.js";
 import { normalizeInbox } from "./suggest.js";
@@ -198,7 +199,7 @@ export async function lookUpNames(env, { now = Date.now(), ask = null } = {}) {
   return { asked: asked.length, left: waiting.length - asked.length, labelled, note: `${result.status}: asked about ${asked.length}, ${labelled} labelled, about $${(Number(result.usd) || 0).toFixed(2)}`, ...(failed ? { error: "Claude did not answer. Try again later." } : {}) };
 }
 
-// The names that bots on several networks call themselves. Nobody is asked, and it
+// The names that bots on several networks (/24, or /48) call themselves. Nobody is asked, and it
 // can be undone like any label.
 export async function noteSaid(env, { now = Date.now() } = {}) {
   if (!env.LABYRINTH_KV || !canQuery(env)) return "skipped";
@@ -207,7 +208,7 @@ export async function noteSaid(env, { now = Date.now() } = {}) {
   if (own.paused.learning || own.paused.deciding) return "switched off";
   const next = normalizeDecisions(before);
   const rules = withDecisions(own, before);
-  const rows = await sql(env, `SELECT blob4 AS ua, blob12 AS sig, blob13 AS stack, blob5 AS asn, sum(_sample_interval) AS n ${seenBy(env)} AND blob5 != '' GROUP BY ua, sig, stack, asn ORDER BY n DESC LIMIT 1000`);
+  const rows = await sql(env, `SELECT blob4 AS ua, blob12 AS sig, blob13 AS stack, index1 AS ip, sum(_sample_interval) AS n ${seenBy(env)} GROUP BY ua, sig, stack, ip ORDER BY n DESC LIMIT 1500`);
   const found = new Map();
   for (const r of rows) {
     const named = nameIn(r.ua);
@@ -215,7 +216,7 @@ export async function noteSaid(env, { now = Date.now() } = {}) {
     const family = clientFor(null, r.ua, rules, r.sig, r.stack);
     if (!VAGUE.has(family) || family === "Generic script") continue;
     if (!found.has(named.key)) found.set(named.key, { ...named, networks: new Set() });
-    found.get(named.key).networks.add(String(r.asn));
+    found.get(named.key).networks.add(networkOf(String(r.ip)));
   }
   let left = Math.min(NAME_LIMITS.saysPerRun, NAME_LIMITS.says - next.labels.filter((l) => SAID.test(l.name)).length);
   let given = 0;
