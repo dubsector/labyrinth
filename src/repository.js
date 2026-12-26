@@ -18,6 +18,7 @@
 import { hmac } from "./hmac.js";
 import { sha1 } from "./sha1.js";
 import { gitDecoy } from "./decoys.js";
+import { placeNumber, plant, dig } from "./planted.js";
 import { numbers, world } from "./world.js";
 
 const DAY = 86400;
@@ -26,7 +27,19 @@ const hexOf = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0"
 const mac = (secret, said, count) => hexOf(hmac(secret, text.encode(`repository|${said}`)).subarray(0, count));
 
 export const adminKey = (secret, host) => `adm-${mac(secret, `admin key|${host}`, 10)}`;
-export const deployToken = (secret, host) => `dep-${mac(secret, `deploy token|${host}`, 10)}`;
+// The token for releases, as the network with this number is shown it (planted.js),
+// and what one that was brought says of itself: { place, tag } or null.
+const DEPLOY = (host) => ({ family: "deploy token", host, size: 10 });
+export const deployToken = (secret, host, tag) => `dep-${plant(secret, { ...DEPLOY(host), place: placeNumber("file"), tag })}`;
+function deployIn(secret, host, shown) {
+  // The one everybody was shown before.
+  if (shown.includes(`dep-${mac(secret, `deploy token|${host}`, 10)}`)) return { place: placeNumber("file"), tag: 0 };
+  for (const m of [...shown.matchAll(/(?<![0-9A-Za-z])dep-([0-9a-f]{20})(?![0-9A-Za-z])/g)].slice(0, 4)) {
+    const said = dig(secret, DEPLOY(host), m[1]);
+    if (said) return said;
+  }
+  return null;
+}
 export const repositoryPath = () => `/git/${world.app}.git`;
 
 // ---- what was written -------------------------------------------------------------------
@@ -217,16 +230,17 @@ export const isRepository = (lower) => lower.startsWith(`${repositoryPath()}/`) 
 // `shown` is what the request brought to be let in (sent.js), only ever compared.
 export function repositoryDecoy(lower, { secret, host, shown }) {
   if (isRepository(lower)) {
-    const token = deployToken(secret, host);
-    if (!shown.includes(token)) repository(secret, host, PART);
-    if (!shown.includes(token)) return { kind: "git", type: "text/plain; charset=utf-8", status: 401, body: "Authentication required\n", quick: true, family: "repo", action: shown ? "a wrong token for the repository" : "asked for the repository without a token", offers: [`Basic realm="Repositories"`] };
+    const used = deployIn(secret, host, shown);
+    if (!used) repository(secret, host, PART);
+    if (!used) return { kind: "git", type: "text/plain; charset=utf-8", status: 401, body: "Authentication required\n", quick: true, family: "repo", action: shown ? "a wrong token for the repository" : "asked for the repository without a token", offers: [`Basic realm="Repositories"`] };
     const repo = repository(secret, host);
     const inside = lower.slice(repositoryPath().length + 1);
     const files = {
       head: "ref: refs/heads/main\n", config: "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = true\n", description: `${world.app}\n`,
       "info/refs": `${repo.tip}\trefs/heads/main\n`, "refs/heads/main": `${repo.tip}\n`, "packed-refs": `# pack-refs with: peeled fully-peeled sorted \n${repo.tip} refs/heads/main\n`, "objects/info/packs": "\n",
     };
-    return Object.hasOwn(files, inside) ? piece(files[inside], "opened the repository with the token") : objectOf(repo, inside);
+    const got = Object.hasOwn(files, inside) ? piece(files[inside], "opened the repository with the token") : objectOf(repo, inside);
+    return got && { ...got, used };
   }
   // The folder left on the web server, wherever one is looked for.
   const found = LEFT.exec(lower);

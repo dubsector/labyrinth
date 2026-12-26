@@ -42,6 +42,7 @@
 // Pure logic and no platform APIs, like decoys.js: trap.js is handed the
 // object createLures() returns and asks it three things.
 import { networkOf } from "./budget.js";
+import { placeNumber } from "./planted.js";
 import { dayOf } from "./decoys.js";
 import { hmacSha256, utf8 } from "./hmac.js";
 import { world } from "./world.js";
@@ -161,7 +162,7 @@ export function reserved(pathname) {
 // hidden, and four bytes of seal.
 //
 //   byte 0      the lure's number
-//   byte 1      how many lures deep (0 to 7)
+//   byte 1      how many lures deep (0 to 7); in a password, above that, the place it lies in (planted.js)
 //   bytes 2-3   the week it was made in
 //   bytes 4-5   a tag for the client's network
 //
@@ -213,6 +214,7 @@ function codec(secret) {
       return ours === theirs ? payload : null;
     },
     client: (network) => keyed(3, utf8(network)),
+    name: (token) => Array.from(keyed(4, utf8(token)).subarray(0, 10), (b) => HEX[b]).join(""),
   };
 }
 
@@ -340,7 +342,7 @@ export function createLures({ key, oldKey, mode, stageOf = () => 1 } = {}) {
     if (last.host === host && last.token === token) return last.said;
     const bytes = last.host === host ? last.bytes : utf8(host);
     const payload = ours.open(bytes, token) || (older ? older.open(bytes, token) : null);
-    const said = !payload || payload[1] > 7 ? null : { n: payload[0], hop: payload[1], week: (payload[2] << 8) | payload[3], tag: (payload[4] << 8) | payload[5] };
+    const said = !payload || (payload[1] > 7 && payload[0] !== PASSWORD) ? null : { n: payload[0], hop: payload[1] & 7, place: payload[1] >> 3, week: (payload[2] << 8) | payload[3], tag: (payload[4] << 8) | payload[5] };
     last = { host, bytes, token, said };
     return said;
   }
@@ -459,10 +461,12 @@ export function createLures({ key, oldKey, mode, stageOf = () => 1 } = {}) {
   // the two one is sits above the depth, in the part of that byte no other
   // lure may use.
   const CHANGED = 4;
-  const passwordFor = (host, me, hop) => `app-${mint(host, PASSWORD, hop + (me.stage > 1 ? CHANGED : 0), me.week, me.tag)}`;
+  const passwordFor = (host, me, hop, place) => `app-${mint(host, PASSWORD, hop + (me.stage > 1 ? CHANGED : 0) + (placeNumber(place) << 3), me.week, me.tag)}`;
 
   return {
     mode: level,
+    // The number of a client's network, as a password carries it.
+    tagOf: (ip) => (ours ? clientOf(ip, 0).tag : 0),
 
     // Is one of our marked passwords in what a client sent? Gives what read()
     // gives for a lure's address, or null. Everything else in the text is
@@ -479,18 +483,19 @@ export function createLures({ key, oldKey, mode, stageOf = () => 1 } = {}) {
           // The one from before the change no longer opens anything for the
           // network it was changed on.
           const old = me.stage > 1 && me.tag === said.tag && said.hop < CHANGED;
-          return through({ ...said, hop: said.hop % CHANGED }, m[1], "", me, { shape: "password", old });
+          // What is written down of it is a number for it and never the password.
+          return through({ ...said, hop: said.hop % CHANGED }, ours.name(m[1]), "", me, { shape: "password", old, place: said.place });
         }
       }
       return null;
     },
 
     // What using one is rewarded with: the next one, or null when there have
-    // been enough.
-    password(via, { host, ip, now } = {}) {
+    // been enough. `place` is where it is about to lie.
+    password(via, { host, ip, now } = {}, place = "") {
       const name = live ? hostOf(host) : null;
       const hop = via ? via.hop + 1 : 0;
-      return name === null || hop > DEEPEST || (via && via.old) ? null : passwordFor(name, clientOf(ip, now), hop);
+      return name === null || hop > DEEPEST || (via && via.old) ? null : passwordFor(name, clientOf(ip, now), hop, place);
     },
 
     // Did this request come through a lure? Asked before the bait list.
@@ -525,7 +530,7 @@ export function createLures({ key, oldKey, mode, stageOf = () => 1 } = {}) {
     // (a whole file, and how much of it is lure), or `above` and `rows` (the
     // text over a listing, and files to add to it). `when` is the time a file
     // with a dated note in it was written, for the decoy to use as its own.
-    dress({ kind, name = "", host, ip, via = null, now, steps = 0, path = "" } = {}) {
+    dress({ kind, name = "", host, ip, via = null, now, steps = 0, path = "", place = "" } = {}) {
       if (!live) return null;
       const h = hostOf(host);
       if (h === null) return null;
@@ -576,6 +581,7 @@ export function createLures({ key, oldKey, mode, stageOf = () => 1 } = {}) {
       };
 
       if (kind === "env") {
+        const lies = place || (name === ".env" ? "env" : "envs");
         let top = say(`# Rotated ${dates.day}. This copy holds placeholders only; the live values are kept in prod.env,\n# in the handover-${tripwire} folder under /ops.\n`);
         shown.push("N2");
         for (const n of most ? pick(plain ? [1, 2, 7] : [2, 7]) : []) {
@@ -583,9 +589,9 @@ export function createLures({ key, oldKey, mode, stageOf = () => 1 } = {}) {
           else if (n === 2) top += `BACKUP_DIR="${add("L2", `/backups/nightly-${token(2)}/`)}"\n`;
           else top += `LEGACY_ENV_FILE=${add("L7", `/releases/${dates.digits}-${token(7)}/.env`)}\n`;
         }
-        top += `${me.stage > 1 ? say(`# Changed on ${dates.day}, the old value was found in use:`) : say("# Not rotated yet:")}\nAPP_ADMIN_PASSWORD=${passwordFor(h, me, 0)}\nVAULT_PATH=${VAULT_AT}\n`;
+        top += `${me.stage > 1 ? say(`# Changed on ${dates.day}, the old value was found in use:`) : say("# Not rotated yet:")}\nAPP_ADMIN_PASSWORD=${passwordFor(h, me, 0, lies)}\nVAULT_PATH=${VAULT_AT}\n`;
         shown.push("P1");
-        return { shown, note: tripwire, leads, top, when };
+        return { shown, note: tripwire, leads, top, when, place: lies };
       }
 
       if (kind === "json") {
@@ -594,9 +600,9 @@ export function createLures({ key, oldKey, mode, stageOf = () => 1 } = {}) {
           if (n === 4) top += `  "export_url": "https://${h}${add("L4", `/exports/vault-${token(4)}.json`)}",\n`;
           else top += `  "last_error": "upload to offsite storage failed; dump left at ${add("L6", `/backups/failed-${token(6)}/dump.sql`)}",\n`;
         }
-        top += `  "admin_password": "${passwordFor(h, me, 0)}",\n  "vault_path": "${VAULT_AT}",\n`;
+        top += `  "admin_password": "${passwordFor(h, me, 0, place || "json")}",\n  "vault_path": "${VAULT_AT}",\n`;
         shown.push("P1");
-        return { shown, note: "", leads, top };
+        return { shown, note: "", leads, top, place: place || "json" };
       }
 
       // The file a lead said a failed upload had left behind: all that is

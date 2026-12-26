@@ -107,7 +107,7 @@ const SHAPES = {
 };
 const titled = (file) => file.replace(/\.\w+$/, "").replaceAll("-", " ").replace(/^./, (c) => c.toUpperCase());
 
-function fileOf(folder, file, secret, host) {
+function fileOf(folder, file, secret, host, tag) {
   const path = `/files/${folder}/${file}`;
   const n = numbers(hmac(secret, new TextEncoder().encode(`shared file|${host}|${path}`)).reduce((h, b) => Math.imul(h ^ b, 0x01000193) >>> 0, 0x811c9dc5));
   if (file.endsWith(".csv")) {
@@ -116,7 +116,7 @@ function fileOf(folder, file, secret, host) {
   }
   const fill = (words) => words.replace(/\{p\}/g, () => n.one(world.staff)[0]).replace(/\{s\}/g, () => n.one(world.servers)[0]);
   const parts = Array.from({ length: n.between(4, 8) }, () => n.some(SENTENCES, n.between(3, 5)).map(fill).join(" "));
-  if (path === WITH_TOKEN) parts.splice(n.between(1, 3), 0, `The version was taken from the repository with the token for releases, ${deployToken(secret, host)}. It may only read. It was to be a new one each time, but the last three went out with the same.`);
+  if (path === WITH_TOKEN) parts.splice(n.between(1, 3), 0, `The version was taken from the repository with the token for releases, ${deployToken(secret, host, tag)}. It may only read. It was to be a new one each time, but the last three went out with the same.`);
   if (file === "old-codes.txt") parts.splice(1, 0, `Codes from before the change, none of them opens anything: ${Array.from({ length: 4 }, () => n.between(1000, 9999)).join(", ")}.`);
   return `${titled(file)}\n\n${parts.join("\n\n")}\n`;
 }
@@ -166,15 +166,16 @@ function mail(m, url, { secret, host, seconds, who, look }) {
   return shown("Mail", `${NAV}<h2>Operations, shared mailbox</h2>\n${table(["Day", "From", "Subject"], rows(all.map((unused, i) => i).slice(from, from + PER_PAGE)))}\n<p>Page ${links}</p>\n${box}`, { form: true, action: "opened the staff mail" });
 }
 
-function files(m, { secret, host, now, pass, look }) {
+function files(m, { secret, host, now, pass, look, tag }) {
   const [, all, job, folder, file] = m;
   if (file) {
     if (!Object.hasOwn(FOLDERS, folder) || !FOLDERS[folder].includes(file)) return null;
-    return plain(fileOf(folder, file, secret, host), `/files/${folder}/${file}` === WITH_TOKEN ? "took the file with the token" : "took a shared file", file.endsWith(".csv"));
+    const holds = `/files/${folder}/${file}` === WITH_TOKEN;
+    return { ...plain(fileOf(folder, file, secret, host, tag), holds ? "took the file with the token" : "took a shared file", file.endsWith(".csv")), ...(holds ? { plants: "file" } : {}) };
   }
   if (folder) {
     if (!Object.hasOwn(FOLDERS, folder)) return null;
-    const rows = FOLDERS[folder].map((name) => [`<a href="/files/${folder}/${name}">${name}</a>`, String(fileOf(folder, name, secret, host).length)]);
+    const rows = FOLDERS[folder].map((name) => [`<a href="/files/${folder}/${name}">${name}</a>`, String(fileOf(folder, name, secret, host, tag).length)]);
     return shown("Files", `${NAV}<h2>${titled(folder)}</h2>\n${table(["Name", "Size"], rows)}\n<p><a href="/files/">All folders</a></p>`, { action: "opened the shared files" });
   }
   const its = `${host}|files`;
@@ -191,11 +192,11 @@ function files(m, { secret, host, now, pass, look }) {
 }
 
 // The answer to a GET, or null where there is nothing.
-export function insideDecoy(request, url, { secret, host, now }) {
+export function insideDecoy(request, url, { secret, host, now, tag }) {
   const seconds = Math.floor(now / 1000);
   const letter = MAIL.exec(url.pathname);
   const pass = passOf(request, secret, host, seconds);
   if (!pass) return goTo(302, "/login", letter ? "staff mail without signing in" : "shared files without signing in");
-  const ctx = { secret, host, now, seconds, pass, who: `${host}|${request.headers.get("cf-connecting-ip") || ""}`, look: request.method === "HEAD" };
+  const ctx = { secret, host, now, tag, seconds, pass, who: `${host}|${request.headers.get("cf-connecting-ip") || ""}`, look: request.method === "HEAD" };
   return letter ? mail(letter, url, ctx) : files(FILES.exec(url.pathname), ctx);
 }

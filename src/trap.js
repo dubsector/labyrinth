@@ -87,6 +87,7 @@ import { trailDecoy } from "./trail.js";
 import { isSignin, signinDecoy, isEnvCopy, envLines } from "./signin.js";
 import { isInside, insideDecoy } from "./inside.js";
 import { isRepository, repositoryDecoy } from "./repository.js";
+import { placeNumber, tagOf } from "./planted.js";
 import { world } from "./world.js";
 import { frontPage, LOOSE } from "./parts.js";
 import { NOT_ON_MAIL, mayBeExchange, exchangeDecoy, VERSION_FILE } from "./exchange.js";
@@ -501,7 +502,19 @@ function decoyFor(request, pathname, lower, depth, file, maxDepth, offered, plan
 
 // What dress() needs to hear about a file, given the kind decoys.js found it
 // to be and the name it read.
-const dresser = (planting, via) => (kind, name) => planting.lures.dress({ ...planting.who, kind, name, via });
+const dresser = (planting, via, place) => (kind, name) => planting.lures.dress({ ...planting.who, kind, name, via, place });
+
+// The number of the network that asks, as a planted key carries it (planted.js).
+const networkTag = (request, planting, secret) => {
+  const ip = request.headers.get("cf-connecting-ip") || "";
+  return (planting && planting.lures.tagOf && planting.lures.tagOf(ip)) || (secret ? tagOf(secret, ip) : 0);
+};
+// What a decoy hands out and what was used to get it, or null for most of them.
+function keysOf(request, decoy, via, planting, secret) {
+  const place = placeNumber(decoy.plants || (decoy.lure && decoy.lure.place) || "");
+  const used = decoy.used || (via && via.shape === "password" ? { place: via.place, tag: via.tag } : null);
+  return place || used ? { place, tag: networkTag(request, planting, secret), used } : null;
+}
 
 // The file a listing is about to show, as it would be served to this client.
 function fileAt(path, planting) {
@@ -549,7 +562,8 @@ export function labyrinth(request, options = {}) {
   // no API of its own, so one of its own pages asking changes nothing here.
   const secret = options.wild === true && typeof options.api === "string" ? options.api : "";
   if (!via && secret) {
-    const made = apiDecoy(request, url, { secret, now: options.now || Date.now(), planting, host: options.home });
+    const tag = networkTag(request, planting, secret);
+    const made = apiDecoy(request, url, { secret, now: options.now || Date.now(), planting, host: options.home, tag });
     if (made) return serve(request, url, made.decoy, options, { via: made.via, planting });
     const told = trailDecoy(pathname, url.hostname) || (pathname === "/" ? frontPage(options.part, options.now || Date.now()) : null);
     if (told) return serve(request, url, told, options, { planting });
@@ -557,11 +571,11 @@ export function labyrinth(request, options = {}) {
     // The rest of the company, where there is one (signin.js).
     const home = (options.home || url.hostname).toLowerCase().replace(/^www\./, "");
     if (world.story && isSignin(pathname)) {
-      const door = signinDecoy(request, url, { secret, host: home, now: options.now || Date.now(), planting });
+      const door = signinDecoy(request, url, { secret, host: home, now: options.now || Date.now(), planting, tag });
       if (door) return serve(request, url, door, options, { planting });
     }
     if (world.story && isInside(pathname)) {
-      const made = insideDecoy(request, url, { secret, host: home, now: options.now || Date.now() });
+      const made = insideDecoy(request, url, { secret, host: home, now: options.now || Date.now(), tag });
       return made && serve(request, url, made, options, { planting });
     }
     if (world.story && (isRepository(pathname.toLowerCase()) || GIT.test(pathname.toLowerCase()))) {
@@ -569,8 +583,8 @@ export function labyrinth(request, options = {}) {
       return made && serve(request, url, made, options, { planting });
     }
     if (world.story && isEnvCopy(pathname.toLowerCase())) {
-      const copy = fileDecoy(pathname.toLowerCase(), planting && dresser(planting, null));
-      if (copy && typeof copy.body === "string") return serve(request, url, { ...copy, body: copy.body + envLines(secret, home) }, options, { planting });
+      const copy = fileDecoy(pathname.toLowerCase(), planting && dresser(planting, null, "copy"));
+      if (copy && typeof copy.body === "string") return serve(request, url, { ...copy, body: copy.body + envLines(secret, home, tag), plants: "copy" }, options, { planting });
     }
     if (isSettings(pathname)) return serve(request, url, fileDecoy(`${pathname.replace(/\.json$/, "")}.json`, planting && dresser(planting, null)), options, { planting });
   }
@@ -717,6 +731,7 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
           pace: paced,
           unknown,
           ...(action ? { sent: { method, family: big ? "download" : decoy.family || "", action } } : {}),
+          keys: keysOf(request, decoy, via, planting, typeof options.api === "string" ? options.api : ""),
           lures: planting ? { shown: decoy.lure ? decoy.lure.shown : [], note: decoy.lure ? decoy.lure.note : "", via } : null,
         },
         stay.done

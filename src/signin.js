@@ -14,6 +14,7 @@
 // and nothing leads to it but robots.txt and the other decoys.
 import { hmac } from "./hmac.js";
 import { HTML, dayOf, escapeHtml } from "./decoys.js";
+import { placeNumber, plant, dig } from "./planted.js";
 import { world } from "./world.js";
 
 const PAGES = /^\/(login|sso|sso\/login)\/?$/;
@@ -32,20 +33,37 @@ const LOGINS = [
   { name: "night-runner", place: "a backup file" },
 ];
 const passwordOf = (secret, host, n) => `staff-${mac(secret, `login|${host}|${n}`, 8)}`;
-const codesOf = (secret, host) => Array.from({ length: 10 }, (unused, i) => mac(secret, `code|${host}|${i}`, 4).replace(/^(.{4})/, "$1-"));
+// Both are different for each network, and say which one was shown them (planted.js).
+// The ones everybody was shown before still work.
+const LOGIN = (host, n) => ({ family: `staff login ${n}`, host, size: 8 });
+const CODE = (host, i) => ({ family: `backup code ${i}`, host, size: 4 });
+const WHERE = ["accounts", "copy"];
+const plantedPassword = (secret, host, n, tag) => `staff-${plant(secret, { ...LOGIN(host, n), place: placeNumber(WHERE[n]), tag })}`;
+const readPassword = (secret, host, n, typed) => (typed === passwordOf(secret, host, n) ? { place: placeNumber(WHERE[n]), tag: 0 } : /^staff-/.test(typed || "") ? dig(secret, LOGIN(host, n), typed.slice(6)) : null);
+const dashed = (code) => `${code.slice(0, 4)}-${code.slice(4)}`;
+const codesOf = (secret, host, tag) => Array.from({ length: 10 }, (unused, i) => dashed(plant(secret, { ...CODE(host, i), tag })));
+function readCode(secret, host, typed) {
+  const code = /^([0-9a-f]{4})-?([0-9a-f]{4})$/.exec(String(typed || "").trim().toLowerCase());
+  if (!code) return null;
+  for (let i = 0; i < 10; i++) {
+    const said = mac(secret, `code|${host}|${i}`, 4) === code[1] + code[2] ? { tag: 0 } : dig(secret, CODE(host, i), code[1] + code[2]);
+    if (said) return { place: placeNumber("codes"), tag: said.tag };
+  }
+  return null;
+}
 
 // ---- what other decoys say of it --------------------------------------------------------
 
 // For the API's list of service accounts.
-export const accounts = (secret, host) => [
-  { id: 1, name: LOGINS[0].name, used_for: "customer export", sign_in: "/login", password: passwordOf(secret, host, 0), second_step: "backup code", codes: "staff-backup-codes.txt, in the backup folder" },
+export const accounts = (secret, host, tag) => [
+  { id: 1, name: LOGINS[0].name, used_for: "customer export", sign_in: "/login", password: plantedPassword(secret, host, 0, tag), second_step: "backup code", codes: "staff-backup-codes.txt, in the backup folder" },
   { id: 2, name: LOGINS[1].name, used_for: "night jobs", sign_in: "/login", password: null, second_step: "backup code", codes: "staff-backup-codes.txt, in the backup folder" },
 ];
 // For an old copy of the .env file.
 const ENV_COPY = /^\/(?:[a-z0-9_-]+\/)?\.env\.(bak|backup|old|save|orig)$/;
 export const isEnvCopy = (lower) => ENV_COPY.test(lower);
-export const envLines = (secret, host) =>
-  `\n# Staff sign-in at /login, used by the night jobs\nSTAFF_LOGIN=${LOGINS[1].name}\nSTAFF_PASSWORD=${passwordOf(secret, host, 1)}\n# The codes for its second step were moved to the backup folder on ${dayOf(world.opened + 86400 * 430)}, file staff-backup-codes.txt\n`;
+export const envLines = (secret, host, tag) =>
+  `\n# Staff sign-in at /login, used by the night jobs\nSTAFF_LOGIN=${LOGINS[1].name}\nSTAFF_PASSWORD=${plantedPassword(secret, host, 1, tag)}\n# The codes for its second step were moved to the backup folder on ${dayOf(world.opened + 86400 * 430)}, file staff-backup-codes.txt\n`;
 
 // ---- passes ---------------------------------------------------------------------------
 
@@ -106,7 +124,7 @@ const secondPage = (ticket, line = "") => staffPage("Second step", `<p>Second st
 export const goTo = (status, where, action, headers = {}) => answer(staffPage("Moved", `<p><a href="${where}">Continue</a></p>`), { status, quick: true, action, headers: { location: where, ...headers } });
 
 function home(login, planting) {
-  const key = planting ? planting.lures.password(null, planting.who) : null;
+  const key = planting ? planting.lures.password(null, planting.who, "start") : null;
   const rows = [
     ["/mail/", "Mail", "the shared mailbox of operations"],
     ["/files/", "Files", "what everybody shares"],
@@ -116,16 +134,16 @@ function home(login, planting) {
   ].map(([to, name, about]) => `<li><a href="${to}">${name}</a>: ${about}</li>`);
   return answer(
     staffPage("Start", `<p>Signed in as ${login.name}, a service account.</p>\n<h2>Where things are</h2>\n<ul>\n${rows.join("\n")}\n</ul>\n${key ? `<h2>Key of this account</h2>\n<p><code>${key}</code></p>\n<p>For the API, in the header X-API-Key. It may read and start an export.</p>` : ""}`, true),
-    { leads: true, action: `inside with the login from ${login.place}`, ...(key ? { lure: { shown: ["P1"], note: "" } } : {}) }
+    { leads: true, action: `inside with the login from ${login.place}`, ...(key ? { lure: { shown: ["P1"], note: "", place: "start" } } : {}) }
   );
 }
 
 // The answer to a GET, or null.
-export function signinDecoy(request, url, { secret, host, now, planting }) {
+export function signinDecoy(request, url, { secret, host, now, planting, tag }) {
   const { pathname } = url;
   const seconds = Math.floor(now / 1000);
   if (PAGES.test(pathname)) return answer(firstPage(), { leads: 0, action: "opened the staff sign-in" });
-  if (pathname === CODES) return { kind: "login", leads: true, type: "text/plain; charset=utf-8", family: "signin", action: "took the backup codes", body: `Backup codes for the staff sign-in, second step.\nFor ${LOGINS.map((l) => l.name).join(" and ")}. Written down on ${dayOf(world.opened + 86400 * 430)}.\n\n${codesOf(secret, host).join("\n")}\n` };
+  if (pathname === CODES) return { kind: "login", leads: true, type: "text/plain; charset=utf-8", family: "signin", action: "took the backup codes", plants: "codes", body: `Backup codes for the staff sign-in, second step.\nFor ${LOGINS.map((l) => l.name).join(" and ")}. Written down on ${dayOf(world.opened + 86400 * 430)}.\n\n${codesOf(secret, host, tag).join("\n")}\n` };
   if (pathname === SECOND) return goTo(302, "/login", "second step without the first");
   if (pathname !== HOME) return null;
   const inside = readPass(secret, host, "session", cookieIn(request), seconds);
@@ -168,17 +186,19 @@ export function signinReply(sent, ctx) {
     const ticket = readPass(secret, host, "ticket", typed.ticket, seconds);
     if (!ticket) return goTo(303, "/login", "second step without the first");
     const { place } = LOGINS[ticket.n];
-    if (typed.code && codesOf(secret, host).includes(typed.code.trim().toLowerCase())) {
+    const used = readCode(secret, host, typed.code);
+    if (used) {
       const session = pass(secret, host, "session", seconds + HOUR, 0, ticket.n);
-      return goTo(303, HOME, `both steps done with the login from ${place}`, { "set-cookie": `${COOKIE}=${session}; Path=/; Max-Age=${HOUR}; HttpOnly; Secure; SameSite=Lax` });
+      return { ...goTo(303, HOME, `both steps done with the login from ${place}`, { "set-cookie": `${COOKIE}=${session}; Path=/; Max-Age=${HOUR}; HttpOnly; Secure; SameSite=Lax` }), used };
     }
     wasWrong(who, seconds);
     if (ticket.tries >= 2) return goTo(303, "/login", "third wrong code");
     return answer(secondPage(pass(secret, host, "ticket", seconds + 600, ticket.tries + 1, ticket.n), "That code is not valid."), { status: 401, slow: true, action: "wrong code" });
   }
 
-  const n = LOGINS.findIndex((login, i) => typed.username && typed.username.trim().toLowerCase() === login.name && typed.password === passwordOf(secret, host, i));
-  if (n >= 0) return answer(secondPage(pass(secret, host, "ticket", seconds + 600, 0, n)), { leads: true, action: `first step done with the login from ${LOGINS[n].place}` });
+  const n = LOGINS.findIndex((login) => typed.username && typed.username.trim().toLowerCase() === login.name);
+  const used = n >= 0 ? readPassword(secret, host, n, typed.password) : null;
+  if (used) return answer(secondPage(pass(secret, host, "ticket", seconds + 600, 0, n)), { leads: true, used, action: `first step done with the login from ${LOGINS[n].place}` });
   wasWrong(who, seconds);
   return answer(firstPage("Sign-in failed."), { status: 401, slow: true, action: `sign-in failed: ${ctx.via ? "a marked password from elsewhere" : sortOf(typed)}` });
 }

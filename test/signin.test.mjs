@@ -214,8 +214,10 @@ test("the login from an old .env works too, and says where the codes went withou
   assert.equal((await post("/login", { username: "export-runner", password })).status, 401, "each has its own");
   assert.ok(!(await ask("/.env")).text.includes("STAFF_"));
   assert.ok(!(await ask("/.env.bak", { host: "wild.test" })).text.includes("STAFF_"));
-  // The same for whoever asks.
-  assert.ok((await ask("/.env.bak", { ip: "198.51.100.4" })).text.includes(password));
+  // Another network finds another one, and it opens to either.
+  const other = /STAFF_PASSWORD=(\S+)/.exec((await ask("/.env.bak", { ip: "198.51.100.4" })).text)[1];
+  assert.notEqual(other, password);
+  assert.equal((await post("/login", { username: name, password: other })).status, 200);
 });
 
 test("three wrong codes lead back to the start, and a step cannot be skipped", async () => {

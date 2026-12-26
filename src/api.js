@@ -21,6 +21,7 @@ import { world } from "./world.js";
 import { startJob, jobAt, COME_BACK } from "./jobs.js";
 import { accounts } from "./signin.js";
 import { adminKey } from "./repository.js";
+import { placeNumber } from "./planted.js";
 
 const JSON_TYPE = "application/json; charset=utf-8";
 const PER_PAGE = 20;
@@ -244,7 +245,7 @@ export function shownKey(request, url) {
 function doorFor(request, url, { secret, now, planting, host }) {
   const shown = shownKey(request, url);
   if (!shown) return { door: "shut", said: "no key", via: null };
-  if (world.story && shown.value.includes(adminKey(secret, ownHost(url, host)))) return { door: "open", key: shown.value, via: null, admin: true, said: `the key from the repository's history by ${shown.by}` };
+  if (world.story && shown.value.includes(adminKey(secret, ownHost(url, host)))) return { door: "open", key: shown.value, via: null, admin: true, used: { place: placeNumber("history"), tag: 0 }, said: `the key from the repository's history by ${shown.by}` };
   const via = planting ? planting.lures.marked(shown.value, planting.who) : null;
   const token = !via && ownToken(shown.value, secret, ownHost(url, host), now);
   // One that was changed since opens nothing, like any old password.
@@ -295,10 +296,17 @@ function exportAt(route, url, { secret, host, now }, look) {
 // Everybody who works there and a job for each server. Nothing in it leads anywhere.
 const accountRows = () => [...world.staff, ...world.servers.map(([name]) => [`job-${name}`, "service"])].map(([name, role], i) => `${i + 1},${name},${role},${dayOf(world.cloned - (mix(i, 71) % 90) * 86400)}`);
 
+// Where the API is described, for whoever wants to know who read it (reaction.js).
+export const DESCRIPTION_PATHS = Object.keys(DESCRIPTIONS);
+
 // The answer to a GET, or null where there is nothing: { decoy, via }.
 //   ctx: { secret, now, planting, host } - planting as in trap.js, or null, and
 //        the domain that a name like api.example.com belongs to
 export function apiDecoy(request, url, ctx) {
+  const got = answered(request, url, ctx);
+  return got && ctx.used ? { ...got, decoy: { ...got.decoy, used: ctx.used } } : got;
+}
+function answered(request, url, ctx) {
   const { pathname } = url;
   if (Object.hasOwn(DESCRIPTIONS, pathname)) return { decoy: { kind: "rest", type: DESCRIPTIONS[pathname].endsWith("y") ? "application/yaml; charset=utf-8" : JSON_TYPE, body: described()[DESCRIPTIONS[pathname]], leads: 0 }, via: null };
   if (PAGES.has(pathname)) {
@@ -310,6 +318,7 @@ export function apiDecoy(request, url, ctx) {
   if (!route) return null;
   const { now } = ctx;
   const door = doorFor(request, url, ctx);
+  ctx.used = door.used;
   const told = door.door === "shut" ? {} : { family: "api", action: door.said };
   const via = door.via;
 
@@ -338,14 +347,14 @@ export function apiDecoy(request, url, ctx) {
     return decoy && { decoy, via };
   }
   if (route.what === "accounts") {
-    const list = accounts(ctx.secret, ownHost(url, ctx.host));
-    return good({ data: list, page: 1, per_page: PER_PAGE, pages: 1, total: list.length }, { long: true, action: "read the service accounts" });
+    const list = accounts(ctx.secret, ownHost(url, ctx.host), ctx.tag);
+    return good({ data: list, page: 1, per_page: PER_PAGE, pages: 1, total: list.length }, { long: true, action: "read the service accounts", plants: "accounts" });
   }
   if (route.what === "keys") {
     // The one that was used, and the next one for whoever came this far.
-    const next = ctx.planting && via ? ctx.planting.lures.password(via, ctx.planting.who) : null;
+    const next = ctx.planting && via ? ctx.planting.lures.password(via, ctx.planting.who, "keys") : null;
     const keys = ["billing-sync", "nightly-import", "support-desk"].map((name, i) => ({ id: i + 1, name, scope: i ? "read" : "read write", last_used: dayOf(orderedAt(totalOrders(now) - i * 9)), key: i === 0 && next ? next : null }));
-    return good({ data: keys, page: 1, per_page: PER_PAGE, pages: 1, total: keys.length }, { long: true, ...(next ? { lure: { shown: ["P1"], note: "" } } : {}) });
+    return good({ data: keys, page: 1, per_page: PER_PAGE, pages: 1, total: keys.length }, { long: true, ...(next ? { lure: { shown: ["P1"], note: "", place: "keys" } } : {}) });
   }
   const { count, make, newest } = shelf(route.what, now);
   return good(listed(count, pageOf(url), (i) => make(newest ? count - i + 1 : i)), { leads: pageOf(url) - 1 });
@@ -371,10 +380,11 @@ export function apiReply(sent, ctx) {
   const id = /\/customers\/(\d+)/.exec(url.pathname);
   if (id && (Number(id[1]) < FIRST_CUSTOMER || Number(id[1]) >= FIRST_CUSTOMER + CUSTOMERS)) return null;
   const door = doorFor(ctx.request, url, { secret: ctx.secret, now, planting: ctx.planting, host: ctx.host });
+  const using = (decoy) => (door.used ? { ...decoy, used: door.used } : decoy);
   const admin = /\/admin\/export\/?$/.test(url.pathname);
   if (admin && !world.story) return null;
-  if (door.door === "open" && /\/export\/?$/.test(url.pathname)) return sent.method === "POST" ? exportStarted(door, url, { secret: ctx.secret, host: ctx.host, now }, false, admin) : null;
-  return door.door === "open" ? say(403, { error: "this key is read only" }, { quick: true, action: `tried a change with ${door.said}` }) : turnedAway(door);
+  if (door.door === "open" && /\/export\/?$/.test(url.pathname)) return sent.method === "POST" ? using(exportStarted(door, url, { secret: ctx.secret, host: ctx.host, now }, false, admin)) : null;
+  return door.door === "open" ? using(say(403, { error: "this key is read only" }, { quick: true, action: `tried a change with ${door.said}` })) : turnedAway(door);
 }
 
 // ---- the description ---------------------------------------------------------------
