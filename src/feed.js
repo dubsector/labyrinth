@@ -16,7 +16,7 @@
 // theirs to give out, and the owner's own addresses are in neither.
 import { sql, canQuery, readDoc, writeDoc, withoutIgnored, ignoredIps, datasetOf, KEYS } from "./store.js";
 import { feedKey, readOptions } from "./options.js";
-import { normalizeKnown, knownBot, numberOf } from "./known.js";
+import { normalizeKnown, readKnown, knownBot, numberOf } from "./known.js";
 import { rangesOf, within } from "./badges.js";
 import { normalizeGangs, gangName } from "./gangs.js";
 
@@ -145,7 +145,7 @@ export async function blockList(env) {
       env,
       `SELECT index1 AS ip, blob4 AS ua, blob5 AS asn, sum(_sample_interval) AS n, max(double7) AS flags FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${FEED.days}' DAY${withoutIgnored(env)} GROUP BY ip, ua, asn ORDER BY n DESC LIMIT ${FEED.block}`
     ),
-    readDoc(env, KEYS.known),
+    readKnown(env),
   ]);
   const fake = new Set();
   const spared = new Set(ignoredIps(env).map(blockable));

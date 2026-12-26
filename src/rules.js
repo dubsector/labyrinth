@@ -67,7 +67,7 @@ const cleanText = (value, max) => {
 // column value, a table key and a line on the dashboard.
 export function cleanName(value) {
   const text = cleanText(value, LIMITS.name);
-  return text && /^[A-Za-z0-9][A-Za-z0-9 ._+()/-]*$/.test(text) ? text : null;
+  return text && /^(Says: )?[A-Za-z0-9][A-Za-z0-9 ._+()/-]*$/.test(text) ? text : null;
 }
 
 // A bait path: one absolute path, optionally ending in * for "anything that

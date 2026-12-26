@@ -10,18 +10,21 @@
 // (decide.js), which can be undone and never changes what is trapped. Anything
 // else stays unknown.
 //
+// A name that turns up on three networks is shown as what the bot says it is
+// ("Says: Example"), without asking anybody, until Claude finds out more.
+//
 // Names are free to make up, so there is an end to it: the random-looking are
 // passed over, so many names and so much money a day, and the month's budget
 // that all research shares.
 import { sql, canQuery, readDocForChange, writeDoc, withoutIgnored, datasetOf, KEYS } from "./store.js";
-import { clientFor, VAGUE } from "./classify.js";
+import { clientFor, declared, VAGUE } from "./classify.js";
 import { knownBot } from "./known.js";
 import { switchesOf } from "./outside.js";
 import { cleanName, normalizeRules, saysId } from "./rules.js";
 import { withDecisions, normalizeDecisions } from "./decide.js";
 import { normalizeInbox } from "./suggest.js";
 
-export const NAME_LIMITS = { perRun: 4, perDay: 12, usdPerDay: 2, tries: 2, kept: 400, days: 14 };
+export const NAME_LIMITS = { perRun: 4, perDay: 12, usdPerDay: 2, tries: 2, kept: 400, days: 14, networks: 3, saysPerRun: 3, says: 40 };
 const count = (value) => Math.max(0, Math.round(Number(value) || 0));
 const money = (value) => (Number(value) > 0 ? Math.round(Number(value) * 10000) / 10000 : 0);
 const text = (value, max) => String(value === undefined || value === null ? "" : value).replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, max);
@@ -102,11 +105,12 @@ async function newNames(env, doc, rules, now) {
     const named = nameIn(r.ua);
     if (!named || found.has(named.key) || !open(doc.names[named.key], now) || knownBot(r.ua)) continue;
     const family = clientFor(null, r.ua, rules, r.sig, r.stack);
-    if (!VAGUE.has(family) || family === "Generic script") continue;
+    if (!(VAGUE.has(family) || SAID.test(family)) || family === "Generic script") continue;
     found.set(named.key, { ...named, id: named.key, kind: "name", ua: r.ua, sig: /^[0-9a-f]{8,32}$/.test(r.sig) ? r.sig : "", headers: r.headers, transport: r.transport, probes: count(r.n), ips: count(r.ips), paths: [] });
   }
   return [...found.values()];
 }
+const SAID = /^Says: /;
 const documents = (env) => Promise.all([KEYS.names, KEYS.inbox, KEYS.rules, KEYS.decisions, KEYS.outside].map((key) => readDocForChange(env, key)));
 
 // For the Settings page: how many names were asked about today, and wait.
@@ -182,7 +186,8 @@ export async function lookUpNames(env, { now = Date.now(), ask = null } = {}) {
       const next = normalizeDecisions(before);
       for (const { a, entry } of clear) {
         const id = saysId(a.match);
-        if (mine.dismissed.includes(id) || next.labels.some((l) => l.id === id)) continue;
+        if (mine.dismissed.includes(id) || next.labels.some((l) => l.id === id && !SAID.test(l.name))) continue;
+        next.labels = next.labels.filter((l) => l.id !== id);
         next.labels.unshift({ id, name: entry.label, ua: a.match, at: now, why: `Claude looked up "${a.word}" and found a source.`, url: entry.url });
         labelled++;
       }
@@ -191,6 +196,40 @@ export async function lookUpNames(env, { now = Date.now(), ask = null } = {}) {
   }
   const failed = result.status === "failed" || result.status === "blocked";
   return { asked: asked.length, left: waiting.length - asked.length, labelled, note: `${result.status}: asked about ${asked.length}, ${labelled} labelled, about $${(Number(result.usd) || 0).toFixed(2)}`, ...(failed ? { error: "Claude did not answer. Try again later." } : {}) };
+}
+
+// The names that bots on several networks call themselves. Nobody is asked, and it
+// can be undone like any label.
+export async function noteSaid(env, { now = Date.now() } = {}) {
+  if (!env.LABYRINTH_KV || !canQuery(env)) return "skipped";
+  const [rulesDoc, before] = await Promise.all([KEYS.rules, KEYS.decisions].map((key) => readDocForChange(env, key)));
+  const own = normalizeRules(rulesDoc);
+  if (own.paused.learning || own.paused.deciding) return "switched off";
+  const next = normalizeDecisions(before);
+  const rules = withDecisions(own, before);
+  const rows = await sql(env, `SELECT blob4 AS ua, blob12 AS sig, blob13 AS stack, blob5 AS asn, sum(_sample_interval) AS n ${seenBy(env)} AND blob5 != '' GROUP BY ua, sig, stack, asn ORDER BY n DESC LIMIT 1000`);
+  const found = new Map();
+  for (const r of rows) {
+    const named = nameIn(r.ua);
+    if (!named || knownBot(r.ua) || declared(r.ua)) continue;
+    const family = clientFor(null, r.ua, rules, r.sig, r.stack);
+    if (!VAGUE.has(family) || family === "Generic script") continue;
+    if (!found.has(named.key)) found.set(named.key, { ...named, networks: new Set() });
+    found.get(named.key).networks.add(String(r.asn));
+  }
+  let left = Math.min(NAME_LIMITS.saysPerRun, NAME_LIMITS.says - next.labels.filter((l) => SAID.test(l.name)).length);
+  let given = 0;
+  for (const { word, match, networks } of found.values()) {
+    const id = saysId(match);
+    const name = cleanName(`Says: ${word}`);
+    if (left <= 0) break;
+    if (networks.size < NAME_LIMITS.networks || !name || own.dismissed.includes(id) || next.labels.some((l) => l.id === id)) continue;
+    next.labels.unshift({ id, name, ua: match, at: now, why: `Bots on ${networks.size} networks call themselves "${word}".` });
+    left--;
+    given++;
+  }
+  if (given) await writeDoc(env, KEYS.decisions, normalizeDecisions(next));
+  return `${given} names several networks use`;
 }
 
 export const noteNames = async (env, options) => (await lookUpNames(env, options)).note;

@@ -15,7 +15,7 @@ import { normalizeGangs, gangName, nameTesters, reasonFor, LEVELS } from "./gang
 import { readBadges, badgeOne } from "./badges.js";
 import { othersPanel, peekOf, OTHERS_CSS } from "./others.js";
 import { score } from "./score.js";
-import { normalizeKnown, numberOf, hostNames, knownBot } from "./known.js";
+import { normalizeKnown, readKnown, numberOf, hostNames, knownBot } from "./known.js";
 import { nameIn, normalizeNames } from "./names.js";
 import { shareMenu, sharingOn, normalizeShares, shareBot, stopSharing, ledTo, ownWords, mentions, COPY_JS } from "./share.js";
 import { answersHeld } from "./arrive.js";
@@ -249,7 +249,8 @@ async function wordsOf(env, { sites, steps, host, email = "" }) {
     addresses: ignoredIps(env).map((ip) => ip.replace(/::$/, ":")),
   });
 }
-const knownAs = (doc, ip) => normalizeKnown(doc).bots.filter((b) => Object.hasOwn(b.ips, ip)).map((b) => ({ name: b.name, kind: b.kind, verdict: b.ips[ip][0] })).at(-1) || null;
+const docOf = (env, key) => (key === KEYS.badges ? readBadges(env) : key === KEYS.known ? readKnown(env) : readDoc(env, key));
+const knownAs = (doc, ip) => normalizeKnown(doc).bots.filter((b) => Object.hasOwn(b.ips, ip)).map((b) => ({ name: b.name, kind: b.kind, verdict: b.ips[ip][0], proof: b.ips[ip][2] || "" })).at(-1) || null;
 
 // What a shared page says of one address as of now, or null if nothing is left
 // of it. Read from what is recorded here: nobody else is asked, but for the
@@ -257,7 +258,7 @@ const knownAs = (doc, ip) => normalizeKnown(doc).bots.filter((b) => Object.hasOw
 export async function factsNow(env, ip, { host, hosts = [] }) {
   if (!canQuery(env) || !ADDRESS.test(ip) || !numberOf(ip) || isIgnored(env, ip)) return null;
   const [docs, data, held, named] = await Promise.all([
-    Promise.all([KEYS.gangs, KEYS.known, KEYS.rules, KEYS.decisions, KEYS.sites, KEYS.badges, KEYS.outside, KEYS.others, KEYS.networks, KEYS.names].map((key) => (key === KEYS.badges ? readBadges(env) : readDoc(env, key)))),
+    Promise.all([KEYS.gangs, KEYS.known, KEYS.rules, KEYS.decisions, KEYS.sites, KEYS.badges, KEYS.outside, KEYS.others, KEYS.networks, KEYS.names].map((key) => docOf(env, key))),
     collectBot((query) => sql(env, query), { ips: [ip], dataset: datasetOf(env), except: withoutIgnored(env) }),
     answersHeld(env, ip),
     hosts.length || env.LABYRINTH_LOOKUP_OFF ? hosts : hostNames(ip).catch(() => []),
@@ -304,7 +305,7 @@ const words = (list, most = 1) => list.slice(0, most).join(", ") + (list.length 
 // Who it is, as the start of a sentence and as text.
 function whoItIs(m, gang = null) {
   const { known, clients: [client] } = m;
-  const is = known && !gang ? (known.verdict === "fake" ? `Something pretending to be ${known.name}` : `${known.name}${known.kind ? ` (${known.kind.toLowerCase()})` : ""}`)
+  const is = known && !gang ? (known.verdict === "fake" ? `A bot that falsely says it is ${known.name}` : known.verdict === "real" ? `${known.name}${known.kind ? ` (${known.kind.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())})` : ""}, confirmed` : `A bot that says it is ${known.name}`)
     : gang ? `${times(Object.keys(gang.members).length, "address", "addresses")} that look like the same people`
     : client === "Generic script" ? "A script" : client === "Unknown" || !client ? "A bot" : client === "No user agent" ? "A bot that gives no name" : client === "Claims to be a browser" ? "A bot dressed up as a browser" : saysOf(client) ? `A bot that calls itself ${saysOf(client)}` : client;
   return `${is}${m.networks.length ? `, from ${words(m.networks)}` : ""}${m.countries.length ? ` in ${words(m.countries)}` : ""}`;
@@ -479,7 +480,7 @@ async function peek(env, ip) {
     const [data, held, gangsDoc, knownDoc, rulesDoc, decisions, worn, switches, others, networks] = await Promise.all([
       collectBot((query) => sql(env, query), { ips: [ip], dataset: datasetOf(env), except: withoutIgnored(env), alone: true }),
       answersHeld(env, ip),
-      ...[KEYS.gangs, KEYS.known, KEYS.rules, KEYS.decisions, KEYS.badges, KEYS.outside, KEYS.others, KEYS.networks].map((key) => (key === KEYS.badges ? readBadges(env) : readDoc(env, key))),
+      ...[KEYS.gangs, KEYS.known, KEYS.rules, KEYS.decisions, KEYS.badges, KEYS.outside, KEYS.others, KEYS.networks].map((key) => docOf(env, key)),
     ]);
     if (!num(data.totals.n)) return piece("Nothing recorded.", 404);
     const on = switchesOf(switches, env);
@@ -527,7 +528,7 @@ export async function bot(request, env, ctx) {
     if (!failure) return new Response(null, { status: 303, headers: { location: `${pages.bot}?ip=${encodeURIComponent(ip)}&done=${result.looked ? "looked" : "fresh"}`, "cache-control": "no-store", "x-robots-tag": "noindex" } });
   }
   const wanted = Number(url.searchParams.get("campaign") || url.searchParams.get("gang"));
-  const [gangsDoc, knownDoc, rulesDoc, decisions, sites, worn, switches, others, namesDoc, sharesDoc, networksDoc] = await Promise.all([KEYS.gangs, KEYS.known, KEYS.rules, KEYS.decisions, KEYS.sites, KEYS.badges, KEYS.outside, KEYS.others, KEYS.names, KEYS.shares, KEYS.networks].map((key) => (key === KEYS.badges ? readBadges(env) : readDoc(env, key))));
+  const [gangsDoc, knownDoc, rulesDoc, decisions, sites, worn, switches, others, namesDoc, sharesDoc, networksDoc] = await Promise.all([KEYS.gangs, KEYS.known, KEYS.rules, KEYS.decisions, KEYS.sites, KEYS.badges, KEYS.outside, KEYS.others, KEYS.names, KEYS.shares, KEYS.networks].map((key) => docOf(env, key)));
   const { gangs } = normalizeGangs(gangsDoc);
   const gang = !ip && wanted ? gangs.find((g) => g.id === wanted) : null;
   if (!gang && !(ADDRESS.test(ip) && numberOf(ip))) return show(card("Which bot?", `<p>${wanted && !ip ? "That campaign is not on the list any more." : "Press an address or a campaign to see everything it did."} ${back}</p>`, "full"), 404);
