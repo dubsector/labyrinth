@@ -19,7 +19,7 @@
 import { esc } from "./shell.js";
 import { EXPORT_LIB, TABLE_JS, tableTools } from "./tables.js";
 import { providerFor } from "./providers.js";
-import { targetFor, shownAs, behaviorFor } from "./classify.js";
+import { afterFor, shownAs, behaviorFor } from "./classify.js";
 import { oneSite, nameOf, placeOf, isName, addressesOf } from "./sites-list.js";
 
 const HOUR = 3600;
@@ -38,7 +38,7 @@ const SOURCE_LIMIT = 100;
 const FOLD_LIMIT = 500;
 
 // What each decoy is, by the kind the trap gives it.
-const TRAPS = {
+export const TRAPS = {
   env: "Fake secrets file",
   git: "Fake git repo",
   json: "Fake JSON credentials",
@@ -113,7 +113,7 @@ function queries(dataset, range, site, except) {
     time: `SELECT intDiv(toUInt32(timestamp), ${range.bucket}) * ${range.bucket} AS t, ${n} ${from} GROUP BY t ORDER BY t LIMIT 1000`,
     networks: `SELECT blob5 AS asn, blob6 AS org, ${n}, ${ms} ${from} GROUP BY asn, org ORDER BY n DESC LIMIT ${FOLD_LIMIT}`,
     countries: `SELECT blob7 AS k, ${n} ${from} GROUP BY k ORDER BY n DESC LIMIT 300`,
-    paths: `SELECT blob1 AS k, ${n} ${from} GROUP BY k ORDER BY n DESC LIMIT ${FOLD_LIMIT}`,
+    paths: `SELECT blob1 AS k, blob2 AS kind, ${n} ${from} GROUP BY k, kind ORDER BY n DESC LIMIT ${FOLD_LIMIT}`,
     traps: `SELECT blob2 AS k, ${ms} ${from} GROUP BY k ORDER BY ms DESC LIMIT 12`,
     clients:
       `SELECT blob3 AS tool, blob4 AS ua, blob12 AS sig, blob13 AS stack, ${n} ${from} ` +
@@ -354,7 +354,7 @@ function namer(rules) {
   };
 }
 
-const recentTable = (rows, rules, manySites, file, names, bot, marks, verdicts, name = namer(rules)) =>
+const recentTable = (rows, rules, manySites, file, names, bot, marks, verdicts, name = namer(rules), after = afterFor(rules)) =>
   table(
     "recent",
     `latest-probes-${file}`,
@@ -382,7 +382,7 @@ const recentTable = (rows, rules, manySites, file, names, bot, marks, verdicts, 
       cell(r.country),
       cell(r.city),
       longCell(r.path),
-      cell(targetFor(r.path)),
+      cell(after(r.path, text(r.kind))),
       cell(trapName(text(r.kind))),
       paceCell(r),
       heldCell(r.ms),
@@ -630,6 +630,7 @@ export function render({ key, range, site, results }, { base, botPage = "", mark
   const stayedMeter = count("timed")
     ? `<div class="meter" role="img" aria-label="${stayed}% of timed probes stayed to the end"><span style="width:${stayed}%"></span></div>`
     : "";
+  const after = afterFor(rules);
   const ofBusiest = (rows, what) => (rows.length >= FOLD_LIMIT ? ` Covers the ${fmt(FOLD_LIMIT)} busiest ${what}.` : "");
   const file = `${key}${site ? `-${site}` : ""}`;
   // One line in the box about behavior, until there is somebody to list.
@@ -664,7 +665,7 @@ export function render({ key, range, site, results }, { base, botPage = "", mark
     card(
       "What they were after",
       guarded(results.paths, (rows) =>
-        rows.length ? bars(fold(rows, (r) => targetFor(r.k))) + note(`Judged by the path asked for.${ofBusiest(rows, "paths")}`) : empty
+        rows.length ? bars(fold(rows, (r) => after(r.k, text(r.kind)))) + note(`Judged by the path asked for, then by the trap that answered, then by what else the same bots were after.${ofBusiest(rows, "paths")}`) : empty
       )
     ) +
     card(
@@ -686,7 +687,7 @@ export function render({ key, range, site, results }, { base, botPage = "", mark
       ) + (visitors && quiet ? `<h2 class="next">${VISITORS}</h2>${visitors}` : "")
     ) +
     card("Countries", guarded(results.countries, () => bars(topRows(countries.slice(0, 12))) || empty)) +
-    card("Top paths", guarded(results.paths, (rows) => bars(topRows(rows.slice(0, 12))) || empty)) +
+    card("Top paths", guarded(results.paths, (rows) => bars(topRows(fold(rows, (r) => r.k).slice(0, 12).map((r) => ({ k: r.label, n: r.n })))) || empty)) +
     (visitors && !quiet ? card(VISITORS, visitors, "full") : "") +
     card("Latest probes", guarded(results.recent, (rows) => recentTable(rows, rules, (manySites && !site) || rows.some((r) => isName(text(r.site))), file, names, botPage, marks, verdicts)), "full") +
     card(

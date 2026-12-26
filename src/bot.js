@@ -6,7 +6,7 @@
 import { esc, page, htmlResponse, secure, heading, freshNonce, BUSY_JS } from "./shell.js";
 import { sql, canQuery, readDoc, withoutIgnored, isIgnored, ignoredIps, datasetOf, KEYS } from "./store.js";
 import { card, note, table, cell, numCell, when, fmt, duration, trapName, lureText, addressCell, badges, REPORT_CSS, REPORT_JS } from "./report.js";
-import { targetFor, shownAs } from "./classify.js";
+import { targetFor, afterFor, wantedAs, UNSAID, shownAs } from "./classify.js";
 import { providerFor } from "./providers.js";
 import { normalizeRules, saysId } from "./rules.js";
 import { siteNames, normalizeSites, nameOf, oneSite } from "./sites-list.js";
@@ -158,7 +158,7 @@ function seenHere({ steps, did, totals }, clients) {
   const last = num(totals.last);
   const latest = (rows, is) => rows.reduce((most, r) => (is(r) ? Math.max(most, num(r.t) || num(r.last) || last) : most), 0);
   const after = new Map();
-  for (const r of did) if (r.path) after.set(targetFor(r.path), Math.max(after.get(targetFor(r.path)) || 0, num(r.last) || last));
+  for (const r of did) if (r.path) after.set(targetFor(r.path, text(r.kind)), Math.max(after.get(targetFor(r.path, text(r.kind))) || 0, num(r.last) || last));
   const marked = (s) => num(s.lure) === 20;
   return {
     total: num(totals.n),
@@ -191,7 +191,7 @@ function modelOf(data, { ip = "", gang = null, inGang = null, known = null, host
   const { steps, who, did, totals, twins = [] } = data;
   const clients = ranked(who, (r) => shownAs(r.tool, r.ua, rules, text(r.sig), text(r.stack)), "n");
   const networks = ranked(who, networkName, "n");
-  const all = ranked(did, (r) => targetFor(r.path), "n");
+  const all = ranked(did, (r) => afterFor(rules)(r.path, text(r.kind)), "n");
   const { on = {}, said = null, ipsum = null } = outside || {};
   // What it was called by its test names does not change what it did.
   const posed = who.some((r) => r.tester) ? ranked(who, (r) => shownAs(r.tester ? "" : r.tool, r.ua, rules, text(r.sig), text(r.stack)), "n") : clients;
@@ -200,7 +200,7 @@ function modelOf(data, { ip = "", gang = null, inGang = null, known = null, host
     ip, clients, networks, steps, totals, twins, known,
     countries: ranked(who, (r) => countryName(text(r.country)), "n"), cities: ranked(who, (r) => text(r.city), "n"),
     asn: gang || !who.length ? 0 : num(who[0].asn), registered: registeredTo(who),
-    after: all.length > 1 ? all.filter((word) => word !== "Other") : all,
+    after: all.some((word) => !UNSAID.has(word)) ? all.filter((word) => word !== "Other") : all,
     traps: ranked(did, (r) => (num(r.ms) ? trapName(text(r.kind)) : ""), "ms"),
     person: steps.some((s) => num(s.lure) && num(s.flags) & 8),
     campaign: inGang ? gangName(inGang) : "",
@@ -351,7 +351,7 @@ export function drawModel(m, { gang = null, look = () => "", share = "", names =
   const line =
     `${esc(whoItIs(m, gang))}. ` +
     `It lost <b class="big-word">${duration(totals.ms)}</b> here over ${times(num(totals.n), "request", "requests")} in ${cut ? "at least " : ""}${times(visits.length, "visit", "visits")}` +
-    `${after.length && after[0] !== "Other" ? `, mostly after ${esc(/^(A[IP]|Word)/.test(after[0]) ? after[0] : after[0].toLowerCase())}` : ""}.` +
+    `${after.some(wantedAs) ? `, mostly after ${esc(wantedAs(after.find(wantedAs)))}` : ""}.` +
     (person ? ` <span class="person">A person probably looked too.</span>` : "");
 
   const others = Array.isArray(twins) ? twins.length : num(twins);

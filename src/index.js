@@ -558,6 +558,12 @@ export async function labyrinthScheduled(controller, rawEnv, ctx) {
     console.log("labyrinth", "names bots go by failed:", String(err && err.message));
   }
   try {
+    const { noteSorts } = await import("./sort.js");
+    console.log("labyrinth", "sorted:", await noteSorts(env, { now }));
+  } catch (err) {
+    console.log("labyrinth", "sorting failed:", String(err && err.message));
+  }
+  try {
     const { noteNames } = await import("./names.js");
     console.log("labyrinth", "new names:", await noteNames(env, { now }));
   } catch (err) {

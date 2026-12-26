@@ -7,6 +7,8 @@
 // make us. Together they leave 1 - (1 - a)(1 - b)... so one strong reason gives a
 // high score, many weak ones never quite do, and nothing passes 100. A new
 // source is one more line in reasonsFor().
+import { UNSAID } from "./classify.js";
+
 const DAY = 86400;
 const count = (value) => Math.max(0, Number(value) || 0);
 const fmt = (n) => new Intl.NumberFormat("en-US").format(n);
@@ -49,7 +51,8 @@ function reasonsFor({ seen, known, gang, tor, drop, abuse, shodan, ipsum, networ
   own(0.85, seen.marked, seen.markedOther ? "Used a marked password that was shown to somebody else" : "Used a marked password it found here", "Used a stolen password");
   own(0.7, seen.attack, "Tried a known attack");
   own(0.5, seen.login, "Tried to log in at a fake login", "Tried to log in where it has no account");
-  const after = (seen.after || []).filter((a) => a.what);
+  // The pages of the made-up company are ours: reading them says nothing about others.
+  const after = (seen.after || []).filter((a) => a.what).map((a) => (UNSAID.has(a.what) ? { ...a, what: "Other" } : a));
   const weight = ({ what, last }) => (Object.hasOwn(AFTER, what) ? AFTER[what] : ANYTHING) * (now - last > 30 * DAY ? 0 : now - last > 14 * DAY ? 0.5 : 1);
   const first = [...after].sort((a, b) => weight(b) - weight(a))[0];
   if (first) own(Object.hasOwn(AFTER, first.what) ? AFTER[first.what] : ANYTHING, first.last, first.what === "Other" ? "Asked for files that should not be there" : `Went after ${/^(A[IP]|Word)/.test(first.what) ? first.what : first.what.toLowerCase()}`);
