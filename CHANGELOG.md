@@ -7,6 +7,15 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## dashboard-v0.12.2
+
+- An opened campaign shows short labelled lines instead of sentences, and the box
+  for its name only after Rename is pressed.
+- A campaign of the old rules shows a dash for its score, not 0.
+- Carries Maze 0.5.3.
+
+**Sites:** nothing to do.
+
 ## dashboard-v0.12.1
 
 - Settings is three boxes with a row for each thing, its switch or button always
