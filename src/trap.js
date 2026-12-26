@@ -86,10 +86,13 @@ import { apiDecoy, isSettings } from "./api.js";
 import { trailDecoy } from "./trail.js";
 import { isSignin, signinDecoy, isEnvCopy, envLines } from "./signin.js";
 import { isInside, insideDecoy } from "./inside.js";
+import { customerLogin, isPortal, portalDecoy } from "./portal.js";
+import { isStore, storeDecoy } from "./stores.js";
+import { isFolder, isLeftover, isNamed, isOn, leftoverDecoy } from "./leftovers.js";
 import { isRepository, repositoryDecoy } from "./repository.js";
 import { placeNumber, tagOf } from "./planted.js";
 import { isPart, noteDecoy, partDecoy, withTests } from "./reading.js";
-import { world } from "./world.js";
+import { has, world } from "./world.js";
 import { frontPage, LOOSE } from "./parts.js";
 import { NOT_ON_MAIL, mayBeExchange, exchangeDecoy, VERSION_FILE } from "./exchange.js";
 import { companyDecoy, isCompany } from "./company.js";
@@ -533,7 +536,7 @@ export function labyrinth(request, options = {}) {
   const pathname = url.pathname;
   if (pathname.length > MAX_PATH) return null;
   const { maxDepth = DEFAULTS.maxDepth, patterns } = options;
-  const custom = typeof options.isBait === "function" ? options.isBait : null;
+  let custom = typeof options.isBait === "function" ? options.isBait : null;
 
   // A lure's address is looked for before anything else is. A path that has
   // the shape of one and is not one gets nothing at all here, whatever the
@@ -581,9 +584,25 @@ export function labyrinth(request, options = {}) {
       const door = signinDecoy(request, url, { secret, host: home, now: options.now || Date.now(), planting, tag });
       if (door) return serve(request, url, withTests(door, { ...its, leads: pathname === "/sso/home" }), options, { planting });
     }
+    if (has("portal") && isPortal(pathname)) {
+      const made = portalDecoy(request, url, { secret, host: home, now: options.now || Date.now(), planting });
+      return made && serve(request, url, made, options, { planting });
+    }
     if (world.story && isInside(pathname)) {
       const made = insideDecoy(request, url, { secret, host: home, now: options.now || Date.now(), tag });
       return made && serve(request, url, withTests(made, its), options, { planting });
+    }
+    if (world.story && (pathname === "/" || isStore(pathname))) {
+      const made = storeDecoy(request, pathname, { part: options.part, names: options.names || {}, secret, host: home, now: options.now || Date.now(), tag, ip: request.headers.get("cf-connecting-ip") || "" });
+      if (made) return serve(request, url, made, options, { planting });
+    }
+    if (isOn(pathname) && isNamed(pathname, secret, home)) {
+      // A folder that the index file names is bait here, whatever the list says.
+      const others = custom;
+      custom = (path) => path === pathname || (others !== null && Boolean(others(path)));
+    } else if (isOn(pathname) && isLeftover(pathname) && !isFolder(pathname)) {
+      const left = leftoverDecoy(pathname, { secret, host: home, planting, offered: (path) => isBait(path, patterns, url.hostname), ip: request.headers.get("cf-connecting-ip") || "" });
+      return left && serve(request, url, left, options, { planting });
     }
     if (world.story && (isRepository(pathname.toLowerCase()) || GIT.test(pathname.toLowerCase()))) {
       const made = repositoryDecoy(pathname.toLowerCase(), { secret, host: home, shown: presented(request) });
@@ -593,7 +612,11 @@ export function labyrinth(request, options = {}) {
       const copy = fileDecoy(pathname.toLowerCase(), planting && dresser(planting, null, "copy"));
       if (copy && typeof copy.body === "string") return serve(request, url, { ...copy, body: copy.body + envLines(secret, home, tag), plants: "copy" }, options, { planting });
     }
-    if (isSettings(pathname)) return serve(request, url, fileDecoy(`${pathname.replace(/\.json$/, "")}.json`, planting && dresser(planting, null)), options, { planting });
+    if (isSettings(pathname)) {
+      const made = fileDecoy(`${pathname.replace(/\.json$/, "")}.json`, planting && dresser(planting, null));
+      if (made && typeof made.body === "string" && has("portal")) made.body = `${JSON.stringify({ ...JSON.parse(made.body), portal: { path: "/portal", ...customerLogin(secret, home, tag, options.now || Date.now()) } }, null, 2)}\n`;
+      return serve(request, url, made, options, { planting });
+    }
   }
   // The made-up company, on a site with Minotaur mode on.
   const host = url.hostname;
@@ -635,7 +658,7 @@ export function labyrinth(request, options = {}) {
 // take its time.
 // Past what one network may see of a made-up company in a day (budget.js).
 const FULL = { status: 429, type: "text/plain; charset=utf-8", body: "Too many requests\n", quick: true, action: "past its limit for the day", headers: { "retry-after": "3600" } };
-const isDeep = (decoy) => decoy.kind === "rest" || decoy.kind === "trail" || decoy.family === "signin" || decoy.family === "exchange" || decoy.family === "inside";
+const isDeep = (decoy) => decoy.kind === "rest" || decoy.kind === "trail" || decoy.family === "signin" || decoy.family === "portal" || decoy.family === "exchange" || decoy.family === "inside" || decoy.family === "registry" || decoy.family === "builds";
 export function serve(request, url, made, options = {}, { steps = 0, via = null, planting = null, unknown = false } = {}) {
   const { onHit, pace, allow } = options;
   const { method } = request;
@@ -654,7 +677,12 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
     if (!allowed) return asked.full ? new Response("Service Unavailable\n", { status: 503, headers: { "content-type": "text/plain; charset=utf-8", "retry-after": "600", "cache-control": "no-store" } }) : null;
   }
   // The repository has a limit of its own: a whole copy is a hundred requests.
-  const decoy = options.deep && (asked.family === "repo" ? !options.deep("repo") : isDeep(asked) && !options.deep()) ? { ...FULL, ...(asked.full ? { status: 503 } : {}), kind, family: asked.family } : asked;
+  const allowed = options.deep && (asked.family === "repo" ? !options.deep("repo") : isDeep(asked) && !options.deep()) ? { ...FULL, ...(asked.full ? { status: 503 } : {}), kind, family: asked.family } : asked;
+  // What is known of this bot may have to be fetched first (patience.js).
+  const waiting = method !== "HEAD" && options.ready ? options.ready() : null;
+  if (waiting) return waiting.then(() => serve(request, url, allowed, { ...options, allow: null, deep: null, ready: null }, { steps, via, planting, unknown }));
+  // And a page that leads on may name what it has not seen (unseen.js).
+  const { decoy, ways } = method !== "HEAD" && options.point && typeof options.api === "string" && options.api ? options.point(allowed) : { decoy: allowed, ways: 0 };
 
   const big = decoy.big ? bigPart(request, { when: decoy.when, mostMs: options.maxMs }) : null;
   const status = big ? big.status : decoy.status || 200;
@@ -693,10 +721,6 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
     headers["content-length"] = String(big ? big.promised : bytes.length);
     return new Response(null, { status, headers: sent() });
   }
-
-  // What is known of this bot may have to be fetched first (patience.js).
-  const waiting = options.ready ? options.ready() : null;
-  if (waiting) return waiting.then(() => serve(request, url, decoy, { ...options, allow: null, deep: null, ready: null }, { steps, via, planting, unknown }));
 
   const tool = toolFor(request, pathname);
   let delayMs = Number(options.delayMs) > 0 ? Number(options.delayMs) : DEFAULTS.delayMs;
@@ -749,6 +773,7 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
           unknown,
           ...(action ? { sent: { method, family: big ? "download" : decoy.family || "", action } } : {}),
           tests: decoy.tests || 0,
+          ways,
           keys: keysOf(request, decoy, via, planting, typeof options.api === "string" ? options.api : ""),
           lures: planting ? { shown: decoy.lure ? decoy.lure.shown : [], note: decoy.lure ? decoy.lure.note : "", via } : null,
         },

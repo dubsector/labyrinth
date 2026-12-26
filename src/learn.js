@@ -15,6 +15,7 @@ import { normalizeRules, applyAction, TARGETS } from "./rules.js";
 import { forOwner, LIMITS } from "./suggest.js";
 import { standing, withDecisions, LIMITS as DECIDE, caughtOf } from "./decide.js";
 import { normalizePolicy, DOORS, FILES, VOICES, ANY, wayName } from "./pacing.js";
+import { kitId, kitInWords, kitName, kitsIn } from "./kits.js";
 import { normalizeJob, tick, STEPS } from "./daily.js";
 import { bounds, forget } from "./index.js";
 
@@ -126,12 +127,13 @@ function baitCard(ctx, s) {
 
 // What Labyrinth decided by itself, newest first, each with a way back; and
 // what it is about to decide or still watching.
-function decidedSection(ctx, decided, handled, rules, bound, caught) {
+function decidedSection(ctx, decided, handled, rules, bound, caught, kits = []) {
   if (!bound) return "";
   const items = [
     ...decided.bait.map((b) => ({ ...b, what: `<code>${esc(b.path)}</code>`, did: "Trapped", n: caught ? caught.get(b.path) || 0 : null })),
     ...decided.labels.map((l) => ({ ...l, what: `${esc(l.name)}${l.url ? ` <a href="${esc(l.url)}" rel="noopener noreferrer" target="_blank">Source</a>` : ""}`, did: "Named" })),
     ...decided.sorts.map((s) => ({ ...s, what: `<code>${esc(s.path)}</code> under ${esc(s.target)}`, did: "Sorted" })),
+    ...kits.map((k) => ({ id: kitId(k.id), at: k.first * 1000, what: esc(kitName(k, rules)), did: "Kit", why: kitInWords(k) })),
   ].sort((a, b) => b.at - a.at);
   const undo = (id) => form(ctx, { do: "dismiss", id }, button("Undo", "quiet"));
   const rows = items
@@ -326,7 +328,7 @@ export async function learn(request, env, ctx) {
   }
 
   const unread = [];
-  const [rulesDoc, inboxDoc, pacingDoc, jobDoc, decisionsDoc, namesDoc] = await Promise.all([KEYS.rules, KEYS.inbox, KEYS.pacing, KEYS.job, KEYS.decisions, KEYS.names].map((key) => readDoc(env, key, unread)));
+  const [rulesDoc, inboxDoc, pacingDoc, jobDoc, decisionsDoc, namesDoc, gangsDoc] = await Promise.all([KEYS.rules, KEYS.inbox, KEYS.pacing, KEYS.job, KEYS.decisions, KEYS.names, KEYS.gangs].map((key) => readDoc(env, key, unread)));
   const rules = normalizeRules(rulesDoc);
   const { labels, bait, handled, total, inbox } = forOwner(inboxDoc, withDecisions(rules, decisionsDoc), { research: Boolean(env.LABYRINTH_CLAUDE_KEY) });
   const decided = standing(decisionsDoc, rules);
@@ -355,7 +357,7 @@ export async function learn(request, env, ctx) {
     `<p class="lead">${total ? `${plural(total, "suggestion")} ${total === 1 ? "needs" : "need"} you. ${rules.paused.deciding ? "Nothing takes effect until you approve it." : "Labyrinth settles the clear ones by itself; these it was not sure about."}${inbox.more ? ` ${inbox.more} more ${inbox.more === 1 ? "waits" : "wait"} behind these: the list holds ${LIMITS.bait} paths at a time.` : ""}` : "Nothing needs you. Labyrinth settles the clear suggestions by itself and leaves only the doubtful ones here."}</p>` +
     `<div class="grid">${labels.map((s) => labelCard(ctx, s)).join("")}${bait.slice(0, SHOWN).map((s) => baitCard(ctx, s)).join("")}` +
     (bait.length > SHOWN ? `<details class="full"><summary>Show the other ${bait.length - SHOWN}</summary><div class="grid">${bait.slice(SHOWN).map((s) => baitCard(ctx, s)).join("")}</div></details>` : "") +
-    decidedSection(ctx, decided, handled, rules, bound, caught) +
+    decidedSection(ctx, decided, handled, rules, bound, caught, kitsIn(gangsDoc && gangsDoc.kits, rules)) +
     pacingSection(ctx, policy, rules, bound) +
     taughtSection(ctx, rules) +
     jobSection(ctx, env, job, inbox, rules, normalizeNames(namesDoc)) +

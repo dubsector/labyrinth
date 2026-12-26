@@ -17,7 +17,7 @@
 // gets the site's own 404. No text that a client sends is kept or repeated.
 import { hmac } from "./hmac.js";
 import { HTML, dayOf } from "./decoys.js";
-import { mailOf, world } from "./world.js";
+import { has, mailOf, world } from "./world.js";
 import { startJob, jobAt, COME_BACK } from "./jobs.js";
 import { accounts } from "./signin.js";
 import { adminKey } from "./repository.js";
@@ -81,6 +81,8 @@ const SENDS = [
   { path: "/customers/{id}", method: "delete", title: "Delete a customer", shut: true },
 ];
 const BASE = "/api/v1";
+// The same calls as a list, for whoever else names them (leftovers.js).
+export const apiRoutes = () => [...calls().map((c) => ["GET", c]), ...SENDS.map((c) => [c.method.toUpperCase(), c])].map(([method, c]) => [method, `${BASE}${c.path}`, c.title]);
 const ROUTE = /^\/api\/v1\/(?:(users|customers|orders|invoices)(?:\/([1-9]\d{0,7}))?|(customers)\/([1-9]\d{0,7})\/orders|(export\/customers\.csv)|(admin\/keys)|(admin\/accounts)|export\/([0-9a-f]{20})(\/customers\.csv)?|(admin\/export)(?:\/([0-9a-f]{20})(\/accounts\.csv)?)?)\/?$/;
 export const LOGIN = `${BASE}/auth/login`;
 // What a request may send something to (sent.js).
@@ -123,7 +125,14 @@ const totalInvoices = (now) => totalOrders(now) - UNBILLED;
 // customer of an order and the orders of a customer are both worked out at once.
 const STRIDE = 1367;
 const BACK = 1703; // STRIDE * BACK = 1 more than a multiple of CUSTOMERS
-const customerOf = (n) => ((n * STRIDE + (world.salt % CUSTOMERS)) % CUSTOMERS) + 1;
+// One customer has far more of them than the others: the one whose portal opens (portal.js).
+const BUSY = 97;
+const busyOne = () => 1 + ((world.salt >>> 3) % CUSTOMERS);
+// One order in each run of that many, at no regular distance.
+const busyIn = (run) => run * BUSY + 1 + (mix(run, 51) % BUSY);
+const isBusy = (n) => has("portal") && n === busyIn(Math.floor((n - 1) / BUSY));
+const customerOf = (n) => (isBusy(n) ? busyOne() : turnOf(n));
+const turnOf = (n) => ((n * STRIDE + (world.salt % CUSTOMERS)) % CUSTOMERS) + 1;
 const firstOrderOf = (c) => (((c - 1 - (world.salt % CUSTOMERS) + CUSTOMERS) * BACK) % CUSTOMERS) || CUSTOMERS;
 const orderedAt = (n) => world.opened + n * step() + (mix(n, 41) % 3600);
 const stamp = (seconds) => `${dayOf(seconds)}T${new Date(seconds * 1000).toISOString().slice(11, 19)}Z`;
@@ -180,12 +189,26 @@ const invoice = (n, now) => ({
 });
 
 // How many there are of each, which number the first has, and how to make one.
+// How many there are of each, which number the first has, and how to make one.
 // The newest order and invoice come first in their lists.
 function shelf(what, now) {
   if (what === "users") return { count: world.staff.length, first: 1, make: user };
   if (what === "customers") return { count: CUSTOMERS, first: FIRST_CUSTOMER, make: customer };
   if (what === "orders") return { count: totalOrders(now), first: world.order, make: (n) => order(n, now), newest: true };
   return { count: totalInvoices(now), first: world.invoice, make: (n) => invoice(n, now), newest: true };
+}
+// The orders of a customer, by their numbers, the oldest first.
+function ordersOf(c, now) {
+  const most = totalOrders(now);
+  const out = [];
+  for (let n = firstOrderOf(c); n <= most; n += CUSTOMERS) if (!isBusy(n)) out.push(n);
+  if (has("portal") && c === busyOne()) for (let run = 0; busyIn(run) <= most; run++) out.push(busyIn(run));
+  return out.sort((a, b) => a - b);
+}
+// What the portal shows of its one customer: the newest of its records, as they are here.
+export function busiest(now) {
+  const theirs = ordersOf(busyOne(), now).reverse();
+  return { customer: customer(busyOne()), orders: theirs.slice(0, 20).map((n) => order(n, now)), invoices: theirs.filter((n) => n <= totalInvoices(now)).slice(0, 12).map((n) => invoice(n, now)) };
 }
 const pageOf = (url) => {
   const said = url.searchParams.get("page");
@@ -334,10 +357,8 @@ function answered(request, url, ctx) {
   const good = (body, more) => ({ decoy: { kind: "rest", type: JSON_TYPE, body: `${JSON.stringify(body, null, 1)}\n`, ...told, ...more }, via });
 
   if (route.what === "customer orders") {
-    const most = totalOrders(now);
-    const first = firstOrderOf(row.n);
-    const count = first > most ? 0 : Math.floor((most - first) / CUSTOMERS) + 1;
-    return good(listed(count, pageOf(url), (i) => order(first + (i - 1) * CUSTOMERS, now)), { leads: pageOf(url) - 1 });
+    const theirs = ordersOf(row.n, now);
+    return good(listed(theirs.length, pageOf(url), (i) => order(theirs[i - 1], now)), { leads: pageOf(url) - 1 });
   }
   if (row) return good(row.make(row.n), { long: true });
   if (route.what === "export") return { decoy: exportStarted(door, url, ctx, request.method === "HEAD"), via };

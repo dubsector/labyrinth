@@ -51,7 +51,9 @@ export function groupLimits(groups, limits) {
   return out;
 }
 // Who is in each campaign, from the document gangs.js keeps.
-const campaignsIn = (doc) => (doc && Array.isArray(doc.gangs) ? doc.gangs : []).slice(0, 60).map((g) => Object.keys((g && g.members) || {}).slice(0, 60));
+// The campaigns come first, then the kits: one program often has one limit.
+const listsIn = (list) => (Array.isArray(list) ? list : []).slice(0, 60).map((g) => Object.keys((g && g.members) || {}).slice(0, 60));
+const campaignsIn = (doc) => (doc ? [...listsIn(doc.gangs), ...listsIn(doc.kits && doc.kits.list)] : []);
 
 // rows: { ip, quits, least, most } of the hang-ups that were not early ones, the
 // latest seen first. A network counts when it hung up at least twice, always at
@@ -131,5 +133,5 @@ export async function noteReturning(env) {
   const same = (now, before) => Object.keys(now).length === before.size && Object.entries(now).every(([network, value]) => before.get(network) === value);
   // Written only when something changed for somebody.
   if (!same(networks, stagesOf(doc)) || !same(limits, limitsOf(doc)) || !same(groups, groupsOf(doc))) await writeDoc(env, KEYS.returning, { v: 1, networks, limits, groups });
-  return `${Object.keys(networks).length} networks came back, ${Object.keys(limits).length} always give up at the same point, ${Object.keys(groups).length} go by their campaign`;
+  return `${Object.keys(networks).length} networks came back, ${Object.keys(limits).length} always give up at the same point, ${Object.keys(groups).length} go by their campaign or kit`;
 }

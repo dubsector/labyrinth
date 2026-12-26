@@ -3,7 +3,7 @@
 // no entry to work: one that has recorded anything is listed by its address.
 import { normalizeFlags, LISTS } from "./flags.js";
 import { allowance, usedToday, LOW } from "./usage.js";
-import { LOGO, esc, page, htmlResponse, secure, heading, freshNonce, TIME_JS } from "./shell.js";
+import { LOGO, esc, page, htmlResponse, secure, heading, freshNonce, TIME_JS, SWITCH_CSS } from "./shell.js";
 import { sql, readDoc, readDocForChange, writeDoc, canQuery, withoutIgnored, datasetOf, missesOf, CHECK_IP, KEYS } from "./store.js";
 import { table, card, note, numCell, cell, when, fmt, REPORT_CSS } from "./report.js";
 import { EXPORT_LIB, TABLE_JS } from "./tables.js";
@@ -228,7 +228,7 @@ function meter({ used, workers, error }, limit) {
 
 // The other names of a made-up company (parts.js): the ones there are, and the
 // next one with what to do at Cloudflare. Labyrinth changes nothing there itself.
-const SHOWS = { api: "The fake API", staging: "A copy of the pages, with its own .env", docs: "The developer notes", dev: "Another copy of the pages", status: "A plain status page", intranet: "The fake intranet", mail: "The fake mail server" };
+const SHOWS = { api: "The fake API", staging: "A copy of the pages, with its own .env", docs: "The developer notes", dev: "Another copy of the pages", status: "A plain status page", intranet: "The fake intranet", mail: "The fake mail server", backup: "The fake backups", ci: "The fake build server" };
 function namesOf(s, { here, hidden, now, worker }) {
   const names = s.names || [];
   const next = nextPart(s);
@@ -381,7 +381,7 @@ const CSS =
   `pre{margin:.5rem 0;padding:.75rem .9rem;background:var(--bg);border:1px solid var(--line);border-radius:4px;overflow:auto;font-size:14px;line-height:1.45}` +
   `.line{display:flex;flex-wrap:nowrap;align-items:center;gap:.5rem}.line input{min-width:11rem}td form,td .line{margin:0}td .under{margin-top:.5rem}ol{margin:0;padding-left:1.3rem}li{margin:.4rem 0}` +
   `.result{margin:.4rem 0 0;max-width:26rem;white-space:normal}.result:empty{display:none}.result.good{color:var(--link)}.result.bad{color:var(--warn)}.warn{color:var(--warn)}` +
-  `.next{margin:1rem 0 .4rem}.beware{margin:.9rem 0 0;padding:.6rem .9rem;border:1px solid var(--warn);border-left-width:3px;border-radius:4px}.mino{display:inline-flex}.wild button{width:6.5rem}.switch{width:2.1rem;text-align:center;color:var(--edge)}.switch.lit{color:var(--green);text-shadow:0 0 .4rem var(--green)}.mino .logo{width:2.1rem;height:2.1rem;fill:var(--edge)}.mino.lit .logo{fill:var(--green);filter:drop-shadow(0 0 5px var(--green))}` +
+  `.next{margin:1rem 0 .4rem}.beware{margin:.9rem 0 0;padding:.6rem .9rem;border:1px solid var(--warn);border-left-width:3px;border-radius:4px}.mino{display:inline-flex}.wild button{width:6.5rem}${SWITCH_CSS}.mino .logo{width:2.1rem;height:2.1rem;fill:var(--edge)}.mino.lit .logo{fill:var(--green);filter:drop-shadow(0 0 5px var(--green))}` +
   `.flash{border:1px solid var(--mark);border-left-width:3px;border-radius:4px;background:var(--panel);padding:.6rem .9rem;margin:0 0 1.25rem}.flash.bad{border-color:var(--bad)}` +
   `form p{margin:.5rem 0}form button:not(.quiet){background:var(--go);border-color:var(--go);color:var(--bg);font-weight:600}td{vertical-align:middle}`;
 

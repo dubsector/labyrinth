@@ -21,7 +21,7 @@ const DAY = 86400;
 const WEEK = 7 * DAY;
 const PER_PAGE = 10;
 const MAIL = /^\/mail(?:\/|\/(search)|\/([1-9]\d?)(\/servers\.csv)?)?$/;
-const FILES = /^\/files(?:\/|\/(all)(?:\/([0-9a-f]{20}))?|\/([a-z]{3,12})(?:\/|\/([a-z0-9-]{2,40}\.(?:txt|csv))))?$/;
+const FILES = /^\/files(?:\/?|\/(all)(?:\/([0-9a-f]{20}))?|\/([a-z]{3,12})(?:\/|\/([a-z0-9-]{2,40}\.(?:txt|csv)))?)$/;
 export const isInside = (pathname) => MAIL.test(pathname) || FILES.test(pathname);
 
 const plain = (body, action, csv = false) => ({ kind: "company", type: csv ? "text/csv; charset=utf-8" : "text/plain; charset=utf-8", body, family: "inside", action });
@@ -76,7 +76,7 @@ function mailbox(n) {
 
 // ---- the shared files -------------------------------------------------------------------------
 
-const FOLDERS = {
+export const SHARED = {
   audit: ["access-review.csv", "answers-last-year.txt", "checklist.txt", "findings.txt", "who-may-see-what.csv", "open-points.txt"],
   finance: ["budget.csv", "costs-by-month.csv", "credit-limits.csv", "late-payments.csv", "notes.txt", "price-list.csv"],
   handover: ["from-support.txt", "from-operations.txt", "open-questions.txt", "telephone-duty.txt", "first-week.txt", "where-things-are.txt"],
@@ -86,7 +86,7 @@ const FOLDERS = {
   servers: ["disks.csv", "list.csv", "restarts.csv", "moves.txt", "backup-times.csv", "old-codes.txt"],
   training: ["course-list.csv", "orders-explained.txt", "invoices-explained.txt", "tickets-explained.txt", "questions.txt", "who-was-there.csv"],
 };
-const ALL = Object.entries(FOLDERS).flatMap(([folder, files]) => files.map((file) => `/files/${folder}/${file}`));
+const ALL = Object.entries(SHARED).flatMap(([folder, files]) => files.map((file) => `/files/${folder}/${file}`));
 const WITH_TOKEN = "/files/releases/last-time.txt";
 
 const SENTENCES = [
@@ -169,13 +169,13 @@ function mail(m, url, { secret, host, seconds, who, look }) {
 function files(m, { secret, host, now, pass, look, tag }) {
   const [, all, job, folder, file] = m;
   if (file) {
-    if (!Object.hasOwn(FOLDERS, folder) || !FOLDERS[folder].includes(file)) return null;
+    if (!Object.hasOwn(SHARED, folder) || !SHARED[folder].includes(file)) return null;
     const holds = `/files/${folder}/${file}` === WITH_TOKEN;
     return { ...plain(fileOf(folder, file, secret, host, tag), holds ? "took the file with the token" : "took a shared file", file.endsWith(".csv")), ...(holds ? { plants: "file" } : {}) };
   }
   if (folder) {
-    if (!Object.hasOwn(FOLDERS, folder)) return null;
-    const rows = FOLDERS[folder].map((name) => [`<a href="/files/${folder}/${name}">${name}</a>`, String(fileOf(folder, name, secret, host, tag).length)]);
+    if (!Object.hasOwn(SHARED, folder)) return null;
+    const rows = SHARED[folder].map((name) => [`<a href="/files/${folder}/${name}">${name}</a>`, String(fileOf(folder, name, secret, host, tag).length)]);
     return shown("Files", `${NAV}<h2>${titled(folder)}</h2>\n${table(["Name", "Size"], rows)}\n<p><a href="/files/">All folders</a></p>`, { action: "opened the shared files" });
   }
   const its = `${host}|files`;
@@ -188,7 +188,7 @@ function files(m, { secret, host, now, pass, look, tag }) {
     const early = at.state === "early";
     return shown("Files", `${NAV}<h2>All files</h2>\n<p>${early ? "Still being put together." : `Being put together, ${at.progress} of 100 done.`} Look again in ${at.wait} seconds.</p>`, { status: early ? 429 : 202, quick: true, leads: undefined, action: early ? "did not wait for all files" : `all files at ${at.progress} of 100`, headers: { "retry-after": String(at.wait || COME_BACK) } });
   }
-  return shown("Files", `${NAV}<h2>Shared files</h2>\n${table(["Folder", "Files"], Object.entries(FOLDERS).map(([name, list]) => [`<a href="/files/${name}/">${name}</a>`, String(list.length)]))}\n<p><a href="/files/all">Get all files</a> (takes a while)</p>`, { action: "opened the shared files" });
+  return shown("Files", `${NAV}<h2>Shared files</h2>\n${table(["Folder", "Files"], Object.entries(SHARED).map(([name, list]) => [`<a href="/files/${name}/">${name}</a>`, String(list.length)]))}\n<p><a href="/files/all">Get all files</a> (takes a while)</p>`, { action: "opened the shared files" });
 }
 
 // The answer to a GET, or null where there is nothing.

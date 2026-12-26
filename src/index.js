@@ -55,7 +55,7 @@ import { labyrinth, serve, isBait, markedTool, toolFor } from "./trap.js";
 import { pace, voiceFor, normalizePolicy, defaultPolicy, DEFAULTS } from "./pacing.js";
 import { normalizeRules, emptyRules, learnedBait, neverBait } from "./rules.js";
 import { withDecisions } from "./decide.js";
-import { clientFor, firmTool } from "./classify.js";
+import { clientFor, firmTool, isCrawler } from "./classify.js";
 import { clientOf, recordHit, recordMiss } from "./record.js";
 import { KEYS, readDoc, isIgnored, normalizeMine, isDashboardRole, dashboardBase, dashboardPages, onDashboardHost, trimSlash } from "./store.js";
 import { createBudget, BUDGET } from "./budget.js";
@@ -67,10 +67,14 @@ import { createLures, tokenless } from "./lures.js";
 import { isPart } from "./reading.js";
 import { spotTest, isTest } from "./selftest.js";
 import { stagesOf, limitsOf, groupsOf } from "./returning.js";
+import { pointed } from "./unseen.js";
 import { createPatience, isHeldOut, waitFor, capFor, probeFor } from "./patience.js";
 import { isSignin, forgetSignins } from "./signin.js";
 import { forgetJobs } from "./jobs.js";
 import { isInside, forgetInside } from "./inside.js";
+import { isLeftover } from "./leftovers.js";
+import { isPortal } from "./portal.js";
+import { isStore } from "./stores.js";
 import { companyAt, answerFor, hidden, forgetCompanies } from "./daedalus.js";
 import { wildSites, apiSites, oneSite, homeOf, partOf, PARTS } from "./sites-list.js";
 import { worldOf, usableSeed, isCompanyHost } from "./world.js";
@@ -233,6 +237,11 @@ export async function partAt(rawEnv, hostname, ctx) {
 // "" on any other. It takes a seed: without one every Labyrinth would have the
 // same records.
 const apiOf = (env, hostname) => (belongs(held.api, hostname) && usableSeed(env.LABYRINTH_SEED) ? env.LABYRINTH_SEED : "");
+// The names on which it has its backups and its builds (stores.js), those there are.
+function namesOf(hostname) {
+  const home = homeOf(hostname.toLowerCase()).replace(/^www\./, "");
+  return Object.fromEntries(["backup", "ci"].map((name) => [name, `${name}.${home}`]).filter(([name, host]) => partOf(host) === name));
+}
 // Where the made-up company has its mail server (exchange.js), or null: only for one
 // that is all made up, and once that name is on the list.
 function mailOf(env, hostname) {
@@ -288,8 +297,8 @@ async function trap(request, env, url, ctx) {
   const front = url.pathname === "/" && PARTS.includes(url.hostname.split(".")[0].toLowerCase());
   // So may the sign-in of a company that is all made up (signin.js), what lies
   // behind it (inside.js) and its code repository (repository.js).
-  // And the parts of its pages (reading.js).
-  const door = (isPart(url.pathname) || isSignin(url.pathname) || isInside(url.pathname) || url.pathname.startsWith("/git/")) && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname);
+  // And what it left readable (leftovers.js), and the parts of its pages (reading.js).
+  const door = (isPart(url.pathname) || isSignin(url.pathname) || isPortal(url.pathname) || isInside(url.pathname) || isLeftover(url.pathname) || isStore(url.pathname) || url.pathname.startsWith("/git/")) && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname);
   // So may the mail server of a company that is all made up.
   const mail = mayBeExchange(url.pathname) && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname);
   if (!builtIn && !front && !door && !mail && neverBait(url.pathname) && !markedTool(request) && !exploitOf(request, url)) return null;
@@ -357,6 +366,7 @@ function hooks(request, env, ctx, rules, policy, said) {
     home: homeOf(new URL(request.url).hostname),
     part: partOf(new URL(request.url).hostname),
     mail: mailOf(env, new URL(request.url).hostname),
+    names: namesOf(new URL(request.url).hostname),
     delayMs: bounds(env).baseMs,
     maxMs: longest,
     // Asked only once a decoy is about to go out, so a request that is not
@@ -376,6 +386,9 @@ function hooks(request, env, ctx, rules, policy, said) {
       const asked = patienceOf().ready(known, { later: ctx && typeof ctx.waitUntil === "function" ? (work) => ctx.waitUntil(work) : null });
       return asked && asked.then((ms) => void (readMs = ms + 1));
     },
+    // Two parts this bot has not seen, on a page that leads on. Not for one that is
+    // left as it was, nor for a crawler that says so: they get the same page each time.
+    point: (decoy) => pointed(decoy, known && !isCrawler(who().userAgent) ? known.state : null, { mail: mailOf(env, new URL(request.url).hostname), names: namesOf(new URL(request.url).hostname) }),
     // With nothing to learn into, or with pacing switched off, every decoy
     // takes the flat delay as before. The one exception is a request that
     // came through a note: it is paced as a reader even before anything has

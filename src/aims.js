@@ -73,10 +73,10 @@ export function wornIn(headers, transport) {
 // ---- names for a page of probes ----------------------------------------------
 
 // clients: { ip, tool, ua, sig, stack, n, worn, bare, mute }, asks: { ip, path, kind, n } of those that
-// claim to be a browser, campaigns: ip -> name, verdicts: verdictsOf (known.js).
+// claim to be a browser, kits: ip -> name (kits.js), verdicts: verdictsOf (known.js).
 // Returns { name(r), tool(r), dress(ip), of(ip) }: what one probe's bot is called, the same as the
 // Tools card puts it, how an address is dressed, and what it is called for the most part.
-export function namesFor({ clients = [], asks = [], campaigns = null, verdicts = null, rules = null, signs = {}, after = afterFor(rules) }) {
+export function namesFor({ clients = [], asks = [], kits = null, verdicts = null, rules = null, signs = {}, after = afterFor(rules) }) {
   const sorted = new Map();
   const wanted = new Map();
   for (const r of asks) {
@@ -101,7 +101,7 @@ export function namesFor({ clients = [], asks = [], campaigns = null, verdicts =
     const kind = shown(r);
     const ip = text(r.ip);
     if (!OPEN.has(kind) && !isScript(kind)) return kind;
-    return (campaigns && campaigns.get(ip)) || (kind === BROWSER ? aims.get(ip) || TOO_LITTLE : kind);
+    return (kits && kits.get(ip)) || (kind === BROWSER ? aims.get(ip) || TOO_LITTLE : kind);
   };
   const tool = (r) => {
     const kind = name(r);

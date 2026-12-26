@@ -54,6 +54,8 @@ function readCode(secret, host, typed) {
 
 // ---- what other decoys say of it --------------------------------------------------------
 
+// The same login lies in a backup as well (stores.js), marked with that place.
+export const nightLogin = (secret, host, tag, place) => ({ name: LOGINS[1].name, password: `staff-${plant(secret, { ...LOGIN(host, 1), place: placeNumber(place), tag })}` });
 // For the API's list of service accounts.
 export const accounts = (secret, host, tag) => [
   { id: 1, name: LOGINS[0].name, used_for: "customer export", sign_in: "/login", password: plantedPassword(secret, host, 0, tag), second_step: "backup code", codes: "staff-backup-codes.txt, in the backup folder" },
@@ -69,11 +71,11 @@ export const envLines = (secret, host, tag) =>
 
 // A pass says until when it holds, how many tries it has had and which login it
 // came from, sealed for its host.
-const pass = (secret, host, kind, until, tries, n) => {
+export const pass = (secret, host, kind, until, tries, n) => {
   const said = `${until.toString(36)}.${tries}.${n}`;
   return `${said}.${mac(secret, `${kind}|${host}|${said}`, 10)}`;
 };
-function readPass(secret, host, kind, value, seconds) {
+export function readPass(secret, host, kind, value, seconds) {
   const m = /^([0-9a-z]{1,8})\.(\d)\.([01])\.([0-9a-f]{20})$/.exec(String(value || ""));
   if (!m) return null;
   const until = parseInt(m[1], 36);
@@ -92,19 +94,19 @@ export function passOf(request, secret, host, seconds) {
 // ---- how often somebody has been wrong ----------------------------------------------------
 
 // Kept by each copy of the Worker for itself.
-const MOST_WRONG = 10;
-const LOCKED = 900;
+export const MOST_WRONG = 10;
+export const LOCKED = 900;
 const MOST_KEPT = 1000;
 const wrong = new Map();
 export const forgetSignins = () => wrong.clear();
-function wrongs(who, seconds) {
+export function wrongs(who, seconds) {
   const had = wrong.get(who);
   if (!had) return 0;
   const over = had.count >= MOST_WRONG ? seconds - had.last >= LOCKED : seconds - had.first >= HOUR;
   if (over) wrong.delete(who);
   return over ? 0 : had.count;
 }
-function wasWrong(who, seconds) {
+export function wasWrong(who, seconds) {
   const had = wrong.get(who) || { count: 0, first: seconds };
   wrong.delete(who);
   wrong.set(who, { count: had.count + 1, first: had.first, last: seconds });
@@ -151,7 +153,7 @@ export function signinDecoy(request, url, { secret, host, now, planting, tag }) 
 }
 
 // What was typed, as { username, password, code, ticket }, from a form or JSON.
-function fieldsOf(sent) {
+export function fieldsOf(sent) {
   const out = {};
   const form = sent.json && typeof sent.json === "object" ? null : new URLSearchParams(sent.text);
   for (const [name, ...others] of [["username", "user", "login", "email", "name"], ["password", "pass", "pwd"], ["code", "otp"], ["ticket"]]) {
@@ -167,7 +169,7 @@ function fieldsOf(sent) {
 }
 const COMMON = new Set("admin administrator root test guest user password passw0rd 123456 12345678 123456789 1234 12345 qwerty admin123 changeme letmein welcome default".split(" "));
 const ODD = /['"`;<>\\]|--|\$\{|\bunion\b|\bor\s+\d/i;
-const sortOf = ({ username = "", password = "" }) => {
+export const sortOf = ({ username = "", password = "" }) => {
   if (!username || !password) return "something was left empty";
   if (ODD.test(username) || ODD.test(password)) return "shaped like an injection";
   return COMMON.has(password.toLowerCase()) || password.toLowerCase() === username.toLowerCase() ? "a well-known pair" : "a guess";

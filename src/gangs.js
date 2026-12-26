@@ -33,6 +33,7 @@ import { score } from "./score.js";
 import { testerOf, TESTERS } from "./made-up.js";
 import { agentIn, cleanSigns, DESCRIBED, programOf, saysMore, signsOf } from "./signs.js";
 import { TOGETHER, namesSince, visitsOf, sameWave, meetingsOf, togetherness, cleanTies, pairOf } from "./together.js";
+import { findKits, kitsIn, mergeKits, normalizeKits } from "./kits.js";
 import { providerFor } from "./providers.js";
 import { normalizeRules } from "./rules.js";
 import { withDecisions } from "./decide.js";
@@ -64,7 +65,7 @@ const clean = (value, max) => String(value === undefined || value === null ? "" 
 const count = (value) => Math.max(0, Math.round(Number(value) || 0));
 
 export function normalizeGangs(doc) {
-  const out = { v: 1, next: 1, at: 0, gangs: [], tools: [], testers: {}, signs: {}, ties: [] };
+  const out = { v: 1, next: 1, at: 0, gangs: [], tools: [], testers: {}, signs: {}, ties: [], kits: normalizeKits(null) };
   if (!doc || typeof doc !== "object") return out;
   out.at = count(doc.at);
   for (const g of Array.isArray(doc.gangs) ? doc.gangs : []) {
@@ -87,6 +88,7 @@ export function normalizeGangs(doc) {
   for (const [ip, mark] of Object.entries(doc.testers && typeof doc.testers === "object" ? doc.testers : {}).slice(0, GANG_LIMITS.testers)) if (ADDRESS.test(ip) && TESTERS.includes(mark)) out.testers[ip] = mark;
   out.signs = cleanSigns(doc.signs, (ip) => ADDRESS.test(ip), GANG_LIMITS.testers);
   out.ties = cleanTies(doc.ties);
+  out.kits = normalizeKits(doc.kits);
   out.next = Math.max(count(doc.next), 1, ...out.gangs.map((g) => g.id + 1));
   return out;
 }
@@ -408,6 +410,20 @@ function openScore({ mine = [], asked = [], used = [] }, gang, now) {
   ).open;
 }
 
+// Which addresses gave their tool away, for the kits: proof, or a hint only.
+const PROVEN = { openhack: "OpenHack", artex: "Artex", nuclei: "Nuclei", agent: "an AI agent" };
+function toolSigns({ nets = [], testers = {}, signs = {} }) {
+  const out = new Map();
+  const add = (ip, tool, proof) => {
+    const name = PROVEN[String(tool).replace(/-like$/, "")];
+    if (name) (out.get(ip) || out.set(ip, []).get(ip)).push({ name, proof: proof && !String(tool).endsWith("-like") });
+  };
+  for (const r of nets) add(String(r.ip), r.tool, true);
+  for (const [ip, s] of Object.entries(signs)) add(ip, s.tool, true);
+  for (const [ip, mark] of Object.entries(testers)) (out.get(ip) || out.set(ip, []).get(ip)).push({ name: mark, proof: true });
+  return out;
+}
+
 // What is stored after a run: the ones there were, with what was found now.
 export function mergeGangs(before, found, rows, rules, now) {
   const doc = normalizeGangs(before);
@@ -517,6 +533,9 @@ export function mergeGangs(before, found, rows, rules, now) {
   doc.testers = rows.testers || {};
   doc.signs = rows.signs || {};
   doc.ties = cleanTies(rows.ties, now);
+  // The programs behind them, where that is not simply the campaign's own (kits.js).
+  const kits = findKits({ nets: rows.nets, paths: rows.paths, gangs: doc.gangs.map((g) => Object.keys(g.members)), known: (ip) => known.has(ip) });
+  doc.kits = mergeKits(doc.kits, kits, { now, signs: toolSigns(rows) });
   doc.at = now;
   return doc;
 }
@@ -528,7 +547,7 @@ export async function noteGangs(env, { now = Date.now() } = {}) {
   const [nets, used, issued, tests] = await Promise.all([
     sql(
       env,
-      `SELECT index1 AS ip, blob3 AS tool, blob4 AS ua, blob5 AS asn, blob6 AS org, blob12 AS sig, blob13 AS stack, blob14 AS names, blob15 AS http, ${n}, sum(double2 * _sample_interval) AS ms, ` +
+      `SELECT index1 AS ip, blob3 AS tool, blob4 AS ua, blob5 AS asn, blob6 AS org, blob12 AS sig, blob13 AS stack, blob14 AS names, blob15 AS http, max(double11) AS vals, ${n}, sum(double2 * _sample_interval) AS ms, ` +
         `min(toUnixTimestamp(timestamp)) AS first, max(toUnixTimestamp(timestamp)) AS last ${from} GROUP BY ip, tool, ua, asn, org, sig, stack, names, http ORDER BY last DESC LIMIT 2000`
     ),
     sql(env, `SELECT index1 AS ip, blob19 AS token, double6 AS lure, double7 AS flags, ${n} ${from} AND blob19 != '' GROUP BY ip, token, lure, flags ORDER BY n DESC LIMIT 300`),
@@ -557,10 +576,10 @@ export async function noteGangs(env, { now = Date.now() } = {}) {
   const before = await readDocForChange(env, KEYS.gangs);
   const ties = [];
   const found = findGangs({ nets, paths, used, issued, testers, steps, ties, since: namesSince(sites), held: cleanTies(before && before.ties, Math.floor(now / 1000)) });
-  if (!found.length && !Object.keys(testers).length && !Object.keys(signs).length && !normalizeGangs(before).gangs.length) return "none yet";
+  if (!found.length && !Object.keys(testers).length && !Object.keys(signs).length && !normalizeGangs(before).gangs.length && !kitsIn(before && before.kits).length && !findKits({ nets, paths, known: (ip) => known.has(ip) }).length) return "none yet";
   const doc = mergeGangs(before, found, { nets, paths, used, testers, signs, ties }, withDecisions(normalizeRules(rules), decisions), Math.floor(now / 1000));
   await writeDoc(env, KEYS.gangs, doc);
-  return `${doc.gangs.length} known, ${found.length} seen in ${WINDOW} days, ${ties.filter((t) => t.ok).length} pairs together among ${steps.length} rows, ${Object.keys(signs).length} known by what they do`;
+  return `${doc.gangs.length} known, ${found.length} seen in ${WINDOW} days, ${ties.filter((t) => t.ok).length} pairs together among ${steps.length} rows, ${Object.keys(signs).length} known by what they do, ${doc.kits.list.length} kits`;
 }
 
 // ---- the page --------------------------------------------------------------

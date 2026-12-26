@@ -216,6 +216,18 @@ function numbering(invoice, n, story) {
 }
 const NUMBERED = /^([A-Z]{2,5})-([1-9]\d{3,5})$/;
 
+// Where the story has releases, the newest of them is the version that runs, and the
+// copy on the web server is from a day or two after it. The numbers are drawn either
+// way, so that nothing else changes with them.
+function versionOf(n, story) {
+  const drawn = `${n.between(1, 4)}.${n.between(0, 9)}.${n.between(0, 9)}`;
+  return story && story.releases ? story.releases.at(-1).version : drawn;
+}
+function cloned(n, story) {
+  const back = n.next(150 * DAY);
+  return story && story.releases ? story.releases.at(-1).at + DAY + (back % DAY) : PLAIN.cloned - back;
+}
+
 function make(seed, host, story) {
   // One key for the numbers and one for the made-up people, so that neither
   // tells anything about the other.
@@ -250,7 +262,7 @@ function make(seed, host, story) {
     rows: n.between(11000, 96000),
     ...numbering(n.between(1200, 9400), numbers(wordAt(from("orders"), 0)), story),
     audit: n.between(20000, 98000),
-    version: `${n.between(1, 4)}.${n.between(0, 9)}.${n.between(0, 9)}`,
+    version: versionOf(n, story),
     users,
     staff,
     servers,
@@ -259,7 +271,7 @@ function make(seed, host, story) {
     settings: settingsOf(n.some(BLOCKS, BLOCKS.length), app, word, n.one(REGIONS)),
     tip: hexOf(from("tip").subarray(0, 20)),
     orig: hexOf(from("orig").subarray(0, 20)),
-    cloned: PLAIN.cloned - n.next(150 * DAY),
+    cloned: cloned(n, story),
     opened: PLAIN.opened - n.next(300 * DAY),
     every: n.between(6500, 16000),
     back: n.between(0, 6),
@@ -298,7 +310,13 @@ export const isCompanyHost = (said, hostname) => {
 // A story the owner wrote for their company, or null when anything in it is not
 // plainly a name: it ends up in pages, so it is held to letters and digits.
 //   { name, app?, people: [{ name, role }], servers: [{ name, use }],
-//     products?: [name], numbers?: { order: "SO-20418", invoice: "INV-8801" } }
+//     products?: [name], numbers?: { order: "SO-20418", invoice: "INV-8801" },
+//     releases?: [{ version: "4.2.0", at }], the oldest first and `at` in seconds,
+//     incidents?: [{ at, what }], off?: [one of SWITCHED], frame?: a page of the site with
+//     FRAME_MARK where its text goes }
+export const SWITCHED = ["portal", "registry", "settings", "folders"];
+export const FRAME_MARK = "<!-- page -->";
+const frameOf = (html) => (typeof html === "string" && html.length < 40000 && html.startsWith("<!DOCTYPE html>") && html.split(FRAME_MARK).length === 2 && !/<script|<iframe/i.test(html) ? html : "");
 const checked = new WeakMap();
 export function readStory(story) {
   if (!story || typeof story !== "object") return null;
@@ -313,12 +331,17 @@ export function readStory(story) {
       rows(story.servers, 1, 40) &&
       story.servers.every((s) => s && plain(s.name, /^[a-z][a-z0-9-]{0,30}$/) && plain(s.use, /^[A-Za-z0-9][A-Za-z0-9 ,.-]{0,59}$/)) &&
       (story.products === undefined || (rows(story.products, 1, 80) && story.products.every((p) => plain(p, /^[A-Za-z0-9][A-Za-z0-9 -]{0,39}$/)))) &&
+      (story.releases === undefined || (rows(story.releases, 5, 20) && story.releases.every((r, i, all) => r && plain(r.version, /^\d{1,2}\.\d{1,2}\.\d{1,2}$/) && Number.isInteger(r.at) && r.at > (i ? all[i - 1].at : 1e9) && r.at < 1e10))) &&
+      (story.incidents === undefined || (rows(story.incidents, 1, 8) && story.incidents.every((o) => o && Number.isInteger(o.at) && o.at > 1e9 && o.at < 1e10 && plain(o.what, /^[A-Z][A-Za-z0-9 ,.'-]{5,160}$/)))) &&
       (story.numbers === undefined || (Boolean(story.numbers) && plain(story.numbers.order, NUMBERED) && plain(story.numbers.invoice, NUMBERED)));
     if (!good) console.log("labyrinth", "the story of the company cannot be used, so there is no company");
-    checked.set(story, good ? { name: story.name, app: story.app, people: story.people.map((p) => [p.name, p.role]), servers: story.servers.map((s) => [s.name, s.use]), products: story.products && [...story.products], numbers: story.numbers && { ...story.numbers } } : null);
+    checked.set(story, good ? { name: story.name, app: story.app, people: story.people.map((p) => [p.name, p.role]), servers: story.servers.map((s) => [s.name, s.use]), products: story.products && [...story.products], numbers: story.numbers && { ...story.numbers }, releases: story.releases && story.releases.map(({ version, at }) => ({ version, at })), incidents: story.incidents && story.incidents.map(({ at, what }) => ({ at, what })), off: (Array.isArray(story.off) ? story.off : []).filter((id) => SWITCHED.includes(id)), frame: frameOf(story.frame) } : null);
   }
   return checked.get(story);
 }
+
+// Whether one of the parts that can be switched off is there.
+export const has = (part) => Boolean(world.story) && !(world.story.off || []).includes(part);
 
 // The world of a host. A company shows itself only where all of this holds: a
 // seed, a story that can be used, the host on the list, and Minotaur mode on.

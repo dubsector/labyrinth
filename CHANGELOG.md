@@ -7,6 +7,57 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Maze 0.21.0 (trap-v0.21.0)
+
+- A made-up company can have a portal for its customers: a sign-in that only a planted login opens, and
+  behind it one customer's orders, invoices, tickets and a key. They are the same records the made-up
+  API gives out.
+- A story can hold releases and incidents. The versions and days are then the same in the code, the
+  images, the API and on the status page.
+- Four parts can be switched off for a company: the portal, the images, the settings page and the
+  folder index files.
+
+## Dashboard 0.43.0 (dashboard-v0.43.0)
+
+- Daedalus mode makes a full site of 12 to 14 pages: releases, help articles, a status page, a history
+  and people. The small one of six pages is still there, and one button changes between them.
+- The texts of the company can be edited, before and after it is on. A text with a real company, an
+  address, a phone number or a price is refused.
+- Parts of the maze can be switched off one by one.
+- Companies that exist stay as they are until their owner changes something.
+
+## Maze 0.20.0 (trap-v0.20.0)
+
+- Five more parts for a made-up company, each an ordinary thing left readable: the list of its container
+  images, the settings page of its application, folder index files, its backups on `backup.` and its
+  builds on `ci.`. The last two answer only where the owner adds the name.
+- The keys in them say where they lay, like all the others, and the parts lead to one another.
+- A shared folder answers without its closing slash.
+
+## Dashboard 0.42.0 (dashboard-v0.42.0)
+
+- `backup` and `ci` are among the names a company can have, and the new decoys have names of their own.
+
+## Dashboard 0.41.0 (dashboard-v0.41.0)
+
+- Kits: one program that strangers run, told by how it connects and what it asks for. A kit has a
+  number for good, and takes a tool's name when two of its addresses gave it away. It is on the page of
+  a bot, in the Tools card and in the Learning list, with Undo.
+- The Tools card no longer names campaigns: who works together has a page of its own.
+- An address of a kit starts from where the others in it give up, as in a campaign.
+
+## Maze 0.19.0 (trap-v0.19.0)
+
+- On a made-up company's pages that lead on, two sentences name the parts this bot has not been to
+  yet. A bot nothing is known of, a crawler that says so, and one network in ten get the page as it was.
+- Records one more number (`double18`): which parts a page named, and whether the bot went there.
+
+**Sites:** update when convenient. An older Maze works with every dashboard.
+
+## Dashboard 0.40.1 (dashboard-v0.40.1)
+
+- The export of probes has the new number.
+
 ## Maze 0.18.0 (trap-v0.18.0)
 
 - What is known of a bot's patience is looked up before its first answer is timed, for 50 ms at the

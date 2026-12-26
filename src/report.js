@@ -63,6 +63,11 @@ export const TRAPS = {
   part: "Part of a fake page",
   front: "Fake front page",
   mail: "Fake mail server",
+  registry: "Fake image registry",
+  health: "Fake settings page",
+  folder: "Fake folder index file",
+  store: "Fake backups",
+  builds: "Fake build server",
   graphql: "Fake GraphQL server",
   exploit: "Break-in attempt, held",
   php: "Fake PHP config",
@@ -631,7 +636,7 @@ function newsPart(news) {
 // page's own address, exportBase the export page's (leave it out and the raw
 // data card is left out), rules the owner's learned names (optional), and now
 // the time the page is drawn for, in unix seconds.
-export function render({ key, range, site, results }, { base, botPage = "", marks = null, verdicts = null, exportBase, rules, names = new Map(), listed = null, hiding, campaigns = null, news = null, signs = {}, now = Math.floor(Date.now() / 1000) }) {
+export function render({ key, range, site, results }, { base, botPage = "", marks = null, verdicts = null, exportBase, rules, names = new Map(), listed = null, hiding, kits = null, news = null, signs = {}, now = Math.floor(Date.now() / 1000) }) {
   const providers = byProvider(results.networks.rows);
   const totals = results.totals.rows[0] || {};
   const count = (k) => Number(totals[k]) || 0;
@@ -671,7 +676,7 @@ export function render({ key, range, site, results }, { base, botPage = "", mark
     ? `<div class="meter" role="img" aria-label="${stayed}% of timed probes stayed to the end"><span style="width:${stayed}%"></span></div>`
     : "";
   const after = afterFor(rules);
-  const called = namesFor({ clients: results.clients.rows, asks: results.asks.rows, campaigns, verdicts, rules, after, signs });
+  const called = namesFor({ clients: results.clients.rows, asks: results.asks.rows, kits, verdicts, rules, after, signs });
   const pages = new Map(results.took.rows.map((r) => [text(r.ip), r.pages]));
   const stepAt = new Map(results.reach.rows.map((r) => [text(r.ip), stepOf({ ...r, pages: pages.get(text(r.ip)) })]));
   const ofBusiest = (rows, what) => (rows.length >= FOLD_LIMIT ? ` Covers the ${fmt(FOLD_LIMIT)} busiest ${what}.` : "");
@@ -715,7 +720,7 @@ export function render({ key, range, site, results }, { base, botPage = "", mark
       "Tools",
       guarded(results.clients, (rows) =>
         rows.length
-          ? bars(fold(rows, called.tool).slice(0, 16)) + note(`A tool is named only on a real match. A bot that only claims to be a browser is named by its campaign, or by what it goes for.${dressed(rows, called)}`)
+          ? bars(fold(rows, called.tool).slice(0, 16)) + note(`A tool is named only on a real match. A bot that only claims to be a browser is named by its kit, or by what it goes for. A kit is one program that strangers run: it connects the same way and asks for the same list.${dressed(rows, called)}`)
           : empty
       )
     ) +
