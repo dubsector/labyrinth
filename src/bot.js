@@ -297,7 +297,7 @@ export function drawBot(data, { ip = "", gang = null, inGang = null, known = nul
     (older.length ? card("Earlier visits", older.map((v, i) => visitCard(v, i + 1)).join(""), "full") : "") +
     `</div>` +
     note(
-      `${!gang && outside && outside.said ? "Reports by AbuseIPDB and open ports by Shodan, where shown. " : ""}${worn && !gang ? "Tor exits as listed by the Tor Project, worst networks by The Spamhaus Project. " : ""}From the last ${DAYS} days. A pause of more than half an hour starts a new visit.` +
+      `${!gang && outside && outside.said ? "Reports by AbuseIPDB and open ports by Shodan, where shown. " : ""}${worn && !gang ? "Tor exits as listed by the Tor Project, criminal networks by The Spamhaus Project. " : ""}From the last ${DAYS} days. A pause of more than half an hour starts a new visit.` +
         (cut || visits.length > BOT_LIMITS.visits ? ` Only the latest ${fmt(BOT_LIMITS.steps)} steps and ${BOT_LIMITS.visits} visits are listed; the numbers above count everything.` : "")
     )
   );

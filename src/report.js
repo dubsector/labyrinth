@@ -300,7 +300,7 @@ export const longCell = (v) => {
 export const numCell = (n) => ({ html: fmt(n), sort: Number(n) });
 // An address, as a link to everything it did (bot.js) when the page has that.
 // marks says which of them have a badge (badges.js).
-const BADGES = [[1, "Tor exit", "Traffic from the Tor network comes out here: whoever it is, this is not where they are"], [2, "Spamhaus", "On Spamhaus's list of networks run by criminals"]];
+const BADGES = [[1, "Tor exit", "Traffic from the Tor network comes out here: whoever it is, this is not where they are"], [2, "Criminal network", "In a network run by criminals, as listed by Spamhaus"]];
 export const badges = (n) => BADGES.map(([bit, name, title]) => (n & bit ? ` <span class="badge" title="${title}">${name}</span>` : "")).join("");
 export function addressCell(ip, bot, marks) {
   const link = bot && /^[0-9a-f:.]{3,45}$/.test(text(ip)) ? `<a href="${bot}?ip=${encodeURIComponent(ip)}">${esc(ip)}</a>` : esc(text(ip));
