@@ -1,0 +1,89 @@
+// The page for one bot: what it asks for, what it shows, and what it refuses.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { bot, visitsOf, collectBot } from "../src/bot.js";
+import { dashboardPages, KEYS } from "../src/store.js";
+
+const T = Math.floor(Date.UTC(2026, 11, 25, 12) / 1000);
+const TOKEN = "0123456789abcdef0123";
+const EVIL = '"><script>alert(1)</script>';
+const step = (t, more = {}) => ({ t, ip: "192.0.2.7", path: "/.env", kind: "env", ms: 7000, stayed: 1, site: "a.test", sent: "", lure: 0, flags: 0, token: "", ...more });
+const who = (ip, more = {}) => ({ ip, tool: "", ua: "curl/8", sig: "a".repeat(16), stack: "b".repeat(16), asn: "14061", org: "DIGITALOCEAN", country: "DE", city: "Berlin", n: 3, ms: 21000, first: T, last: T + 60, ...more });
+
+async function open(query, { docs = {}, steps = [step(T), step(T + 60)], people = [who("192.0.2.7")], fail = false, env: more = {} } = {}) {
+  const asked = [];
+  const outside = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    if (new URL(url).host !== "api.cloudflare.com") {
+      outside.push(String(url));
+      return Response.json({ Status: 0, Answer: [{ data: "host.example." }, { data: EVIL }] });
+    }
+    asked.push(init.body);
+    if (fail) return new Response("no", { status: 500 });
+    const data = /AS longest/.test(init.body) ? [{ n: steps.length, ms: 14000, stayed: 1, timed: 2, longest: 9000, first: T, last: T + 60 }]
+      : /AS ua/.test(init.body) ? people
+      : /AS stayed, blob9/.test(init.body) ? steps
+      : /blob18 IN/.test(init.body) ? [{ token: TOKEN, ip: "198.51.100.9", first: T - 9 }]
+      : /GROUP BY ip ORDER BY n DESC LIMIT 1000/.test(init.body) ? Array.from({ length: 11 }, (_, i) => ({ ip: `198.51.100.${i + 20}`, n: 3 }))
+      : [{ path: "/.env", kind: "env", n: 2, ms: 14000 }];
+    return Response.json({ data });
+  };
+  try {
+    const env = { CF_ACCOUNT_ID: "a", LABYRINTH_AE_TOKEN: "t", LABYRINTH_IGNORE_IPS: "192.0.2.200", LABYRINTH_KV: { get: async (key) => docs[key] || null }, ...more };
+    const url = new URL(`https://lab.test/bot${query}`);
+    const res = await bot(new Request(url), env, { url, base: "", home: "/", pages: dashboardPages(""), session: { email: "o@example.com" }, token: "t" });
+    return { status: res.status, html: await res.text(), asked, outside };
+  } finally {
+    globalThis.fetch = real;
+  }
+}
+
+test("an address opens on who it is and what it did, in order", async () => {
+  const { status, html, asked, outside } = await open("?ip=192.0.2.7", { steps: [step(T), step(T + 60, { lure: 20, token: TOKEN, sent: "POST|mcp|tools/call read_file|call" })] });
+  assert.equal(status, 200);
+  for (const part of ["DigitalOcean", "Germany", "host.example", "11 other addresses seem to run the same program", "/bot?ip=198.51.100.20", "and 8 more", "/bot?ip=198.51.100.9", "ran read_file", "Used a marked password shown to someone else"]) assert.ok(html.includes(part), part);
+  assert.ok(html.indexOf(`data-t="${T}"`) < html.lastIndexOf(`data-t="${T + 60}"`));
+  for (const query of asked) assert.match(query, /NOT IN \('192\.0\.2\.200', 'labyrinth-check'\)/);
+  assert.equal(outside.length, 1);
+  assert.equal((await open("?ip=192.0.2.7", { env: { LABYRINTH_LOOKUP_OFF: "1" } })).outside.length, 0);
+});
+
+test("nothing but an address or a gang on the list is ever asked about", async () => {
+  for (const query of ["", "?ip=", "?ip=x", "?ip=1.2.3", "?ip=999.1.1.1", "?ip=192.0.2.7'%20OR%201", "?ip=1:2", "?gang=9", "?gang=x"]) {
+    const { status, asked, outside } = await open(query);
+    assert.deepEqual([status, asked.length, outside.length], [404, 0, 0], query);
+  }
+  const mine = await open("?ip=192.0.2.200");
+  assert.deepEqual([mine.asked.length, mine.outside.length], [0, 0]);
+  assert.match(mine.html, /one of yours/);
+  assert.deepEqual((await collectBot(() => assert.fail("asked"), { ips: ["x' OR 1"], dataset: "d" })).steps, []);
+});
+
+test("what a bot sent is only ever text", async () => {
+  const { html } = await open("?ip=192.0.2.7", {
+    steps: [step(T, { path: EVIL, kind: EVIL, site: EVIL, sent: `POST|mcp|${EVIL}|x` }), step(T, { site: "b" })],
+    people: [who("192.0.2.7", { ua: EVIL, org: EVIL, asn: EVIL, country: EVIL, city: EVIL, sig: "'x" })],
+    docs: { [KEYS.known]: { bots: [{ name: EVIL, kind: EVIL, ips: { "192.0.2.7": ["fake", 1] } }] } },
+  });
+  assert.ok(!html.includes("<script>alert"));
+  assert.match(html, /Pretends to be/);
+});
+
+test("a gang shows its addresses, and an address its gang", async () => {
+  const docs = { [KEYS.gangs]: { next: 5, gangs: [{ id: 4, name: "Night owls", first: T, last: T, probes: 6, ms: 1, why: ["paths"], members: { "192.0.2.7": T, "198.51.100.7": T } }] } };
+  const gang = await open("?gang=4", { docs, people: [who("192.0.2.7"), who("198.51.100.7")] });
+  assert.equal(gang.status, 200);
+  assert.match(gang.asked[0], /index1 IN \('192\.0\.2\.7', '198\.51\.100\.7'\)/);
+  assert.equal(gang.outside.length, 0);
+  for (const part of ["Night owls", "Its addresses", "/bot?ip=198.51.100.7"]) assert.ok(gang.html.includes(part), part);
+  assert.match((await open("?ip=192.0.2.7", { docs })).html, /\/bot\?gang=4">Night owls/);
+});
+
+test("half an hour of nothing starts a new visit, and no answer is said plainly", async () => {
+  assert.deepEqual(visitsOf([step(T + 9000), step(T + 1800), step(T)]).map((v) => v.map((s) => s.t - T)), [[9000], [0, 1800]]);
+  assert.deepEqual(visitsOf([]), []);
+  const { status, html } = await open("?ip=192.0.2.7", { fail: true });
+  assert.equal(status, 502);
+  assert.match(html, /could not be read/);
+});

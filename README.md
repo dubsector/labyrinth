@@ -1,0 +1,57 @@
+<p align="center"><img src="assets/logo.svg" width="128" alt="Labyrinth: a green pixel minotaur"></p>
+
+# Labyrinth
+
+**Those who dare enter the Labyrinth**
+
+A honeypot that wastes bots' time. It is for the ones that probe every site for
+files that should not be there: it answers them slowly, with decoys, and shows
+how much of their time that took. It has two parts: the **Maze**, which stands
+in front of your sites, and the **Dashboard**. It runs on Cloudflare Workers and fits the free plan.
+
+![The dashboard, with made-up data](assets/dashboard.png)
+
+- **Your site comes first.** Labyrinth only looks at what your site has already answered with a 404.
+- **A trap, not a weapon.** Everything it sends is inert: placeholders, made-up people, files that lead nowhere.
+- **It learns.** It works out what holds each kind of bot the longest, and every decision can be undone.
+
+## Quick start
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/dubsector/labyrinth/tree/main/labyrinth-dashboard)
+
+1. Press the button. It sets up a dashboard of your own.
+2. Set up the login: see [After you deploy](#after-you-deploy).
+3. In Cloudflare, open your site, then **Workers Routes**, then **Add route**.
+   Route `example.com/*`, your new Worker, and **Fail open**.
+4. On the dashboard's Sites page, press **Check connection**.
+
+Other ways, for sites that are not on Cloudflare too:
+[Add it to a site](https://github.com/dubsector/labyrinth/wiki/Add-it-to-a-site).
+
+### After you deploy
+
+The dashboard stays locked until its login is set, and it needs to know its own
+address before it stands in front of a site.
+[Step by step](https://github.com/dubsector/labyrinth/wiki/The-dashboard#after-you-deploy).
+
+### Updating a dashboard
+
+Change the version number in your copy's `package.json`.
+[Step by step](https://github.com/dubsector/labyrinth/wiki/The-dashboard#updating-a-dashboard). What is new:
+[CHANGELOG.md](CHANGELOG.md).
+
+## More
+
+- [Add it to a site](https://github.com/dubsector/labyrinth/wiki/Add-it-to-a-site): every way to put it in front of a site, on Cloudflare or not
+- [The dashboard](https://github.com/dubsector/labyrinth/wiki/The-dashboard): setting it up, updating it, what it shows
+- [Settings](https://github.com/dubsector/labyrinth/wiki/Settings): every setting and switch
+- [Traps](https://github.com/dubsector/labyrinth/wiki/Traps): what it answers, and what it never touches
+- [Learning](https://github.com/dubsector/labyrinth/wiki/Learning): how it tunes itself, and what it asks you
+- [Keeping the data](https://github.com/dubsector/labyrinth/wiki/Keeping-the-data): history, the raw copy, export
+- [Development](https://github.com/dubsector/labyrinth/wiki/Development): what is in the repository, previews and tests
+
+Found a security hole? [SECURITY.md](SECURITY.md).
+
+## License
+
+[GNU General Public License, version 3](LICENSE).

@@ -1,0 +1,162 @@
+// Where Labyrinth keeps things on Cloudflare: reading probes back through the
+// Analytics Engine SQL API, and the handful of small JSON documents that hold
+// what has been learned (a Workers KV namespace bound as LABYRINTH_KV).
+//
+// Each document has exactly one writer, so two updates can never overwrite
+// each other's work:
+//   rules   the owner's decisions, written only by dashboard actions
+//   pacing  the pacing mix, written only by the daily job
+//   inbox   suggestions waiting for the owner, written only by the daily job
+//   job     where the daily job has got to, written only by the daily job
+//   networks  who runs the network of addresses recorded without one, as looked
+//           up at a public registry; written by the hourly run and by the
+//           dashboard page as it is drawn. The one document with two writers:
+//           losing a lookup to the other only means asking again.
+export const KEYS = { rules: "labyrinth/rules", pacing: "labyrinth/pacing", inbox: "labyrinth/inbox", job: "labyrinth/job", networks: "labyrinth/networks", decisions: "labyrinth/decisions", archive: "labyrinth/archive", sites: "labyrinth/sites", release: "labyrinth/release", returning: "labyrinth/returning", gangs: "labyrinth/gangs", known: "labyrinth/known", badges: "labyrinth/badges", flags: "labyrinth/flags", usage: "labyrinth/usage", outside: "labyrinth/outside", others: "labyrinth/others" };
+
+// Where the dashboard lives on this host: /lab, unless LABYRINTH_DASHBOARD_PATH
+// says otherwise. "/" puts it at the root, for a host that is nothing but the
+// dashboard. Returned without a trailing slash, so the root is "".
+export function dashboardBase(env) {
+  const raw = trimSlashes(String((env && env.LABYRINTH_DASHBOARD_PATH) || "/lab").trim().slice(0, 100));
+  if (raw === "") return "";
+  return raw.length <= 60 && /^(\/[A-Za-z0-9_-]+)+$/.test(raw) ? raw : "/lab";
+}
+// The one host the dashboard answers on, when LABYRINTH_DASHBOARD_HOST names
+// it. A Worker that also sits in front of other sites must never serve the
+// dashboard's pages under their names. Left unset, any host will do, which is
+// right for a dashboard served from inside a single site.
+export function onDashboardHost(env, hostname) {
+  const host = String((env && env.LABYRINTH_DASHBOARD_HOST) || "").trim().toLowerCase();
+  // "lab.example.com." is the same host written out in full.
+  const asked = String(hostname || "").toLowerCase();
+  return !host || (asked.endsWith(".") ? asked.slice(0, -1) : asked) === host;
+}
+// One Worker among those that share the data serves the dashboard and runs the
+// daily job: the one whose LABYRINTH_ROLE is "dashboard". Every other Worker
+// only traps and records, which is also what a Worker with no role does.
+export const isDashboardRole = (env) => String((env && env.LABYRINTH_ROLE) || "").trim().toLowerCase() === "dashboard";
+
+// A path without its one trailing slash, so "/lab/" is "/lab"; "/" stays as it
+// is. Written without a pattern on purpose: the path is whatever a scanner
+// sent, and a pattern for "the slashes at the end" takes quadratic time on a
+// long run of slashes that is not at the end.
+export const trimSlash = (pathname) => (pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname);
+// The same for every slash at the end.
+export function trimSlashes(value) {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) end--;
+  return end === value.length ? value : value.slice(0, end);
+}
+
+// The dashboard's own addresses under that base.
+export const dashboardPages = (base) => ({ home: base || "/", callback: `${base}/callback`, logout: `${base}/logout`, learn: `${base}/learn`, export: `${base}/export`, history: `${base}/history`, sites: `${base}/sites`, gangs: `${base}/gangs`, known: `${base}/known`, bot: `${base}/bot` });
+
+// The names of the two Analytics Engine datasets, as given to their bindings
+// in wrangler.toml. Set LABYRINTH_DATASET and LABYRINTH_MISS_DATASET if yours
+// are called something else. A name goes straight into a query, so it has to
+// be a plain identifier.
+const named = (value, fallback) => (/^[A-Za-z_][A-Za-z0-9_]{0,60}$/.test(String(value || "")) ? String(value) : fallback);
+export const datasetOf = (env) => named(env && env.LABYRINTH_DATASET, "labyrinth");
+export const missesOf = (env) => named(env && env.LABYRINTH_MISS_DATASET, "labyrinth_misses");
+
+export const canQuery = (env) => Boolean(env && env.CF_ACCOUNT_ID && env.LABYRINTH_AE_TOKEN);
+
+// Runs one query and returns its rows. The text is always built here from
+// fixed pieces and from values this code made itself (see literal()); nothing a
+// scanner sent is ever part of it.
+export async function sql(env, text) {
+  const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${env.CF_ACCOUNT_ID}/analytics_engine/sql`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${env.LABYRINTH_AE_TOKEN}`, "content-type": "text/plain" },
+    // Said outright, because the documentation disagrees with itself about
+    // what comes back when it is left out.
+    body: `${text} FORMAT JSON`,
+  });
+  if (!res.ok) throw new Error(`SQL ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  return (await res.json()).data || [];
+}
+
+// The same request for a caller that wants the answer as it arrives, not as
+// rows: resolves to the SQL API's own response, unread. The text has to end
+// in its own FORMAT. This is what lets an export of any size pass through the
+// Worker without costing it any work per row.
+export function sqlRaw(env, text) {
+  return fetch(`https://api.cloudflare.com/client/v4/accounts/${env.CF_ACCOUNT_ID}/analytics_engine/sql`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${env.LABYRINTH_AE_TOKEN}`, "content-type": "text/plain" },
+    body: text,
+  });
+}
+
+// A value for a query, quoted. Only plain host names and hex fingerprints get
+// through: anything else throws before a query is ever sent.
+export function literal(value) {
+  const s = String(value);
+  if (!/^[a-z0-9][a-z0-9.-]{0,99}$/.test(s)) throw new Error("not a safe value for a query");
+  return `'${s}'`;
+}
+
+// The owner's own addresses, from the LABYRINTH_IGNORE_IPS secret (separated by
+// commas or spaces). Their probes are still trapped but never recorded, and
+// anything already recorded from them is left out of every query, so testing
+// the trap does not skew the stats or what is learned. Kept as a secret so the
+// addresses appear nowhere in the code or the configuration.
+const ADDRESS = /^[0-9a-f:.]{3,45}$/;
+let parsed = { raw: null, list: [] };
+export function ignoredIps(env) {
+  const raw = String((env && env.LABYRINTH_IGNORE_IPS) || "");
+  if (parsed.raw !== raw) {
+    const list = raw.toLowerCase().split(/[\s,]+/).filter((ip) => ADDRESS.test(ip)).slice(0, 50);
+    parsed = { raw, list };
+  }
+  return parsed.list;
+}
+export const isIgnored = (env, ip) => Boolean(ip) && ignoredIps(env).includes(String(ip).toLowerCase());
+// A piece of a WHERE clause that leaves those addresses out; index1 is the IP.
+// Each one has been checked to be nothing but an address, so it is safe here.
+// The Sites page's test hits are saved under this instead of an address, and
+// left out with the owner's own.
+export const CHECK_IP = "labyrinth-check";
+export function withoutIgnored(env) {
+  const list = [...ignoredIps(env), CHECK_IP];
+  return ` AND index1 NOT IN (${list.map((ip) => `'${ip}'`).join(", ")})`;
+}
+
+// For showing a page: a read that fails gives null, like a document that is
+// not there, and the key is added to `failed` (when given) so the page can say
+// that what it shows may be incomplete.
+export async function readDoc(env, key, failed) {
+  if (!env.LABYRINTH_KV) return null;
+  try {
+    return await env.LABYRINTH_KV.get(key, { type: "json" });
+  } catch (err) {
+    console.log("labyrinth", `could not read ${key}:`, String(err && err.message));
+    if (failed) failed.push(key);
+    return null;
+  }
+}
+
+// For a change that is about to be saved. Here a read that fails throws, so
+// the change stops: built on nothing, it would replace what is stored. A
+// document that is there but damaged still counts as none, as it always has.
+export async function readDocForChange(env, key) {
+  const stored = await env.LABYRINTH_KV.get(key);
+  if (stored === null || stored === undefined) return null;
+  try {
+    return JSON.parse(stored);
+  } catch {
+    return null;
+  }
+}
+
+export async function writeDoc(env, key, doc) {
+  const body = JSON.stringify(doc);
+  try {
+    await env.LABYRINTH_KV.put(key, body);
+  } catch {
+    // KV takes one write a second to the same key; wait that out once.
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    await env.LABYRINTH_KV.put(key, body);
+  }
+}

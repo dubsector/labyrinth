@@ -1,0 +1,15 @@
+node_modules/
+.wrangler/
+# Secrets for local runs. Only the example is kept: it has names and no values.
+.dev.vars*
+!.dev.vars.example
+.env*
+!.env.example
+# The release that runs is the one package.json names, and that line is the
+# only thing an update changes. A lockfile kept here would have to be redone
+# with every update, and a build stops when the two disagree.
+package-lock.json
+bun.lock
+bun.lockb
+pnpm-lock.yaml
+yarn.lock

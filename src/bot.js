@@ -1,0 +1,399 @@
+// One bot, or one gang: who it is, what it cost it, and everything it did here,
+// step by step. Reached by pressing an address or a gang anywhere on the
+// dashboard. It only reads what was recorded. What it asks outside is the
+// address's host name, which LABYRINTH_LOOKUP_OFF turns off, and, when the owner
+// presses the button, the services switched on (outside.js).
+import { esc, page, htmlResponse, secure, heading, freshNonce, BUSY_JS } from "./shell.js";
+import { sql, canQuery, readDoc, withoutIgnored, isIgnored, datasetOf, KEYS } from "./store.js";
+import { card, note, table, cell, numCell, when, fmt, duration, trapName, lureText, addressCell, badges, REPORT_CSS, REPORT_JS } from "./report.js";
+import { targetFor, shownAs } from "./classify.js";
+import { providerFor } from "./providers.js";
+import { normalizeRules } from "./rules.js";
+import { siteNames } from "./sites-list.js";
+import { withDecisions } from "./decide.js";
+import { normalizeGangs, gangName, GANG_WHY } from "./gangs.js";
+import { normalizeBadges, badgeOne } from "./badges.js";
+import { othersPanel, OTHERS_CSS } from "./others.js";
+import { score } from "./score.js";
+import { normalizeKnown, numberOf, hostNames } from "./known.js";
+import { normalizeOutside, switchesOf, hasKey, lookUp } from "./outside.js";
+
+const ADDRESS = /^[0-9a-f:.]{3,45}$/;
+const TOKEN = /^[0-9a-f]{20}$/;
+const HEX = /^[0-9a-f]{16}$/;
+const DAYS = 90;
+// A pause longer than this, in seconds, ends a visit.
+const PAUSE = 1800;
+export const BOT_LIMITS = { steps: 300, visits: 20, groups: 300, tokens: 20, twins: 1000 };
+
+const text = (v) => (v === undefined || v === null ? "" : String(v));
+const num = (v) => Number(v) || 0;
+
+// ---- asking -----------------------------------------------------------------
+
+// Every address has been checked to be nothing but an address, so it is safe
+// in a query.
+export async function collectBot(run, { ips, dataset, except = "" }) {
+  const list = ips.filter((ip) => ADDRESS.test(ip) && numberOf(ip)).map((ip) => `'${ip}'`);
+  if (!list.length) return { steps: [], who: [], did: [], totals: {}, origins: [], twins: [] };
+  const recent = `FROM ${dataset} WHERE timestamp > NOW() - INTERVAL '${DAYS}' DAY`;
+  const from = `${recent} AND index1 IN (${list.join(", ")})${except}`;
+  const n = "sum(_sample_interval) AS n, sum(double2 * _sample_interval) AS ms";
+  const seen = "min(toUnixTimestamp(timestamp)) AS first, max(toUnixTimestamp(timestamp)) AS last";
+  const [[totals = {}], who, did, steps] = await Promise.all([
+    run(`SELECT ${n}, sum(double3 * _sample_interval) AS stayed, sumIf(_sample_interval, double2 > 0) AS timed, max(double2) AS longest, ${seen} ${from} LIMIT 1`),
+    run(
+      `SELECT index1 AS ip, blob3 AS tool, blob4 AS ua, blob12 AS sig, blob13 AS stack, blob5 AS asn, blob6 AS org, blob7 AS country, blob8 AS city, ${n}, ${seen} ` +
+        `${from} GROUP BY ip, tool, ua, sig, stack, asn, org, country, city ORDER BY n DESC LIMIT ${BOT_LIMITS.groups}`
+    ),
+    run(`SELECT blob1 AS path, blob2 AS kind, ${n}, max(toUnixTimestamp(timestamp)) AS last ${from} GROUP BY path, kind ORDER BY ms DESC LIMIT ${BOT_LIMITS.groups}`),
+    run(
+      `SELECT toUnixTimestamp(timestamp) AS t, index1 AS ip, blob1 AS path, blob2 AS kind, double2 AS ms, double3 AS stayed, blob9 AS site, blob20 AS sent, ` +
+        `double6 AS lure, double7 AS flags, blob19 AS token ${from} ORDER BY t DESC LIMIT ${BOT_LIMITS.steps}`
+    ),
+  ]);
+  // Who was first shown what it used, and who else runs the same software.
+  const tokens = [...new Set(steps.map((s) => text(s.token)).filter((t) => TOKEN.test(t)))].slice(0, BOT_LIMITS.tokens);
+  const sig = who.length ? text(who[0].sig) : "";
+  const [origins, twins] = await Promise.all([
+    tokens.length
+      ? run(`SELECT blob18 AS token, index1 AS ip, min(toUnixTimestamp(timestamp)) AS first ${recent} AND blob18 IN (${tokens.map((t) => `'${t}'`).join(", ")})${except} GROUP BY token, ip ORDER BY first LIMIT 200`).catch(() => [])
+      : [],
+    HEX.test(sig) ? run(`SELECT index1 AS ip, sum(_sample_interval) AS n ${recent} AND blob12 = '${sig}' AND index1 NOT IN (${list.join(", ")})${except} GROUP BY ip ORDER BY n DESC LIMIT ${BOT_LIMITS.twins}`).catch(() => []) : [],
+  ]);
+  return { steps, who, did, totals, origins, twins: twins.map((r) => text(r.ip)).filter((other) => ADDRESS.test(other)) };
+}
+
+// ---- words ------------------------------------------------------------------
+
+const COUNTRIES = new Intl.DisplayNames(["en"], { type: "region" });
+function countryName(code) {
+  try {
+    return /^[A-Z]{2}$/.test(code) && code !== "XX" ? COUNTRIES.of(code) : "";
+  } catch {
+    return "";
+  }
+}
+
+// Adds up what one word stands for, the biggest first.
+function ranked(rows, wordOf, value) {
+  const sums = new Map();
+  for (const r of rows) {
+    const word = wordOf(r);
+    if (word) sums.set(word, (sums.get(word) || 0) + num(r[value]));
+  }
+  return [...sums].sort((a, b) => b[1] - a[1]).map(([word]) => word);
+}
+const few = (words, most = 3) => words.slice(0, most).map(esc).join(", ") + (words.length > most ? ` and ${fmt(words.length - most)} more` : "");
+const networkName = (r) => {
+  const p = providerFor(r.asn, r.org);
+  return p ? p.name : text(r.org) || (num(r.asn) ? `AS${num(r.asn)}` : "");
+};
+const times = (n, one, many) => `${fmt(n)} ${n === 1 ? one : many}`;
+
+// Steps, the latest first, as visits: runs without a long pause, each in the
+// order things happened. In a gang a visit is whatever any of them did.
+export function visitsOf(steps) {
+  const visits = [];
+  for (const s of [...steps].sort((a, b) => num(b.t) - num(a.t))) {
+    const last = visits[visits.length - 1];
+    if (last && num(last[0].t) - num(s.t) <= PAUSE) last.unshift(s);
+    else visits.push([s]);
+  }
+  return visits;
+}
+
+const SENT = {
+  initialize: "said hello",
+  "tools/list": "asked which tools there are",
+  "login refused": "tried a password",
+  notification: "said it is ready",
+  "not a call": "sent something that is no call",
+  "not read": "sent something too big or broken",
+  "(other)": "asked for something unknown",
+  schema: "asked how the data is laid out",
+  change: "tried to change something",
+  hello: "asked if it is GraphQL",
+  "empty query": "sent an empty question",
+  "unknown field": "asked for something unknown",
+};
+// What it asked for, in words where there are any. What was sent is stored as
+// "POST|mcp|tools/call read_file|call", all of it from our own lists.
+function asked(s) {
+  const [method, , action] = text(s.sent).split("|");
+  const path = `<code>${esc(s.path)}</code>`;
+  if (!method) return path;
+  const said = text(action)
+    .split(",")
+    .filter(Boolean)
+    .map((a) => (Object.hasOwn(SENT, a) ? SENT[a] : a.startsWith("break-in ") ? `tried a known attack: ${a.slice(9)}` : a.startsWith("tools/call ") ? `ran ${a.slice(11)}` : a));
+  return `${path} ${esc([...new Set(said)].join(", ") || `sent something (${method})`)}`;
+}
+
+// What the score goes by, of what was recorded here. Which files it was after
+// comes from everything there is, the rest from the latest steps.
+function seenHere({ steps, did, totals }, clients) {
+  const last = num(totals.last);
+  const latest = (rows, is) => rows.reduce((most, r) => (is(r) ? Math.max(most, num(r.t) || num(r.last) || last) : most), 0);
+  const after = new Map();
+  for (const r of did) if (r.path) after.set(targetFor(r.path), Math.max(after.get(targetFor(r.path)) || 0, num(r.last) || last));
+  const marked = (s) => num(s.lure) === 20;
+  return {
+    total: num(totals.n),
+    last,
+    days: new Set(steps.map((s) => Math.floor(num(s.t) / 86400))).size,
+    after: [...after].map(([what, at]) => ({ what, last: at })),
+    marked: latest(steps, marked),
+    markedOther: steps.some((s) => marked(s) && !(num(s.flags) & 1)),
+    attack: latest(did, (r) => text(r.kind) === "exploit"),
+    login: latest(did, (r) => text(r.kind) === "login"),
+    followed: latest(steps, (s) => num(s.lure) && !marked(s) && num(s.flags) & 6),
+    person: latest(steps, (s) => num(s.flags) & 8),
+    browser: clients[0] === "Claims to be a browser" ? last : 0,
+  };
+}
+
+// ---- the page ---------------------------------------------------------------
+
+const facts = (rows) => `<dl class="facts">${rows.filter(([, html]) => html).map(([name, html]) => `<dt>${name}</dt><dd>${html}</dd>`).join("")}</dl>`;
+
+// who: { title, sub } of what is shown; gang and known are the documents'
+// entries for it, if there are any.
+export function drawBot(data, { ip = "", gang = null, inGang = null, known = null, hosts = null, worn = null, outside = null, look = () => "", rules = null, names = new Map(), bot, home, gangsPage }) {
+  const { steps, who, did, totals, origins, twins } = data;
+  const marks = worn && new Map(Object.entries(worn.ips).map(([address, [n]]) => [address, n]));
+  const mark = (marks && marks.get(ip)) || 0;
+  const title = `<div class="whois"><h2>${gang ? esc(gangName(gang)) : esc(ip)}</h2>`;
+  if (!num(totals.n)) return `${title}</div>` + card("Nothing recorded", `<p>Nothing from ${gang ? "these addresses" : "this address"} in the last ${DAYS} days. <a href="${home}">Back to Activity</a></p>`, "full");
+  const visits = visitsOf(steps);
+  const cut = steps.length >= BOT_LIMITS.steps;
+  const nameOf = (r) => shownAs(r.tool, r.ua, rules, text(r.sig), text(r.stack));
+  const clients = ranked(who, nameOf, "n");
+  const networks = ranked(who, networkName, "n");
+  const countries = ranked(who, (r) => countryName(text(r.country)), "n");
+  const all = ranked(did, (r) => targetFor(r.path), "n");
+  const after = all.length > 1 ? all.filter((word) => word !== "Other") : all;
+  const traps = ranked(did, (r) => (num(r.ms) ? trapName(text(r.kind)) : ""), "ms");
+  const sites = [...new Set(steps.map((s) => text(s.site)).filter(Boolean))];
+  const lured = steps.filter((s) => num(s.lure));
+  const person = lured.some((s) => num(s.flags) & 8);
+  const wasted = `<b class="big-word">${duration(totals.ms)}</b>`;
+  const visitCount = `${cut ? "at least " : ""}${times(visits.length, "visit", "visits")}`;
+
+  // Who was first shown the thing it used, if that was somebody else.
+  const first = new Map();
+  for (const o of origins) if (!first.has(o.token)) first.set(o.token, text(o.ip));
+  const mine = new Set(who.map((r) => text(r.ip)));
+  const handed = [...new Set(lured.map((s) => first.get(text(s.token))).filter((from) => from && !mine.has(from)))];
+
+  const verdict = known && !gang ? (known.verdict === "fake" ? `Something pretending to be ${esc(known.name)}` : `${esc(known.name)}${known.kind ? ` (${esc(known.kind.toLowerCase())})` : ""}`) : "";
+  const line =
+    `${verdict || (gang ? `${times(Object.keys(gang.members).length, "address", "addresses")} that look like the same people` : clients[0] === "Generic script" ? "A script" : clients[0] === "Unknown" || !clients[0] ? "A bot" : clients[0] === "No user agent" ? "A bot that gives no name" : clients[0] === "Claims to be a browser" ? "A bot dressed up as a browser" : esc(clients[0]))}` +
+    `${networks.length ? `, from ${few(networks, 1)}` : ""}${countries.length ? ` in ${few(countries, 1)}` : ""}. ` +
+    `It lost ${wasted} here over ${times(num(totals.n), "request", "requests")} in ${visitCount}` +
+    `${after.length && after[0] !== "Other" ? `, mostly after ${esc(/^(A[IP]|Word)/.test(after[0]) ? after[0] : after[0].toLowerCase())}` : ""}.` +
+    (person ? ` <span class="person">A person probably looked too.</span>` : "");
+
+  const saw = facts([
+    ["Time wasted", `${duration(totals.ms)} over ${times(num(totals.n), "request", "requests")}`],
+    ["Stayed to the end", num(totals.timed) ? `${Math.round((num(totals.stayed) / num(totals.timed)) * 100)}% of the time` : ""],
+    ["Longest wait", num(totals.longest) ? duration(totals.longest) : ""],
+    ["Seen", `${when(totals.first)} to ${when(totals.last)}`],
+    ["Went after", few(after, 4)],
+    ["Held longest by", few(traps)],
+    ["Looks like", few(clients)],
+    ["Same tool", !gang && twins.length ? `${twins.length === 1 ? "1 other address seems" : `${fmt(twins.length)} other addresses seem`} to run the same program: ${twins.slice(0, 3).map((other) => addressCell(other, bot, marks).html).join(", ")}${twins.length > 3 ? ` and ${fmt(twins.length - 3)} more` : ""}` : ""],
+    ["Used what was shown to", handed.length ? handed.slice(0, 3).map((from) => addressCell(from, bot, marks).html).join(", ") : ""],
+    ["Person", person ? `<span class="person">Probably. A planted address was opened in what looks like an ordinary browser.</span>` : ""],
+    ["Gang", inGang ? `<a href="${bot}?gang=${inGang.id}">${esc(gangName(inGang))}</a>` : ""],
+    ["Tied together by", gang ? gang.why.map((w) => GANG_WHY[w]).join(". ") : ""],
+  ]);
+  const VERDICT = { real: "yes, checked", fake: `<span class="fake">no, it only pretends</span>`, open: "cannot be checked", "": "is being checked" };
+  // "No" only for a visit that fell in the time that was looked at.
+  const listed = (bit) => (mark & bit ? true : (num(totals.last) <= worn.at && num(totals.last) >= worn.since) || num(totals.last) <= num((worn.one || {})[ip]) + 86400 ? false : null);
+  const city = few(ranked(who, (r) => text(r.city), "n"), 1);
+  const { on = {}, said = null } = outside || {};
+  const isListed = gang || !worn ? () => false : listed;
+  const seen = seenHere(data, clients);
+  const rated = gang
+    ? null
+    : score({
+        seen, known, gang: inGang, network: networks[0] || "",
+        tor: isListed(1), drop: isListed(2),
+        abuse: (on.abuse && said && said.abuse) || null,
+        shodan: (on.shodan && said && said.shodan) || null,
+      });
+  const others = othersPanel({
+    ip, gang, known, look, mark, on, said, rated,
+    used: Boolean(seen.marked),
+    who: {
+      network: networks[0] || "",
+      networks: few(ranked(who, (r) => [networkName(r), num(r.asn) ? `AS${num(r.asn)}` : ""].filter(Boolean).join(", "), "n")),
+      registered: few(ranked(who, (r) => (text(r.org) === networkName(r) ? "" : text(r.org)), "n")),
+      place: gang ? few(countries) : [city, countries[0]].filter(Boolean).join(", "),
+      city: gang ? "" : text(ranked(who, (r) => text(r.city), "n")[0]),
+      country: countries[0] || "",
+      asn: gang || !who.length ? 0 : num(who[0].asn),
+      hosts,
+    },
+    listed: isListed,
+    verdictWord: known ? VERDICT[known.verdict] : "",
+  });
+
+  const stepTable = (visit, i) =>
+    table(
+      `visit-${i + 1}`,
+      `visit-${i + 1}`,
+      [
+        { name: "Time", key: "Time (UTC)", x: "t", sorted: "ascending" },
+        ...(gang ? [{ name: "IP" }] : []),
+        ...(sites.length > 1 ? [{ name: "Site" }] : []),
+        { name: "It asked for", wide: true },
+        { name: "Labyrinth answered" },
+        { name: "Held for", key: "Held for (ms)", num: true },
+        { name: "Worth knowing", wide: true },
+      ],
+      visit.map((s) => [
+        { html: when(s.t), sort: num(s.t) },
+        ...(gang ? [addressCell(s.ip, bot, marks)] : []),
+        ...(sites.length > 1 ? [cell(names.get(s.site) || s.site)] : []),
+        { html: asked(s) },
+        cell(trapName(text(s.kind))),
+        { html: num(s.ms) ? duration(s.ms) : "", sort: num(s.ms) || "" },
+        cell([num(s.lure) ? lureText(s) : "", num(s.flags) & 8 ? "Probably a person" : "", num(s.stayed) ? "Stayed to the end" : num(s.ms) ? "Hung up" : ""].filter(Boolean).join(". ")),
+      ])
+    );
+  const visitCard = (visit, i) => {
+    const ms = visit.reduce((sum, s) => sum + num(s.ms), 0);
+    const about = `${when(visit[0].t)}, ${times(visit.length, "step", "steps")}, held ${duration(ms)}`;
+    return i ? `<details class="visit"><summary>${about}</summary>${stepTable(visit, i)}</details>` : `<p class="lead">${about}</p>${stepTable(visit, i)}`;
+  };
+  const older = visits.slice(1, BOT_LIMITS.visits);
+
+  const members = gang
+    ? card(
+        "Its addresses",
+        table(
+          "members",
+          "gang-addresses",
+          [{ name: "IP" }, { name: "Network" }, { name: "Country" }, { name: "Looks like" }, { name: "Probes", num: true, sorted: true }, { name: "Time wasted", key: "Time wasted (ms)", num: true }, { name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true }],
+          byAddress(who).map((m) => [addressCell(m.ip, bot, marks), cell(networkName(m)), cell(countryName(text(m.country))), cell(nameOf(m)), numCell(m.n), { html: duration(m.ms), sort: m.ms }, { html: when(m.last), sort: m.last }])
+        ),
+        "full"
+      )
+    : "";
+
+  return (
+    `${title.replace("</h2>", `${badges(mark)}</h2>`)}<p><a href="${gang ? gangsPage : home}">${gang ? "All gangs" : "Back to Activity"}</a></p></div>` +
+    `<p class="card sum">${line}</p><div class="grid two">` +
+    card("What Labyrinth saw", saw) +
+    card("What others know", others) +
+    `</div><div class="grid">` +
+    members +
+    card("Its last visit, step by step", visitCard(visits[0], 0), "full") +
+    (older.length ? card("Earlier visits", older.map((v, i) => visitCard(v, i + 1)).join(""), "full") : "") +
+    `</div>` +
+    note(
+      `${!gang && outside && outside.said ? "Reports by AbuseIPDB and open ports by Shodan, where shown. " : ""}${worn && !gang ? "Tor exits as listed by the Tor Project, worst networks by The Spamhaus Project. " : ""}From the last ${DAYS} days. A pause of more than half an hour starts a new visit.` +
+        (cut || visits.length > BOT_LIMITS.visits ? ` Only the latest ${fmt(BOT_LIMITS.steps)} steps and ${BOT_LIMITS.visits} visits are listed; the numbers above count everything.` : "")
+    )
+  );
+}
+
+// What the services the owner switched on said about it (outside.js).
+// One row for each address, named after what it was seen as most often.
+function byAddress(who) {
+  const out = new Map();
+  for (const r of who) {
+    const had = out.get(r.ip);
+    if (!had) out.set(r.ip, { ...r, n: num(r.n), ms: num(r.ms), last: num(r.last) });
+    else {
+      had.n += num(r.n);
+      had.ms += num(r.ms);
+      had.last = Math.max(had.last, num(r.last));
+    }
+  }
+  return [...out.values()].sort((a, b) => b.n - a.n);
+}
+
+export const BOT_CSS =
+  OTHERS_CSS +
+  `.faint{color:var(--dim)}` +
+  `.whois{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:.25rem 1.5rem}.whois .badge{font-size:.9rem;vertical-align:middle}.whois h2{font-size:1.6rem;margin:0 0 .75rem;color:var(--green);overflow-wrap:anywhere}` +
+  `.sum{margin:0 0 1.25rem;font-size:1.1rem}.big-word{color:var(--green)}.person{color:var(--warn)}.fake{color:var(--bad);font-weight:600}` +
+  `.two{grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));margin-bottom:1.25rem}.facts{display:grid;grid-template-columns:minmax(8rem,auto) 1fr;gap:.45rem 1.25rem;margin:0}.facts dt{color:var(--dim)}.facts dd{margin:0;min-width:0;overflow-wrap:anywhere}` +
+  `.look{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem .75rem;margin:0;font-size:.95rem;color:var(--dim)}.look button.again{min-height:32px;padding:0;border:0;background:none;color:var(--link);text-decoration:underline;text-underline-offset:.2em;font:inherit;cursor:pointer}` +
+  `.visit{border-top:1px solid var(--line)}.visit:first-of-type{border-top:0}`;
+
+// The services that are switched on, and the lists that are compared here.
+async function lookUpAll(env, ip) {
+  const [asked, compared] = await Promise.all([lookUp(env, { only: ip }), badgeOne(env, ip).catch(() => "failed")]);
+  const failed = [...(asked.failed || []), ...(compared === "failed" ? ["the lists of Tor and Spamhaus"] : [])];
+  // With both services off, the lists are all there is to look at.
+  if (asked.error && !(asked.note === "switched off" && compared !== "skipped")) return { error: asked.error };
+  return { looked: asked.looked || compared === "compared", failed };
+}
+
+const LOOKED = { looked: "Looked up just now.", fresh: "That is less than an hour ago, so nobody was asked again." };
+
+export async function bot(request, env, ctx) {
+  const { url, base, home, pages } = ctx;
+  const nonce = freshNonce();
+  const show = (inner, status = 200) =>
+    htmlResponse(page("Labyrinth: bot", heading(ctx.session, base, "bot") + inner + `<div id="tip" hidden></div>`, { css: REPORT_CSS + BOT_CSS, script: REPORT_JS + BUSY_JS, nonce }), status, [secure(nonce)]);
+  const back = `<a href="${home}">Back to Activity</a>`;
+  const ip = text(ctx.form ? ctx.form.get("ip") : url.searchParams.get("ip")).toLowerCase();
+  let failure = "";
+  if (ctx.form) {
+    let result;
+    try {
+      result = canQuery(env) && env.LABYRINTH_KV ? await lookUpAll(env, ip) : { error: "Labyrinth is not set up to look anything up." };
+    } catch {
+      result = { error: "That could not be looked up just now. Try again in a moment." };
+    }
+    failure = result.error || (result.failed.length ? `Not everything was answered: ${result.failed.join(", ")}. Try again later.` : "");
+    // Back with a plain GET, so that a reload asks nobody anything.
+    if (!failure) return new Response(null, { status: 303, headers: { location: `${pages.bot}?ip=${encodeURIComponent(ip)}&done=${result.looked ? "looked" : "fresh"}`, "cache-control": "no-store", "x-robots-tag": "noindex" } });
+  }
+  const wanted = Number(url.searchParams.get("gang"));
+  const [gangsDoc, knownDoc, rulesDoc, decisions, sites, badgesDoc, switches, others] = await Promise.all([KEYS.gangs, KEYS.known, KEYS.rules, KEYS.decisions, KEYS.sites, KEYS.badges, KEYS.outside, KEYS.others].map((key) => readDoc(env, key)));
+  const { gangs } = normalizeGangs(gangsDoc);
+  const gang = !ip && wanted ? gangs.find((g) => g.id === wanted) : null;
+  if (!gang && !(ADDRESS.test(ip) && numberOf(ip))) return show(card("Which bot?", `<p>${wanted && !ip ? "That gang is not on the list any more." : "Press an address or a gang to see everything it did."} ${back}</p>`, "full"), 404);
+  if (!gang && isIgnored(env, ip)) return show(card("Left out", `<p>This address is one of yours, so nothing is recorded or shown about it. ${back}</p>`, "full"));
+  if (!canQuery(env)) return show(card("Not set up", `<p>Analytics is not configured: set CF_ACCOUNT_ID and the LABYRINTH_AE_TOKEN secret.</p>`, "full"));
+
+  let known = null;
+  if (!gang) for (const b of normalizeKnown(knownDoc).bots) if (Object.hasOwn(b.ips, ip)) known = { name: b.name, kind: b.kind, verdict: b.ips[ip][0] };
+  try {
+    const [data, hosts] = await Promise.all([
+      collectBot((query) => sql(env, query), { ips: gang ? Object.keys(gang.members) : [ip], dataset: datasetOf(env), except: withoutIgnored(env) }),
+      gang || env.LABYRINTH_LOOKUP_OFF ? null : hostNames(ip).catch(() => null),
+    ]);
+    const on = switchesOf(switches);
+    const done = text(url.searchParams.get("done"));
+    // When it was last asked says that it worked, so a word of its own is only
+    // for when that is not shown, or when nobody was asked again. `last` comes
+    // from the panel as markup; what went wrong is text.
+    const look = (last, again) => {
+      const said = failure ? esc(failure) : [last, Object.hasOwn(LOOKED, done) && (!last || done === "fresh") ? LOOKED[done] : ""].filter(Boolean).join(" ");
+      return on.shodan || (on.abuse && hasKey(env)) || !env.LABYRINTH_LISTS_OFF ? `<form method="post" action="${pages.bot}" class="look"><input type="hidden" name="token" value="${esc(ctx.token)}"><input type="hidden" name="ip" value="${esc(ip)}">${said ? `<span role="status"${failure ? ` class="person"` : ""}>${said}</span>` : ""}<button type="submit" data-busy="Looking it up..."${again ? ` class="again"` : ""}>${again ? "Refresh" : "Look up now"}</button></form>` : "";
+    };
+    return show(
+      drawBot(data, {
+        look,
+        ip, gang, known, hosts, home,
+        worn: normalizeBadges(badgesDoc),
+        outside: { on, said: normalizeOutside(others).ips[ip] || null },
+        inGang: gang ? null : gangs.find((g) => Object.hasOwn(g.members, ip)) || null,
+        rules: withDecisions(normalizeRules(rulesDoc), decisions),
+        names: siteNames(sites),
+        bot: pages.bot,
+        gangsPage: pages.gangs,
+      })
+    );
+  } catch (err) {
+    console.log("labyrinth", "bot page:", String(err && err.message));
+    return show(card("No answer", `<p>The records could not be read just now. Try again in a moment. ${back}</p>`, "full"), 502);
+  }
+}

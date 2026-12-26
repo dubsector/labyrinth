@@ -1,0 +1,869 @@
+// The activity page of the Labyrinth dashboard: the queries, the graphs and the
+// sortable lists. dashboard.js owns the login and the page around it; this
+// file only needs a function that runs SQL and returns rows.
+//
+// It works in two steps, so that the page can be drawn from rows that came
+// from somewhere else (tools/preview.mjs draws it from made-up ones):
+//   collect()  asks the questions and returns the answers
+//   render()   turns answers into the page body, and asks nothing
+// report() is the two together.
+//
+// The page reads top to bottom as: the headline numbers, then the charts,
+// then the tables, then the raw data. Every chart shows how much of one
+// thing, so every chart is drawn in the one colour (--mark in shell.js) and
+// carries its numbers as text beside it or in a table under it.
+//
+// Everything here except the numbers was chosen by whoever was scanning (paths,
+// user agents) or comes from a registry (network names), so every value goes
+// through esc() on its way into the page.
+import { esc } from "./shell.js";
+import { EXPORT_LIB, TABLE_JS, tableTools } from "./tables.js";
+import { providerFor } from "./providers.js";
+import { targetFor, shownAs, behaviorFor } from "./classify.js";
+
+const HOUR = 3600;
+const DAY = 24 * HOUR;
+// Analytics Engine keeps three months, so 90 days is everything there is.
+export const RANGES = {
+  "24h": { label: "24 hours", days: 1, bucket: HOUR, per: "hour" },
+  "7d": { label: "7 days", days: 7, bucket: 6 * HOUR, per: "6 hours" },
+  "30d": { label: "30 days", days: 30, bucket: DAY, per: "day" },
+  "90d": { label: "90 days", days: 90, bucket: DAY, per: "day" },
+};
+const DEFAULT_RANGE = "7d";
+const RECENT_LIMIT = 300;
+const SOURCE_LIMIT = 100;
+// Rows fetched for a breakdown that is worked out here rather than in SQL.
+const FOLD_LIMIT = 500;
+
+// What each decoy is, by the kind the trap gives it.
+const TRAPS = {
+  env: "Fake secrets file",
+  git: "Fake git repo",
+  json: "Fake JSON credentials",
+  index: "Fake folder maze",
+  sql: "Fake database dump",
+  yml: "Fake settings file",
+  toml: "Fake settings file",
+  api: "Fake server",
+  stream: "Fake tool server",
+  call: "Fake tool server call",
+  model: "Fake AI model",
+  login: "Fake login",
+  locked: "Zip that never opens",
+  company: "Fake company",
+  graphql: "Fake GraphQL server",
+  exploit: "Break-in attempt, held",
+  php: "Fake PHP config",
+  note: "Fake note",
+  html: "Fake WordPress page",
+  key: "Emptied key or password file",
+  gz: "Fake gzip archive",
+  big: "Download that breaks",
+  zip: "Fake zip archive",
+};
+export const trapName = (kind) => (Object.hasOwn(TRAPS, kind) ? TRAPS[kind] : kind || "(none)");
+
+const text = (v) => (v == null ? "" : String(v));
+// One shared formatter: toLocaleString builds a new one on every call, which
+// costs more CPU than the rest of the page put together.
+const NUMBERS = new Intl.NumberFormat("en-US");
+export const fmt = (n) => NUMBERS.format(Number(n));
+// Milliseconds as "3h 12m", "4m 10s" or "6.8s".
+export function duration(ms) {
+  const s = Number(ms) / 1000;
+  if (s < 60) return `${s < 10 ? s.toFixed(1) : Math.round(s)}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ${Math.floor(s % 60)}s`;
+  const h = Math.floor(m / 60);
+  return h < 48 ? `${h}h ${m % 60}m` : `${Math.floor(h / 24)}d ${h % 24}h`;
+}
+// A time that is none (a damaged document) must not cost the whole page.
+const utc = (t) => (Math.abs(t) < 8e12 ? new Date(t * 1000).toISOString().slice(0, 16).replace("T", " ") : "?");
+// Shown in UTC, then switched to the reader's own time zone by the script.
+export const when = (t, style) => `<time data-t="${Number(t)}"${style ? ` data-style="${style}"` : ""}>${utc(t)}</time>`;
+
+// A site name that is safe to put in a query and in a link: a plain host name.
+const SITE = /^[a-z0-9][a-z0-9.-]{0,99}$/;
+
+// except is a ready-made piece of WHERE clause from the caller (the owner's
+// own addresses to leave out), or nothing.
+function queries(dataset, range, site, except) {
+  const recent = `FROM ${dataset} WHERE timestamp > NOW() - INTERVAL '${range.days}' DAY${except}`;
+  // blob9 is the site the probe hit. Rows from before sites were recorded have none.
+  const from = site ? `${recent} AND blob9 = '${site}'` : recent;
+  // Analytics Engine samples under load; _sample_interval is how many real
+  // probes a stored row stands for. double2 is how long the scanner was held, in
+  // ms (0 on rows stored before that was measured); double3 is 1 if it stayed
+  // for the whole decoy.
+  const n = "SUM(_sample_interval) AS n";
+  const ms = "SUM(double2 * _sample_interval) AS ms";
+  return {
+    totals:
+      `SELECT ${n}, ${ms}, count(DISTINCT index1) AS ips, SUM(double3 * _sample_interval) AS stayed, ` +
+      `sumIf(_sample_interval, double2 > 0) AS timed ${from} LIMIT 1`,
+    // Probes stored before the network was recorded, by address (see backfill()).
+    blank: `SELECT index1 AS ip, ${n}, ${ms} ${from} AND blob5 = '' GROUP BY ip ORDER BY n DESC LIMIT ${FOLD_LIMIT}`,
+    sites: `SELECT blob9 AS k, ${n} ${recent} GROUP BY k ORDER BY n DESC LIMIT 30`,
+    time: `SELECT intDiv(toUInt32(timestamp), ${range.bucket}) * ${range.bucket} AS t, ${n} ${from} GROUP BY t ORDER BY t LIMIT 1000`,
+    networks: `SELECT blob5 AS asn, blob6 AS org, ${n}, ${ms} ${from} GROUP BY asn, org ORDER BY n DESC LIMIT ${FOLD_LIMIT}`,
+    countries: `SELECT blob7 AS k, ${n} ${from} GROUP BY k ORDER BY n DESC LIMIT 300`,
+    paths: `SELECT blob1 AS k, ${n} ${from} GROUP BY k ORDER BY n DESC LIMIT ${FOLD_LIMIT}`,
+    traps: `SELECT blob2 AS k, ${ms} ${from} GROUP BY k ORDER BY ms DESC LIMIT 12`,
+    clients:
+      `SELECT blob3 AS tool, blob4 AS ua, blob12 AS sig, blob13 AS stack, ${n} ${from} ` +
+      `GROUP BY tool, ua, sig, stack ORDER BY n DESC LIMIT ${FOLD_LIMIT}`,
+    // One row per IP, as long as the IP stays on one network.
+    sources:
+      `SELECT index1 AS ip, blob5 AS asn, blob6 AS org, blob7 AS country, ${n}, ${ms}, count(DISTINCT blob1) AS paths, ` +
+      `min(toUnixTimestamp(timestamp)) AS first, max(toUnixTimestamp(timestamp)) AS last ` +
+      `${from} GROUP BY ip, asn, org, country ORDER BY n DESC LIMIT ${FOLD_LIMIT}`,
+    // Lures (lures.js): how many addresses were shown a note, and who came
+    // back through a lure. double6 is the lure, double7 says how (record.js).
+    noted: `SELECT count(DISTINCT index1) AS ips ${from} AND blob18 != '' LIMIT 1`,
+    followed:
+      `SELECT index1 AS ip, blob3 AS tool, blob4 AS ua, blob12 AS sig, blob13 AS stack, blob5 AS asn, blob6 AS org, double6 AS lure, double7 AS flags, blob19 AS token, ${n}, ` +
+      `max(toUnixTimestamp(timestamp)) AS last ${from} AND double6 > 0 GROUP BY ip, tool, ua, sig, stack, asn, org, lure, flags, token ORDER BY last DESC LIMIT 100`,
+    // Who each note was first shown to, to tell where one that was handed on
+    // came from. A note's token is the same for a whole network and week.
+    issued:
+      `SELECT blob18 AS issued, blob5 AS asn, blob6 AS org, min(toUnixTimestamp(timestamp)) AS first ${from} AND blob18 != '' ` +
+      `GROUP BY issued, asn, org ORDER BY first DESC LIMIT ${FOLD_LIMIT}`,
+    recent:
+      `SELECT toUnixTimestamp(timestamp) AS t, index1 AS ip, blob1 AS path, blob2 AS kind, blob3 AS tool, ` +
+      `blob4 AS ua, blob5 AS asn, blob6 AS org, blob7 AS country, blob8 AS city, double2 AS ms, ` +
+      `blob9 AS site, blob11 AS pace, blob12 AS sig, blob13 AS stack, double4 AS planned ` +
+      `${from} ORDER BY t DESC LIMIT ${RECENT_LIMIT}`,
+  };
+}
+
+// ---- pieces --------------------------------------------------------------
+
+const empty = `<p class="empty">No activity yet.</p>`;
+export const card = (title, inner, cls = "") => `<section class="card${cls ? ` ${cls}` : ""}"><h2>${title}</h2>${inner}</section>`;
+
+// A failed query or an unexpected row breaks its own card, not the whole page.
+function guarded(result, draw) {
+  if (result.error) return `<p class="empty">Query failed: ${esc(result.error)}</p>`;
+  try {
+    return draw(result.rows);
+  } catch (err) {
+    return `<p class="empty">Could not show this: ${esc(err.message)}</p>`;
+  }
+}
+
+export function bars(rows, show = fmt) {
+  if (!rows.length) return "";
+  const max = Math.max(...rows.map((r) => r.n)) || 1;
+  return rows
+    .map(
+      (r) =>
+        `<div class="row"><span class="lbl" title="${esc(r.label)}">${esc(r.label)}</span>` +
+        `<span class="bar"><span style="width:${Math.max(1, (r.n / max) * 100).toFixed(1)}%"></span></span>` +
+        `<span class="n">${show(r.n)}</span></div>`
+    )
+    .join("");
+}
+// Add rows up under a label worked out here, biggest first.
+function fold(rows, labelOf, value = (r) => r.n) {
+  const totals = new Map();
+  for (const r of rows) {
+    const label = labelOf(r);
+    totals.set(label, (totals.get(label) || 0) + Number(value(r)));
+  }
+  return [...totals].map(([label, n]) => ({ label, n })).sort((a, b) => b.n - a.n);
+}
+export const note = (html) => `<p class="note">${html}</p>`;
+const topRows = (rows) => rows.map((r) => ({ label: text(r.k) || "(none)", n: Number(r.n) }));
+
+// The next round number up, so the axis tops out somewhere readable.
+function niceMax(n) {
+  if (n <= 4) return 4;
+  const mag = 10 ** Math.floor(Math.log10(n));
+  return [1, 2, 4, 5, 10].map((m) => m * mag).find((m) => m >= n);
+}
+
+// One column per bucket, including the quiet ones: a gap in the scanning is
+// something to see, not something to skip.
+export function timeline(rows, range, now) {
+  const counts = new Map(rows.map((r) => [Number(r.t), Number(r.n)]));
+  const floor = (t) => t - (t % range.bucket);
+  const points = [];
+  for (let t = floor(now - range.days * DAY); t <= floor(now); t += range.bucket) points.push({ t, n: counts.get(t) || 0 });
+  if (!points.some((p) => p.n)) return empty;
+  const max = niceMax(Math.max(...points.map((p) => p.n)));
+  const style = range.bucket < DAY ? "hour" : "day";
+  const label = (t) => (style === "day" ? utc(t).slice(0, 10) : when(t, style));
+  // Under the axis there is only room for the day and the hour.
+  const tick = (t) => (style === "day" ? utc(t).slice(0, 10) : when(t, "tick"));
+  // The one column worth a label of its own is the tallest.
+  const peak = points.reduce((best, p) => (p.n > best.n ? p : best));
+  return (
+    `<p class="peak">Busiest ${range.per}: <b>${fmt(peak.n)}</b> ${peak.n === 1 ? "probe" : "probes"}, from ${label(peak.t)}${style === "day" ? " UTC" : ""}</p>` +
+    `<div class="plot"><div class="ticks"><span>${fmt(max)}</span><span>${fmt(max / 2)}</span><span>0</span></div>` +
+    `<div class="cols" role="img" aria-label="Probes per ${range.per}; the same numbers are in the table below">` +
+    points
+      .map(
+        (p) =>
+          `<div class="col" data-t="${p.t}" data-n="${p.n}" data-style="${style}">` +
+          (p.n ? `<span style="height:${((p.n / max) * 100).toFixed(1)}%"></span>` : "") +
+          `</div>`
+      )
+      .join("") +
+    `</div></div><div class="xaxis"><span>${tick(points[0].t)}</span><span>${tick(points[points.length >> 1].t)}</span>` +
+    `<span>${tick(points[points.length - 1].t)}</span></div>` +
+    `<details><summary>Show as a table</summary>` +
+    table(
+      "timeline",
+      `probes-per-${range.per.replace(" ", "-")}`,
+      [{ name: style === "day" ? "Day (UTC)" : "From", key: "From (UTC)", x: "t", sorted: "ascending" }, { name: "Probes", num: true }],
+      points.map((p) => [{ html: label(p.t), sort: p.t }, numCell(p.n)])
+    ) +
+    `</details>`
+  );
+}
+
+// Fold networks into providers: AWS alone is several AS numbers.
+function byProvider(rows) {
+  const known = [];
+  let hosted = 0;
+  let total = 0;
+  let unknown = 0;
+  for (const r of rows) {
+    const p = providerFor(r.asn, r.org);
+    if (!p) {
+      unknown += Number(r.n);
+      continue;
+    }
+    total += Number(r.n);
+    if (p.hosted) hosted += Number(r.n);
+    known.push({ name: p.name, n: r.n, ms: r.ms });
+  }
+  return { known, hosted, total, unknown };
+}
+function providerChart({ known, unknown }, field, show) {
+  const list = fold(known, (r) => r.name, (r) => r[field]).filter((r) => r.n > 0);
+  const shown = list.slice(0, 10);
+  const rest = list.slice(10);
+  if (rest.length) shown.push({ label: `Other (${rest.length} networks)`, n: rest.reduce((sum, r) => sum + r.n, 0) });
+  if (!shown.length && !unknown) return empty;
+  return bars(shown, show) + (unknown ? note(`${fmt(unknown)} earlier probes have no network recorded.`) : "");
+}
+
+// A table whose headers sort it, with its filter box, the count of rows
+// shown, and the two buttons that save it as it stands (the script that does
+// that is in tables.js). Each cell is { html, sort? }: `sort` is what to
+// order by when that differs from the text shown, and it is also what an
+// export writes for a column of numbers or times.
+//   file  what a saved copy is called, before its date
+//   cut   set when the list was cut short on the way here: says so by the buttons
+// A column is { name, num?, desc?, sorted?, wide?, x?, key? }: x is "t" for a
+// time (unix seconds in `sort`), and key is its name in an export when the
+// name on screen would not say enough, as with a time span held in ms.
+export function table(id, file, columns, rows, cut = "") {
+  if (!rows.length) return empty;
+  const open = columns.map((c) => `<td${c.num ? ` class="num"` : c.wide ? ` class="${c.wide === true ? "wide" : c.wide}"` : ""}`);
+  let body = "";
+  for (const cells of rows) {
+    body += "<tr>";
+    for (let i = 0; i < cells.length; i++) {
+      const c = cells[i];
+      body += c.sort === undefined ? `${open[i]}>${c.html}</td>` : `${open[i]} data-v="${esc(c.sort)}">${c.html}</td>`;
+    }
+    body += "</tr>";
+  }
+  return (
+    tableTools(id, fmt(rows.length), { cut }) +
+    `<div class="scroll" tabindex="0" role="group" aria-label="Table, scrolls sideways"><table id="${id}" class="sortable" data-file="labyrinth-${file}"><thead><tr>` +
+    columns
+      .map((c) => {
+        const x = c.x || (c.num ? "n" : "");
+        return (
+          `<th${c.num ? ` class="num"` : ""}${x ? ` data-x="${x}"` : ""}${c.key ? ` data-key="${c.key}"` : ""}` +
+          `${c.sorted ? ` aria-sort="${c.sorted === true ? "descending" : c.sorted}"` : ""}>` +
+          `<button type="button"${c.num || c.desc ? " data-desc" : ""}>${c.name}</button></th>`
+        );
+      })
+      .join("") +
+    `</tr></thead><tbody>${body}</tbody></table></div>`
+  );
+}
+export const cell = (v) => ({ html: esc(text(v)) });
+export const numCell = (n) => ({ html: fmt(n), sort: Number(n) });
+// An address, as a link to everything it did (bot.js) when the page has that.
+// marks says which of them have a badge (badges.js).
+const BADGES = [[1, "Tor exit", "Traffic from the Tor network comes out here: whoever it is, this is not where they are"], [2, "Spamhaus", "On Spamhaus's list of networks run by criminals"]];
+export const badges = (n) => BADGES.map(([bit, name, title]) => (n & bit ? ` <span class="badge" title="${title}">${name}</span>` : "")).join("");
+export function addressCell(ip, bot, marks) {
+  const link = bot && /^[0-9a-f:.]{3,45}$/.test(text(ip)) ? `<a href="${bot}?ip=${encodeURIComponent(ip)}">${esc(ip)}</a>` : esc(text(ip));
+  const worn = marks ? badges(marks.get(text(ip))) : "";
+  // A saved copy of the table has the address alone.
+  return worn ? { html: link + worn, sort: text(ip) } : { html: link };
+}
+const heldCell = (ms) => ({ html: Number(ms) ? duration(ms) : "", sort: Number(ms) || "" });
+const timeCell = (t) => ({ html: when(t), sort: Number(t) });
+function networkCells(r) {
+  const p = providerFor(r.asn, r.org);
+  const asn = Number(r.asn) ? `AS${Number(r.asn)}` : "";
+  return [cell(p ? p.name : ""), cell([asn, text(r.org)].filter(Boolean).join(" "))];
+}
+
+// How a probe was paced, in the words the learning page uses.
+const DOOR_WAYS = { steady: "steady doors", under: "doors just under their patience", quick: "quick first doors", long: "long doors" };
+const FILE_WAYS = { steady: "steady files", under: "files just under their patience", long: "long files" };
+function paceCell(r) {
+  const planned = Number(r.planned);
+  if (!planned) return { html: "", sort: "" };
+  const [door, file] = text(r.pace).split(":");
+  const how = Object.hasOwn(DOOR_WAYS, door) && Object.hasOwn(FILE_WAYS, file) ? `${DOOR_WAYS[door]}, ${FILE_WAYS[file]}` : "the flat delay";
+  return { html: `<span title="${esc(how)}">${duration(planned)}</span>`, sort: planned };
+}
+
+// A scanner sends the same user agent many times over, and naming it runs a
+// long list of patterns. So each distinct client is named once for a page.
+function namer(rules) {
+  const seen = new Map();
+  return (r) => {
+    const key = [r.tool, r.ua, r.sig, r.stack].map(text).join("\n");
+    let name = seen.get(key);
+    if (name === undefined) seen.set(key, (name = shownAs(r.tool, r.ua, rules, text(r.sig), text(r.stack))));
+    return name;
+  };
+}
+
+const recentTable = (rows, rules, manySites, file, names, bot, marks, name = namer(rules)) =>
+  table(
+    "recent",
+    `latest-probes-${file}`,
+    [
+      { name: "Time", key: "Time (UTC)", x: "t", desc: true, sorted: true },
+      ...(manySites ? [{ name: "Site" }] : []),
+      { name: "IP" },
+      { name: "Provider" },
+      { name: "Network" },
+      { name: "Country" },
+      { name: "City" },
+      { name: "Path", wide: true },
+      { name: "After" },
+      { name: "Trap" },
+      { name: "Delay", key: "Delay (ms)", num: true },
+      { name: "Held for", key: "Held for (ms)", num: true },
+      { name: "Tool" },
+      { name: "User agent", wide: "wider" },
+    ],
+    rows.map((r) => [
+      timeCell(r.t),
+      ...(manySites ? [cell(names.get(r.site) || r.site)] : []),
+      addressCell(r.ip, bot, marks),
+      ...networkCells(r),
+      cell(r.country),
+      cell(r.city),
+      cell(r.path),
+      cell(targetFor(r.path)),
+      cell(trapName(text(r.kind))),
+      paceCell(r),
+      heldCell(r.ms),
+      cell(name(r)),
+      cell(r.ua),
+    ]),
+    rows.length >= RECENT_LIMIT ? `Only the latest ${fmt(RECENT_LIMIT)} probes are listed here. The raw data below has them all.` : ""
+  );
+
+// Who followed a lure. A note is a sentence that has to be understood before
+// the path it describes can be asked for, so following one says that something
+// read the page. It does not say what: a language model and a person look the
+// same from here, and the text on the page claims no more than that.
+const has = (r, bit) => (Number(r.flags) & bit) > 0;
+export const lureText = (r) =>
+  Number(r.lure) === 20 ? (has(r, 1) ? "Used a marked password" : "Used a marked password shown to someone else") : has(r, 4) ? "Read two notes in a row" : has(r, 2) ? (has(r, 1) ? "Read a note" : "Used a note shown to someone else") : has(r, 1) ? "Followed a planted link" : "Used a link shown to someone else";
+
+function luresCard(noted, followed, issued, rules, file, bot, marks) {
+  if (noted.error || followed.error) return `<p class="empty">Query failed: ${esc(noted.error || followed.error)}</p>`;
+  const shown = Number((noted.rows[0] || {}).ips) || 0;
+  const rows = followed.rows;
+  if (!shown && !rows.length) return `<p class="empty">No note has been shown yet.</p>`;
+  const from = new Map();
+  for (const r of (issued && issued.rows) || []) if (!from.has(r.issued) || Number(r.first) < Number(from.get(r.issued).first)) from.set(r.issued, r);
+  const people = new Set(rows.filter((r) => has(r, 8)).map((r) => r.ip)).size;
+  // How long after it was shown, and to which network that was.
+  const origin = (r) => {
+    const first = from.get(text(r.token));
+    if (!first) return cell("");
+    const provider = providerFor(first.asn, first.org);
+    const hours = Math.max(0, Number(r.last) - Number(first.first)) / 3600;
+    const lag = hours < 1 ? "within the hour" : hours < 48 ? `${Math.round(hours)} h earlier` : `${Math.round(hours / 24)} days earlier`;
+    return cell(`${provider ? provider.name : text(first.org) || "unknown network"}, ${lag}`);
+  };
+  const readers = new Set(rows.filter((r) => has(r, 2)).map((r) => r.ip)).size;
+  return (
+    `<p class="lead"><b>${fmt(readers)}</b> of ${fmt(shown)} ${shown === 1 ? "address" : "addresses"} shown a note went where only its sentence points.</p>` +
+    (people ? `<p class="lead"><b>A person probably looked.</b> ${fmt(people)} ${people === 1 ? "address" : "addresses"} opened a planted address in what looks like an ordinary browser.</p>` : "") +
+    (rows.length
+      ? table(
+          "lures",
+          `lures-${file}`,
+          [{ name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true, sorted: true }, { name: "What it did" }, { name: "By" }, { name: "IP" }, { name: "Tool" }, { name: "Provider" }, { name: "First shown to" }, { name: "Times", num: true }, { name: "User agent", wide: "wider" }],
+          rows.map((r) => {
+            const provider = providerFor(r.asn, r.org);
+            return [{ html: when(r.last), sort: Number(r.last) }, cell(lureText(r)), cell(has(r, 8) ? "Probably a person" : "A program"), addressCell(r.ip, bot, marks), cell(shownAs(r.tool, r.ua, rules, text(r.sig), text(r.stack))), cell(provider ? provider.name : ""), origin(r), numCell(r.n), cell(r.ua)];
+          })
+        )
+      : "") +
+    note("Reading a note takes something that understands a sentence: a language model, or a person. A person is told by the browser. A program that drives a real browser looks the same.")
+  );
+}
+
+const sourceTable = (rows, file, bot, marks, cut) =>
+  table(
+    "sources",
+    `busiest-ips-${file}`,
+    [
+      { name: "IP" },
+      { name: "Probes", num: true, sorted: true },
+      { name: "Time wasted", key: "Time wasted (ms)", num: true },
+      { name: "Paths tried", num: true },
+      { name: "Behavior" },
+      { name: "Provider" },
+      { name: "Network" },
+      { name: "Country" },
+      { name: "First seen", key: "First seen (UTC)", x: "t", desc: true },
+      { name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true },
+    ],
+    rows.map((r) => [
+      addressCell(r.ip, bot, marks),
+      numCell(r.n),
+      heldCell(r.ms),
+      numCell(r.paths),
+      cell(behaviorFor(r)),
+      ...networkCells(r),
+      cell(r.country),
+      timeCell(r.first),
+      timeCell(r.last),
+    ]),
+    cut
+  );
+
+// Older probes were stored without their network. The address was kept, so
+// when the same address has been seen again since, what is known about it now
+// is applied to its older probes as the page is drawn. For an address that
+// never came back, the hourly run looks its network up at a public registry
+// (see fillNetworks in daily.js) and that answer is used here.
+const ADDRESS = /^[0-9a-f:.]{3,45}$/;
+const LOOKUP_WAIT = 700;
+async function backfill(run, dataset, results, lookedUp, lookup) {
+  const blank = (r) => !text(r.asn) && ADDRESS.test(text(r.ip));
+  const wanted = new Set();
+  for (const rows of [results.blank.rows, results.recent.rows, results.sources.rows]) for (const r of rows) if (rows === results.blank.rows ? ADDRESS.test(text(r.ip)) : blank(r)) wanted.add(text(r.ip));
+  if (!wanted.size) return;
+  let known = [];
+  try {
+    known = await run(
+      `SELECT index1 AS ip, blob5 AS asn, blob6 AS org, blob7 AS country, blob8 AS city, SUM(_sample_interval) AS n FROM ${dataset} ` +
+        `WHERE timestamp > NOW() - INTERVAL '90' DAY AND blob5 != '' AND index1 IN (${[...wanted].slice(0, 400).map((ip) => `'${ip}'`).join(", ")}) ` +
+        `GROUP BY ip, asn, org, country, city ORDER BY n DESC LIMIT 1000`
+    );
+  } catch {
+    // The page is complete without it.
+  }
+  const byIp = new Map();
+  for (const k of known) if (!byIp.has(text(k.ip))) byIp.set(text(k.ip), k);
+  // Then what has been looked up at the public registry. An address nobody
+  // has asked about yet is asked about now, a few at a time, so the page does
+  // not have to wait for the hourly run to name it.
+  const registry = { ...((lookedUp && lookedUp.ips) || {}) };
+  const unasked = [...wanted].filter((ip) => !byIp.has(ip) && !Object.hasOwn(registry, ip));
+  if (lookup && unasked.length) {
+    try {
+      // The registry can be slow, and the page does not wait for it for long.
+      // What it says too late is asked again by the hourly run.
+      Object.assign(registry, (await Promise.race([lookup(unasked), new Promise((done) => setTimeout(done, LOOKUP_WAIT))])) || {});
+    } catch {
+      // The page is complete without it.
+    }
+  }
+  for (const ip of wanted) {
+    const e = Object.hasOwn(registry, ip) ? registry[ip] : null;
+    if (e && Number(e.a) > 0 && !byIp.has(ip)) byIp.set(ip, { asn: String(e.a), org: text(e.o), country: "", city: "" });
+  }
+  for (const rows of [results.recent.rows, results.sources.rows]) {
+    for (const r of rows) {
+      const k = blank(r) && byIp.get(text(r.ip));
+      if (k) Object.assign(r, { asn: k.asn, org: k.org, country: text(r.country) || k.country, city: text(r.city) || k.city });
+    }
+  }
+  // Move what can now be placed out of the "no network" row of the totals.
+  const none = results.networks.rows.find((r) => !text(r.asn) && !text(r.org));
+  for (const b of results.blank.rows) {
+    const k = byIp.get(text(b.ip));
+    if (!k || !none) continue;
+    none.n = Number(none.n) - Number(b.n);
+    none.ms = Number(none.ms) - Number(b.ms);
+    results.networks.rows.push({ asn: k.asn, org: k.org, n: Number(b.n), ms: Number(b.ms) });
+  }
+  if (none && !(Number(none.n) > 0)) results.networks.rows.splice(results.networks.rows.indexOf(none), 1);
+}
+
+// ---- the report ----------------------------------------------------------
+
+// run(sql) resolves to an array of rows. Asks every question the page has, in
+// one go, and returns the answers: { key, range, site, results }, where
+// results holds { rows, error? } under each query's name. A question that
+// fails leaves its own card saying so; the rest of the page is still drawn.
+export async function collect(run, { dataset, range: wanted, site: wantedSite, except = "", networks, lookup }) {
+  const key = Object.hasOwn(RANGES, wanted || "") ? wanted : DEFAULT_RANGE;
+  const range = RANGES[key];
+  const site = SITE.test(wantedSite || "") ? wantedSite : "";
+  const results = {};
+  await Promise.all(
+    Object.entries(queries(dataset, range, site, except)).map(async ([name, sql]) => {
+      try {
+        results[name] = { rows: await run(sql) };
+      } catch (err) {
+        results[name] = { rows: [], error: err.message };
+      }
+    })
+  );
+  if (results.blank.rows.length) await backfill(run, dataset, results, networks, lookup);
+  return { key, range, site, results };
+}
+
+// One headline number. extra is markup of our own between the number and
+// the line under it.
+const tile = (label, result, value, detail, cls = "", extra = "") =>
+  `<div class="card tile${cls ? ` ${cls}` : ""}"><h2>${label}</h2><div class="big">${result.error ? "?" : value}</div>${extra}${note(detail)}</div>`;
+const percent = (part, whole) => (whole ? `${Math.round((part / whole) * 100)}%` : "n/a");
+
+// The raw data, for research: every stored row in the range, not the few
+// hundred the tables above list. The links go to the export page (export.js).
+function rawCard(exportBase, key, range, site) {
+  const row = (what, label, about) => {
+    const ranged = what === "probes" || what === "misses";
+    const href = `${exportBase}?what=${what}${ranged ? `&amp;range=${key}${site ? `&amp;site=${encodeURIComponent(site)}` : ""}` : ""}`;
+    const file = `labyrinth-${what}${ranged ? `-${key}${site ? `-${site}` : ""}` : ""}`;
+    return (
+      `<div class="raw"><div class="what"><b>${label}</b><span>${about}</span></div>` +
+      // No download attribute: the answer says itself that it is a file to keep,
+      // and when the session has ended the refusal should be read, not saved.
+      `<a class="btn" href="${href}">NDJSON</a>` +
+      `<button type="button" class="btn" data-raw="${href}" data-file="${file}">CSV</button><span class="status" role="status"></span></div>`
+    );
+  };
+  return card(
+    "Raw data, for research",
+    `<p class="lead">Every row recorded in the last ${range.label}${site ? ` on ${esc(site)}` : ""}, with every column, not only what the lists above show. The last two are not tied to a range or a site.</p>` +
+      row("probes", "Probes", "one row per trapped request") +
+      row("misses", "Misses", "one row per request that found nothing, trapped or not") +
+      row("addresses", "Addresses", "gang, known bot, Tor, Spamhaus and returning, one row per address, to join to the probes by ip") +
+      row("columns", "Column guide", "what every column in these files means") +
+      note(
+        `NDJSON is one JSON object per line and comes straight from Analytics Engine. CSV is made from it in your browser, with cells that a spreadsheet could run as a formula made harmless. ` +
+          `When Analytics Engine has been sampling, a row stands for <code>sample_interval</code> requests.`
+      ),
+    "full"
+  );
+}
+
+// Turns what collect() returned into the page body. base is the activity
+// page's own address, exportBase the export page's (leave it out and the raw
+// data card is left out), rules the owner's learned names (optional), and now
+// the time the page is drawn for, in unix seconds.
+export function render({ key, range, site, results }, { base, botPage = "", marks = null, exportBase, rules, names = new Map(), listed = null, hiding, now = Math.floor(Date.now() / 1000) }) {
+  const providers = byProvider(results.networks.rows);
+  const totals = results.totals.rows[0] || {};
+  const count = (k) => Number(totals[k]) || 0;
+  const link = (rangeKey, siteName, hide = hiding) => `${base}?range=${rangeKey}${siteName ? `&amp;site=${encodeURIComponent(siteName)}` : ""}${hide ? "&amp;known=hide" : ""}`;
+  const choice = (href, label, current) => `<a href="${href}"${current ? ` aria-current="true"` : ""}>${label}</a>`;
+  const nav = Object.entries(RANGES)
+    .map(([k, r]) => choice(link(k, site), r.label, k === key))
+    .join("");
+  // Whether bots that say who they are count (known.js).
+  const knownNav = hiding === undefined ? "" : `<nav class="seg" aria-label="Known bots">${choice(link(key, site, false), "All bots", !hiding)}${choice(link(key, site, true), "Hide known bots", hiding)}</nav>`;
+  // Offer the site filter once more than one site has reported in.
+  const caught = new Map(results.sites.rows.map((r) => [text(r.k), Number(r.n) || 0]));
+  const sites = [...caught.keys()].filter((name) => SITE.test(name) && !(listed && listed.gone.includes(name)));
+  // A site on the owner's list is offered before it has caught anything, so
+  // that one just added does not seem to be missing.
+  if (listed) for (const s of listed.sites) if (!sites.includes(s.host)) sites.push(s.host);
+  if (site && !sites.includes(site)) sites.push(site);
+  const manySites = sites.length > 1;
+  const siteNav = manySites
+    ? `<nav class="seg" aria-label="Site">` +
+      [["", "All sites"], ...sites.map((name) => [name, names.get(name) || name])]
+        .map(([name, label]) => choice(link(key, name), esc(label) + (name && !results.sites.error ? ` <span class="n">${fmt(caught.get(name) || 0)}</span>` : ""), name === site))
+        .join("") +
+      `</nav>`
+    : "";
+  const countries = results.countries.rows.filter((r) => text(r.k));
+  const untimed = count("n") - count("timed");
+  const stayed = count("timed") ? Math.round((count("stayed") / count("timed")) * 100) : 0;
+  const heldDetail = count("timed")
+    ? `${stayed}% stayed to the end. ${duration(count("ms") / count("timed"))} per probe on average.`
+    : "Nothing timed yet.";
+  // How many stayed, as a filled part of a whole.
+  const stayedMeter = count("timed")
+    ? `<div class="meter" role="img" aria-label="${stayed}% of timed probes stayed to the end"><span style="width:${stayed}%"></span></div>`
+    : "";
+  const ofBusiest = (rows, what) => (rows.length >= FOLD_LIMIT ? ` Covers the ${fmt(FOLD_LIMIT)} busiest ${what}.` : "");
+  const file = `${key}${site ? `-${site}` : ""}`;
+
+  return (
+    `<div class="filters">${siteNav}<nav class="seg" aria-label="Time range">${nav}</nav>${knownNav}</div>` +
+    `<div class="tiles">` +
+    tile(
+      "Bot time wasted",
+      results.totals,
+      duration(count("ms")),
+      heldDetail + (untimed > 0 ? ` ${fmt(untimed)} earlier probes were not timed.` : ""),
+      "hero",
+      stayedMeter
+    ) +
+    tile("Probes", results.totals, fmt(count("n")), "Every trapped request counts as one.") +
+    tile("Different IPs", results.totals, fmt(count("ips")), "One IP can send many probes.") +
+    tile("Countries", results.countries, fmt(countries.length), "Where the IPs are located.") +
+    tile("From known hosts", results.networks, percent(providers.hosted, providers.total), "Clouds and hosting companies.") +
+    `</div><div class="grid">` +
+    card(`Probes per ${range.per}`, guarded(results.time, (rows) => timeline(rows, range, now)), "full") +
+    card(
+      "Time wasted by trap",
+      guarded(results.traps, (rows) =>
+        bars(rows.filter((r) => Number(r.ms)).map((r) => ({ label: trapName(text(r.k)), n: Number(r.ms) })), duration) || empty
+      )
+    ) +
+    card("Time wasted by provider", guarded(results.networks, () => providerChart(providers, "ms", duration))) +
+    card("Probes by provider", guarded(results.networks, () => providerChart(providers, "n", fmt))) +
+    card(
+      "What they were after",
+      guarded(results.paths, (rows) =>
+        rows.length ? bars(fold(rows, (r) => targetFor(r.k))) + note(`Judged by the path asked for.${ofBusiest(rows, "paths")}`) : empty
+      )
+    ) +
+    card(
+      "Tools",
+      guarded(results.clients, (rows) =>
+        rows.length
+          ? bars(fold(rows, (r) => shownAs(r.tool, r.ua, rules, text(r.sig), text(r.stack))).slice(0, 12)) +
+            note(`By fingerprint, by the names you have approved, then by user agent, which a bot can fake. "Says" is a bot's own claim, from the link in its user agent.${ofBusiest(rows, "clients")}`)
+          : empty
+      )
+    ) +
+    card(
+      "Behavior (IPs)",
+      guarded(results.sources, (rows) =>
+        rows.length
+          ? bars(fold(rows, behaviorFor, () => 1)) +
+            note(`One-off: a single probe. Burst: all within an hour. Repeat visitor: spread over longer.${ofBusiest(rows, "IPs")}`)
+          : empty
+      )
+    ) +
+    card("Countries", guarded(results.countries, () => bars(topRows(countries.slice(0, 12))) || empty)) +
+    card("Top paths", guarded(results.paths, (rows) => bars(topRows(rows.slice(0, 12))) || empty)) +
+    (results.noted && results.followed ? card("Who read the notes", luresCard(results.noted, results.followed, results.issued, rules, file, botPage, marks), "full") : "") +
+    card("Latest probes", guarded(results.recent, (rows) => recentTable(rows, rules, manySites && !site, file, names, botPage, marks)), "full") +
+    card(
+      "Busiest IPs",
+      guarded(results.sources, (rows) =>
+        sourceTable(
+          rows.slice(0, SOURCE_LIMIT),
+          file,
+          botPage,
+          marks,
+          rows.length > SOURCE_LIMIT ? `Only the ${fmt(SOURCE_LIMIT)} IPs with the most probes are listed here. The raw data below has every probe.` : ""
+        )
+      ),
+      "full"
+    ) +
+    (exportBase ? rawCard(exportBase, key, range, site) : "") +
+    `</div><div id="tip" hidden></div>`
+  );
+}
+
+// run(sql) resolves to an array of rows. rules are the owner's learned names
+// (optional). Returns the HTML for the page body.
+export async function report(run, options) {
+  return render(await remembered(run, options), options);
+}
+
+// Answers are used again for a minute, by this copy of the Worker and in its
+// memory only: going back and forth between two ranges asks nothing twice.
+// Only a complete set is kept.
+const FRESH = 60000;
+const MOST_KEPT = 8;
+const kept = new Map();
+async function remembered(run, options) {
+  if (!options.remember) return collect(run, options);
+  const { dataset, range, site, except = "" } = options;
+  const name = JSON.stringify([dataset, range, site, except]);
+  const had = kept.get(name);
+  if (had && Date.now() - had.at < FRESH) return had.answers;
+  const answers = await collect(run, options);
+  if (!Object.values(answers.results).some((r) => r.error)) {
+    kept.delete(name);
+    if (kept.size >= MOST_KEPT) kept.delete(kept.keys().next().value);
+    kept.set(name, { at: Date.now(), answers });
+  }
+  return answers;
+}
+
+export const REPORT_CSS =
+  `.tiles,.grid{transition:opacity .12s}[aria-busy=true] .tiles,[aria-busy=true] .grid{opacity:.4;pointer-events:none}` +
+  `.filters{display:flex;flex-wrap:wrap;gap:.75rem 1.5rem;margin:0 0 1.25rem}` +
+  `.seg{display:flex;flex-wrap:wrap;gap:2px;padding:2px;background:var(--panel);border:1px solid var(--line);border-radius:6px;max-width:100%}` +
+  `.seg a{display:flex;align-items:center;min-height:40px;padding:0 .9rem;border-radius:4px;color:var(--dim);text-decoration:none;white-space:nowrap}` +
+  `.seg .n{margin-left:.6em;color:var(--dim);font-size:.9em}.seg a:hover{color:var(--text)}.seg a[aria-current]{background:var(--raised);color:var(--green)}` +
+  // The headline numbers. Time wasted is the one the page is for, so it is
+  // the largest thing on it and takes two places.
+  `.tiles{display:grid;gap:1.25rem;grid-template-columns:minmax(0,2fr) repeat(4,minmax(0,1fr));margin:0 0 1.25rem}` +
+  `.tile h2{margin-bottom:.5rem}.big{font-size:2rem;line-height:1.2;font-weight:600;color:var(--green);white-space:nowrap}` +
+  `.hero .big{font-size:3.5rem;line-height:1.1}.tile .note{margin-top:.5rem}` +
+  `.meter{height:8px;margin:.75rem 0 0;background:var(--track);border-radius:4px;overflow:hidden}.meter>span{display:block;height:100%;background:var(--mark)}` +
+  // Ranked bars: one colour, square where they start and rounded where they
+  // end, the number at the end of each row.
+  `.row{display:flex;align-items:center;gap:.75rem;min-height:28px}` +
+  `.row .lbl{flex:0 0 40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}` +
+  `.bar{flex:1;min-width:0;height:10px}.bar>span{display:block;height:100%;background:var(--mark);border-radius:0 4px 4px 0}` +
+  `.row .n{flex:0 0 auto;min-width:4.5em;text-align:right;font-variant-numeric:tabular-nums}` +
+  // Probes over time: thin columns with a gap between them, on two hairlines.
+  `.peak{color:var(--dim);margin:0 0 1rem}.peak b{color:var(--text);font-weight:600}` +
+  `.plot{display:flex;gap:.6rem;height:200px}.ticks{display:flex;flex-direction:column;justify-content:space-between;` +
+  `text-align:right;color:var(--dim);font-size:14px;line-height:1;font-variant-numeric:tabular-nums}` +
+  `.cols{flex:1;min-width:0;display:flex;border-bottom:1px solid var(--edge);` +
+  `background:linear-gradient(var(--line),var(--line)) 0 0/100% 1px no-repeat,linear-gradient(var(--line),var(--line)) 0 50%/100% 1px no-repeat}` +
+  `.col{flex:1;min-width:0;display:flex;align-items:flex-end;justify-content:center;padding:0 1px}` +
+  `.col>span{width:100%;max-width:24px;min-height:2px;background:var(--mark);border-radius:3px 3px 0 0}` +
+  `.col:hover{background:#ffffff0d}.col:hover>span{background:var(--link)}` +
+  `.xaxis{display:flex;justify-content:space-between;gap:.5rem;white-space:nowrap;color:var(--dim);font-size:14px;margin:.5rem 0 .5rem 2.2rem}` +
+  `summary{display:inline-flex;align-items:center;min-height:40px;cursor:pointer;color:var(--link)}details[open] summary{margin-bottom:.5rem}` +
+  `details .scroll{max-height:360px}` +
+  `#tip{position:fixed;z-index:2;pointer-events:none;background:var(--raised);border:1px solid var(--edge);border-radius:4px;padding:.4rem .6rem;color:var(--dim)}` +
+  `#tip b{display:block;color:var(--text)}` +
+  `.lead{margin:0 0 .5rem}.raw{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem;padding:.75rem 0;border-top:1px solid var(--line)}` +
+  `.raw .what{flex:1 1 16rem;min-width:0}.raw .what b{display:block;font-weight:600}.raw .what span,.raw .status{color:var(--dim);font-size:15px}.raw .status{flex-basis:100%}.raw .status:empty{display:none}` +
+  `.badge{display:inline-block;margin-left:.35rem;padding:0 .45em;border:1px solid var(--warn);border-radius:999px;color:var(--warn);font-size:.85em;white-space:nowrap}` +
+  `code{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:0 .3em}` +
+  `@media (max-width:1100px){.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}.hero{grid-column:1/-1}}` +
+  `@media (max-width:640px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem}.grid{gap:.75rem}.big{font-size:1.6rem}.hero .big{font-size:3rem}` +
+  `.seg{flex:1 1 100%}.seg a{flex:1 1 auto;justify-content:center;padding:0 .6rem}.plot{height:160px}.row .lbl{flex-basis:44%}.row .n{min-width:3.2em}}`;
+
+// Runs in the browser, after the table script from tables.js. Text from the
+// page only ever goes back in through textContent, so nothing a scanner sent
+// can turn into markup here either.
+//
+// Everything that ties the script to what is on the page is in wire(), because
+// the page can be swapped for another range or site without being loaded anew.
+export const REPORT_JS =
+  EXPORT_LIB +
+  "\nfunction wire() {\n" +
+  TABLE_JS +
+  `
+const show = (t, style) => new Date(t * 1000).toLocaleString([], style === "tick"
+  ? { month: "short", day: "numeric", hour: "numeric" }
+  : style === "minute" ? { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }
+  : style === "hour" ? { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }
+  : { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+for (const el of document.querySelectorAll("time[data-t]")) {
+  el.title = el.textContent + " UTC";
+  el.textContent = show(Number(el.dataset.t), el.dataset.style);
+}
+
+const tip = document.getElementById("tip");
+for (const cols of document.querySelectorAll(".cols")) {
+  cols.addEventListener("pointermove", (e) => {
+    const col = e.target.closest(".col");
+    if (!col) return;
+    const n = Number(col.dataset.n);
+    const t = Number(col.dataset.t);
+    const strong = document.createElement("b");
+    strong.textContent = n.toLocaleString() + (n === 1 ? " probe" : " probes");
+    tip.replaceChildren(strong, col.dataset.style === "day"
+      ? new Date(t * 1000).toISOString().slice(0, 10) + " UTC" : show(t, "hour"));
+    tip.hidden = false;
+    tip.style.left = Math.max(8, Math.min(e.clientX + 12, innerWidth - tip.offsetWidth - 8)) + "px";
+    tip.style.top = Math.max(8, e.clientY - tip.offsetHeight - 10) + "px";
+  });
+  cols.addEventListener("pointerleave", () => { tip.hidden = true; });
+}
+}
+
+// Another range or site. The button changes the moment it is pressed, and what
+// is on screen fades until the new numbers are there. The other ranges are
+// fetched ahead, one after the other, once the page has settled, so they are
+// usually there already. Anything out of the ordinary (signed out, an error)
+// is left to an ordinary page load.
+const KEEP = 60000;
+// Each page's content as nodes, by address. Only copies are ever put on screen.
+const pages = new Map();
+const wrap = document.querySelector(".wrap");
+const picks = (nav) => (wrap ? [...wrap.querySelectorAll('.filters nav' + (nav || "") + ' a')] : []);
+function pageAt(href) {
+  const had = pages.get(href);
+  if (had && Date.now() - had.at < KEEP) return had.page;
+  const page = fetch(href, { credentials: "same-origin" }).then((res) => {
+    if (!res.ok || res.redirected) throw new Error("not a page to show");
+    return res.text();
+  }).then((text) => {
+    const found = new DOMParser().parseFromString(text, "text/html").querySelector(".wrap");
+    if (!found || !found.querySelector(".filters")) throw new Error("not a page to show");
+    return found;
+  });
+  const kept = { at: Date.now(), page };
+  pages.set(href, kept);
+  page.catch(() => { if (pages.get(href) === kept) pages.delete(href); });
+  return page;
+}
+let asked = 0;
+async function go(href, push) {
+  const mine = ++asked;
+  for (const link of picks()) {
+    const nav = link.closest("nav");
+    if (link.href === href) {
+      for (const other of nav.querySelectorAll("[aria-current]")) other.removeAttribute("aria-current");
+      link.setAttribute("aria-current", "true");
+    }
+  }
+  wrap.setAttribute("aria-busy", "true");
+  let next;
+  try {
+    next = document.importNode(await pageAt(href), true);
+  } catch {
+    if (mine === asked) location.href = href;
+    return;
+  }
+  // Pressed again in the meantime: only the last one counts.
+  if (mine !== asked) return;
+  const label = document.activeElement && document.activeElement.closest(".filters nav") ? document.activeElement.closest("nav").getAttribute("aria-label") : "";
+  wrap.replaceChildren(...next.childNodes);
+  wrap.removeAttribute("aria-busy");
+  if (push) history.pushState(null, "", href);
+  wire();
+  const back = label && wrap.querySelector('nav[aria-label="' + label + '"] [aria-current]');
+  if (back) back.focus({ preventScroll: true });
+  ahead();
+}
+let waiting = 0;
+function ahead() {
+  clearTimeout(waiting);
+  waiting = setTimeout(async () => {
+    for (const link of picks('[aria-label="Time range"]')) {
+      if (document.hidden || link.hasAttribute("aria-current")) continue;
+      try { await pageAt(link.href); } catch { return; }
+    }
+  }, 400);
+}
+if (picks().length) {
+  pages.set(location.href, { at: Date.now(), page: Promise.resolve(wrap.cloneNode(true)) });
+  wrap.addEventListener("click", (e) => {
+    const link = e.target.closest(".filters nav a");
+    if (!link || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    go(link.href, link.href !== location.href);
+  });
+  // A moment's head start for one that is not there yet or has gone stale.
+  wrap.addEventListener("pointerover", (e) => {
+    const link = e.target.closest(".filters nav a");
+    if (link) pageAt(link.href).catch(() => {});
+  });
+  addEventListener("popstate", () => go(location.href, false));
+  ahead();
+}
+wire();
+`;

@@ -1,0 +1,170 @@
+// Sorts Labyrinth probes by what they were after, what sent them, and how the
+// IP behaved. Dependency-free. It runs when the dashboard is read, so changing
+// a rule here also relabels the probes already recorded, and when a probe
+// arrives, where the kind of bot decides how it is paced. These are readings of
+// what little a request gives away, so the labels claim no more than that.
+import { labelFor } from "./rules.js";
+
+// First match wins, so the more telling patterns come first.
+const TARGETS = [
+  [/(^|\/)\.(git|svn|hg|vscode|idea)(\/|$)|\.(js|css|ts)\.map$/, "Source code"],
+  [/(^|\/)(wp-|xmlrpc\.php)/, "WordPress"],
+  [
+    /(^|\/)(\.env(\.[a-z]+)?$|\.(aws|ssh|docker)(\/|$)|\.(htpasswd|htaccess|netrc|npmrc|pgpass)$|id_(rsa|dsa|ecdsa|ed25519)|(credentials|secrets?|passwords?|service[-_]?account([-_]?key)?|firebase-adminsdk[a-z0-9-]*)(\.[a-z0-9]+)?$)|\.(pem|key|p12|pfx|jks|tfstate)$/,
+    "Passwords and keys",
+  ],
+  [/\.(zip|tar|tgz|gz|rar|7z|sql|bak|old|orig|save|swp|dump)$/, "Backups and database dumps"],
+  [/(^|\/)(mcp|sse|\.?mcp\.json|\.(cursor|claude|codex|continue|aider)[^/]*)(\/|$)|(^|\/)(v\d+(beta)?\/(models?|chat|completions|messages|embeddings|responses)|api\/(tags|generate|chat))([/:]|$)/, "AI tools and models"],
+  [/(^|\/)(graphi?ql|swagger[^/]*|openapi[^/]*|api-docs?|redoc|postman[^/]*|wsdl|_catalog)(\/|\.[a-z]+$|$)/, "API details"],
+  [/(^|\/)(phpinfo|php_info|info|test|i|pi|status|server-status|server-info|nginx_status)(\.php\d?)$|(^|\/)(server-status|server-info|nginx_status|\.ds_store|actuator|debug|telescope|_profiler|trace\.axd|elmah\.axd|@vite|metrics)(\/|$)/, "Server details"],
+  [/(^|\/)(web|app|application|config|configuration|settings|database|db|parameters)\.config$|(^|\/)(app-?settings|appconfig|(runtime|app|site|web)[-_.]?(config|settings)|config|configuration|settings|database|db|env|environment|parameters)([._-](dev|development|prod|production|local|staging|test|backup|default))?(\.(php|m?js|ts|ya?ml|toml|json|ini|xml|properties|conf|cfg))?$/, "Config files"],
+  [/(^|\/)(administrator|admin|phpmyadmin|pma|adminer|dbadmin|mysql)(\/|$)/, "Admin logins"],
+];
+export function targetFor(path) {
+  const p = String(path || "").toLowerCase();
+  const hit = TARGETS.find(([re]) => re.test(p));
+  return hit ? hit[1] : "Other";
+}
+
+const NAMED = { artex: "Artex", openhack: "OpenHack" };
+// Tools, and the services that scan the whole internet, that give their own
+// name in the user agent. First match wins. The name is their claim: a bot
+// can put anything there.
+const CLIENTS = [
+  [/zgrab/i, "ZGrab"],
+  [/nuclei/i, "Nuclei"],
+  [/masscan/i, "masscan"],
+  [/nmap/i, "Nmap"],
+  [/sqlmap/i, "sqlmap"],
+  [/nikto/i, "Nikto"],
+  [/wpscan/i, "WPScan"],
+  [/acunetix/i, "Acunetix"],
+  [/openvas/i, "OpenVAS"],
+  [/(gobuster|dirbuster|feroxbuster|dirsearch|ffuf|wfuzz)/i, "Path brute-forcer"],
+  [/censys/i, "Censys"],
+  [/(leakix|\bl9(scan|explore|tcpid))/i, "LeakIX"],
+  [/(palo ?alto ?networks|\bexpanse\b|xpanse)/i, "Palo Alto Xpanse"],
+  [/internet-?measurement/i, "InternetMeasurement"],
+  [/driftnet/i, "Driftnet"],
+  [/netcraft/i, "Netcraft"],
+  [/onyphe/i, "Onyphe"],
+  [/zoomeye/i, "ZoomEye"],
+  [/binaryedge/i, "BinaryEdge"],
+  [/shadowserver/i, "Shadowserver"],
+  [/getodin/i, "Odin"],
+  [/\bmodat\b/i, "Modat"],
+  [/bitsight/i, "BitSight"],
+  [/(curl|wget|python|aiohttp|httpx|go-http-client|okhttp|java|libwww|perl|ruby|axios|node|undici|php|guzzle|scrapy|rust|reqwest)/i, "Generic script"],
+  [/(bot|crawl|spider|scan)/i, "Other self-named bot"],
+  [/^mozilla\//i, "Claims to be a browser"],
+];
+// Of those, the ones that are one company or project each, scanning for a
+// living, and not a program that anybody can run.
+const SERVICES = new Set(["Censys", "LeakIX", "Palo Alto Xpanse", "InternetMeasurement", "Driftnet", "Netcraft", "Onyphe", "ZoomEye", "BinaryEdge", "Shadowserver", "Odin", "Modat", "BitSight"]);
+// Who a client says it works for: one of those, or the address in its user
+// agent. "" for a client that does not say. It is its own claim.
+export function serviceFor(userAgent) {
+  const ua = String(userAgent || "").slice(0, KEPT);
+  const known = CLIENTS.find(([re]) => re.test(ua));
+  return known && SERVICES.has(known[1]) ? known[1] : declared(ua);
+}
+
+// Families that say "we do not really know what this is".
+export const VAGUE = new Set(["Unknown", "Generic script", "Claims to be a browser", "No user agent", "Other self-named bot"]);
+
+// As much of a user agent as is ever stored. Everything here reads no further,
+// so a probe is sorted the same way when it arrives and when it is read back.
+const KEPT = 400;
+
+// The kind of bot: a tool the trap fingerprinted, else a name the owner has
+// approved for this client (rules and its signatures are optional), else the
+// family its user agent puts it in.
+export function clientFor(tool, userAgent, rules, sig, stack) {
+  if (tool) return Object.hasOwn(NAMED, tool) ? NAMED[tool] : String(tool);
+  const ua = String(userAgent || "").slice(0, KEPT);
+  const learned = rules ? labelFor(rules, sig, stack, ua) : null;
+  if (learned) return learned;
+  const hit = ua ? CLIENTS.find(([re]) => re.test(ua)) : null;
+  const family = hit ? hit[1] : ua ? "Unknown" : "No user agent";
+  // Names Labyrinth gave by itself (decide.js) only fill in for a client that
+  // is otherwise nobody in particular.
+  const given = rules && rules.named && VAGUE.has(family) ? labelFor({ labels: rules.named }, sig, stack, ua) : null;
+  return given || family;
+}
+
+// Who a user agent says runs the bot: the host of the link it carries, as in
+// "(compatible; ExampleBot/1.0; +https://example.org/bot)". This is the bot's
+// own claim, and anyone can write any link there, so it is only ever shown as
+// a claim ("Says: example.org") and the link itself is never fetched. Returns
+// a plain lower-case host name, or a repository on a code host
+// ("github.com/owner/name"), or "" when there is nothing usable.
+const LINK = /https?:\/\/([a-z0-9.-]{4,80})((?:\/[a-z0-9._-]{1,40}){0,2})/i;
+const HOST_LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+const CODE_HOSTS = new Set(["github.com", "gitlab.com", "codeberg.org", "bitbucket.org"]);
+const trimmed = (value) => {
+  let end = value.length;
+  while (end > 0 && ".-_".includes(value[end - 1])) end--;
+  return value.slice(0, end);
+};
+export function declared(userAgent) {
+  const found = LINK.exec(String(userAgent || "").slice(0, KEPT));
+  if (!found) return "";
+  let host = trimmed(found[1].toLowerCase());
+  if (host.startsWith("www.")) host = host.slice(4);
+  const labels = host.split(".");
+  // A name, not a number: at least two labels, and letters in the last one.
+  if (host.length > 60 || labels.length < 2 || !labels.every((label) => HOST_LABEL.test(label)) || !/[a-z]/.test(labels[labels.length - 1])) return "";
+  if (!CODE_HOSTS.has(host)) return host;
+  // A code host says nothing by itself; the repository on it does.
+  const repo = trimmed(found[2].toLowerCase());
+  const parts = repo.split("/");
+  return parts.length === 3 && parts[1] && parts[2] && host.length + repo.length <= 60 ? host + repo : "";
+}
+
+// For showing a probe: like clientFor, but a bot nothing else names, whose
+// user agent carries a link, is shown by that link as what it says it is.
+export function shownAs(tool, userAgent, rules, sig, stack) {
+  const kind = clientFor(tool, userAgent, rules, sig, stack);
+  if (!VAGUE.has(kind)) return kind;
+  const says = declared(userAgent);
+  return says ? `Says: ${says}` : kind;
+}
+
+// Search engines and other crawlers that say who they are. A path one of them
+// asks for is never suggested as bait: if it is being crawled, something links
+// to it.
+const CRAWLERS =
+  /(googlebot|google-inspectiontool|googleother|google-extended|storebot-google|apis-google|adsbot-google|mediapartners-google|feedfetcher-google|bingbot|bingpreview|msnbot|adidxbot|duckduckbot|duckassistbot|yandex(bot|images|mobilebot|accessibilitybot)|baiduspider|applebot|slurp|sogou|seznambot|petalbot|qwant|naverbot|yeti\/|gptbot|chatgpt-user|oai-searchbot|claudebot|claude-user|claude-searchbot|anthropic-ai|perplexitybot|perplexity-user|ccbot|bytespider|amazonbot|meta-externalagent|facebookexternalhit|facebookbot|twitterbot|linkedinbot|slackbot|slack-imgproxy|discordbot|telegrambot|whatsapp|pinterestbot|redditbot|ahrefsbot|semrushbot|mj12bot|dotbot|rogerbot|blexbot|dataforseobot|archive\.org_bot|ia_archiver|uptimerobot|pingdom|statuscake|site24x7|betteruptime|better uptime|hetrixtools|freshping|cloudflare-healthchecks|w3c_validator|lighthouse|pagespeed|gtmetrix)/i;
+export const isCrawler = (userAgent) => CRAWLERS.test(String(userAgent || ""));
+
+// A short fingerprint of how a client presents itself. FNV-1a, run twice with
+// different starting values to give 16 hex digits. It is made here from text a
+// scanner sent, and what comes out is hex only, so it is safe wherever it goes.
+function hex16(text) {
+  let a = 0x811c9dc5;
+  let b = 0x01234567;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    a = Math.imul(a ^ c, 0x01000193);
+    b = Math.imul(b ^ c, 0x85ebca6b);
+    b ^= b >>> 13;
+  }
+  return (a >>> 0).toString(16).padStart(8, "0") + (b >>> 0).toString(16).padStart(8, "0");
+}
+
+// Two fingerprints of one request: `stack` is the software underneath (which
+// headers it sends, its HTTP version, how it greets a TLS server), and `sig` is
+// that plus the user agent. A tool that changes its user agent on every request
+// keeps its stack; two tools built on the same library share a stack but not a
+// sig.
+export function signatures({ userAgent, headerNames, protocol, tls }) {
+  const stack = hex16([headerNames || "", protocol || "", tls || ""].join("\n"));
+  return { stack, sig: hex16(`${stack}\n${userAgent || ""}`) };
+}
+
+// From one IP's probe count and its first and last times (unix seconds), within
+// whatever time range is being looked at.
+export function behaviorFor({ n, first, last }) {
+  if (Number(n) <= 1) return "One-off";
+  return Number(last) - Number(first) <= 3600 ? "Burst" : "Repeat visitor";
+}

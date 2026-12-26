@@ -1,0 +1,60 @@
+{
+  "name": "labyrinth-dashboard",
+  "description": "A Labyrinth dashboard of your own: it shows what the scanner traps caught, runs the daily learning, and traps whatever probes its own address.",
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev"
+  },
+  "dependencies": {
+    "@dubsector/labyrinth": "https://github.com/dubsector/labyrinth/archive/refs/tags/dashboard-v0.9.2.tar.gz"
+  },
+  "devDependencies": {
+    "wrangler": "^4.173.1"
+  },
+  "cloudflare": {
+    "bindings": {
+      "OIDC_ISSUER": {
+        "description": "The address of your OpenID Connect provider, for example `https://auth.example.com`. The dashboard stays locked until this, the client id, the client secret and the cookie secret are all set."
+      },
+      "OIDC_CLIENT_ID": {
+        "description": "The id of the client you registered at that provider for this dashboard. Its callback address is `https://<this Worker's address>/callback`, with PKCE on."
+      },
+      "OIDC_CLIENT_SECRET": {
+        "description": "That client's secret."
+      },
+      "LABYRINTH_COOKIE_SECRET": {
+        "description": "Signs the session cookie. A long random string of your own, for example from `openssl rand -hex 32`. Never a short or guessable one: whoever knows it can sign a session for themselves."
+      },
+      "LABYRINTH_ALLOWED_EMAILS": {
+        "description": "Who may sign in: e-mail addresses separated by commas. Without it, anyone your provider lets into this client gets in."
+      },
+      "CF_ACCOUNT_ID": {
+        "description": "Your Cloudflare account id, so that the dashboard can read back what the traps recorded. It is under **Account Details** on the Workers & Pages page."
+      },
+      "LABYRINTH_AE_TOKEN": {
+        "description": "A Cloudflare [API token](https://dash.cloudflare.com/profile/api-tokens) for that account with the **Account Analytics Read** permission and no other."
+      },
+      "LABYRINTH_ROLE": {
+        "description": "Leave it as `dashboard`: this is the one Worker that serves the dashboard and runs the daily job."
+      },
+      "LABYRINTH_DASHBOARD_PATH": {
+        "description": "Leave it as `/`: the dashboard is the whole of this Worker's address."
+      },
+      "LABYRINTH_KV": {
+        "description": "Where Labyrinth keeps what it has learned: approved names and bait, the pacing mix, suggestions."
+      },
+      "LABYRINTH_DB": {
+        "description": "The database each day's totals are kept in for good, for the History page. No addresses are stored in it."
+      },
+      "LABYRINTH_AE": {
+        "description": "The dataset trapped probes are recorded in. It appears when it is first written to."
+      },
+      "LABYRINTH_MISS_AE": {
+        "description": "The dataset for requests that found nothing, which is where new bait is discovered. It appears when it is first written to."
+      }
+    }
+  }
+}

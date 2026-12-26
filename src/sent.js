@@ -1,0 +1,178 @@
+// Requests that send something: a POST to /mcp, a chat request, a login. The
+// rest of the trap only knows GET, and by the time the site has said "not
+// found" the body of a POST is gone. So a copy has to be taken before the site
+// is asked, and this file decides when that is allowed and keeps it small.
+//
+// Almost nothing qualifies. A request is looked at only when its path is one
+// that a family below claims, it is short and says how long it is, and nothing
+// about it looks like a real sender: a payment or webhook service, or a page
+// of the site itself. Everything else reaches the site exactly as it came,
+// without a copy ever being made. And whatever the site answers with, other
+// than a 404, is the answer.
+
+import { exploitOf, exploitDecoy } from "./exploits.js";
+import { graphqlReply, GRAPHQL_PATHS } from "./graphql.js";
+import { mcpReply, modelReply, loginReply, MODEL_PATHS, LOGIN_PATHS } from "./replies.js";
+
+// What is trapped, one entry a kind of server being played:
+//   { name, path: RegExp, only(url, request), answer(sent, ctx) }
+// `path` is matched against the lowercased path, and `only`, where there is
+// one, has the last word. `answer` gets what
+// readSent() made of the request and gives a decoy as decoys.js makes them
+// ({ kind, type, body } and, if needed, status and headers), or null.
+const SESSION = /^[0-9a-f]{16}$/;
+export const FAMILIES = [
+  { name: "mcp", path: /^\/(api\/|v1\/)?(mcp|sse)\/?$|^\/mcp\/sse\/?$/, answer: mcpReply },
+  // Where a stream from /sse says to send things. The name alone is too
+  // ordinary; with a session of ours behind it, it is not.
+  { name: "mcp", path: /^\/messages?\/?$/, only: (url) => SESSION.test(url.searchParams.get("sessionId") || ""), waits: true, answer: mcpReply },
+  { name: "models", path: MODEL_PATHS, answer: modelReply },
+  // `wild`: only on a site where the owner switched Minotaur mode on (see
+  // sites-list.js). Anything that could get a site flagged as dangerous
+  // belongs behind it.
+  { name: "login", path: LOGIN_PATHS, wild: true, answer: loginReply },
+  { name: "graphql", path: GRAPHQL_PATHS, answer: graphqlReply },
+  // Known attacks, whatever they are aimed at (exploits.js). `blind`: what was
+  // sent is not even read.
+  { name: "exploit", path: /^\//, only: (url, request) => exploitOf(request, url) !== "", blind: true, answer: (sent, ctx) => exploitDecoy(ctx.attack) },
+];
+
+export const MOST_BYTES = 8192;
+const SENDS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+// Services that call a site back sign what they send. One that was given a
+// wrong address has to get the site's honest 404, or nobody finds out.
+const SIGNED = [
+  "stripe-signature",
+  "x-hub-signature",
+  "x-hub-signature-256",
+  "x-github-event",
+  "x-gitlab-event",
+  "x-slack-signature",
+  "x-shopify-hmac-sha256",
+  "svix-id",
+  "webhook-id",
+  "x-twilio-signature",
+  "paypal-transmission-id",
+];
+const CALLED_BACK = /(^|[/._-])(webhooks?|hooks?|callback|stripe|paypal|checkout|payments?|billing|ipn|notify)([/._-]|$)/i;
+
+const hostOf = (value) => {
+  try {
+    return new URL(value).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+};
+
+// Sent by a page of the site itself, going by what browsers say about where a
+// request comes from.
+export function fromOwnPage(request, hostname) {
+  const from = (request.headers.get("sec-fetch-site") || "").toLowerCase();
+  if (from === "same-origin" || from === "same-site") return true;
+  const host = hostname.toLowerCase();
+  return hostOf(request.headers.get("origin")) === host || hostOf(request.headers.get("referer")) === host;
+}
+
+const listed = (value, hostname) =>
+  String(value || "")
+    .toLowerCase()
+    .split(",")
+    .some((host) => host.trim() === hostname.toLowerCase());
+
+// Anything that has to be left alone, whatever its path.
+export function neverSent(request, url, env = {}) {
+  if (String(env.LABYRINTH_SENT || "").trim().toLowerCase() === "off") return true;
+  if (listed(env.LABYRINTH_SENT_SKIP_HOSTS, url.hostname)) return true;
+  if (CALLED_BACK.test(url.pathname)) return true;
+  if (SIGNED.some((name) => request.headers.has(name))) return true;
+  if ((request.headers.get("sec-fetch-mode") || "").toLowerCase() === "navigate") return true;
+  return fromOwnPage(request, url.hostname);
+}
+
+// Before the site is asked: null for a request that is none of our business,
+// or { family, copy, length }. `copy` is null when the body is too long or
+// does not say how long it is; it is then never read, and the path and the
+// headers are all there is to go by.
+export function takeCopy(request, url, env = {}) {
+  if (!SENDS.has(request.method) || env.LABYRINTH_OFF || url.pathname.length > 512) return null;
+  const path = url.pathname.toLowerCase();
+  const family = FAMILIES.find((one) => one.path.test(path) && (!one.only || one.only(url, request)));
+  if (!family || neverSent(request, url, env)) return null;
+  const said = request.headers.get("content-length");
+  const length = said !== null && /^\d{1,15}$/.test(said) ? Number(said) : -1;
+  const readable = !family.blind && length > 0 && length <= MOST_BYTES && request.body && !request.bodyUsed;
+  return { family, copy: readable ? request.clone() : null, length };
+}
+
+// The site answered for itself: let go of the copy unread.
+export function dropCopy(taken) {
+  if (taken && taken.copy && taken.copy.body) taken.copy.body.cancel().catch(() => {});
+}
+
+// What was sent, as plain data. Never throws. `json` is what the body parsed
+// as, or undefined. All of it is hostile text: a family may choose an answer
+// by it and never repeat it.
+export async function readSent(taken, method) {
+  const out = { method, read: false, length: taken.length, text: "", json: undefined };
+  if (!taken.copy) return out;
+  try {
+    out.text = await taken.copy.text();
+    out.read = true;
+  } catch {
+    return out;
+  }
+  const start = out.text.trimStart()[0];
+  if (start === "{" || start === "[") {
+    try {
+      out.json = JSON.parse(out.text);
+    } catch {}
+  }
+  return out;
+}
+
+// What a client shows to be let in. Only ever searched for a marked password
+// of ours: a real one that somebody sends by mistake is neither kept nor
+// repeated.
+export function presented(request) {
+  const out = [];
+  for (const name of ["authorization", "x-api-key", "api-key", "x-goog-api-key"]) {
+    const value = request.headers.get(name);
+    if (!value || value.length > 1000) continue;
+    out.push(value);
+    const basic = /^basic\s+([a-z0-9+/=]+)$/i.exec(value);
+    if (basic) {
+      try {
+        out.push(atob(basic[1]));
+      } catch {}
+    }
+  }
+  return out.join("\n");
+}
+
+// The decoy for a request that sent something, once the site has said that
+// nothing is there; null when there is none to give. `who` is the client's
+// address with the site, and only ever goes into a number.
+// `lures` (lures.js) knows a password of ours when it sees one.
+export async function sentDecoy(taken, request, url, { bait, lures = null, voice = "wordy", now = Date.now() }) {
+  const { family } = taken;
+  const sent = await readSent(taken, request.method);
+  const session = request.headers.get("mcp-session-id") || "";
+  const planting = lures && { lures, who: { host: url.hostname, ip: request.headers.get("cf-connecting-ip") || "", now } };
+  const via = planting && lures.marked(`${presented(request)}\n${sent.text}`, planting.who);
+  const made = family.answer(sent, {
+    who: `${url.hostname}|${request.headers.get("cf-connecting-ip") || ""}`,
+    seconds: Math.floor(now / 1000),
+    session: SESSION.test(session) ? session : "",
+    accept: request.headers.get("accept") || "",
+    waits: Boolean(family.waits),
+    path: url.pathname.toLowerCase(),
+    attack: family.blind ? exploitOf(request, url) : "",
+    sse: url.searchParams.get("alt") === "sse",
+    bait,
+    voice,
+    via,
+    planting,
+  });
+  return made && { decoy: { ...made, family: family.name }, via, planting };
+}

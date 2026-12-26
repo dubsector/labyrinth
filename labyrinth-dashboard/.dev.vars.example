@@ -1,0 +1,26 @@
+# The secrets a Labyrinth dashboard reads. The "Deploy to Cloudflare" setup
+# page asks for each name in this file and shows what package.json says about
+# it. To set or change one later, use the Worker's Settings, Variables and
+# Secrets, in the Cloudflare dashboard, or
+#   npx wrangler secret put NAME
+#
+# Every value is left empty on purpose. A value written here could be deployed
+# as the real one, and a cookie secret anyone can read lets anyone sign a
+# session for themselves.
+
+# The login. The dashboard stays locked, and serves nothing, until all four of
+# these are set. The client's callback address at the provider is
+# https://<the Worker's host>/callback, with PKCE on.
+OIDC_ISSUER=
+OIDC_CLIENT_ID=
+OIDC_CLIENT_SECRET=
+LABYRINTH_COOKIE_SECRET=
+
+# Who may sign in: e-mail addresses, separated by commas. Without it, anyone
+# the provider lets into this client gets in.
+LABYRINTH_ALLOWED_EMAILS=
+
+# To read back what the trap recorded: the Cloudflare account id, and an API
+# token with the Account Analytics Read permission.
+CF_ACCOUNT_ID=
+LABYRINTH_AE_TOKEN=

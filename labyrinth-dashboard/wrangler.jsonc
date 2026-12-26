@@ -1,0 +1,77 @@
+{
+  // A Labyrinth dashboard of your own, as the "Deploy to Cloudflare" button
+  // sets it up (https://github.com/dubsector/labyrinth). Nothing here has to
+  // change for the first deploy: the Worker starts on its workers.dev address,
+  // and the secrets that unlock the dashboard are named in .dev.vars.example.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "labyrinth-dashboard",
+  "main": "worker.js",
+  "compatibility_date": "2026-07-01",
+  // Tells the Worker when a client hangs up, so the time a scanner really
+  // stayed can be measured. On by default from compatibility date 2026-11-17.
+  "compatibility_flags": ["enable_request_signal"],
+  // Said outright, because once there are routes Wrangler switches the
+  // workers.dev address off unless it is told to keep it.
+  "workers_dev": true,
+  // One address and no more. Left out, each version deployed would also
+  // answer at an address of its own, with the same data behind it.
+  "preview_urls": false,
+  // A variable added in the Cloudflare dashboard stays when the next build
+  // deploys. Without this, a deploy removes every variable not in "vars".
+  "keep_vars": true,
+  // Cloudflare can build the other branches of your copy as Previews, and
+  // that needs this block to exist. It is empty on purpose: a Preview gets
+  // none of the settings below (no role, no datasets, no namespace), so all it
+  // shows is that the branch still builds.
+  "previews": {},
+
+  // To put this Worker in front of a site: set LABYRINTH_DASHBOARD_HOST in
+  // "vars" first, then add the route in the Cloudflare dashboard (the site,
+  // Workers Routes) and set it to fail open. A route written here would be
+  // sent again on every deploy. The project's README ("A site on your
+  // Cloudflare account") has the rest.
+
+  "vars": {
+    // The one host the dashboard answers on. Left out, as here, that is the
+    // Worker's workers.dev address, and a request for any other host is handed
+    // on untouched, with no trap. So set it before the first route goes in, to
+    // the host as the address bar shows it, without "https://".
+    // "LABYRINTH_DASHBOARD_HOST": "labyrinth-dashboard.<your-subdomain>.workers.dev",
+    // This is the one Worker that serves the dashboard and runs the daily job.
+    "LABYRINTH_ROLE": "dashboard",
+    // The dashboard is the whole of its own host, so it lives at the root there.
+    "LABYRINTH_DASHBOARD_PATH": "/"
+  },
+
+  // Trapped probes, and requests that found nothing. Neither dataset has to
+  // be made first: each appears when it is first written to. Sites that carry
+  // the trap bind the same two datasets and the same KV namespace.
+  // These are the names the dashboard reads back. To use others, set
+  // LABYRINTH_DATASET and LABYRINTH_MISS_DATASET to match.
+  // If the first build stops with "You need to enable Analytics Engine", turn
+  // it on once for your account in the Cloudflare dashboard and run the build
+  // again.
+  "analytics_engine_datasets": [
+    { "binding": "LABYRINTH_AE", "dataset": "labyrinth" },
+    { "binding": "LABYRINTH_MISS_AE", "dataset": "labyrinth_misses" }
+  ],
+
+  // What has been learned: approved names and bait, the pacing mix,
+  // suggestions. The template gives no id: a namespace is made in your account
+  // when this is first deployed, and every later deploy keeps that one. A site
+  // that carries the trap needs its id. If the setup did not write it in here,
+  // it is on this Worker's Bindings page in the Cloudflare dashboard.
+  "kv_namespaces": [{ "binding": "LABYRINTH_KV" }],
+
+  // Each day's totals, kept for good, for the History page. Like the
+  // namespace, it has no id here: the first deploy makes it. The hourly job
+  // makes its tables. Leave this out and only History is missing.
+  "d1_databases": [{ "binding": "LABYRINTH_DB", "database_name": "labyrinth-history" }],
+
+  // The daily learning job, one small step an hour: the free plan allows
+  // 10 ms of CPU a run.
+  "triggers": { "crons": ["17 * * * *"] },
+
+  // Keeps recent logs, with the CPU time of every run.
+  "observability": { "enabled": true }
+}

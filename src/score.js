@@ -1,0 +1,97 @@
+// How sure Labyrinth is that an address is hostile, from 0 to 100: one number
+// from what it saw itself and what others say. It is worked out when a page of
+// the dashboard is read, it is kept nowhere, and it decides nothing: what is
+// trapped, how slowly, and with what never looks at it.
+//
+// Every piece of evidence has a weight between 0 and 1, how sure it alone would
+// make us. Together they leave 1 - (1 - a)(1 - b)... so one strong reason gives a
+// high score, many weak ones never quite do, and nothing passes 100. A new
+// source is one more line in reasonsFor().
+const DAY = 86400;
+const count = (value) => Math.max(0, Number(value) || 0);
+const fmt = (n) => new Intl.NumberFormat("en-US").format(n);
+const times = (n, one, many) => `${fmt(n)} ${n === 1 ? one : many}`;
+
+// What it went after, in the words of classify.js. Only the strongest counts.
+const AFTER = {
+  "Passwords and keys": 0.35, "Backups and database dumps": 0.35, "Source code": 0.3, "AI tools and models": 0.3, "Admin logins": 0.25, "Config files": 0.25, WordPress: 0.2,
+};
+const ANYTHING = 0.15;
+const HACKED = ["compromised", "malware", "c2", "doublepulsar"];
+
+export const OWN = "Labyrinth saw";
+export const strengthOf = (w) => (w >= 0.6 ? "strong" : w >= 0.25 ? "medium" : "weak");
+
+// How much other people's words about this address count. Behind a Tor exit or
+// a VPN are many, and the reports may be about any of them; a home or a phone
+// gets a new address now and then.
+export function sharedBy({ tor, shodan, abuse, network }) {
+  const tags = (shodan && shodan.tags) || [];
+  if (tor || tags.some((t) => /^(tor|vpn|proxy)$/i.test(t)) || /\b(vpn|proxy)\b/i.test(String(network || ""))) return 0.4;
+  return abuse && /fixed line|residential|mobile/i.test(abuse.usage || "") ? 0.6 : 1;
+}
+
+// seen: what was recorded here, every time in unix seconds and 0 for never:
+//   { total, last, days, after: [{ what, last }], marked, markedOther, attack, login,
+//     followed, person, browser }
+// known: { name, verdict } from the Known bots page. gang: null or { why }.
+// tor and drop: true, false or null for nobody looked. abuse and shodan: an
+// answer of outside.js, or null.
+function reasonsFor({ seen, known, gang, tor, drop, abuse, shodan, network }, now) {
+  const out = [];
+  // A home address changes hands, so what was seen here fades.
+  const own = (w, last, text) => {
+    const age = now - count(last);
+    const left = !last || age > 30 * DAY ? 0 : age > 14 * DAY ? w / 2 : w;
+    if (left) out.push({ w: left, from: OWN, text, open: true });
+  };
+  own(0.85, seen.marked, seen.markedOther ? "Used a marked password that was shown to somebody else" : "Used a marked password it found here");
+  own(0.7, seen.attack, "Tried a known attack");
+  own(0.5, seen.login, "Tried to log in at a fake login");
+  const after = (seen.after || []).filter((a) => a.what);
+  const weight = ({ what, last }) => (Object.hasOwn(AFTER, what) ? AFTER[what] : ANYTHING) * (now - last > 30 * DAY ? 0 : now - last > 14 * DAY ? 0.5 : 1);
+  const first = [...after].sort((a, b) => weight(b) - weight(a))[0];
+  if (first) own(Object.hasOwn(AFTER, first.what) ? AFTER[first.what] : ANYTHING, first.last, first.what === "Other" ? "Asked for files that should not be there" : `Went after ${/^(A[IP]|Word)/.test(first.what) ? first.what : first.what.toLowerCase()}`);
+  const kinds = new Set(after.filter((a) => a.what !== "Other").map((a) => a.what)).size;
+  if (kinds >= 3) own(0.15, seen.last, `Went after ${kinds} different kinds of things`);
+  own(0.3, seen.person, "A person probably looked too");
+  own(0.25, seen.followed, "Followed a note that was planted for bots");
+  own(0.2, seen.browser, "Claims to be a browser, and its software says otherwise");
+  if (gang) own((gang.why || []).includes("marker") ? 0.3 : 0.2, seen.last, "Belongs to a gang");
+  if (seen.days >= 2) own(seen.days >= 4 ? 0.25 : 0.15, seen.last, `Came back on ${fmt(seen.days)} different days`);
+  if (seen.total >= 20) own(seen.total >= 200 ? 0.3 : 0.15, seen.last, `${fmt(seen.total)} trapped requests`);
+  if (known && known.verdict === "fake") out.push({ w: 0.6, from: OWN, text: `Pretends to be ${known.name}`, open: true });
+
+  const share = sharedBy({ tor, shodan, abuse, network });
+  if (abuse && abuse.score) {
+    const few = abuse.people < 3 ? 0.5 : 1;
+    out.push({ w: 0.9 * (Math.min(100, abuse.score) / 100) * few * share, from: "AbuseIPDB", text: `Reported ${times(abuse.reports, "time", "times")} by ${times(abuse.people, "person", "people")}${share < 1 ? ", counted less because others may use this address" : ""}` });
+  }
+  if (drop) out.push({ w: 0.6 * share, from: "Spamhaus", text: "In a network run by criminals" });
+  const tags = (shodan && shodan.tags) || [];
+  if (tags.some((t) => HACKED.includes(t.toLowerCase()))) out.push({ w: 0.6, from: "Shodan", text: "Looks hacked, or controls hacked machines" });
+  if (tags.some((t) => t.toLowerCase() === "scanner")) out.push({ w: 0.2, from: "Shodan", text: "Known to scan the internet" });
+  if (shodan && shodan.vulns && (share === 0.6 || tags.some((t) => t.toLowerCase() === "iot"))) out.push({ w: 0.25, from: "Shodan", text: "A home or a device with known holes, so it may be hacked itself" });
+  if (tor) out.push({ w: 0.1, from: "Tor", text: "Comes through Tor, which hides who it is", open: true });
+  return out.filter((r) => r.w > 0).sort((a, b) => b.w - a.w);
+}
+
+const together = (reasons) => Math.round(100 * (1 - reasons.reduce((left, r) => left * (1 - r.w), 1)));
+
+// { score, level, reasons, held, open, answered }. `open` is the score from what
+// Labyrinth found by itself, without a word from AbuseIPDB, Shodan or Spamhaus:
+// their terms leave open what may be passed on, so if a score ever leaves this
+// dashboard it has to be that one.
+export function score(evidence, now = Date.now() / 1000) {
+  const { seen, known, abuse, shodan } = evidence;
+  const reasons = reasonsFor(evidence, now);
+  // One that is who it says it is, is held low, unless it did what no
+  // honest one would.
+  const crossed = Boolean(seen.marked || seen.attack || seen.login);
+  const held = Boolean(known && known.verdict === "real" && !crossed);
+  const cap = (n) => (held ? Math.min(15, n) : n);
+  const total = cap(together(reasons));
+  const level = held ? "known" : total >= 80 ? "critical" : total >= 60 ? "high" : total >= 25 ? "medium" : (abuse || shodan) && seen.total >= 3 ? "low" : "unknown";
+  const alone = reasonsFor({ ...evidence, abuse: null, shodan: null, drop: null }, now);
+  return { score: total, level, held, open: cap(together(alone)), reasons: reasons.map(({ w, from, text }) => ({ from, text, strength: strengthOf(w) })) };
+}

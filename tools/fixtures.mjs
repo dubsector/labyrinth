@@ -1,0 +1,203 @@
+// Made-up probes for the preview and the timing script: no network, nothing
+// from a real log. Every address is from a range set aside for documentation
+// (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24) and every name is an
+// example name. The same seed always gives the same data, so two screenshots
+// of the same page can be compared.
+
+// A small generator of numbers that only depends on its seed.
+export function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const HOUR = 3600;
+const DAY = 24 * HOUR;
+const NETS = ["192.0.2", "198.51.100", "203.0.113"];
+const address = (i) => `${NETS[i % 3]}.${1 + (Math.floor(i / 3) % 254)}`;
+const hex = (random) => Array.from({ length: 16 }, () => Math.floor(random() * 16).toString(16)).join("");
+
+// What a decoy is, by the path that was asked for.
+const BAIT = [
+  ["/.env", "env", 30],
+  ["/.git/config", "git", 22],
+  ["/.env.production", "env", 9],
+  ["/.aws/credentials", "env", 8],
+  ["/backup/", "index", 8],
+  ["/wp-config.php.bak", "env", 7],
+  ["/.git/HEAD", "git", 6],
+  ["/config.json", "json", 6],
+  ["/admin/", "index", 5],
+  ["/credentials.json", "json", 4],
+  ["/phpmyadmin/", "index", 4],
+  ["/backup/2026/", "index", 3],
+  ["/.env.local", "env", 3],
+  ["/api/.env", "env", 2],
+  ["/backup/2026/db/", "index", 2],
+  ["/secrets.json", "json", 2],
+];
+
+const CHROME = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+// Who is scanning: where from, what they call themselves, how many addresses
+// they use, how patient they are (the share that stays for the whole decoy)
+// and how much of the traffic is theirs.
+const ACTORS = [
+  { ua: "l9explore/1.2.2", asn: 14061, org: "DIGITALOCEAN-ASN", country: "NL", city: "Amsterdam", ips: 6, stays: 0.9, share: 14 },
+  { ua: "Mozilla/5.0 (compatible; CensysInspect/1.1; +https://about.censys.io/)", asn: 398324, org: "CENSYS-ARIN-01", country: "US", city: "Ann Arbor", ips: 14, stays: 0.15, share: 9 },
+  { ua: "Mozilla/5.0 zgrab/0.x", asn: 6939, org: "HURRICANE", country: "US", city: "Fremont", ips: 5, stays: 0.3, share: 6 },
+  { ua: "Nuclei - Open-source project (github.com/projectdiscovery/nuclei)", asn: 24940, org: "Hetzner Online GmbH", country: "DE", city: "Falkenstein", ips: 2, stays: 0.75, share: 12, burst: true },
+  { ua: "python-requests/2.32.3", asn: 16509, org: "AMAZON-02", country: "US", city: "Ashburn", ips: 9, stays: 0.55, share: 13 },
+  { ua: "Go-http-client/1.1", asn: 132203, org: "Tencent Building, Kejizhongyi Avenue", country: "SG", city: "Singapore", ips: 7, stays: 0.6, share: 9 },
+  { ua: "curl/8.5.0", asn: 16276, org: "OVH SAS", country: "FR", city: "Gravelines", ips: 3, stays: 0.8, share: 5 },
+  { ua: CHROME, asn: 45102, org: "Alibaba US Technology Co., Ltd.", country: "CN", city: "Hangzhou", ips: 8, stays: 0.35, share: 8 },
+  { ua: "", asn: 51167, org: "Contabo GmbH", country: "DE", city: "Nuremberg", ips: 3, stays: 0.7, share: 4 },
+  { ua: "Mozilla/5.0 (compatible; ExampleScan/2.0; +https://scanner.example/about)", asn: 396982, org: "GOOGLE-CLOUD-PLATFORM", country: "US", city: "Council Bluffs", ips: 4, stays: 0.5, share: 5 },
+  { ua: "Mozilla/5.0 (X11; Linux x86_64)", tool: "artex", asn: 9009, org: "M247 Europe SRL", country: "RO", city: "Bucharest", ips: 2, stays: 0.95, share: 4 },
+  { ua: "Expanse, a Palo Alto Networks company, searches across the global IPv4 space", asn: 8075, org: "MICROSOFT-CORP-MSN-AS-BLOCK", country: "IE", city: "Dublin", ips: 5, stays: 0.2, share: 4 },
+  { ua: "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36", asn: 64500, org: "Example Broadband", country: "BR", city: "Sao Paulo", ips: 4, stays: 0.4, share: 3 },
+  { ua: "Mozilla/5.0 (compatible; InternetMeasurement/1.0; +https://internet-measurement.com/)", asn: 20473, org: "AS-VULTR", country: "GB", city: "London", ips: 3, stays: 0.1, share: 4 },
+];
+
+const pick = (random, weighted, weightOf) => {
+  let total = 0;
+  for (const item of weighted) total += weightOf(item);
+  let at = random() * total;
+  for (const item of weighted) if ((at -= weightOf(item)) < 0) return item;
+  return weighted[weighted.length - 1];
+};
+const PACES = [["steady:steady", 7000], ["under:under", 4200], ["quick:steady", 2500], ["long:long", 30000], ["steady:long", 12000]];
+const SITES = ["example.com", "shop.example"];
+
+// The probes themselves, oldest first. `now` is in unix seconds.
+//   wide: every probe gets an address, a path, a user agent and a network of
+//   its own, so that every table of the page is as long as it can get.
+export function world({ now, days = 7, probes = 420, seed = 7, wide = false }) {
+  const random = rng(seed);
+  const actors = ACTORS.map((a, n) => ({ ...a, first: n * 20, sig: hex(random), stack: hex(random) }));
+  const out = [];
+  for (let i = 0; i < probes; i++) {
+    const actor = wide ? actors[i % actors.length] : pick(random, actors, (a) => a.share);
+    // More at night UTC, and one loud afternoon when a template scan ran.
+    let t = now - Math.floor(random() * days * DAY);
+    if (!wide && actor.burst && random() < 0.8) t = now - 2 * DAY - 5 * HOUR - Math.floor(random() * 2400);
+    else if (!wide && random() < 0.35) t -= (t % DAY) - Math.floor(random() * 5 * HOUR);
+    const [path, kind] = wide ? [`/backup/${i}/.env`, ["env", "git", "json", "index"][i % 4]] : pick(random, BAIT, (b) => b[2]);
+    const [pace, planned] = PACES[Math.floor(random() * PACES.length)];
+    const stayed = random() < actor.stays;
+    out.push({
+      t,
+      ip: wide ? address(i) : address(actor.first + Math.floor(random() * random() * actor.ips)),
+      path,
+      kind,
+      tool: actor.tool || "",
+      ua: wide && actor.ua ? `${actor.ua} run/${i}` : actor.ua,
+      asn: String(wide ? 64512 + i : actor.asn),
+      org: wide ? `Example Hosting ${i}` : actor.org,
+      country: actor.country,
+      city: actor.city,
+      ms: stayed ? planned + Math.floor(random() * 400) : Math.max(300, Math.floor(planned * (0.15 + random() * 0.6))),
+      stayed: stayed ? 1 : 0,
+      site: SITES[random() < 0.72 ? 0 : 1],
+      pace,
+      sig: actor.sig,
+      stack: actor.stack,
+      planned,
+    });
+  }
+  return out.sort((a, b) => a.t - b.t);
+}
+
+function grouped(probes, keyOf, start, add) {
+  const groups = new Map();
+  for (const p of probes) {
+    const key = keyOf(p);
+    if (!groups.has(key)) groups.set(key, start(p));
+    add(groups.get(key), p);
+  }
+  return [...groups.values()];
+}
+const byCount = (a, b) => b.n - a.n;
+
+// What each of the activity page's queries would have answered for these
+// probes, under the names report.js asks for them by.
+export function answers(probes, { bucket = 6 * HOUR, recent = 300 } = {}) {
+  const counted = (keyOf, start) => grouped(probes, keyOf, start, (g, p) => ((g.n += 1), (g.ms += p.ms))).sort(byCount);
+  const k = (field) => counted((p) => p[field], (p) => ({ k: p[field], n: 0, ms: 0 }));
+  return {
+    totals: {
+      rows: [
+        {
+          n: probes.length,
+          ms: probes.reduce((sum, p) => sum + p.ms, 0),
+          ips: new Set(probes.map((p) => p.ip)).size,
+          stayed: probes.reduce((sum, p) => sum + p.stayed, 0),
+          timed: probes.length,
+        },
+      ],
+    },
+    blank: { rows: [] },
+    sites: { rows: k("site") },
+    time: { rows: counted((p) => p.t - (p.t % bucket), (p) => ({ t: p.t - (p.t % bucket), n: 0, ms: 0 })).sort((a, b) => a.t - b.t) },
+    networks: { rows: counted((p) => p.asn, (p) => ({ asn: p.asn, org: p.org, n: 0, ms: 0 })) },
+    countries: { rows: k("country") },
+    paths: { rows: k("path") },
+    traps: { rows: k("kind").sort((a, b) => b.ms - a.ms) },
+    clients: { rows: counted((p) => `${p.tool}\n${p.ua}\n${p.sig}`, (p) => ({ tool: p.tool, ua: p.ua, sig: p.sig, stack: p.stack, n: 0, ms: 0 })) },
+    sources: {
+      rows: grouped(
+        probes,
+        (p) => p.ip,
+        (p) => ({ ip: p.ip, asn: p.asn, org: p.org, country: p.country, n: 0, ms: 0, seen: new Set(), first: p.t, last: p.t }),
+        (g, p) => {
+          g.n += 1;
+          g.ms += p.ms;
+          g.seen.add(p.path);
+          g.first = Math.min(g.first, p.t);
+          g.last = Math.max(g.last, p.t);
+        }
+      )
+        .map(({ seen, ...row }) => ({ ...row, paths: seen.size }))
+        .sort(byCount),
+    },
+    // Two of the addresses, made to have followed a lure: one read a note, one
+    // took a link that was shown to somebody else.
+    noted: { rows: [{ ips: new Set(probes.map((p) => p.ip)).size }] },
+    issued: { rows: probes.slice(0, 1).map((p) => ({ issued: "0123456789abcdef0123", asn: p.asn, org: p.org, first: p.t })) },
+    followed: { rows: [...probes].reverse().slice(0, 2).map((p, i) => ({ ip: p.ip, tool: p.tool, ua: p.ua, sig: p.sig, stack: p.stack, asn: p.asn, org: p.org, lure: i ? 1 : 10, flags: i ? 0 : 11, token: i ? "" : "0123456789abcdef0123", n: 2 - i, last: p.t })) },
+    recent: { rows: [...probes].reverse().slice(0, recent) },
+  };
+}
+
+// A stand-in for the SQL API: tells the queries apart by a piece of their
+// text and answers from the above. For the timing script, which goes through
+// report() exactly as a real request does.
+const TELLS = [
+  ["AS issued", "issued"],
+  ["blob18 != ''", "noted"],
+  ["double6 > 0", "followed"],
+  ["toUnixTimestamp(timestamp) AS t,", "recent"],
+  ["count(DISTINCT index1) AS ips", "totals"],
+  ["blob5 != ''", "blank"],
+  ["blob5 = ''", "blank"],
+  ["blob9 AS k,", "sites"],
+  ["intDiv(", "time"],
+  ["count(DISTINCT blob1) AS paths", "sources"],
+  ["blob5 AS asn, blob6 AS org, SUM", "networks"],
+  ["blob7 AS k,", "countries"],
+  ["blob1 AS k,", "paths"],
+  ["blob2 AS k,", "traps"],
+  ["blob3 AS tool, blob4 AS ua", "clients"],
+];
+export function runner(results) {
+  return async (sql) => {
+    const tell = TELLS.find(([piece]) => sql.includes(piece));
+    if (!tell) throw new Error(`no made-up answer for: ${sql.slice(0, 60)}`);
+    // A copy each time: the page changes some rows as it draws them.
+    return results[tell[1]].rows.map((row) => ({ ...row }));
+  };
+}

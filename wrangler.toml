@@ -1,0 +1,73 @@
+# An example: the settings of a dashboard on a host of its own. Copy it to
+# wrangler.private.toml, which git ignores, and fill in your own there: the
+# name, the route, the vars and the ids (npx wrangler kv namespace create
+# labyrinth). Set the secrets listed in the README with --config
+# wrangler.private.toml, then deploy with "npm run deploy". As it stands,
+# with no real ids, this file cannot be deployed.
+name = "labyrinth-example"
+main = "worker.js"
+compatibility_date = "2026-07-01"
+# Tells the Worker when a client hangs up, so the time a scanner really stayed
+# can be measured. On by default from compatibility date 2026-11-17.
+compatibility_flags = ["enable_request_signal"]
+workers_dev = false
+# No second address for older versions either.
+preview_urls = false
+routes = [
+  { pattern = "lab.example.com", custom_domain = true },
+  # The sites this Worker stands in front of are NOT listed here. Their routes
+  # are made in the Cloudflare dashboard (see the README), because that is the
+  # only place a route can be set to "fail open", and a route listed here
+  # would be sent again, without that setting, on every deploy.
+]
+
+[vars]
+# This is the one Worker that serves the dashboard and runs the daily job.
+LABYRINTH_ROLE = "dashboard"
+# The dashboard is the whole of its own host, so it lives at the root there,
+# and it answers on that host only.
+LABYRINTH_DASHBOARD_HOST = "lab.example.com"
+LABYRINTH_DASHBOARD_PATH = "/"
+# Where the sign-in happens. Change this with care: it is who the login trusts.
+OIDC_ISSUER = "https://auth.example.com"
+# The raw copy in R2 leaves the scanners' addresses out. This line keeps them;
+# the owner's own (LABYRINTH_IGNORE_IPS) are never copied.
+# LABYRINTH_ARCHIVE_IPS = "full"
+
+# Trapped probes, and requests that found nothing. Sites that carry the trap
+# bind the same two datasets and the same KV namespace.
+[[analytics_engine_datasets]]
+binding = "LABYRINTH_AE"
+dataset = "labyrinth"
+
+[[analytics_engine_datasets]]
+binding = "LABYRINTH_MISS_AE"
+dataset = "labyrinth_misses"
+
+# What has been learned: approved names and bait, the pacing mix, suggestions.
+[[kv_namespaces]]
+binding = "LABYRINTH_KV"
+id = "your-kv-namespace-id"
+
+# Each day's totals, kept for good: no addresses, only sums. Also a copy of what
+# was saved in the last minutes, so the dashboard shows it at once. Optional. The
+# tables are made by the hourly job. Your own: npx wrangler d1 create labyrinth
+[[d1_databases]]
+binding = "LABYRINTH_DB"
+database_name = "labyrinth-history"
+database_id = "your-d1-database-id"
+
+# The raw probes of each day, kept for good. Optional. Keep the bucket private:
+# no public address, no domain. Your own: npx wrangler r2 bucket create NAME
+[[r2_buckets]]
+binding = "LABYRINTH_ARCHIVE"
+bucket_name = "labyrinth-archive"
+
+# The daily learning job, one small step an hour: the free plan allows 10 ms
+# of CPU a run.
+[triggers]
+crons = ["17 * * * *"]
+
+# Keeps recent logs, with the CPU time of every run.
+[observability]
+enabled = true

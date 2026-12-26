@@ -1,0 +1,27 @@
+{
+  "name": "@dubsector/labyrinth",
+  "version": "0.5.1",
+  "description": "A trap for web scanners that wastes their time, measures it, and learns how to waste more.",
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "private": true,
+  "exports": {
+    ".": "./src/index.js",
+    "./trap": "./src/trap.js",
+    "./worker": "./worker.js"
+  },
+  "files": [
+    "src",
+    "worker.js"
+  ],
+  "scripts": {
+    "deploy": "wrangler deploy --config wrangler.private.toml",
+    "test": "node --test test/*.test.mjs",
+    "preview": "node tools/preview.mjs",
+    "screenshots": "node tools/screenshots.mjs",
+    "bench": "node tools/bench.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.173.1"
+  }
+}

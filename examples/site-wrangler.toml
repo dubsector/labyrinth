@@ -1,0 +1,29 @@
+# What a site that carries the trap itself (examples/site-worker.js) adds to
+# its own wrangler.toml. It records into the dashboard's two datasets and
+# reads what was learned from the dashboard's KV namespace, so all three must
+# be exactly the ones in the dashboard Worker's wrangler.toml. A dataset name
+# that differs by one letter is a new, empty dataset the dashboard never reads.
+
+# Tells the Worker when a client hangs up, so the time a scanner really stayed
+# can be measured. On by default from compatibility date 2026-11-17.
+compatibility_flags = ["enable_request_signal"]
+
+# This site only traps and records, which is what a Worker does unless its
+# LABYRINTH_ROLE is "dashboard". The dashboard and the learning run elsewhere.
+
+[vars]
+# Optional, and they must match the dashboard Worker's if set there:
+# LABYRINTH_DELAY_MS, LABYRINTH_MIN_DELAY_MS, LABYRINTH_MAX_DELAY_MS.
+# LABYRINTH_IGNORE_IPS (a secret) and LABYRINTH_OFF are read here too.
+
+[[analytics_engine_datasets]]
+binding = "LABYRINTH_AE"
+dataset = "<the dashboard's dataset for probes>"
+
+[[analytics_engine_datasets]]
+binding = "LABYRINTH_MISS_AE"
+dataset = "<the dashboard's dataset for misses>"
+
+[[kv_namespaces]]
+binding = "LABYRINTH_KV"
+id = "<the dashboard's KV namespace id>"

@@ -1,0 +1,281 @@
+# Releases
+
+The Maze (what a site carries, called the trap until 0.4.0) and the dashboard (the Worker that shows the
+results and learns) are released separately. Each entry says whether sites
+need to do anything.
+
+A dashboard reads what any older trap records: recorded columns are only ever
+added at the end, never moved or reused.
+
+## dashboard-v0.9.2
+
+- `wrangler.toml` is a neutral example now. Your own settings go in
+  `wrangler.private.toml`, which git ignores, and `npm run deploy` uses that
+  file. A dashboard set up with the Deploy button is not affected.
+
+**Sites:** nothing to do.
+
+## dashboard-v0.9.1
+
+- One press of "Look up now" on the Sites page looks up everything that is
+  waiting. It goes on by itself, shows how far it is, stops at the daily limit,
+  and names a service that did not answer.
+- What was just looked up, checked or saved shows at once. It could take a
+  minute, and pressing twice in that minute could lose the first answers.
+- A lookup that got no answer is tried once more before it counts as failed.
+- "Check for new patterns now" brings the whole list at once, up to 60 paths
+  instead of 15.
+
+**Sites:** nothing to do.
+
+## dashboard-v0.9.0
+
+- A score from 0 to 100 on every bot's page: how sure Labyrinth is that it is
+  hostile, from what it saw and what others say. Press the ring to see why. The
+  score decides nothing and is stored nowhere.
+- "What others know" has a new look: who it is, where, and what it runs, with
+  what each source said at the bottom.
+- "Refresh" also compares the address with the Tor and Spamhaus lists. The lists
+  are downloaded and compared here, so the address is sent to neither.
+- "Same tool" says which other addresses seem to run the same program.
+
+**Sites:** nothing to do.
+
+## Maze 0.5.1 (trap-v0.5.1)
+
+- A marked password in a decoy now says which door it is for, so that more bots
+  try it.
+
+**Sites:** a site that builds the Maze in installs this release. Nothing else to do.
+
+## Maze 0.5.0 (trap-v0.5.0)
+
+- The wait adjusts to each bot while it is here. One that keeps reading is held
+  longer each time, and one that hangs up gets answers that end just before that
+  point from then on. It is remembered for a day, and longer for a network that
+  always gives up at the same point.
+- One network in ten keeps the old way, to compare with. The recorded pacing
+  says which: it ends in `a` (adjusted) or `b` (as before).
+- The trap is called the Maze now. Tags and settings keep their names.
+
+**Sites:** a site that builds the Maze in installs this release. Nothing else to do.
+
+## dashboard-v0.8.1
+
+- The hourly run works out which networks always give up at the same point.
+- Fixed: which kind of answer holds a bot longest was not learned at all, and how
+  long to wait was learned from less than it could have been.
+
+**Sites:** nothing to do.
+
+## dashboard-v0.8.0
+
+- A page for every bot: press an address anywhere on the dashboard to see who it
+  is, what it was after, and each visit step by step.
+- A Gangs page: addresses on different networks that look like the same people,
+  with what ties them together. Each has a nickname until you name it.
+- A Known bots page: search engines, AI crawlers and scanning services that say
+  who they are, and whether each is real or somebody pretending.
+- Badges on addresses that are Tor exits or on Spamhaus's list of the worst
+  networks. Both lists are compared here, so no address is sent anywhere.
+  `LABYRINTH_LISTS_OFF` turns it off.
+- Optional lookups at Shodan and AbuseIPDB, off until switched on. They run
+  every hour, and **Look up now** does not wait for that. AbuseIPDB needs your
+  own free key (`ABUSEIPDB_API_KEY`).
+- Learning settles more by itself. For its first three weeks it looks for new
+  paths every hour, and may trap up to 50 a day. **Check for new patterns now**
+  says what it did.
+- The Sites page shows how much of the day's Cloudflare requests are used.
+  `LABYRINTH_DAILY_REQUESTS` sets another allowance than 100,000; 0 hides it.
+- Your own sites are checked every week against the lists of dangerous ones.
+  `LABYRINTH_FLAG_CHECK_OFF` turns it off, and a free Google key
+  (`LABYRINTH_SAFE_BROWSING_KEY`) adds Google's list.
+- Minotaur mode, a switch for each site, off unless you turn it on: the traps
+  that could get a site flagged as dangerous.
+- The highlights of the last week on the History page, and more on Activity: AI
+  bots, time zones, what a bot was after, in more kinds.
+- Every table can be saved as a file, and the raw data card also gives one row
+  per address and a guide to the columns.
+- Changing the range or the site on Activity is quick.
+- Sign-in is stricter: `LABYRINTH_ALLOWED_EMAILS` counts only the login's e-mail
+  field and is checked on every request.
+
+**Updating a dashboard made with the button:** change the release in your
+`package.json`.
+
+## trap-v0.4.0
+
+- More bait, and requests that send something can be trapped too, once the site
+  has said 404. Webhooks, payments and the site's own pages are never touched,
+  and nothing that was sent is kept. `LABYRINTH_SENT = "off"` turns it off, and
+  `LABYRINTH_SENT_SKIP_HOSTS` leaves single sites out.
+- Known attacks are recognised and held. The answer never says that one worked.
+- What a bot is shown changes over time, and for a network that comes back.
+- How the answers sound is learned like the pacing.
+- A network that is stuck in a loop is left alone after a while.
+- The Minotaur mode traps, for the sites it is switched on for.
+- One more recorded column, at the end: what was called, never what was in it.
+
+**Sites:** a site that builds the trap in installs this release to get the new
+traps. Nothing else to do.
+
+## dashboard-v0.7.1
+
+- Says so at the top of every page when a newer version has been released,
+  with a link to how to update. It asks GitHub once a day;
+  `LABYRINTH_UPDATE_CHECK_OFF` stops that.
+
+**Sites:** nothing to do.
+
+## dashboard-v0.7.0
+
+- Clear suggestions are settled without the owner, once a day: bait that only
+  a scanner would ask for, and names for clients several addresses share.
+  Doubtful ones still wait, with the reason. Every decision is listed on the
+  Learning page with an Undo, and one button switches this off.
+- A Sites page: add sites, name them, see when each last caught something, and
+  check a connection with one button. The check asks the site from the
+  browser and saves a test hit that is never counted. It carries on when
+  the page is loaded again. A removed site stays off the list, and what it
+  recorded is kept.
+- Sites that are not on Cloudflare can be connected. The Sites page makes a key
+  for one and shows the lines for its nginx or Caddy, and a key can be paused,
+  replaced or deleted. Only what such a site has nothing for is sent here,
+  without cookies or passwords.
+- Activity offers every site on the list, with how much each has caught, also
+  before the first hit.
+- Activity shows who followed a planted note, and how.
+- The Learning page shows how often each path Labyrinth trapped by itself has
+  been caught since.
+- History opens with the last week in a few lines: how busy it was, bots that
+  are new, busier or gone, and paths caught for the first time.
+- Daily totals can be kept for good in a D1 database (`LABYRINTH_DB`), with a
+  History page that shows everything since the first day.
+- The raw probes can be kept for good in an R2 bucket (`LABYRINTH_ARCHIVE`),
+  without addresses unless asked for, and with a limit on its size.
+- Easier to read: larger, near-white text on lighter panels with clearer
+  borders. Green is kept for the mark, the headline numbers, bars and links.
+- The Deploy to Cloudflare template comes with the database for History.
+
+**Updating a dashboard made with the button:** change the release in your
+`package.json`. For the History page also add this to your `wrangler.jsonc`,
+and the next deploy makes the database:
+`"d1_databases": [{ "binding": "LABYRINTH_DB", "database_name": "labyrinth-history" }],`
+
+**Sites:** nothing to do.
+
+## trap-v0.3.0
+
+- Lures, off until a `LABYRINTH_KEY` secret of 32 characters or more is set.
+  Decoys then carry a note about where a file was moved, written so that only
+  something that understood the sentence can ask for it, and with
+  `LABYRINTH_LURES = "full"` links to more decoys as well. A probe that came
+  through one is recorded with which one it was.
+- New recorded columns, at the end of the lists: `blob17` to `blob19` and
+  `double6` to `double9` for probes, `blob13` for misses.
+- What the dashboard decided by itself is used like what its owner approved.
+- Sites that are not on Cloudflare can hand their requests over with a key.
+
+**Sites:** a site that builds the trap in installs this release to use what was
+decided. Nothing else to do.
+
+## dashboard-v0.6.0
+
+- A new look, shared by every page, that also fits a phone.
+- Every table downloads as CSV or JSON, following its filter and sort and
+  including rows not on screen. Cells a spreadsheet could read as a formula
+  are made harmless. The raw probes and misses can be downloaded too, by a
+  signed-in owner only.
+- A bot that carries a link in its user agent is shown by it, as its own
+  claim ("Says: example.org"), and is offered on the Learning page to be
+  named with one click. The link is never followed.
+- The Learning page says so when what is saved could not be read.
+- A Deploy to Cloudflare button, and the template it copies.
+- The Worker in front of a site hands every request on when its own host is
+  not set, instead of taking the site's place. With none set, only its
+  `workers.dev` address is the dashboard.
+- Routes for sites are made in the Cloudflare dashboard, where they can be set
+  to fail open, and are no longer listed in `wrangler.toml`.
+- The daily job counts a try before each step, so a step that is cut off is
+  not repeated forever.
+- Names the new kinds of decoy that trap 0.2.0 records.
+
+**Sites:** nothing to do.
+
+## trap-v0.2.0
+
+- Decoys are the kind of file their names say. A `.sql` is a short dump,
+  `.yml` a settings file, `.php` PHP source, `.json` JSON, a `.txt` or
+  `.md` a short note. Keys and password files answer with a line saying the
+  file was emptied. `.sql.gz` and `.zip` are real archives that only store
+  what they hold. A path always says the same thing.
+- `.env.production`, `.env.staging` and the like are files now, not folder
+  listings; so are `.htpasswd` and `.htaccess`.
+- `.git` is one small repository: HEAD, config, refs, logs and info. Its
+  folders answer 403, and anything else under it is the site's own 404.
+- A HEAD for bait is answered at once with the decoy's headers and length. It
+  is recorded as a miss, and the GET that follows is the probe.
+- The first bytes go out within half a second, pieces are cut at line ends and
+  pauses are uneven. Under `.git` no pause is longer than 1.5 s, so a small
+  file there can finish before its delay.
+- Every decoy carries `cache-control: no-store, no-transform`; pages also
+  carry a content security policy that allows nothing.
+- A path longer than 512 characters, or more than four folders deeper than the
+  maze, is never bait.
+- Each network has a budget of decoys: `LABYRINTH_NET_BURST` in ten minutes
+  (300) and `LABYRINTH_NET_DAY` in a day (2000). Past it the site's own 404
+  goes out.
+- Rules that cannot be read in time never hold up a request: the last ones
+  read are used while they are fetched again.
+- Well-known scanners that name themselves are named at once: LeakIX, Palo
+  Alto Xpanse, InternetMeasurement, Driftnet, Netcraft, Onyphe, ZoomEye,
+  BinaryEdge, Shadowserver, Odin, Modat, BitSight, WPScan, Acunetix, OpenVAS.
+- `labyrinth()` takes an `allow` option, asked before each answer.
+
+**Sites:** a site that builds the trap in installs this release. Nothing else
+to do; the two budget settings are optional.
+
+## dashboard-v0.5.0
+
+The dashboard as a Worker of its own, at the root of its own host.
+
+- Activity: bot time wasted, probes over time, providers, countries, what the
+  scanners were after, tools, behavior, sortable lists, a site filter.
+- Learning: suggested names and bait to approve, pacing that adjusts by kind
+  of bot, optional research by Claude, switches for pacing and learning.
+- The daily job, one small step an hour, and the network lookup for probes
+  recorded without one.
+- It can sit in front of other sites on the same Cloudflare account with one
+  route each and nothing added to them.
+- `LABYRINTH_DASHBOARD_HOST` and `LABYRINTH_DASHBOARD_PATH` set where it
+  lives; `LABYRINTH_DATASET` and `LABYRINTH_MISS_DATASET` name the datasets
+  it reads.
+- An address recorded without a network is looked up as the page is drawn.
+- `LABYRINTH_ROLE = "dashboard"` marks the one Worker that serves the
+  dashboard and runs the daily job. Its own pages are answered before
+  anything is passed on, so a sign-in never reaches the site behind it.
+- If what is saved cannot be read, a change is refused instead of being
+  saved over it.
+
+Works with trap 0.1.0 and with probes recorded before traps had a version.
+
+**Sites:** nothing to do.
+
+## trap-v0.1.0
+
+The first release of the trap as a package.
+
+- `withLabyrinth(handler)` wraps a site's Worker. The site's own handler runs
+  first; only its 404s are looked at.
+- Decoys for file and folder probes, sent slowly, with the delay chosen per
+  bot from what the dashboard has learned.
+- Records each probe when the scanner leaves: how long it stayed, whether it
+  waited for the whole decoy, its network, a signature of the client, the
+  pacing it was given, and the trap's version. Requests that found nothing are
+  recorded as misses.
+- A Worker only traps and records unless its `LABYRINTH_ROLE` is
+  `"dashboard"`.
+
+**Sites:** a site the dashboard Worker stands in front of needs nothing. A
+site that builds the trap in installs this release and wraps its Worker, as
+the README shows.

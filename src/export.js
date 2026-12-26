@@ -1,0 +1,234 @@
+// The export page of the dashboard, {base}/export: every recorded probe (or
+// miss) in a range, as one JSON object per line, straight from the Analytics
+// Engine SQL API. The tables on the pages are saved by the browser itself
+// (tables.js); this is for the rows no page holds.
+//
+// The download is whatever scanners sent, as data. It is served as a file to
+// keep, never as a page: an attachment, with its type stated and not to be
+// guessed at.
+import { plain, htmlResponse } from "./shell.js";
+import { sqlRaw, canQuery, literal, withoutIgnored, datasetOf, missesOf, readDoc, isIgnored, KEYS } from "./store.js";
+import { RANGES } from "./report.js";
+import { normalizeGangs, gangName } from "./gangs.js";
+import { normalizeKnown } from "./known.js";
+import { normalizeBadges } from "./badges.js";
+import { stagesOf } from "./returning.js";
+import { networkOf } from "./budget.js";
+
+// What a row of each dataset holds, by the position it was stored at (the
+// lists at the top of record.js), and the name it is given on the way out.
+// double1 is always 1, so it is left out. sample_interval is how many real
+// requests the stored row stands for: 1 unless Analytics Engine was sampling.
+const COLUMNS = {
+  probes: [
+    ["timestamp", "time"],
+    ["index1", "ip"],
+    ["blob9", "site"],
+    ["blob1", "path"],
+    ["blob2", "decoy"],
+    ["blob3", "tool"],
+    ["blob4", "user_agent"],
+    ["blob5", "asn"],
+    ["blob6", "as_organization"],
+    ["blob7", "country"],
+    ["blob8", "city"],
+    ["blob10", "bot_kind"],
+    ["blob11", "pacing"],
+    ["blob12", "client_signature"],
+    ["blob13", "stack_signature"],
+    ["blob14", "header_names"],
+    ["blob15", "transport"],
+    ["blob16", "trap_version"],
+    ["blob17", "lures_shown"],
+    ["blob18", "note_token"],
+    ["blob19", "came_through_token"],
+    ["blob20", "sent"],
+    ["double2", "held_ms"],
+    ["double3", "stayed"],
+    ["double4", "planned_ms"],
+    ["double5", "doors_passed"],
+    ["double6", "came_through_lure"],
+    ["double7", "lure_flags"],
+    ["double8", "lure_depth"],
+    ["double9", "lure_weeks_old"],
+    ["_sample_interval", "sample_interval"],
+  ],
+  misses: [
+    ["timestamp", "time"],
+    ["index1", "ip"],
+    ["blob8", "site"],
+    ["blob1", "path"],
+    ["blob2", "method"],
+    ["blob3", "bot_kind"],
+    ["blob4", "user_agent"],
+    ["blob5", "asn"],
+    ["blob6", "as_organization"],
+    ["blob7", "country"],
+    ["blob9", "client_signature"],
+    ["blob10", "stack_signature"],
+    ["blob11", "says_crawler"],
+    ["blob12", "trap_version"],
+    ["blob13", "near_lure"],
+    ["_sample_interval", "sample_interval"],
+  ],
+};
+// The column the site is stored in differs between the two.
+const SITE_COLUMN = { probes: "blob9", misses: "blob8" };
+
+// What each column holds, for whoever reads the file without this code at
+// hand. A test keeps this in step with the lists above and with ADDRESSES.
+const PROBE = {
+  time: "When it was recorded, in UTC. A probe is written down when the client leaves.",
+  ip: "Address of the client.",
+  site: "Host name that was asked.",
+  path: "What was asked for. A token in it reads {t}, so that one decoy is one path.",
+  decoy: "Kind of decoy that was served.",
+  tool: "Tool the request says it comes from, or looks like.",
+  user_agent: "User-Agent header, as sent.",
+  asn: "Number of the network the address belongs to.",
+  as_organization: "Name of that network.",
+  country: "Two-letter country of the address, by Cloudflare.",
+  city: "City of the address, by Cloudflare.",
+  bot_kind: "Kind of bot it was taken for. The pacing learns for each kind.",
+  pacing: "How the answer was paced: a way for folders and one for files, or say: and the way it was worded. Chosen by a hash of the address, so it stays the same for one client.",
+  client_signature: "Hash of the header names and user agent. The same program tends to give the same one.",
+  stack_signature: "Hash of the TLS and HTTP details. It does not depend on what the client says it is.",
+  header_names: "Names of the headers sent, in alphabetical order, without their values.",
+  transport: "HTTP and TLS version.",
+  trap_version: "Version of the decoys, so that a change in them can be told from a change in the bots.",
+  lures_shown: "Links to other decoys that were in the answer, by their ids.",
+  note_token: "Token in the answer, made for this client.",
+  came_through_token: "Token the client used, which it can only have from an earlier answer.",
+  sent: "For a request that sent something or carried a known attack: method|family|what it asked for|kind of client. Empty for the rest. What was sent is never kept.",
+  held_ms: "How long the client stayed, in milliseconds.",
+  stayed: "1 if it stayed until the whole answer had arrived, 0 if it hung up.",
+  planned_ms: "How long the whole answer was going to take, in milliseconds.",
+  doors_passed: "How many fake folders it had already come through.",
+  came_through_lure: "Number of the link it came through, 0 for none.",
+  lure_flags: "Sum of: 1 the token was made for this client's network, 2 it followed a written note, 4 that note was the second one, 8 opened in what looks like a person's browser.",
+  lure_depth: "How many links deep that link was.",
+  lure_weeks_old: "How many weeks old the token was.",
+  sample_interval: "How many real requests the row stands for. 1 unless Analytics Engine was sampling; weigh by this when counting.",
+};
+const ABOUT = {
+  probes: PROBE,
+  misses: {
+    ...PROBE,
+    time: "When it was recorded, in UTC.",
+    path: "What was asked for and not found.",
+    method: "HTTP method.",
+    says_crawler: "1 if its user agent names a known crawler.",
+    near_lure: "near if the path held a token where no decoy puts it.",
+  },
+  addresses: {
+    ip: PROBE.ip,
+    network: "The /24 it is in, or the /48 for IPv6.",
+    gang_id: "Number of the gang it was put in, null for none. A number is never used twice.",
+    gang: "Name of that gang: a nickname, or what the owner called it.",
+    gang_why: "What ties the gang together: marker (one used what another was shown, close to proof), paths (same program and same list of paths), hours (same program, provider and hours).",
+    known_bot: "Search engine, AI crawler or scanning service it says it is.",
+    known_kind: "What that one is.",
+    known_verdict: "Checked against its owner's own records: real, fake, open (cannot be checked), or empty while it waits.",
+    tor_exit: "1 if it was a Tor exit when it was here.",
+    spamhaus_drop: "1 if its network was on the Spamhaus DROP list when it was here. (c) The Spamhaus Project SLU.",
+    returning_stage: "1 for most. 2 if its network came back a day or more later, 3 after four days or more.",
+  },
+};
+export const ADDRESSES = Object.keys(ABOUT.addresses);
+
+// What has been worked out about single addresses, one row each, to join to
+// the probes by ip. Only what this project found itself, or read in a public
+// list: what an outside service answered about an address (outside.js) is
+// that service's to give out, and stays on the bot page.
+export function addressRows({ gangs, known, badges, returning }, leaveOut = () => false) {
+  const rows = new Map();
+  const stages = stagesOf(returning);
+  const rowOf = (ip) => {
+    if (!rows.has(ip)) {
+      const network = networkOf(ip);
+      rows.set(ip, { ...Object.fromEntries(ADDRESSES.map((name) => [name, ""])), ip, network, gang_id: null, tor_exit: 0, spamhaus_drop: 0, returning_stage: stages.get(network) || 1 });
+    }
+    return rows.get(ip);
+  };
+  for (const g of normalizeGangs(gangs).gangs) for (const ip of Object.keys(g.members)) Object.assign(rowOf(ip), { gang_id: g.id, gang: gangName(g), gang_why: g.why.join(" ") });
+  for (const b of normalizeKnown(known).bots) for (const [ip, [verdict]] of Object.entries(b.ips)) Object.assign(rowOf(ip), { known_bot: b.name, known_kind: b.kind, known_verdict: verdict });
+  for (const [ip, [marks]] of Object.entries(normalizeBadges(badges).ips)) Object.assign(rowOf(ip), { tor_exit: marks & 1, spamhaus_drop: marks >> 1 });
+  return [...rows.values()].filter((row) => !leaveOut(row.ip));
+}
+
+// The guide itself, as rows like any other export.
+export const columnRows = () =>
+  Object.entries(ABOUT).flatMap(([file, about]) => (COLUMNS[file] ? COLUMNS[file].map(([, name]) => name) : ADDRESSES).map((column) => ({ file, column, meaning: about[column] })));
+
+// The list as a query wants it. Sort by the new name, `time`: every query here
+// sorts by a name it selects. The raw copy (archive.js) uses it too, and
+// leaves the address out unless its owner asked for it.
+export const columnsOf = (what, { addresses = true } = {}) =>
+  COLUMNS[what].filter(([column]) => addresses || column !== "index1").map(([column, name]) => `${column} AS ${name}`).join(", ");
+
+// The one query an export sends, and the name of the file it becomes, or
+// { error } when what was asked for is not on the short lists above. Nothing
+// from the request reaches the text except through those lists and
+// literal(), which lets only a plain host name through.
+export function exportQuery(env, { what, range, site }) {
+  if (!Object.hasOwn(COLUMNS, what || "")) return { error: "Ask for what=probes or what=misses." };
+  if (!Object.hasOwn(RANGES, range || "")) return { error: `Ask for a range: ${Object.keys(RANGES).join(", ")}.` };
+  let quoted = "";
+  if (site) {
+    try {
+      quoted = literal(site);
+    } catch {
+      return { error: "That is not a site name." };
+    }
+  }
+  const dataset = what === "probes" ? datasetOf(env) : missesOf(env);
+  return {
+    text:
+      `SELECT ${columnsOf(what)} FROM ${dataset} ` +
+      `WHERE timestamp > NOW() - INTERVAL '${RANGES[range].days}' DAY${withoutIgnored(env)}` +
+      `${quoted ? ` AND ${SITE_COLUMN[what]} = ${quoted}` : ""} ORDER BY time FORMAT JSONEachRow`,
+    file: `labyrinth-${what}-${range}${quoted ? `-${site}` : ""}-${new Date().toISOString().slice(0, 10)}.ndjson`,
+  };
+}
+
+const fileHeaders = (name) => ({
+  "content-type": "application/x-ndjson; charset=utf-8",
+  "content-disposition": `attachment; filename="${name}"`,
+  "cache-control": "no-store",
+  "x-content-type-options": "nosniff",
+  "x-robots-tag": "noindex",
+  "referrer-policy": "same-origin",
+});
+
+// GET {base}/export?what=addresses|columns
+// GET {base}/export?what=probes|misses&range=24h|7d|30d|90d&site=name
+// dashboard.js has already checked the session by the time this runs. The
+// answer from the SQL API is passed on as it arrives, never read here, so a
+// download of a hundred thousand rows costs this Worker the same as one row.
+export async function exportPage(request, env, ctx) {
+  const asked = ctx.url.searchParams;
+  const what = asked.get("what");
+  if (what === "addresses" || what === "columns") {
+    let rows = columnRows();
+    if (what === "addresses") {
+      const [gangs, known, badges, returning] = await Promise.all(["gangs", "known", "badges", "returning"].map((name) => readDoc(env, KEYS[name])));
+      rows = addressRows({ gangs, known, badges, returning }, (ip) => isIgnored(env, ip));
+    }
+    const text = rows.map((row) => `${JSON.stringify(row)}\n`).join("");
+    return new Response(request.method === "HEAD" ? null : text, { headers: fileHeaders(`labyrinth-${what}-${new Date().toISOString().slice(0, 10)}.ndjson`) });
+  }
+  const query = exportQuery(env, { what: asked.get("what"), range: asked.get("range"), site: asked.get("site") });
+  if (query.error) return htmlResponse(plain(query.error), 400);
+  if (!canQuery(env)) return htmlResponse(plain("Analytics is not configured: set CF_ACCOUNT_ID and the LABYRINTH_AE_TOKEN secret."), 503);
+  const headers = fileHeaders(query.file);
+  // Asking only for the headers runs no query.
+  if (request.method === "HEAD") return new Response(null, { headers });
+  let answer;
+  try {
+    answer = await sqlRaw(env, query.text);
+  } catch (err) {
+    return htmlResponse(plain(`The data could not be fetched: ${String(err && err.message).slice(0, 200)}`), 502);
+  }
+  if (!answer.ok) return htmlResponse(plain(`The data could not be fetched: SQL ${answer.status}: ${(await answer.text()).slice(0, 200)}`), 502);
+  return new Response(answer.body, { headers });
+}

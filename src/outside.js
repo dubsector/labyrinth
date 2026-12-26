@@ -1,0 +1,188 @@
+// What others know about a bot, for the bot page. Off until the owner switches
+// it on, on the Sites page, one service at a time:
+//
+//   Shodan InternetDB  what is open on the machine. No key; free for
+//                      non-commercial use.
+//   AbuseIPDB          how often others have reported the address. With the
+//                      owner's own free key, in the secret ABUSEIPDB_API_KEY.
+//
+// Only an address that hit a trap is ever sent, a few an hour or when the
+// owner presses "Look up now", and never one of the owner's own. The answers
+// are for this dashboard alone: they are in no export and no archive, and are dropped after a few days. They
+// are other people's words about a scanner, which can choose its host names,
+// so they are checked here and escaped where they are shown.
+import { sql, canQuery, readDoc, readDocForChange, writeDoc, withoutIgnored, isIgnored, datasetOf, KEYS } from "./store.js";
+import { numberOf } from "./known.js";
+
+const DAY = 86400;
+export const OUTSIDE = {
+  shodan: { name: "Shodan", days: 7 },
+  abuse: { name: "AbuseIPDB", days: 3 },
+};
+// A run of a free Worker may ask 50 things outside in all, so how many
+// addresses fit depends on what else that hour does: perRun is for the hour of
+// three with the known bots, the quiet one, and the one with the gangs. That
+// is about 96 a day. perPress is for each request the button makes, which goes on
+// by itself until nothing is waiting, with `retries` to ask again where nothing
+// came back. perDay is for all of it together, well under the 1,000 that
+// AbuseIPDB allows.
+export const OUTSIDE_LIMITS = { perRun: [2, 6, 4], perPress: 15, retries: 8, perDay: 400, again: 3600, kept: 400, ports: 20, words: 8 };
+const ADDRESS = /^[0-9a-f:.]{3,45}$/;
+const count = (value) => Math.max(0, Math.round(Number(value) || 0));
+const plain = (value, max) => String(value ?? "").replace(/[^\x20-\x7e]/g, "").trim().slice(0, max);
+const words = (list, shape) => (Array.isArray(list) ? list : []).map((w) => plain(w, 80)).filter((w) => shape.test(w)).slice(0, OUTSIDE_LIMITS.words);
+
+// ---- the switches ------------------------------------------------------------
+// A document of their own, which the hourly run never writes.
+export const hasKey = (env) => Boolean(String(env.ABUSEIPDB_API_KEY || "").trim());
+export function switchesOf(doc) {
+  const is = (what) => Boolean(doc && typeof doc === "object" && doc[what] === true);
+  return { shodan: is("shodan"), abuse: is("abuse") };
+}
+export async function setSwitch(env, what, on) {
+  if (!Object.hasOwn(OUTSIDE, what)) return "There is no such service.";
+  if (on && what === "abuse" && !hasKey(env)) return "AbuseIPDB needs your own free key first, in the secret ABUSEIPDB_API_KEY.";
+  await writeDoc(env, KEYS.outside, { v: 1, ...switchesOf(await readDocForChange(env, KEYS.outside)), [what]: Boolean(on) });
+  return "";
+}
+
+// ---- the answers ---------------------------------------------------------------
+// { ips: { address: { shodan: {...}, abuse: {...} } } }, each with its time.
+export function cleanShodan(had) {
+  if (!had || typeof had !== "object") return null;
+  const ports = (Array.isArray(had.ports) ? had.ports : []).filter((p) => Number.isInteger(p) && p > 0 && p < 65536);
+  return {
+    at: count(had.at),
+    ports: ports.slice(0, OUTSIDE_LIMITS.ports),
+    tags: words(had.tags, /^[a-z0-9-]{2,30}$/i),
+    hostnames: words(had.hostnames, /^[a-z0-9._-]{3,80}$/i),
+    vulns: count(Array.isArray(had.vulns) ? had.vulns.length : had.vulns),
+  };
+}
+export function cleanAbuse(had) {
+  if (!had || typeof had !== "object") return null;
+  return { at: count(had.at), score: Math.min(100, count(had.score)), reports: count(had.reports), people: count(had.people), last: count(had.last), usage: plain(had.usage, 60) };
+}
+export function normalizeOutside(doc, now = Date.now()) {
+  const day = new Date(now).toISOString().slice(0, 10);
+  // How many addresses were asked about today.
+  const out = { v: 1, day, asked: doc && typeof doc === "object" && doc.day === day ? count(doc.asked) : 0, ips: {} };
+  const seconds = now / 1000;
+  const ips = doc && typeof doc === "object" && doc.ips && typeof doc.ips === "object" ? doc.ips : {};
+  for (const [ip, had] of Object.entries(ips)) {
+    if (!ADDRESS.test(ip) || !had || typeof had !== "object") continue;
+    const shodan = cleanShodan(had.shodan);
+    const abuse = cleanAbuse(had.abuse);
+    const entry = {
+      ...(shodan && seconds - shodan.at < OUTSIDE.shodan.days * DAY ? { shodan } : {}),
+      ...(abuse && seconds - abuse.at < OUTSIDE.abuse.days * DAY ? { abuse } : {}),
+    };
+    if (entry.shodan || entry.abuse) out.ips[ip] = entry;
+  }
+  const newest = ([, e]) => Math.max(e.shodan ? e.shodan.at : 0, e.abuse ? e.abuse.at : 0);
+  const all = Object.entries(out.ips);
+  if (all.length > OUTSIDE_LIMITS.kept) out.ips = Object.fromEntries(all.sort((a, b) => newest(b) - newest(a)).slice(0, OUTSIDE_LIMITS.kept));
+  return out;
+}
+
+async function askShodan(ip, at) {
+  const res = await fetch(`https://internetdb.shodan.io/${encodeURIComponent(ip)}`, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(6000) });
+  // It says 404 for an address it has nothing on, which is an answer too.
+  if (res.status === 404) return cleanShodan({ at });
+  if (!res.ok) throw new Error(`answered ${res.status}`);
+  return cleanShodan({ ...(await res.json()), at });
+}
+
+async function askAbuse(ip, at, key) {
+  const res = await fetch(`https://api.abuseipdb.com/api/v2/check?maxAgeInDays=30&ipAddress=${encodeURIComponent(ip)}`, { headers: { accept: "application/json", key }, signal: AbortSignal.timeout(6000) });
+  if (!res.ok) throw new Error(`answered ${res.status}`);
+  const { data } = await res.json();
+  if (!data || typeof data !== "object") throw new Error("gave no data");
+  return cleanAbuse({ at, score: data.abuseConfidenceScore, reports: data.totalReports, people: data.numDistinctUsers, last: Date.parse(data.lastReportedAt) / 1000, usage: data.usageType });
+}
+
+export async function noteOutside(env, { now = Date.now() } = {}) {
+  if (!env.LABYRINTH_KV || !canQuery(env)) return "skipped";
+  const { note } = await lookUp(env, { now, most: OUTSIDE_LIMITS.perRun[new Date(now).getUTCHours() % 3], retries: 0 });
+  return note;
+}
+
+// Asks about up to `most` addresses that are waiting, or about the one in
+// `only`, which is then asked about again unless that was within the hour.
+// `without` names services to leave alone, because they just did not answer.
+// Returns { note, looked, waiting, left, failed, down, asking }: how many
+// addresses were waiting before and are after, what failed in words, and the
+// services that answered nothing at all, of those that were asked. Or { error },
+// in words for the owner.
+export async function lookUp(env, { now = Date.now(), most = OUTSIDE_LIMITS.perPress, only = "", without = [], retries = OUTSIDE_LIMITS.retries } = {}) {
+  const on = switchesOf(await readDoc(env, KEYS.outside));
+  const key = String(env.ABUSEIPDB_API_KEY || "").trim();
+  const asking = [...(on.shodan ? ["shodan"] : []), ...(on.abuse && key ? ["abuse"] : [])].filter((what) => !without.includes(what));
+  const stored = await readDocForChange(env, KEYS.others);
+  if (!asking.length && (!stored || only)) return { note: "switched off", looked: 0, failed: [], error: "Both services are switched off. Turn one on, on the Sites page." };
+  const doc = normalizeOutside(stored, now);
+  // What a service said goes when it is switched off.
+  for (const [ip, entry] of Object.entries(doc.ips)) {
+    for (const what of Object.keys(entry)) if (!on[what]) delete entry[what];
+    if (!Object.keys(entry).length) delete doc.ips[ip];
+  }
+  let looked = 0;
+  let waited = 0;
+  let left = 0;
+  const failed = new Set();
+  const silent = new Set();
+  const answered = new Set();
+  const seconds = Math.floor(now / 1000);
+  const known = (ip, what) => {
+    const had = doc.ips[ip] && doc.ips[ip][what];
+    return Boolean(had) && !(only && seconds - had.at >= OUTSIDE_LIMITS.again);
+  };
+  const room = Math.max(0, OUTSIDE_LIMITS.perDay - doc.asked);
+  if (asking.length && !room) return { note: "enough for today", looked: 0, failed: [], error: `That is enough for today: ${OUTSIDE_LIMITS.perDay} addresses were looked up. It goes on after midnight UTC.` };
+  if (asking.length) {
+    // `only` is from the owner's form. It goes into the query as an address or
+    // not at all, and an address that never hit a trap is not asked about.
+    if (only && !(ADDRESS.test(only) && numberOf(only) && !isIgnored(env, only))) return { note: "no address", looked: 0, failed: [], error: "That address cannot be looked up." };
+    const rows = await sql(env, `SELECT index1 AS ip, sum(_sample_interval) AS n FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${only ? 90 : 1}' DAY${only ? ` AND index1 = '${only}'` : ""}${withoutIgnored(env)} GROUP BY ip ORDER BY n DESC LIMIT 500`);
+    if (only && !rows.length) return { note: "not trapped", looked: 0, failed: [], error: "That address never hit a trap, so it is not looked up." };
+    const at = seconds;
+    const waiting = rows.map((r) => String(r.ip || "").toLowerCase()).filter((ip) => ADDRESS.test(ip) && numberOf(ip) && !isIgnored(env, ip) && asking.some((what) => !known(ip, what)));
+    const todo = waiting.slice(0, Math.min(only ? 1 : most, room));
+    // No answer at all, or a fault on their side, is worth asking once more. A
+    // refusal ("too many requests") is not.
+    let again = retries;
+    const ask = async (what, ip) => {
+      const once = () => (what === "abuse" ? askAbuse(ip, at, key) : askShodan(ip, at));
+      try {
+        return await once();
+      } catch (err) {
+        if (/^answered 4/.test(String(err && err.message)) || again-- <= 0) throw err;
+        return once();
+      }
+    };
+    waited = waiting.length;
+    looked = todo.length;
+    doc.asked += looked;
+    await Promise.all(
+      todo.flatMap((ip) =>
+        asking
+          .filter((what) => !known(ip, what))
+          .map(async (what) => {
+            try {
+              const answer = await ask(what, ip);
+              answered.add(what);
+              doc.ips[ip] = { ...doc.ips[ip], [what]: answer };
+            } catch (err) {
+              silent.add(what);
+              failed.add(`${OUTSIDE[what].name} ${err && err.name === "TimeoutError" ? "did not answer in time" : plain(err && err.message, 40)}`);
+            }
+          })
+      )
+    );
+    left = waiting.filter((ip) => asking.some((what) => !(doc.ips[ip] && doc.ips[ip][what]))).length;
+  }
+  // Nothing new is nothing to write: an hour with no new bot costs no write.
+  if (looked || JSON.stringify(doc) !== JSON.stringify(stored)) await writeDoc(env, KEYS.others, normalizeOutside(doc, now));
+  const note = asking.length ? `${looked} addresses looked up${failed.size ? `; ${[...failed].join(", ")}` : ""}` : "switched off, and what was known is dropped";
+  return { note, looked, failed: [...failed], down: [...silent].filter((what) => !answered.has(what)), waiting: waited, left, asking };
+}

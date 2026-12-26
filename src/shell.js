@@ -1,0 +1,187 @@
+// The page around every Labyrinth dashboard view: the mark, the frame, the
+// navigation, the styles shared by the pages, and the headers every response
+// carries.
+import { DASHBOARD_VERSION } from "./version.js";
+import { dashboardPages } from "./store.js";
+import { HOW } from "./update.js";
+
+// Most values need no escaping, and this runs for every cell on a page, so
+// look before replacing.
+const UNSAFE = /[&<>"']/;
+export function esc(value) {
+  const s = String(value === undefined || value === null ? "" : value);
+  if (!UNSAFE.test(s)) return s;
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+// The Labyrinth mark: a pixel minotaur on a 16x16 grid, as filled column ranges
+// per row (row 0 at the top). Rendered to 32-unit cells on a 512 viewBox.
+const MINOTAUR = [
+  [[0, 0], [15, 15]], [[0, 1], [14, 15]], [[0, 1], [14, 15]], [[0, 2], [13, 15]],
+  [[1, 14]], [[2, 13]], [[0, 1], [3, 12], [14, 15]], [[1, 3], [6, 9], [12, 14]],
+  [[3, 4], [7, 8], [11, 12]], [[3, 12]], [[4, 11]], [[4, 11]],
+  [[4, 4], [7, 8], [11, 11]], [[4, 11]], [[5, 5], [10, 10]], [[6, 9]],
+];
+const MINOTAUR_RECTS = MINOTAUR.map((ranges, r) =>
+  ranges.map(([a, b]) => `<rect x="${a * 32}" y="${r * 32}" width="${(b - a + 1) * 32}" height="32"/>`).join("")
+).join("");
+const LOGO = `<svg class="logo" viewBox="0 0 512 512" fill="#33f533" shape-rendering="crispEdges" aria-hidden="true">${MINOTAUR_RECTS}</svg>`;
+const FAVICON =
+  "data:image/svg+xml," +
+  encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="96" fill="#001000"/>` +
+      `<g transform="translate(64 64) scale(.75)" fill="#33f533" shape-rendering="crispEdges">${MINOTAUR_RECTS}</g></svg>`
+  );
+
+export { LOGO };
+
+// The look, in one place. The owner's site is a green phosphor terminal and
+// this is its back office: near-black, the mark's green for identity and for
+// the headline numbers, near-white text on lighter panels. Every pair of
+// text and background here measures at least 7:1 (the dimmest, --dim on
+// --raised, is 9:1). --mark is the one colour data is drawn in: a single
+// green, because every chart here shows how much of one thing. It was checked
+// against --panel for lightness, chroma and contrast (7.5:1), and --track is
+// a darker step of the same green for the unfilled part of a meter.
+const BASE_CSS =
+  `:root{color-scheme:dark;--bg:#0c0f0e;--panel:#171c1a;--raised:#222926;--line:#38423d;--edge:#7a8a82;--text:#f2f5f3;--dim:#c3ccc7;` +
+  `--green:#33f533;--link:#7fe88a;--mark:#2cc447;--track:#1f5c2b;--warn:#e3b341;--bad:#f0888a}` +
+  `*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}` +
+  `body{margin:0;padding:1.25rem clamp(.75rem,3vw,2.5rem) 3rem;background:var(--bg);color:var(--text);` +
+  `font:16px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;overflow-wrap:break-word}` +
+  `.wrap{max-width:1560px;margin:0 auto}a{color:var(--link);text-underline-offset:.2em}a:hover{color:var(--green)}` +
+  `:focus-visible{outline:2px solid var(--green);outline-offset:2px;border-radius:2px}` +
+  `.logo{width:1.5em;height:1.5em;flex:none}p{margin:0 0 .75rem}` +
+  // The bar across the top: the mark, the pages, and who is signed in.
+  `.top{display:flex;flex-wrap:wrap;align-items:center;gap:0 1.5rem;margin:0 0 1.75rem;border-bottom:1px solid var(--line)}` +
+  `.brand{display:flex;align-items:center;gap:.6rem;min-height:44px;margin:0;font-size:1.15rem;font-weight:700;letter-spacing:.04em;color:var(--green)}` +
+  `.tabs{display:flex;gap:.25rem;align-self:flex-end;overflow-x:auto;max-width:100%}` +
+  `.tabs a{display:flex;align-items:center;min-height:44px;padding:0 .9rem;color:var(--dim);text-decoration:none;border-bottom:2px solid transparent;white-space:nowrap}` +
+  `.tabs a:hover{color:var(--text)}.tabs a[aria-current]{color:var(--green);border-bottom-color:var(--green)}` +
+  `.count{color:var(--bg);background:var(--warn);border-radius:999px;padding:0 .5em;margin-left:.5em;font-weight:700;font-size:.9em}` +
+  `.who{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:0 1rem;margin:0 0 0 auto;color:var(--dim);font-size:15px;min-width:0}` +
+  `.who span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}.who a{display:inline-flex;align-items:center;min-height:40px}` +
+  `.newer{border:1px solid var(--warn);border-left-width:3px;border-radius:4px;background:var(--panel);padding:.6rem .9rem;margin:0 0 1.25rem}` +
+  `.danger{border-color:var(--bad)}.danger b{color:var(--bad)}` +
+  `.card{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:1.1rem 1.25rem;min-width:0}` +
+  `.card h2{font-size:14px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--text);margin:0 0 .9rem}` +
+  `.grid{display:grid;gap:1.25rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))}.full{grid-column:1/-1}` +
+  `.sub{color:var(--dim);margin:0 0 1rem}.empty{color:var(--dim);font-style:italic;margin:0}.note{color:var(--dim);margin:.9rem 0 0;font-size:15px}` +
+  // Everything that is pressed is at least 40 pixels tall, for a thumb.
+  `button,input,select{font:inherit;color:inherit}` +
+  `.btn,form button{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 .9rem;background:var(--raised);color:var(--text);` +
+  `border:1px solid var(--edge);border-radius:4px;cursor:pointer;text-decoration:none;white-space:nowrap}` +
+  `.btn:hover,form button:hover{border-color:var(--green);color:var(--green)}.btn[disabled]{opacity:.6;cursor:progress}` +
+  `input:not([type=radio],[type=hidden]),select{min-height:40px;padding:0 .6rem;background:var(--bg);border:1px solid var(--edge);border-radius:4px;max-width:100%}` +
+  // A table scrolls sideways inside its own frame, never the page with it.
+  `.tools{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem;margin:0 0 .75rem}.tools input{flex:1 1 12rem;max-width:20rem;min-width:0}` +
+  `.tools .shown{color:var(--dim);font-size:15px;margin-right:auto}.tools .cut{color:var(--dim);font-size:15px;flex-basis:100%}` +
+  `.scroll{position:relative;overflow:auto;max-height:600px;border:1px solid var(--line);border-radius:4px}` +
+  `table{border-collapse:collapse;font-size:15px;width:100%}th,td{text-align:left;padding:.5rem .9rem;border-bottom:1px solid var(--line);white-space:nowrap;vertical-align:top}` +
+  `tbody tr:last-child td{border-bottom:0}tbody tr:hover{background:var(--raised)}th{font-weight:600;color:var(--dim);background:var(--raised)}` +
+  `.sortable th{position:sticky;top:0;padding:0;z-index:1}.num{text-align:right;font-variant-numeric:tabular-nums}` +
+  `td.wide,td.wider{white-space:normal;overflow-wrap:anywhere;min-width:14rem}td.wider{min-width:34rem}` +
+  `th button{display:flex;align-items:center;width:100%;min-height:40px;padding:0 .9rem;color:var(--dim);background:none;border:0;cursor:pointer;white-space:nowrap}` +
+  `th.num button{justify-content:flex-end}th button:hover,th[aria-sort] button{color:var(--text)}` +
+  `th[aria-sort=ascending] button::after{content:"\\2191";margin-left:.4em;color:var(--green)}th[aria-sort=descending] button::after{content:"\\2193";margin-left:.4em;color:var(--green)}` +
+  // The plain pages: one quiet panel in the middle of the screen.
+  `.plain{max-width:34rem;margin:12vh auto 0;text-align:center;padding:2.25rem 1.5rem}.plain .logo{width:4rem;height:4rem}` +
+  `.plain h1{font-size:1.3rem;letter-spacing:.04em;color:var(--green);margin:.75rem 0 1rem}.plain p{margin:0}.plain a{display:inline-block;padding:.65rem .15rem}` +
+  `@media (max-width:640px){body{padding-top:.5rem}.top{margin-bottom:1.25rem}.tabs{order:3;flex-basis:100%}.who{flex:1 1 100%;flex-wrap:nowrap;justify-content:flex-start;font-size:14px;margin:0}.who .me{flex:1 1 auto;min-width:0}.who .pre{display:none}.who span{flex:none}.card{padding:1rem}th,td{padding:.5rem .7rem}th button{padding:0 .7rem}}` +
+  `@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}`;
+
+// The last line of every page behind the login. Only those pages bring styles
+// of their own: the plain ones anybody can see do not have it, and neither does
+// anything the trap sends.
+const TAGLINE = `.wrap::after{content:"Those who dare enter the Labyrinth";display:block;margin:2.5rem 0 .5rem;text-align:center;color:var(--green);letter-spacing:.08em}`;
+
+// options: { css, script, nonce } - script only runs with a nonce, which the
+// response's Content-Security-Policy must carry too (see secure()).
+export function page(title, bodyHtml, options = {}) {
+  return (
+    `<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">` +
+    `<meta name="viewport" content="width=device-width, initial-scale=1">` +
+    `<meta name="robots" content="noindex, nofollow"><link rel="icon" href="${FAVICON}"><title>${esc(title)}</title>` +
+    `<style>${BASE_CSS}${options.css ? options.css + TAGLINE : ""}</style></head><body><div class="wrap">` +
+    bodyHtml +
+    `</div>` +
+    (options.script && options.nonce ? `<script nonce="${options.nonce}">${options.script}</script>` : "") +
+    `</body></html>\n`
+  );
+}
+
+export function htmlResponse(html, status = 200, extraHeaders) {
+  const headers = new Headers({
+    "content-type": "text/html; charset=utf-8",
+    "cache-control": "no-store",
+    "x-robots-tag": "noindex",
+    "referrer-policy": "same-origin",
+    "x-content-type-options": "nosniff",
+  });
+  if (extraHeaders) for (const [k, v] of extraHeaders) headers.append(k, v);
+  // A page that does not say what it may run may run nothing.
+  if (!headers.has("content-security-policy")) headers.set(...secure());
+  return new Response(html, { status, headers });
+}
+
+// The pages are full of text scanners chose. It is all escaped; this header is
+// the second lock: only our own script may run, forms may only post back here,
+// and nothing may frame the page. A page whose script fetches the raw data
+// (see export.js) may also connect, to this site and nowhere else.
+export const secure = (nonce, connects) => [
+  "content-security-policy",
+  `default-src 'none'; img-src data:; style-src 'unsafe-inline'; ${nonce ? `script-src 'nonce-${nonce}'; ` : ""}${nonce && connects ? "connect-src 'self'; " : ""}base-uri 'none'; form-action 'self'; frame-ancestors 'none'`,
+];
+
+// A value for a script's nonce, new for every page.
+export function freshNonce() {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  let s = "";
+  for (const b of bytes) s += b.toString(16).padStart(2, "0");
+  return s;
+}
+
+// The dashboard's navigation, in order. A new page is one line here: its name
+// in dashboardPages() (store.js), and what its tab says.
+const NAV = [
+  ["home", "Activity"],
+  ["learn", "Learning"],
+  ["gangs", "Gangs"],
+  ["known", "Known bots"],
+  ["history", "History"],
+  ["sites", "Sites"],
+];
+
+// The bar every signed-in page starts with. current is the page's name in
+// dashboardPages(); counts gives a tab a number to show, as in { learn: 3 }.
+export function heading(session, base, current, counts = {}) {
+  const pages = dashboardPages(base);
+  return (
+    `<header class="top"><h1 class="brand">${LOGO}Labyrinth</h1><nav class="tabs" aria-label="Pages">` +
+    NAV.map(([name, label]) => {
+      const count = Number(counts[name]) > 0 ? `<span class="count">${Number(counts[name])}</span>` : "";
+      return `<a href="${pages[name]}"${name === current ? ` aria-current="page"` : ""}>${label}${count}</a>`;
+    }).join("") +
+    `</nav><p class="who"><span class="me"><span class="pre">Signed in as </span>${esc(session.email)}</span><a href="${pages.logout}">Sign out</a><span>dashboard ${DASHBOARD_VERSION}</span></p></header>` +
+    (session.danger && session.danger.length ? `<p class="newer danger"><b>${session.danger.map(esc).join(", ")} ${session.danger.length === 1 ? "is" : "are"} on a list of dangerous sites.</b> Visitors may be warned away. <a href="${pages.sites}">See the Sites page</a></p>` : "") +
+    (session.low
+      ? `<p class="newer">${session.low >= 1 ? "<b>Today's free Cloudflare requests are used up.</b> Labyrinth catches nothing more until midnight UTC." : `<b>Over ${Math.floor(session.low * 100)}% of today's free Cloudflare requests are gone.</b> When they run out, Labyrinth stops until midnight UTC.`} <a href="${pages.sites}">See the Sites page</a></p>`
+      : "") +
+    (session.newer ? `<p class="newer"><b>Version ${esc(session.newer)} is out.</b> This dashboard runs ${DASHBOARD_VERSION}. <a href="${HOW}" rel="noopener noreferrer" target="_blank">How to update</a></p>` : "")
+  );
+}
+
+// A page that is only a message: locked, signed out, or something went wrong.
+// extra is markup of our own making (a link back), never text from outside.
+export const plain = (message, extra = "") =>
+  page("Labyrinth", `<main class="card plain">${LOGO}<h1>Labyrinth</h1><p>${esc(message)}${extra}</p></main>`);
+
+// A pressed button says that it is working, and cannot be pressed twice.
+export const BUSY_JS = String.raw`
+for (const button of document.querySelectorAll("button[data-busy]")) {
+  const label = button.textContent;
+  button.form.addEventListener("submit", () => { button.textContent = button.dataset.busy; button.disabled = true; });
+  // Back to this page with the browser's own button: as it was.
+  addEventListener("pageshow", () => { button.textContent = label; button.disabled = false; });
+}
+`;
