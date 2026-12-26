@@ -10,6 +10,8 @@
 // Nothing is kept between two requests. Any stretch of the file is worked out
 // from where it starts, so a range costs the same wherever it is.
 
+import { world } from "./world.js";
+
 export const BIG_NAME = "db-full.sql.gz";
 
 // A gzip file of stored blocks: ten bytes of header, then blocks of plain
@@ -26,7 +28,7 @@ const two = (n) => String(n).padStart(2, "0");
 // of the number of their row.
 function lineAt(n) {
   if (n === 0) return `${"-- customers, nightly dump".padEnd(LINE - 1)}\n`;
-  const mixed = Math.imul(n, 2654435761) >>> 0;
+  const mixed = Math.imul(n ^ world.salt, 2654435761) >>> 0;
   const row = `INSERT INTO c VALUES(${n},'user${n}@example.com','20${two(18 + (mixed % 8))}-${two(1 + ((mixed >>> 8) % 12))}-${two(1 + ((mixed >>> 16) % 28))}');`;
   return `${row.padEnd(LINE - 1)}\n`;
 }

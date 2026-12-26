@@ -1,7 +1,8 @@
 // A GraphQL server that is not there. It has one fixed schema and a few made-up
 // rows, it only ever answers with those, and it changes nothing. What a query
 // says decides which of them come back; not a word of it is repeated.
-import { SQL_USERS, writtenAt, dayOf } from "./decoys.js";
+import { writtenAt, dayOf } from "./decoys.js";
+import { world } from "./world.js";
 
 const JSON_TYPE = "application/json; charset=utf-8";
 export const GRAPHQL_PATHS = /^\/(api\/|v1\/|api\/v1\/)?graphi?ql(\/(v1|console|api))?\/?$/;
@@ -63,7 +64,7 @@ function schema() {
 
 function rowsOf(name) {
   const when = writtenAt("/backup/backup.sql");
-  const people = SQL_USERS.map(([person, before], i) => ({ id: String(i + 1), name: person, email: `${person.toLowerCase()}@example.com`, role: i ? "member" : "admin", createdAt: dayOf(when - before) }));
+  const people = world.users.map(([person, before], i) => ({ id: String(i + 1), name: person, email: `${person.toLowerCase()}@example.com`, role: i ? "member" : "admin", createdAt: dayOf(when - before) }));
   switch (name) {
     case "users":
       return people;
@@ -72,13 +73,13 @@ function rowsOf(name) {
     case "apiKeys":
       return ["billing-sync", "nightly-import", "support-desk"].map((one, i) => ({ id: String(i + 1), name: one, scope: i ? "read" : "read write", lastUsedAt: dayOf(when - i * 86400), value: null }));
     case "invoices":
-      return [4120, 1890, 26450, 730].map((total, i) => ({ id: String(8801 + i), number: `INV-${8801 + i}`, status: i === 2 ? "open" : "paid", total, userId: String((i % people.length) + 1) }));
+      return [4120, 1890, 26450, 730].map((sum) => sum + 10 * (world.salt % 97)).map((total, i) => ({ id: String(world.invoice + i), number: `INV-${world.invoice + i}`, status: i === 2 ? "open" : "paid", total, userId: String((i % people.length) + 1) }));
     case "auditLogs":
-      return ["login", "export started", "export failed", "key rotated"].map((action, i) => ({ id: String(91204 - i), action, actor: i % 2 ? "nightly-import" : "admin-panel", at: dayOf(when - i * 86400) }));
+      return ["login", "export started", "export failed", "key rotated"].map((action, i) => ({ id: String(world.audit - i), action, actor: i % 2 ? "nightly-import" : "admin-panel", at: dayOf(when - i * 86400) }));
     case "backups":
       return ["backup.sql", "db.sql", "database.sql"].map((file, i) => ({ id: String(i + 1), file: `/backup/${file}`, createdAt: dayOf(when - i * 86400) }));
     default:
-      return { environment: "production", configFile: "/config/settings.json", replicaLagSeconds: 41 };
+      return { environment: "production", configFile: "/config/settings.json", replicaLagSeconds: 41 + (world.salt % 30) };
   }
 }
 
@@ -102,7 +103,7 @@ function reply(text) {
     const wanted = Object.keys(TYPES[type]).filter((one) => said.has(one));
     const only = (row) => Object.fromEntries((wanted.length ? wanted : ["id"]).filter((one) => one in row).map((one) => [one, row[one]]));
     const rows = rowsOf(name);
-    data[name] = many ? { nodes: rows.map(only), pageInfo: { hasNextPage: true, endCursor: "page-2" }, totalCount: name === "users" ? 48211 : 312 } : wanted.length ? only(rows) : rows;
+    data[name] = many ? { nodes: rows.map(only), pageInfo: { hasNextPage: true, endCursor: "page-2" }, totalCount: name === "users" ? world.rows : 312 + (world.salt % 200) } : wanted.length ? only(rows) : rows;
   }
   const errors = data.apiKeys && said.has("value") ? { errors: [{ message: "Field apiKeys.nodes.value needs the scope keys:read.", path: ["apiKeys", "nodes", 0, "value"], extensions: { code: "FORBIDDEN" } }] } : {};
   return { action: asked.join(" "), answer: { data, ...errors } };

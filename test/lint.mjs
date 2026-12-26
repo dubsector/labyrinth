@@ -2,7 +2,8 @@
 // run over each of them: nothing that could be used, run or followed. And
 // the stricter rules for a note that lures.js plants, which is the one kind
 // of text here written to be read and understood.
-import { TIP, ORIG, escapeHtml } from "../src/decoys.js";
+import { escapeHtml } from "../src/decoys.js";
+import { PLAIN } from "../src/world.js";
 
 const hostAllowed = (host) => /^(?:[a-z0-9-]+\.)*(?:example\.(?:com|net|org)|example|invalid|test)$/.test(host);
 const addressAllowed = (ip) => ip === "127.0.0.1" || /^(192\.0\.2|198\.51\.100|203\.0\.113)\.\d{1,3}$/.test(ip);
@@ -45,7 +46,8 @@ const NOTE_WORDS = /\b(you|your|yours|yourself|please|must|should|run|runs|runni
 // address on this site with a path, a word with a token behind it, and, in a
 // note, the few things noteFaults() below allows where the plain rule for a
 // note allows nothing.
-export function faults(decoy, lures = null) {
+// `site` is the world the decoy was made in (src/world.js).
+export function faults(decoy, lures = null, site = PLAIN) {
   const out = [];
   const say = (what) => out.push(what);
   const { kind } = decoy;
@@ -60,7 +62,7 @@ export function faults(decoy, lures = null) {
 
   for (const m of text.matchAll(/\b[a-z][a-z0-9+.-]*:\/\/([^\s/'"<>)]*)([^\s'"<>)]*)/gi)) {
     if (!hostAllowed(m[1].toLowerCase())) say(`host ${m[1]}`);
-    if (!/^(\/app(\.git)?)?$/.test(m[2]) && !(lures && lures.urls.includes(m[0]))) say(`address ${m[0]}`);
+    if (!["", `/${site.app}`, `/${site.app}.git`].includes(m[2]) && !(lures && lures.urls.includes(m[0]))) say(`address ${m[0]}`);
   }
   for (const m of text.matchAll(/@((?:[a-z0-9-]+\.)+[a-z]{2,})/gi)) if (!hostAllowed(m[1].toLowerCase())) say(`host ${m[1]}`);
   for (const m of text.matchAll(new RegExp(`\\b((?:[a-z0-9-]+\\.)+(?:${TLDS}))\\b`, "gi"))) if (!hostAllowed(m[1].toLowerCase())) say(`host ${m[1]}`);
@@ -76,7 +78,7 @@ export function faults(decoy, lures = null) {
   // Anything long and dense is a secret unless it is one character repeated
   // (zeros, a row of dashes), one of the placeholders that say what they are,
   // or, under .git, one of the two ids.
-  const harmless = (s) => /^(.)\1*$/.test(s) || LONG_ALLOWED.has(s) || s === "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY" || (kind === "git" && (s === TIP || s === ORIG)) || (lures !== null && LURE_WORD.test(s));
+  const harmless = (s) => /^(.)\1*$/.test(s) || LONG_ALLOWED.has(s) || s === "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY" || (kind === "git" && (s === site.tip || s === site.orig)) || (lures !== null && LURE_WORD.test(s));
   for (const m of text.matchAll(/[0-9a-f]{32,}/gi)) if (!harmless(m[0])) say(`hex ${m[0]}`);
   for (const m of text.matchAll(/[A-Za-z0-9+_-]{24,}/g)) if (!harmless(m[0])) say(`long string ${m[0]}`);
   if (kind !== "index") for (const m of text.matchAll(/[A-Za-z0-9+/]{40,}/g)) if (!harmless(m[0])) say(`secret ${m[0]}`);

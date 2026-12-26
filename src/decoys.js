@@ -39,6 +39,7 @@
 // they always made.
 
 import { BIG_NAME, BIG_SIZE } from "./download.js";
+import { PLAIN, enter, world } from "./world.js";
 
 const TEXT = "text/plain; charset=utf-8";
 export const HTML = "text/html; charset=utf-8";
@@ -47,7 +48,7 @@ const BINARY = "application/octet-stream";
 // FNV-1a over the text from a given starting value, scrambled at the end so
 // that paths differing in one character land far apart.
 function hash(text, seed) {
-  let h = seed;
+  let h = seed ^ world.salt;
   for (let i = 0; i < text.length; i++) {
     h ^= text.charCodeAt(i);
     h = Math.imul(h, 0x01000193);
@@ -82,9 +83,11 @@ const BEGAN = 1795996800;
 let week = 0;
 let wild = false;
 // Tells the files what week it is (`now` in milliseconds), and whether the site
-// has Minotaur mode on. Asked before every answer; making one never waits for
-// anything, so no two get mixed up.
-export function turnWorld(now, isWild = false) {
+// has Minotaur mode on, and which site it is (`site`, from worldOf() in
+// world.js). Asked before every answer; making one never waits for anything, so
+// no two get mixed up.
+export function turnWorld(now, isWild = false, site = PLAIN) {
+  enter(site);
   wild = isWild === true;
   week = Math.max(0, Math.floor((Number(now) / 1000 - BEGAN) / WEEK)) || 0;
 }
@@ -154,34 +157,7 @@ export const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (c) => ESCA
 // the rest are all-zero or example.com throwaways. The bucket carries the
 // prefix AWS reserves for examples, so nobody can register it: a name like
 // "example-bucket" is one anyone could create and then watch who comes.
-const DOTENV_REST = [
-  "",
-  "DB_CONNECTION=mysql",
-  "DB_HOST=127.0.0.1",
-  "DB_PORT=3306",
-  "DB_DATABASE=app",
-  "DB_USERNAME=app",
-  "DB_PASSWORD=changeme",
-  "",
-  "AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE",
-  "AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
-  "AWS_DEFAULT_REGION=us-east-1",
-  "AWS_BUCKET=amzn-s3-demo-bucket",
-  "",
-  "MAIL_HOST=smtp.example.com",
-  "MAIL_PORT=587",
-  "MAIL_USERNAME=null",
-  "MAIL_PASSWORD=null",
-  "",
-  "REDIS_HOST=127.0.0.1",
-  "REDIS_PASSWORD=null",
-  "REDIS_PORT=6379",
-  "",
-  "STRIPE_KEY=pk_live_EXAMPLE_not_a_real_key",
-  "STRIPE_SECRET=sk_live_EXAMPLE_not_a_real_key",
-  "JWT_SECRET=00000000000000000000000000000000",
-  "",
-].join("\n");
+// What follows the first lines is in world.js: its order is the site's own.
 
 // .env.staging is not .env.production: the name says which environment the
 // file is for, and the first lines follow it. Only names from this short list
@@ -193,7 +169,7 @@ function environment(hint) {
   return ["production", "false", "https://example.com"];
 }
 
-const written = (when) => `Written by the deploy job on ${dayOf(when)} at ${clockOf(when)} UTC.`;
+const written = (when) => world.say(`Written by the deploy job on ${dayOf(when)} at ${clockOf(when)} UTC.`);
 
 function dotenv(core, when, top = "") {
   const hint = core.startsWith(".env.") ? core.slice(5) : core.endsWith(".env") ? core.slice(0, -4) : "";
@@ -202,24 +178,24 @@ function dotenv(core, when, top = "") {
     top +
     `# ${written(when)}\nAPP_ENV=${name}\nAPP_DEBUG=${debug}\n` +
     `APP_KEY=base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\nAPP_URL=${url}\n` +
-    DOTENV_REST
+    world.settings
   );
 }
 
 const ZEROS = "0".repeat(40);
 const json = (when, top = "") =>
-  `{\n${top}  "username": "app",\n  "password": "changeme",\n  "token": "${ZEROS}",\n  "updated_at": "${dayOf(when)}T${clockOf(when)}Z"\n}\n`;
+  `{\n${top}  "username": "${world.app}",\n  "password": "${world.word}",\n  "token": "${ZEROS}",\n  "updated_at": "${dayOf(when)}T${clockOf(when)}Z"\n}\n`;
 
 // A short dump in the shape mysqldump writes. It creates a table and fills it
 // and does nothing else: there is no DROP in it, so loading it into a database
 // that already has a users table harms nothing. The passwords are the plain
 // word, not anything shaped like a hash.
-const SQL_HEAD = [
-  "-- MySQL dump 10.13  Distrib 8.0.40, for Linux (x86_64)",
+const sqlHead = () => [
+  `-- MySQL dump 10.13  Distrib ${world.mysql}, for Linux (x86_64)`,
   "--",
-  "-- Host: 127.0.0.1    Database: app",
+  `-- Host: 127.0.0.1    Database: ${world.app}`,
   "-- ------------------------------------------------------",
-  "-- Server version\t8.0.40",
+  `-- Server version\t${world.mysql}`,
   "",
   "--",
   "-- Table structure for table `users`",
@@ -233,7 +209,7 @@ const SQL_HEAD = [
   "  `created_at` datetime NOT NULL,",
   "  PRIMARY KEY (`id`),",
   "  UNIQUE KEY `users_email_unique` (`email`)",
-  ") ENGINE=InnoDB AUTO_INCREMENT=6 DEFAULT CHARSET=utf8mb4;",
+  `) ENGINE=InnoDB AUTO_INCREMENT=${world.users.length + 1} DEFAULT CHARSET=utf8mb4;`,
   "",
   "--",
   "-- Dumping data for table `users`",
@@ -241,39 +217,30 @@ const SQL_HEAD = [
   "",
   "",
 ].join("\n");
-// Who is in the table, and how long before the dump each account was opened,
-// in seconds. Uneven on purpose: rows a fixed interval apart read as generated.
-export const SQL_USERS = [
-  ["Admin", 338 * DAY + 48461],
-  ["Alice", 291 * DAY + 25333],
-  ["Bob", 207 * DAY + 71098],
-  ["Carol", 122 * DAY + 9066],
-  ["Dan", 41 * DAY + 36937],
-];
-
+// Who is in the table is in world.js.
 function sql(when) {
   let rows = "";
-  for (let i = 0; i < SQL_USERS.length; i++) {
-    const [name, before] = SQL_USERS[i];
+  for (let i = 0; i < world.users.length; i++) {
+    const [name, before] = world.users[i];
     const opened = when - before;
-    rows += `INSERT INTO \`users\` VALUES (${i + 1},'${name}','${name.toLowerCase()}@example.com','changeme','${dayOf(opened)} ${clockOf(opened)}');\n`;
+    rows += `INSERT INTO \`users\` VALUES (${i + 1},'${name}','${name.toLowerCase()}@example.com','${world.word}','${dayOf(opened)} ${clockOf(opened)}');\n`;
   }
   // mysqldump writes the hour without a leading zero, padded with a space.
   const clock = clockOf(when);
-  return `${SQL_HEAD}${rows}\n-- Dump completed on ${dayOf(when)} ${clock.startsWith("0") ? ` ${clock.slice(1)}` : clock}\n`;
+  return `${sqlHead()}${rows}\n-- Dump completed on ${dayOf(when)} ${clock.startsWith("0") ? ` ${clock.slice(1)}` : clock}\n`;
 }
 
 // A plain settings file. It names no image, package or repository on purpose:
 // those are the names a stranger can register.
 const yaml = (when) =>
   [
-    `# Settings for the app. ${written(when)}`,
+    `# ${world.say("Settings for the app")}. ${written(when)}`,
     "database:",
     "  host: 127.0.0.1",
     "  port: 3306",
-    "  name: app",
-    "  username: app",
-    "  password: changeme",
+    `  name: ${world.app}`,
+    `  username: ${world.app}`,
+    `  password: ${world.word}`,
     "cache:",
     "  host: 127.0.0.1",
     "  port: 6379",
@@ -292,12 +259,12 @@ const yaml = (when) =>
 const php = (when) =>
   [
     "<?php",
-    `// Settings for the app. ${written(when)}`,
+    `// ${world.say("Settings for the app")}. ${written(when)}`,
     "define('DB_HOST', '127.0.0.1');",
     "define('DB_PORT', 3306);",
-    "define('DB_NAME', 'app');",
-    "define('DB_USER', 'app');",
-    "define('DB_PASSWORD', 'changeme');",
+    `define('DB_NAME', '${world.app}');`,
+    `define('DB_USER', '${world.app}');`,
+    `define('DB_PASSWORD', '${world.word}');`,
     "define('MAIL_HOST', 'smtp.example.com');",
     "define('APP_ENV', 'production');",
     "define('APP_DEBUG', false);",
@@ -309,11 +276,11 @@ const wordpressConfig = (when) =>
   [
     "<?php",
     "/**",
-    ` * Settings for the site. ${written(when)}`,
+    ` * ${world.say("Settings for the site")}. ${written(when)}`,
     " */",
-    "define( 'DB_NAME', 'app' );",
-    "define( 'DB_USER', 'app' );",
-    "define( 'DB_PASSWORD', 'changeme' );",
+    `define( 'DB_NAME', '${world.app}' );`,
+    `define( 'DB_USER', '${world.app}' );`,
+    `define( 'DB_PASSWORD', '${world.word}' );`,
     "define( 'DB_HOST', '127.0.0.1' );",
     "define( 'DB_CHARSET', 'utf8mb4' );",
     "define( 'DB_COLLATE', '' );",
@@ -381,7 +348,7 @@ function note(core, when, change) {
       "The name was kept so that old links to it went on working.",
     ];
   }
-  return `${/\.(md|markdown)$/.test(core) ? "# " : ""}${lines.join("\n")}\n`;
+  return `${/\.(md|markdown)$/.test(core) ? "# " : ""}${world.say(lines.join("\n"))}\n`;
 }
 const NOTE = /\.(txt|md|markdown|rst)$|^(readme|handover|notes|todo|changelog)$/;
 
@@ -612,7 +579,7 @@ export function fileDecoy(lower, dress) {
   if (core.endsWith(".yml") || core.endsWith(".yaml")) return { kind: "yml", type: TEXT, body: yaml(when) };
   if (/\.php(\.txt)?$/.test(core)) return { kind: "php", type: TEXT, body: core.startsWith("wp-config") ? wordpressConfig(when) : php(when) };
   for (const [names, line] of KEYS) {
-    if (names.test(core)) return { kind: "key", type: TEXT, body: line(core, dayOf(when), changeOf(lower)) };
+    if (names.test(core)) return { kind: "key", type: TEXT, body: world.say(line(core, dayOf(when), changeOf(lower))) };
   }
   if (NOTE.test(core)) {
     const lure = lureFor("note");
@@ -678,12 +645,12 @@ function assistantDecoy(lower, when, lureFor) {
     return { kind: "toml", type: TEXT, body: body.join("\n") };
   }
   if (shape === "aider") {
-    const body = [`# ${written(when)}`, "model: chat-large", "openai-api-base: https://llm.example.com", "openai-api-key: changeme", "auto-commits: false", ""];
+    const body = [`# ${written(when)}`, "model: chat-large", "openai-api-base: https://llm.example.com", `openai-api-key: ${world.word}`, "auto-commits: false", ""];
     return { kind: "yml", type: TEXT, body: body.join("\n") };
   }
   const lure = lureFor("json");
   const top = lure ? lure.top : "";
-  return planted("json", "application/json; charset=utf-8", `{\n${top}${ASSISTANT_BODIES[shape].join("\n")}\n}\n`, when, lure, lure ? top.length + 2 : 0);
+  return planted("json", "application/json; charset=utf-8", `{\n${top}${ASSISTANT_BODIES[shape].join("\n").replaceAll("changeme", world.word)}\n}\n`, when, lure, lure ? top.length + 2 : 0);
 }
 
 // Servers a scanner looks for by address: tool servers for AI agents (MCP),
@@ -769,18 +736,18 @@ export function wordpressDecoy(lower) {
 // made up. Tools that copy an exposed .git folder go and ask for every id
 // they read, so these two are the only ones that ever appear (the forty
 // zeros that open a reflog are git's own way of writing "nothing before").
-export const TIP = "f10f86becfea16b548b23f4aee53a8c70c6d8c9f";
-export const ORIG = "c9069f3587c13ba874ece6c1c42b220e81403de0";
-const REMOTE = "https://git.example.com/app";
-const CLONED = 1796290887; // 2026-12-03 09:41:27 UTC
-const CLONE_LINE = `${ZEROS} ${TIP} deploy <deploy@example.com> ${CLONED} +0000\tclone: from ${REMOTE}.git\n`;
+// On a site with a seed they are that site's own (world.js), like the name of
+// the repository and the day it was cloned.
+export const { tip: TIP, orig: ORIG } = PLAIN;
+const remote = () => `https://git.example.com/${world.app}`;
 // One more line a week since then, for the latest half a year: the deploy job
 // setting the copy back to what it already is.
 const MOST_LINES = 26;
 function reflog() {
-  let out = CLONE_LINE;
+  const { tip, cloned } = world;
+  let out = `${ZEROS} ${tip} deploy <deploy@example.com> ${cloned} +0000\tclone: from ${remote()}.git\n`;
   for (let n = Math.max(1, week - MOST_LINES + 1); n <= week; n++) {
-    out += `${TIP} ${TIP} deploy <deploy@example.com> ${BEGAN + n * WEEK + 100 + (hash(`deploy ${n}`, 0x811c9dc5) % 1700)} +0000\treset: moving to HEAD\n`;
+    out += `${tip} ${tip} deploy <deploy@example.com> ${BEGAN + n * WEEK + 100 + (hash(`deploy ${n}`, 0x811c9dc5) % 1700)} +0000\treset: moving to HEAD\n`;
   }
   return out;
 }
@@ -788,14 +755,14 @@ function reflog() {
 // Only these keys may ever appear in the config. Git runs what some of its
 // other settings name (core.fsmonitor, core.sshCommand, a filter, an alias),
 // and a config copied off a web server gets used.
-const GIT_CONFIG = [
+const gitConfig = () => [
   "[core]",
   "\trepositoryformatversion = 0",
   "\tfilemode = true",
   "\tbare = false",
   "\tlogallrefupdates = true",
   '[remote "origin"]',
-  `\turl = ${REMOTE}.git`,
+  `\turl = ${remote()}.git`,
   "\tfetch = +refs/heads/*:refs/remotes/origin/*",
   '[branch "main"]',
   "\tremote = origin",
@@ -817,18 +784,18 @@ const GIT_EXCLUDE = [
 // The files, by their path under .git, lowercased.
 const GIT_FILES = new Map([
   ["head", "ref: refs/heads/main\n"],
-  ["config", GIT_CONFIG],
+  ["config", gitConfig],
   ["description", "Unnamed repository; edit this file 'description' to name the repository.\n"],
   ["commit_editmsg", () => `release ${dayOf(thisWeek() + 3 * DAY).slice(0, 7).replace("-", ".")}\n`],
-  ["orig_head", `${ORIG}\n`],
-  ["fetch_head", `${TIP}\t\tbranch 'main' of ${REMOTE}\n`],
-  ["packed-refs", `# pack-refs with: peeled fully-peeled sorted \n${TIP} refs/remotes/origin/main\n`],
-  ["refs/heads/main", `${TIP}\n`],
-  ["refs/remotes/origin/main", `${TIP}\n`],
+  ["orig_head", () => `${world.orig}\n`],
+  ["fetch_head", () => `${world.tip}\t\tbranch 'main' of ${remote()}\n`],
+  ["packed-refs", () => `# pack-refs with: peeled fully-peeled sorted \n${world.tip} refs/remotes/origin/main\n`],
+  ["refs/heads/main", () => `${world.tip}\n`],
+  ["refs/remotes/origin/main", () => `${world.tip}\n`],
   ["refs/remotes/origin/head", "ref: refs/remotes/origin/main\n"],
   ["logs/head", reflog],
   ["logs/refs/heads/main", reflog],
-  ["info/refs", `${TIP}\trefs/heads/main\n`],
+  ["info/refs", () => `${world.tip}\trefs/heads/main\n`],
   ["info/exclude", GIT_EXCLUDE],
   ["objects/info/packs", "\n"],
 ]);
@@ -911,10 +878,10 @@ function row(from, name, when, size) {
 
 // How long each listed file is. A decoy's length depends on its name alone
 // (every date in it takes the same room), so it is worked out once for each
-// name and kept: a listing does not have to make five files to say how long
+// name and kept, for each site by itself: a listing does not have to make five files to say how long
 // they are.
-const lengths = new Map();
 function lengthOf(name) {
+  const { lengths } = world;
   let length = lengths.get(name);
   if (length === undefined) {
     length = fileDecoy(`/${name.toLowerCase()}`).body.length;

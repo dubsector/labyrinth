@@ -11,6 +11,7 @@
 // than a 404, is the answer.
 
 import { exploitOf, exploitDecoy } from "./exploits.js";
+import { turnWorld } from "./decoys.js";
 import { graphqlReply, GRAPHQL_PATHS } from "./graphql.js";
 import { mcpReply, modelReply, loginReply, MODEL_PATHS, LOGIN_PATHS } from "./replies.js";
 
@@ -154,9 +155,11 @@ export function presented(request) {
 // nothing is there; null when there is none to give. `who` is the client's
 // address with the site, and only ever goes into a number.
 // `lures` (lures.js) knows a password of ours when it sees one.
-export async function sentDecoy(taken, request, url, { bait, lures = null, voice = "wordy", now = Date.now() }) {
+export async function sentDecoy(taken, request, url, { bait, lures = null, voice = "wordy", wild = false, site, now = Date.now() }) {
   const { family } = taken;
   const sent = await readSent(taken, request.method);
+  // From here on nothing is waited for, so the site stays the one in force.
+  turnWorld(now, wild, site);
   const session = request.headers.get("mcp-session-id") || "";
   const planting = lures && { lures, who: { host: url.hostname, ip: request.headers.get("cf-connecting-ip") || "", now } };
   const via = planting && lures.marked(`${presented(request)}\n${sent.text}`, planting.who);
@@ -166,6 +169,7 @@ export async function sentDecoy(taken, request, url, { bait, lures = null, voice
     session: SESSION.test(session) ? session : "",
     accept: request.headers.get("accept") || "",
     waits: Boolean(family.waits),
+    site,
     path: url.pathname.toLowerCase(),
     attack: family.blind ? exploitOf(request, url) : "",
     sse: url.searchParams.get("alt") === "sse",
