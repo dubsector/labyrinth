@@ -354,7 +354,7 @@ export async function dashboard(request, env) {
   if (!entry.refuse) {
     const [{ readOptions }, { setupLeft, refusedSince }] = await Promise.all([import("./options.js"), import("./setup.js")]);
     const [options, keyDoc] = await Promise.all([readOptions(env), readDoc(env, KEYS.key)]);
-    own = { font: options.font, refused: refusedSince(keyDoc), bare: !canQuery(env), setup: name === "setup" ? 0 : await setupLeft(env, options, { email: session.email, host: url.host }) };
+    own = { font: options.font, theme: options.theme, refused: refusedSince(keyDoc), bare: !canQuery(env), setup: name === "setup" ? 0 : await setupLeft(env, options, { email: session.email, host: url.host }) };
     // Nothing to show yet, so the way to get there instead.
     if (name === "home" && own.bare) return new Response(null, { status: 302, headers: { location: pages.setup, "cache-control": "no-store", "x-robots-tag": "noindex" } });
   }

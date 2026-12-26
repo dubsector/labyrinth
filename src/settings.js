@@ -8,7 +8,7 @@ import { card, note, fmt, when, REPORT_CSS } from "./report.js";
 import { esc, page, htmlResponse, secure, heading, freshNonce, TIME_JS } from "./shell.js";
 import { canQuery, readDoc, KEYS } from "./store.js";
 import { OUTSIDE_LIMITS, askedToday, hasKey, lookUp, setSwitch, switchesOf } from "./outside.js";
-import { FONTS, feedKey, normalizeOptions, setOption } from "./options.js";
+import { FONTS, THEMES, feedKey, normalizeOptions, setOption } from "./options.js";
 import { ALERTS, TEST, normalizeAlerts, sendAlert } from "./alerts.js";
 import { FEED, FORMATS } from "./feed.js";
 import { activity } from "./sites.js";
@@ -44,7 +44,7 @@ export async function settings(request, env, ctx) {
     try {
       if (!env.LABYRINTH_KV) failure = "There is nowhere to save this: no LABYRINTH_KV namespace is bound.";
       else if (act === "outside") failure = await setSwitch(env, ctx.form.get("what"), on);
-      else if (act === "font") failure = await setOption(env, "font", ctx.form.get("font"));
+      else if (act === "font" || act === "theme") failure = await setOption(env, act, ctx.form.get(act));
       else if (act === "feed" || act === "ntfy") failure = await setOption(env, act, on);
       else if (act === "server") failure = await setOption(env, "server", { server: ctx.form.get("server"), topic: ctx.form.get("topic") });
       else if (act === "test") {
@@ -71,7 +71,7 @@ export async function settings(request, env, ctx) {
   const [optionsDoc, switches, alertsDoc, feedDoc, asked, active] = await Promise.all([readDoc(env, KEYS.settings), readDoc(env, KEYS.outside), readDoc(env, KEYS.alerts), readDoc(env, KEYS.feed), askedToday(env), activity(env)]);
   const state = setupState(env, { email: ctx.session.email, host: ctx.url.host, active, switches });
   const view = { options: normalizeOptions(optionsDoc), on: switchesOf(switches), alerts: normalizeAlerts(alertsDoc), read: Number(feedDoc && feedDoc.at) || 0, asked, state };
-  const body = heading({ ...ctx.session, font: view.options.font }, ctx.base, "settings") + flashOf(failure, ctx.url.searchParams.get("done")) + drawSettings(env, view, { here, token: ctx.token, pages: ctx.pages, newer: ctx.session.newer });
+  const body = heading({ ...ctx.session, font: view.options.font, theme: view.options.theme }, ctx.base, "settings") + flashOf(failure, ctx.url.searchParams.get("done")) + drawSettings(env, view, { here, token: ctx.token, pages: ctx.pages, newer: ctx.session.newer });
   const nonce = freshNonce();
   return htmlResponse(page("Labyrinth: settings", body, { css: REPORT_CSS + SETTINGS_CSS, script: TIME_JS + LOOK_JS, nonce }), failure ? 400 : 200, [secure(nonce, true)]);
 }
@@ -112,7 +112,8 @@ export function drawSettings(env, { options, on, alerts, read, asked, state }, {
     `<div class="grid boxes">` +
     card(
       "Dashboard",
-      row("Font", "How the letters look. Nothing else changes.", pick({ do: "font" }, "font", Object.entries(FONTS), options.font, "Font")) +
+      row("Colours", "System follows your computer or phone.", pick({ do: "theme" }, "theme", Object.entries(THEMES), options.theme, "Colours")) +
+        row("Font", "How the letters look. Nothing else changes.", pick({ do: "font" }, "font", Object.entries(FONTS), options.font, "Font")) +
         row("Setup", state.left ? `<span class="wait">${state.steps.length - state.left} of ${state.steps.length} steps done.</span>` : `All done, in front of ${sites === 1 ? "1 site" : `${sites} sites`}.`, `<a class="btn" href="${pages.setup}">Open the setup check</a>`) +
         row("Version", `Dashboard ${DASHBOARD_VERSION}, Maze ${TRAP_VERSION}. ${newer ? `<span class="wait">Version ${esc(newer)} is out.</span>` : "Up to date."}`, `${newer ? out(HOW, "How to update") : ""}${out(NEWS, "What is new")}`),
       "full"

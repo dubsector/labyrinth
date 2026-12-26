@@ -1,9 +1,10 @@
-// What the owner chose on the Settings page: the typeface, where alerts go,
+// What the owner chose on the Settings page: the typeface, the colours, where alerts go,
 // and whether the feed may be read. No key or token is ever in here: those are
 // secrets of the Worker, which this document could not keep.
 import { KEYS, readDoc, readDocForChange, writeDoc } from "./store.js";
 
 export const FONTS = { today: "Monospace", inter: "Inter" };
+export const THEMES = { system: "System", light: "Light", dark: "Dark" };
 const TOPIC = /^[-_A-Za-z0-9]{1,64}$/;
 
 // The address of an ntfy server, or "": https, and nothing but the host.
@@ -27,6 +28,7 @@ export function normalizeOptions(doc) {
     // The setup was seen finished once, and is not looked at again on every page.
     ready: had.ready === true,
     font: Object.hasOwn(FONTS, had.font || "") ? had.font : "today",
+    theme: Object.hasOwn(THEMES, had.theme || "") ? had.theme : "system",
     ntfy: { on: ntfy.on === true && Boolean(server && topic), server, topic },
     feed: { on: Boolean(had.feed && had.feed.on === true) },
   };
@@ -42,6 +44,9 @@ export async function setOption(env, what, value) {
   } else if (what === "font") {
     if (!Object.hasOwn(FONTS, value)) return "There is no such typeface.";
     now.font = value;
+  } else if (what === "theme") {
+    if (!Object.hasOwn(THEMES, value)) return "There are no such colours.";
+    now.theme = value;
   } else if (what === "feed") {
     if (value && !feedKey(env)) return "The feed needs its key first, in the secret LABYRINTH_FEED_KEY: at least 32 characters.";
     now.feed.on = Boolean(value);

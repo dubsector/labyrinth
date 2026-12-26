@@ -740,7 +740,7 @@ export const REPORT_CSS =
   `background:linear-gradient(var(--line),var(--line)) 0 0/100% 1px no-repeat,linear-gradient(var(--line),var(--line)) 0 50%/100% 1px no-repeat}` +
   `.col{flex:1;min-width:0;display:flex;align-items:flex-end;justify-content:center;padding:0 1px}` +
   `.col>span{width:100%;max-width:24px;min-height:2px;background:var(--mark);border-radius:3px 3px 0 0}` +
-  `.col:hover{background:#ffffff0d}.col:hover>span{background:var(--link)}` +
+  `.col:hover{background:var(--hover)}.col:hover>span{background:var(--link)}` +
   `.xaxis{display:flex;justify-content:space-between;gap:.5rem;white-space:nowrap;color:var(--dim);font-size:14px;margin:.5rem 0 .5rem 2.2rem}` +
   `summary{display:inline-flex;align-items:center;min-height:40px;cursor:pointer;color:var(--link)}details[open] summary{margin-bottom:.5rem}` +
   `details .scroll{max-height:max(360px,50vh)}` +
