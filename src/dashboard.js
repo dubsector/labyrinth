@@ -41,6 +41,7 @@
 //   CF_ACCOUNT_ID           account id, for the SQL API
 //   LABYRINTH_AE_TOKEN       API token (Account Analytics: Read)  (Worker secret)
 
+import { noteOwner } from "./mine.js";
 import { page, plain, htmlResponse, secure, heading } from "./shell.js";
 import { sql, canQuery, readDoc, withoutIgnored, datasetOf, dashboardBase, dashboardPages, trimSlash, KEYS } from "./store.js";
 import { normalizeRules } from "./rules.js";
@@ -328,6 +329,13 @@ export async function dashboard(request, env) {
     } catch (err) {
       return locked(`Login unavailable: ${err.message}`);
     }
+  }
+
+  // Whoever is signed in is the owner: their own address is left out (mine.js).
+  try {
+    await noteOwner(env, request.headers.get("cf-connecting-ip") || "");
+  } catch {
+    console.log("labyrinth", "the owner's address could not be noted");
   }
 
   const token = await formToken(cfg.cookieSecret, session);

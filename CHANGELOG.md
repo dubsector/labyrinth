@@ -7,6 +7,19 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## dashboard-v0.25.0
+
+- Your own visits are left out by themselves. The address you are signed in from
+  is no longer recorded, looked up, exported or put on the block list, and what
+  was recorded from it before is hidden. That lapses 30 days after your last
+  visit from it, as home addresses are handed on. Of an IPv6 address the whole
+  /64 counts. Only a valid login counts, and the addresses are kept in your own
+  KV namespace. A switch in the Settings turns it off, and another button
+  removes the addresses you are not on. `LABYRINTH_IGNORE_IPS` works as before.
+- Carries Maze 0.6.0.
+
+**Sites:** nothing depends on it.
+
 ## dashboard-v0.24.0
 
 - Carries Maze 0.6.0, which may hold a bot for up to three minutes.

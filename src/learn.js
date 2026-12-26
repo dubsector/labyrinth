@@ -231,7 +231,7 @@ function jobSection(ctx, env, job, inbox, rules, names) {
     (rules.paused.learning ? `<p class="warn">Learning is switched off: nothing new is suggested and pacing stays as it is.</p>` : "") +
     (lines ? `<ul>${lines}</ul>` : "") +
     research +
-    `<p class="note">${ignoredIps(env).length ? `Leaving out ${plural(ignoredIps(env).length, "address")} of your own (the LABYRINTH_IGNORE_IPS secret).` : "To keep your own tests out of the numbers, put your address in the LABYRINTH_IGNORE_IPS secret."}</p>` +
+    `<p class="note">${ignoredIps(env).length ? `Leaving out ${plural(ignoredIps(env).length, "address")} of your own.` : "To keep your own tests out of the numbers, switch on Your own visits in the Settings."}</p>` +
     `<div class="actions">` +
     form(ctx, { do: "run" }, button("Check for new patterns now", "", "Checking. This takes a few seconds...")) +
     form(ctx, { do: "pause", what: "learning", on: rules.paused.learning ? "0" : "1" }, button(rules.paused.learning ? "Switch learning back on" : "Switch learning off", "quiet")) +

@@ -12,6 +12,7 @@ import { compare, oneList } from "./badges.js";
 import { FONTS, THEMES, feedKey, normalizeOptions, setOption } from "./options.js";
 import { ALERTS, TEST, normalizeAlerts, sendAlert } from "./alerts.js";
 import { FEED, FORMATS } from "./feed.js";
+import { setMine, mineCount } from "./mine.js";
 import { activity } from "./sites.js";
 import { setupState, noteKey } from "./setup.js";
 import { DASHBOARD_VERSION, TRAP_VERSION } from "./version.js";
@@ -51,6 +52,8 @@ export async function settings(request, env, ctx) {
       else if (act === "feed" || act === "ntfy") failure = await setOption(env, act, on);
       else if (act === "server") failure = await setOption(env, "server", { server: ctx.form.get("server"), topic: ctx.form.get("topic") });
       else if (act === "unshare") failure = await stopSharing(env, String(ctx.form.get("key") || ""));
+      else if (act === "mine") failure = await setMine(env, { on });
+      else if (act === "others") failure = await setMine(env, { only: request.headers.get("cf-connecting-ip") || "" });
       else if (act === "test") {
         const { ntfy } = normalizeOptions(await readDoc(env, KEYS.settings));
         failure = ntfy.server ? await sendAlert(env, ntfy, TEST) : "Fill in the server and the topic first.";
@@ -92,7 +95,7 @@ export async function settings(request, env, ctx) {
   const [optionsDoc, switches, alertsDoc, feedDoc, sharesDoc, asked, active] = await Promise.all([readDoc(env, KEYS.settings), readDoc(env, KEYS.outside), readDoc(env, KEYS.alerts), readDoc(env, KEYS.feed), readDoc(env, KEYS.shares), askedToday(env), activity(env)]);
   const [bots, names] = await Promise.all([botsWaiting(env).catch(() => 0), namesWaiting(env).catch(() => ({ today: 0, waiting: 0 }))]);
   const state = setupState(env, { email: ctx.session.email, host: ctx.url.host, active, switches });
-  const view = { options: normalizeOptions(optionsDoc), on: switchesOf(switches, env), alerts: normalizeAlerts(alertsDoc), read: Number(feedDoc && feedDoc.at) || 0, asked, state, bots, names, shares: normalizeShares(sharesDoc), sharing: sharingOn(switches, normalizeShares(sharesDoc)), origin: ctx.url.origin };
+  const view = { mine: { on: !env.LABYRINTH_MINE || env.LABYRINTH_MINE.on, count: mineCount(env) }, options: normalizeOptions(optionsDoc), on: switchesOf(switches, env), alerts: normalizeAlerts(alertsDoc), read: Number(feedDoc && feedDoc.at) || 0, asked, state, bots, names, shares: normalizeShares(sharesDoc), sharing: sharingOn(switches, normalizeShares(sharesDoc)), origin: ctx.url.origin };
   const body = heading({ ...ctx.session, font: view.options.font, theme: view.options.theme }, ctx.base, "settings") + flashOf(failure, ctx.url.searchParams.get("done")) + drawSettings(env, view, { here, token: ctx.token, pages: ctx.pages, newer: ctx.session.newer });
   const nonce = freshNonce();
   return htmlResponse(page("Labyrinth: settings", body, { css: REPORT_CSS + SETTINGS_CSS, script: TIME_JS + LOOK_JS + COPY_JS, nonce }), failure ? 400 : 200, [secure(nonce, true)]);
@@ -143,7 +146,7 @@ function ago(at, now = Math.floor(Date.now() / 1000)) {
   return minutes < 2880 ? `${Math.round(minutes / 60)} hours ago` : `${Math.round(minutes / 1440)} days ago`;
 }
 
-export function drawSettings(env, { options, on, alerts, read, asked, state, bots = 0, names = { today: 0, waiting: 0 }, shares = [], sharing = false, origin = "" }, { here, token, pages, newer = "" }) {
+export function drawSettings(env, { mine = { on: true, count: 1 }, options, on, alerts, read, asked, state, bots = 0, names = { today: 0, waiting: 0 }, shares = [], sharing = false, origin = "" }, { here, token, pages, newer = "" }) {
   const hidden = (fields) => Object.entries({ token, ...fields }).map(([k, v]) => `<input type="hidden" name="${k}" value="${esc(v)}">`).join("");
   // Two buttons, of which one is pressed.
   const pick = (fields, name, choices, now, label) =>
@@ -176,6 +179,13 @@ export function drawSettings(env, { options, on, alerts, read, asked, state, bot
       "Dashboard",
       row("Colors", "System follows your computer or phone.", pick({ do: "theme" }, "theme", Object.entries(THEMES), options.theme, "Colors")) +
         row("Font", "How the letters look. Nothing else changes.", pick({ do: "font" }, "font", Object.entries(FONTS), options.font, "Font")) +
+        row(
+          "Your own visits",
+          mine.on
+            ? `Leaves out ${mine.count === 1 ? "the address" : `${mine.count} addresses`} you signed in from, for 30 days after your last visit.`
+            : "Your own hits are counted like a bot's. Switched on, the addresses you sign in from are left out.",
+          (mine.on && mine.count > 1 ? `<form method="post" action="${here}">${hidden({ do: "others" })}<button type="submit" title="Keeps only the address you are on now">Remove the others</button></form>` : "") + onOff({ do: "mine" }, mine.on, "Your own visits")
+        ) +
         row("Setup", state.left ? `<span class="wait">${state.steps.length - state.left} of ${state.steps.length} steps done.</span>` : `All done, in front of ${sites === 1 ? "1 site" : `${sites} sites`}.`, `<a class="btn" href="${pages.setup}">Open the setup check</a>`) +
         row("Version", `Dashboard ${DASHBOARD_VERSION}, Maze ${TRAP_VERSION}. ${newer ? `<span class="wait">Version ${esc(newer)} is out.</span>` : "Up to date."}`, `${newer ? out(HOW, "How to update") : ""}${out(NEWS, "What is new")}`),
       "full"

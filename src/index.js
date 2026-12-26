@@ -51,7 +51,7 @@ import { normalizeRules, emptyRules, learnedBait, neverBait } from "./rules.js";
 import { withDecisions } from "./decide.js";
 import { clientFor } from "./classify.js";
 import { clientOf, recordHit, recordMiss } from "./record.js";
-import { KEYS, isIgnored, isDashboardRole, dashboardBase, dashboardPages, onDashboardHost, trimSlash } from "./store.js";
+import { KEYS, isIgnored, normalizeMine, isDashboardRole, dashboardBase, dashboardPages, onDashboardHost, trimSlash } from "./store.js";
 import { createBudget } from "./budget.js";
 import { exploitOf } from "./exploits.js";
 import { isCheck, answerCheck } from "./check.js";
@@ -117,8 +117,8 @@ async function refresh(env, kv, fresh) {
   const now = Date.now();
   try {
     const options = fresh ? { type: "json" } : { type: "json", cacheTtl: 300 };
-    const [rules, policy, decisions, returning, sites] = await Promise.all([KEYS.rules, KEYS.pacing, KEYS.decisions, KEYS.returning, KEYS.sites].map((key) => kv.get(key, options)));
-    held = { at: now, kv, rules: withDecisions(normalizeRules(rules), decisions), policy: normalizePolicy(policy, bounds(env)), stages: stagesOf(returning), limits: limitsOf(returning), wild: wildSites(sites) };
+    const [rules, policy, decisions, returning, sites, mine] = await Promise.all([KEYS.rules, KEYS.pacing, KEYS.decisions, KEYS.returning, KEYS.sites, KEYS.mine].map((key) => kv.get(key, options)));
+    held = { at: now, kv, rules: withDecisions(normalizeRules(rules), decisions), policy: normalizePolicy(policy, bounds(env)), stages: stagesOf(returning), limits: limitsOf(returning), wild: wildSites(sites), mine: normalizeMine(mine) };
   } catch (err) {
     console.log("labyrinth", "could not read what was learned:", String(err && err.message));
     if (held.kv !== kv || !held.rules) held = { at: now, kv, rules: emptyRules(), policy: null, stages: new Map(), wild: new Set() };
@@ -126,6 +126,8 @@ async function refresh(env, kv, fresh) {
   }
   return held;
 }
+// The owner's own address, as far as this isolate knows (mine.js).
+const isOwn = (env, ip) => isIgnored({ LABYRINTH_IGNORE_IPS: env.LABYRINTH_IGNORE_IPS, LABYRINTH_MINE: held.mine }, ip);
 // After the dashboard changes the rules, this isolate should use them at once.
 export function forget() {
   held = { at: 0, kv: null, rules: null, policy: null, stages: new Map(), wild: new Set() };
@@ -140,8 +142,8 @@ const isDashboard = (env, url) =>
 // a plain error, so a sign-in or a form is not handed to the site instead.
 async function dashboardPage(request, env, ctx) {
   try {
-    const [{ dashboard }, { withFresh }] = await Promise.all([import("./dashboard.js"), import("./fresh.js")]);
-    return await dashboard(request, withFresh(env), ctx);
+    const [{ dashboard }, { withFresh }, { loadMine }] = await Promise.all([import("./dashboard.js"), import("./fresh.js"), import("./mine.js")]);
+    return await dashboard(request, await loadMine(withFresh(env)), ctx);
   } catch (err) {
     console.log("labyrinth", "dashboard failed:", String(err && err.message));
     return failed();
@@ -301,7 +303,7 @@ function hooks(request, env, ctx, rules, policy, said) {
         },
     onHit: (hit, stay) => {
       // The owner's own address stays out of the log as well.
-      const own = isIgnored(env, hit.ip);
+      const own = isOwn(env, hit.ip);
       console.log("labyrinth", JSON.stringify({ path: tokenless(hit.path), kind: hit.kind, tool: hit.tool, ip: own ? "(own)" : hit.ip, site: hit.site, delayMs: hit.delayMs }));
       const c = who();
       // Without pacing the kind of bot is still worth recording.
@@ -336,7 +338,7 @@ function noteMiss(request, env, known) {
   try {
     const url = known || new URL(request.url);
     const ip = request.headers.get("cf-connecting-ip");
-    if (neverBait(url.pathname) || isDashboard(env, url) || isIgnored(env, ip)) return;
+    if (neverBait(url.pathname) || isDashboard(env, url) || isOwn(env, ip)) return;
     // One network asking for thousands of missing pages adds nothing after
     // the first few hundred, and every row is a write.
     if (!budget.miss(ip)) return;
@@ -378,7 +380,7 @@ async function keepForGood(env, now) {
 export async function labyrinthScheduled(controller, rawEnv, ctx) {
   const plain = settings(rawEnv) || {};
   if (!isDashboardRole(plain) || !plain.LABYRINTH_KV) return;
-  const env = (await import("./fresh.js")).withFresh(plain);
+  const env = await (await import("./mine.js")).loadMine((await import("./fresh.js")).withFresh(plain));
   const { tick, fillNetworks } = await import("./daily.js");
   const now = (controller && controller.scheduledTime) || Date.now();
   // What each run did goes to the log, so a job that cannot run is not silent.

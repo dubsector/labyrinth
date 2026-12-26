@@ -139,7 +139,8 @@ test("only the bot page and the hourly run touch the answers", async () => {
   const src = new URL("../src/", import.meta.url);
   const users = [];
   for (const file of await readdir(src)) if (/KEYS\.others/.test(await readFile(new URL(file, src), "utf8"))) users.push(file);
-  assert.deepEqual(users.sort(), ["bot.js", "outside.js"]);
+  // mine.js only takes the owner's own address out of them.
+  assert.deepEqual(users.sort(), ["bot.js", "mine.js", "outside.js"]);
 });
 
 test("Look up now: one address, asked again after an hour, and only if it was trapped", async () => {
