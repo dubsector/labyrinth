@@ -10,11 +10,11 @@
 // Nothing is stored: a page is worked out from its number. The rules at the
 // top of decoys.js hold here too. The company has no name but "Example", unless
 // its owner gave it one (worldOf() in world.js says where that may show). The
-// addresses are on example.com, no page has a form or a command, and none asks
+// addresses are on example.com, or on its own domain where it has one, no page has a form or a command, and none asks
 // anything of whoever reads it. It never names another site: there is
 // nothing here that could know of one.
 import { HTML, dayOf, clockOf } from "./decoys.js";
-import { world } from "./world.js";
+import { mailOf, world } from "./world.js";
 
 // The exact pages there are. Anything else under the folder is not ours.
 const PAGE = /(?:^|\/)intranet(?:\/|\/index\.html|\/people\.html|\/servers\.html|\/tickets\/(?:index\.html|page-(\d{1,3})\.html|(\d{1,5})\.html)?)?$/;
@@ -90,7 +90,7 @@ export function companyDecoy(lower, now = Date.now()) {
     const n = Number(found[2]);
     return n >= 1 && n <= newest && String(n) === found[2] ? made(ticket(n, newest, now / 1000), "ticket") : null;
   }
-  if (lower.endsWith("/people.html")) return made(page("People", "", table(["Name", "Works in", "Mail"], world.staff.map(([name, role]) => [name, role, `${name.toLowerCase()}@example.com`]))), "people");
+  if (lower.endsWith("/people.html")) return made(page("People", "", table(["Name", "Works in", "Mail"], world.staff.map(([name, role]) => [name, role, mailOf(name)]))), "people");
   if (lower.endsWith("/servers.html")) return made(page("Servers", "", table(["Name", "What it is for", "Kept by", "Last changed in"], world.servers.map(([name, use], i) => [name, use, pick(world.staff, i, 5)[0], `<a href="tickets/${other(newest, 400 + i, newest)}.html">ticket ${other(newest, 400 + i, newest)}</a>`]))), "servers");
   if (/\/tickets\//.test(lower)) {
     const number = Number(found[1] || 1);

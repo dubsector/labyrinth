@@ -2,7 +2,7 @@
 // rows, it only ever answers with those, and it changes nothing. What a query
 // says decides which of them come back; not a word of it is repeated.
 import { writtenAt, dayOf } from "./decoys.js";
-import { world } from "./world.js";
+import { mailOf, world } from "./world.js";
 import { firstTotals } from "./api.js";
 
 const JSON_TYPE = "application/json; charset=utf-8";
@@ -65,7 +65,7 @@ function schema() {
 
 function rowsOf(name) {
   const when = writtenAt("/backup/backup.sql");
-  const people = world.users.map(([person, before], i) => ({ id: String(i + 1), name: person, email: `${person.toLowerCase()}@example.com`, role: i ? "member" : "admin", createdAt: dayOf(when - before) }));
+  const people = world.users.map(([person, before], i) => ({ id: String(i + 1), name: person, email: mailOf(person), role: i ? "member" : "admin", createdAt: dayOf(when - before) }));
   switch (name) {
     case "users":
       return people;
