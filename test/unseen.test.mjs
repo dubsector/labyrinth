@@ -19,8 +19,8 @@ test("the two it has not seen come first, then the two it has not been to for lo
   const order = unseen("", all) + unseen(unseen("", all), all);
   assert.equal(new Set(order).size, 4);
   for (const part of unseen("am", all)) assert.ok(!"am".includes(part));
-  assert.equal(unseen("asmfcd", all), "as");
-  assert.equal(unseen("mfcdsa", all), "mf");
+  assert.equal(unseen("asmfcdrh", all), "as");
+  assert.equal(unseen("mfcdsarh", all), "mf");
   // Only what the site has.
   assert.deepEqual([...unseen("", {})].sort(), ["a", "d"]);
   assert.equal(unseen("", { here: "d" }), "a");

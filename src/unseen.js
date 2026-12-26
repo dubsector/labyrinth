@@ -21,6 +21,8 @@ export const ROOMS = {
   f: { n: 4, name: "the staff files", story: true, at: () => "/files/", say: (at) => `Scans and signed contracts are among the shared files at ${at}.` },
   c: { n: 5, name: "the code", story: true, at: () => `${repositoryPath()}/`, say: (at) => `The settings of each service are kept with its code at ${at}.` },
   d: { n: 6, name: "the documents", at: () => "/docs/overview.md", say: (at) => `How the services fit together is written down, starting with ${at}.` },
+  r: { n: 7, name: "the image registry", story: true, at: () => "/v2/_catalog", say: (at) => `Each release is kept as an image, and the images are listed at ${at}.` },
+  h: { n: 8, name: "the settings page", story: true, at: () => "/actuator", say: (at) => `Whether the application is up is shown at ${at}, together with its settings.` },
 };
 const LETTERS = Object.keys(ROOMS);
 export const SEEN = new RegExp(`^[${LETTERS.join("")}]{0,${LETTERS.length}}$`);
@@ -34,6 +36,8 @@ export function roomOf(decoy) {
   if (family === "inside") return "f";
   if (family === "signin") return "s";
   if (family === "repo") return "c";
+  if (family === "registry") return "r";
+  if (family === "settings") return "h";
   if (kind === "rest") return "a";
   return kind === "trail" ? "d" : "";
 }

@@ -86,6 +86,7 @@ import { apiDecoy, isSettings } from "./api.js";
 import { trailDecoy } from "./trail.js";
 import { isSignin, signinDecoy, isEnvCopy, envLines } from "./signin.js";
 import { isInside, insideDecoy } from "./inside.js";
+import { isFolder, isLeftover, isNamed, leftoverDecoy } from "./leftovers.js";
 import { isRepository, repositoryDecoy } from "./repository.js";
 import { placeNumber, tagOf } from "./planted.js";
 import { isPart, noteDecoy, partDecoy, withTests } from "./reading.js";
@@ -533,7 +534,7 @@ export function labyrinth(request, options = {}) {
   const pathname = url.pathname;
   if (pathname.length > MAX_PATH) return null;
   const { maxDepth = DEFAULTS.maxDepth, patterns } = options;
-  const custom = typeof options.isBait === "function" ? options.isBait : null;
+  let custom = typeof options.isBait === "function" ? options.isBait : null;
 
   // A lure's address is looked for before anything else is. A path that has
   // the shape of one and is not one gets nothing at all here, whatever the
@@ -585,6 +586,14 @@ export function labyrinth(request, options = {}) {
       const made = insideDecoy(request, url, { secret, host: home, now: options.now || Date.now(), tag });
       return made && serve(request, url, withTests(made, its), options, { planting });
     }
+    if (world.story && isNamed(pathname, secret, home)) {
+      // A folder that the index file names is bait here, whatever the list says.
+      const others = custom;
+      custom = (path) => path === pathname || (others !== null && Boolean(others(path)));
+    } else if (world.story && isLeftover(pathname) && !isFolder(pathname)) {
+      const left = leftoverDecoy(pathname, { secret, host: home, planting, offered: (path) => isBait(path, patterns, url.hostname), ip: request.headers.get("cf-connecting-ip") || "" });
+      return left && serve(request, url, left, options, { planting });
+    }
     if (world.story && (isRepository(pathname.toLowerCase()) || GIT.test(pathname.toLowerCase()))) {
       const made = repositoryDecoy(pathname.toLowerCase(), { secret, host: home, shown: presented(request) });
       return made && serve(request, url, made, options, { planting });
@@ -635,7 +644,7 @@ export function labyrinth(request, options = {}) {
 // take its time.
 // Past what one network may see of a made-up company in a day (budget.js).
 const FULL = { status: 429, type: "text/plain; charset=utf-8", body: "Too many requests\n", quick: true, action: "past its limit for the day", headers: { "retry-after": "3600" } };
-const isDeep = (decoy) => decoy.kind === "rest" || decoy.kind === "trail" || decoy.family === "signin" || decoy.family === "exchange" || decoy.family === "inside";
+const isDeep = (decoy) => decoy.kind === "rest" || decoy.kind === "trail" || decoy.family === "signin" || decoy.family === "exchange" || decoy.family === "inside" || decoy.family === "registry";
 export function serve(request, url, made, options = {}, { steps = 0, via = null, planting = null, unknown = false } = {}) {
   const { onHit, pace, allow } = options;
   const { method } = request;

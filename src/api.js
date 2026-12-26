@@ -81,6 +81,8 @@ const SENDS = [
   { path: "/customers/{id}", method: "delete", title: "Delete a customer", shut: true },
 ];
 const BASE = "/api/v1";
+// The same calls as a list, for whoever else names them (leftovers.js).
+export const apiRoutes = () => [...calls().map((c) => ["GET", c]), ...SENDS.map((c) => [c.method.toUpperCase(), c])].map(([method, c]) => [method, `${BASE}${c.path}`, c.title]);
 const ROUTE = /^\/api\/v1\/(?:(users|customers|orders|invoices)(?:\/([1-9]\d{0,7}))?|(customers)\/([1-9]\d{0,7})\/orders|(export\/customers\.csv)|(admin\/keys)|(admin\/accounts)|export\/([0-9a-f]{20})(\/customers\.csv)?|(admin\/export)(?:\/([0-9a-f]{20})(\/accounts\.csv)?)?)\/?$/;
 export const LOGIN = `${BASE}/auth/login`;
 // What a request may send something to (sent.js).
