@@ -548,7 +548,7 @@ export function labyrinth(request, options = {}) {
       const copy = fileDecoy(pathname.toLowerCase(), planting && dresser(planting, null));
       if (copy && typeof copy.body === "string") return serve(request, url, { ...copy, body: copy.body + envLines(secret, home) }, options, { planting });
     }
-    if (isSettings(pathname)) return serve(request, url, fileDecoy("/api/config.json", planting && dresser(planting, null)), options, { planting });
+    if (isSettings(pathname)) return serve(request, url, fileDecoy(`${pathname.replace(/\.json$/, "")}.json`, planting && dresser(planting, null)), options, { planting });
   }
   // The made-up company, on a site with Minotaur mode on.
   const host = url.hostname;
