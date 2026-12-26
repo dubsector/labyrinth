@@ -12,7 +12,7 @@
 //           up at a public registry; written by the hourly run and by the
 //           dashboard page as it is drawn. The one document with two writers:
 //           losing a lookup to the other only means asking again.
-export const KEYS = { rules: "labyrinth/rules", ipsum: "labyrinth/ipsum", lists: "labyrinth/lists", pacing: "labyrinth/pacing", inbox: "labyrinth/inbox", job: "labyrinth/job", networks: "labyrinth/networks", decisions: "labyrinth/decisions", archive: "labyrinth/archive", sites: "labyrinth/sites", release: "labyrinth/release", returning: "labyrinth/returning", gangs: "labyrinth/gangs", known: "labyrinth/known", badges: "labyrinth/badges", flags: "labyrinth/flags", usage: "labyrinth/usage", outside: "labyrinth/outside", others: "labyrinth/others", settings: "labyrinth/settings", alerts: "labyrinth/alerts", feed: "labyrinth/feed", key: "labyrinth/key", names: "labyrinth/names", shares: "labyrinth/shares", sharer: "labyrinth/sharer" };
+export const KEYS = { rules: "labyrinth/rules", ipsum: "labyrinth/ipsum", lists: "labyrinth/lists", pacing: "labyrinth/pacing", inbox: "labyrinth/inbox", job: "labyrinth/job", networks: "labyrinth/networks", decisions: "labyrinth/decisions", archive: "labyrinth/archive", sites: "labyrinth/sites", release: "labyrinth/release", returning: "labyrinth/returning", gangs: "labyrinth/gangs", known: "labyrinth/known", badges: "labyrinth/badges", flags: "labyrinth/flags", usage: "labyrinth/usage", outside: "labyrinth/outside", others: "labyrinth/others", settings: "labyrinth/settings", alerts: "labyrinth/alerts", feed: "labyrinth/feed", key: "labyrinth/key", names: "labyrinth/names", shares: "labyrinth/shares", sharer: "labyrinth/sharer", mine: "labyrinth/mine" };
 
 // Where the dashboard lives on this host: /lab, unless LABYRINTH_DASHBOARD_PATH
 // says otherwise. "/" puts it at the root, for a host that is nothing but the
@@ -104,23 +104,74 @@ export function literal(value) {
 // addresses appear nowhere in the code or the configuration.
 const ADDRESS = /^[0-9a-f:.]{3,45}$/;
 let parsed = { raw: null, list: [] };
-export function ignoredIps(env) {
+export function ignoredIps(env, now = Date.now()) {
   const raw = String((env && env.LABYRINTH_IGNORE_IPS) || "");
   if (parsed.raw !== raw) {
     const list = raw.toLowerCase().split(/[\s,]+/).filter((ip) => ADDRESS.test(ip)).slice(0, 50);
     parsed = { raw, list };
   }
-  return parsed.list;
+  const mine = activeMine(env, now);
+  return mine.length ? [...parsed.list, ...mine.map((net) => net.replace("/64", ""))] : parsed.list;
 }
-export const isIgnored = (env, ip) => Boolean(ip) && ignoredIps(env).includes(String(ip).toLowerCase());
+
+// Those the owner signed in from (mine.js), by network: an IPv4 address as it
+// is, an IPv6 one as the /64 it is in, whose other half changes all the time.
+// The document is { v: 1, on, nets: { network: last seen } }, and is put on
+// the settings as LABYRINTH_MINE by whoever read it.
+export const MINE_DAYS = 30;
+export function netOf(ip) {
+  const s = String(ip || "").toLowerCase();
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(s)) return s.split(".").every((n) => Number(n) < 256) ? s : "";
+  if (!/^[0-9a-f:]{3,39}$/.test(s) || s.split("::").length > 2) return "";
+  const [head, tail] = s.split("::").map((part) => (part ? part.split(":") : []));
+  const groups = tail ? [...head, ...Array(Math.max(1, 8 - head.length - tail.length)).fill("0"), ...tail] : head;
+  if (groups.length !== 8 || groups.some((g) => !/^[0-9a-f]{1,4}$/.test(g))) return "";
+  return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":")}::/64`;
+}
+// How the addresses of a /64 begin when written the usual way, or null for an
+// IPv4 address, which is only itself.
+export function prefixesOf(net) {
+  if (!net.endsWith("::/64")) return null;
+  const groups = net.slice(0, -5).split(":");
+  const short = groups.join(":").replace(/(:0)+$/, "");
+  return [`${groups.join(":")}:`, ...(short === groups.join(":") ? [] : [`${short}::`])];
+}
+const NET = /^(\d{1,3}(\.\d{1,3}){3}|[0-9a-f]{1,4}(:[0-9a-f]{1,4}){3}::\/64)$/;
+export function normalizeMine(doc) {
+  const had = doc && typeof doc === "object" ? doc : {};
+  const nets = Object.entries(had.nets && typeof had.nets === "object" ? had.nets : {}).filter(([net, seen]) => NET.test(net) && Number(seen) > 0);
+  return { v: 1, on: had.on !== false, nets: Object.fromEntries(nets.slice(0, 50).map(([net, seen]) => [net, Number(seen)])) };
+}
+const lapsed = (seen, now) => now / 1000 - seen >= MINE_DAYS * 86400;
+export function activeMine(env, now = Date.now()) {
+  const mine = env && env.LABYRINTH_MINE;
+  return mine && mine.on ? Object.entries(mine.nets).filter(([, seen]) => !lapsed(seen, now)).map(([net]) => net) : [];
+}
+export function isIgnored(env, ip) {
+  if (!ip) return false;
+  if (ignoredIps({ LABYRINTH_IGNORE_IPS: env && env.LABYRINTH_IGNORE_IPS }).includes(String(ip).toLowerCase())) return true;
+  const mine = activeMine(env);
+  return mine.length > 0 && mine.includes(netOf(ip));
+}
 // A piece of a WHERE clause that leaves those addresses out; index1 is the IP.
 // Each one has been checked to be nothing but an address, so it is safe here.
 // The Sites page's test hits are saved under this instead of an address, and
 // left out with the owner's own.
 export const CHECK_IP = "labyrinth-check";
-export function withoutIgnored(env) {
-  const list = [...ignoredIps(env), CHECK_IP];
-  return ` AND index1 NOT IN (${list.map((ip) => `'${ip}'`).join(", ")})`;
+export function withoutIgnored(env, now = Date.now()) {
+  const list = [...ignoredIps({ LABYRINTH_IGNORE_IPS: env && env.LABYRINTH_IGNORE_IPS }), CHECK_IP];
+  const mine = env && env.LABYRINTH_MINE && env.LABYRINTH_MINE.on ? Object.entries(env.LABYRINTH_MINE.nets) : [];
+  return (
+    ` AND index1 NOT IN (${list.map((ip) => `'${ip}'`).join(", ")})` +
+    mine
+      .map(([net, seen]) => {
+        const starts = prefixesOf(net);
+        const from = starts ? starts.map((start) => `startsWith(index1, '${start}')`).join(" OR ") : `index1 = '${net}'`;
+        // One that has lapsed is somebody else's now, but what is older is not.
+        return ` AND NOT ((${from})${lapsed(seen, now) ? ` AND toUnixTimestamp(timestamp) < ${Math.floor(seen + MINE_DAYS * 86400)}` : ""})`;
+      })
+      .join("")
+  );
 }
 
 // For showing a page: a read that fails gives null, like a document that is

@@ -15,6 +15,8 @@
 // only that bot's own page reads them here.
 import { KEYS, isIgnored } from "./store.js";
 import { numberOf } from "./known.js";
+import { loadMine } from "./mine.js";
+import { withFresh } from "./fresh.js";
 import { COMPARED, keptLists, noteCompared } from "./badges.js";
 import { ask, askingOf, CLEAN, switchesOf } from "./outside.js";
 
@@ -54,6 +56,8 @@ export async function arrived(env, address, { now = Date.now() } = {}) {
   if (mine.minute !== minute) Object.assign(mine, { minute, inMinute: 0 });
   if (mine.inMinute >= ARRIVE.perMinute) return "enough for this minute";
   mine.inMinute++;
+  // Read anew, as the owner may have signed in from it a moment ago.
+  if (isIgnored(await loadMine(withFresh({ ...env })), ip)) return "skipped";
   if (mine.seen.size >= ARRIVE.remember) mine.seen.clear();
   mine.seen.add(ip);
 

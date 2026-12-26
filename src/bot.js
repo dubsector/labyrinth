@@ -243,7 +243,7 @@ async function wordsOf(env, { sites, steps, host, email = "" }) {
     hosts: [...list.sites.map((s) => s.host), ...list.gone, ...steps.map((s) => text(s.site)), host],
     names: list.sites.map((s) => s.name),
     emails: [email, ...((sharer && sharer.emails) || []), ...String(env.LABYRINTH_ALLOWED_EMAILS || "").split(",")],
-    addresses: ignoredIps(env),
+    addresses: ignoredIps(env).map((ip) => ip.replace(/::$/, ":")),
   });
 }
 const knownAs = (doc, ip) => normalizeKnown(doc).bots.filter((b) => Object.hasOwn(b.ips, ip)).map((b) => ({ name: b.name, kind: b.kind, verdict: b.ips[ip][0] })).at(-1) || null;
