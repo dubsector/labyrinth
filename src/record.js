@@ -31,6 +31,7 @@
 //     double13 a number for the client's network, with a key shown or used (0: neither)
 //     double14 where the key was taken that was used here
 //     double15 the number of the network that key was shown to (0 with a place: not known)
+//     double16 what the page tests (reading.js): 1 it names a style sheet and a picture, + 2 it names three documents in three ways
 //     index1 IP
 //
 //   Misses (binding LABYRINTH_MISS_AE)
@@ -176,6 +177,7 @@ export function recordHit(env, hit, request, client) {
         hit.unknown === true ? 1 : 0,
         Number(c.values) || 0,
         ...[keys.place, keys.tag, used.place, used.tag].map((n) => small(n, 65535)),
+        small(hit.tests, 3),
       ],
       indexes: [text(hit.ip || "unknown", 96)],
     });

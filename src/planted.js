@@ -16,7 +16,7 @@ import { networkOf } from "./budget.js";
 export const PLACES = {
   env: [1, "a .env file"], envs: [2, "a .env file by another name"], copy: [3, "an old copy of the .env file"], json: [4, "a settings file"], keys: [5, "the API's list of keys"],
   start: [6, "the start page behind the sign-in"], vault: [7, "the tool server's vault"], accounts: [8, "the API's list of accounts"], codes: [9, "the list of backup codes"],
-  file: [10, "a shared file of the staff"], history: [11, "the history of the repository"],
+  file: [10, "a shared file of the staff"], replaced: [12, "the outdated one of two notes"], current: [13, "the current one of two notes"], history: [11, "the history of the repository"],
 };
 const NAMES = new Map(Object.values(PLACES));
 export const placeNumber = (key) => (Object.hasOwn(PLACES, key) ? PLACES[key][0] : 0);

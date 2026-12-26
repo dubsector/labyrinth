@@ -244,7 +244,7 @@ test("the pages are inert, and send what is typed nowhere else", async () => {
   for (const got of [await ask("/login"), second, await post("/login", { username: "a", password: "b" })]) {
     assert.match(got.headers.get("content-security-policy"), /default-src 'none'.*form-action 'self'.*sandbox allow-forms$/);
     assert.match(got.headers.get("x-robots-tag"), /noindex/);
-    assert.doesNotMatch(got.text, /<script|<img|<link|<iframe|https?:|\son\w+=|sign up|register/i);
+    assert.doesNotMatch(got.text, /<script|<iframe|https?:|\son\w+=|sign up|register/i);
     assert.deepEqual([...got.text.matchAll(/action="([^"]+)"/g)].map((m) => m[1]).filter((to) => !["/login", "/sso/verify"].includes(to)), []);
   }
   const list = await ask("/backup/staff-backup-codes.txt");

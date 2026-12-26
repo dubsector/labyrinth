@@ -64,7 +64,7 @@ async function ask(path, { ip = A, method = "GET", headers = {}, body } = {}) {
   await Promise.all(waits);
   const stored = JSON.stringify(rows);
   for (const [secret] of text.matchAll(/(?:app|dep)-[0-9a-f]{20}|staff-[0-9a-f]{16}|^[0-9a-f]{4}-[0-9a-f]{4}$/gm)) assert.ok(!stored.includes(secret) && !stored.includes(secret.slice(4)), "no key is written down");
-  return { text, status: res.status, headers: res.headers, keys: rows.length ? rows[0].doubles.slice(11) : null };
+  return { text, status: res.status, headers: res.headers, keys: rows.length ? rows[0].doubles.slice(11, 15) : null, tests: rows.length ? rows[0].doubles[15] : 0, said: rows.length ? rows[0].blobs[19].split("|")[2] : "" };
 }
 const form = (fields) => ({ method: "POST", body: new URLSearchParams(fields).toString() });
 

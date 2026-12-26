@@ -31,7 +31,7 @@ const TARGETS = [
 // answers to one kind of question has it here. The rest, null, answer to any name.
 export const EXPLORING = "Fake company";
 export const BY_TRAP = {
-  company: EXPLORING, trail: EXPLORING, front: EXPLORING, locked: EXPLORING,
+  company: EXPLORING, trail: EXPLORING, front: EXPLORING, locked: EXPLORING, part: EXPLORING,
   mail: "Mail server", exploit: "Break-in attempts", login: "Admin logins", git: "Source code", html: "WordPress",
   rest: "API details", graphql: "API details", api: "API details",
   stream: "AI tools and models", call: "AI tools and models", model: "AI tools and models",

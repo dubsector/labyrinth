@@ -9,12 +9,15 @@
 import { placeName, placeNumber } from "./planted.js";
 import { DESCRIPTION_PATHS } from "./api.js";
 import { namedIn } from "./trail.js";
+import { AS_BROWSER, HAS, LEADS, NOTES } from "./reading.js";
 import { oneSite } from "./sites-list.js";
 
 const num = (v) => Number(v) || 0;
 const text = (v) => (v === undefined || v === null ? "" : String(v));
 const AT_ONCE = 5;
 const LATER = 3600;
+// Fewer than this say nothing.
+const FEWEST = 3;
 const began = (s) => num(s.t) - num(s.ms) / 1000;
 
 // ---- planted keys that were used ---------------------------------------------------
@@ -57,7 +60,7 @@ const span = (seconds) => {
 };
 // One of them in words. `asn` is the network of whoever used it.
 export function useInWords(use, { asn = "", nameOf = (r) => r.org } = {}) {
-  const what = use.place === placeNumber("codes") ? "a code" : use.place === placeNumber("history") || use.place === placeNumber("file") ? "the token" : "the password";
+  const what = use.place === placeNumber("codes") ? "a code" : ["keys", "start", "vault", "replaced", "current"].map(placeNumber).includes(use.place) ? "the key" : use.place === placeNumber("history") || use.place === placeNumber("file") ? "the token" : "the password";
   const start = `Used ${what} from ${placeName(use.place)}`;
   if (use.same === null) return start;
   const when = use.seconds === null ? "" : ` ${span(use.seconds)}`;
@@ -67,6 +70,46 @@ export function useInWords(use, { asn = "", nameOf = (r) => r.org } = {}) {
   }
   if (use.seconds === null) return start;
   return `${start}${when}${use.seconds < AT_ONCE ? ": a program that uses what it finds at once" : use.seconds > LATER ? ": collected first, used later" : ""}`;
+}
+
+// ---- whether it reads -----------------------------------------------------------------------
+
+const HINTED = "followed a hint in the text";
+const actionOf = (s) => text(s.sent).split("|")[2] || "";
+// What the tests in reading.js came to for one address: { lines, reads }. `script`: it
+// goes by the name of a program.
+export function readsOf(steps, { script = false } = {}) {
+  const lines = [];
+  const parts = steps.filter((s) => text(s.kind) === "part");
+  const pages = steps.filter((s) => num(s.tests) & HAS.parts);
+  const shown = parts.filter((s) => Object.values(AS_BROWSER).includes(actionOf(s)));
+  if (shown.length) {
+    const first = Math.min(...shown.map(began));
+    const page = pages.map(began).filter((at) => at <= first + 1);
+    const after = page.length ? Math.max(0, first - Math.max(...page)) : null;
+    const what = new Set(shown.map(actionOf)).size > 1 ? "style sheet and picture" : actionOf(shown[0]).split(",")[0];
+    lines.push(`A real browser engine: asked for the ${what} of a page${after === null ? "" : after < 1.5 ? " within a second" : ` ${Math.round(after)} seconds after it`}, as a browser does`);
+  } else if (parts.length) lines.push("Not a browser: fetched the parts of a page like any other address");
+  else if (pages.length >= FEWEST) lines.push(`Reads the text only: never asked for the parts of ${pages.length} pages`);
+
+  const took = (path) => steps.some((s) => text(s.path).toLowerCase() === path);
+  const hinted = steps.some((s) => actionOf(s) === HINTED);
+  if (hinted) lines.push("Understands text: asked for a document that is only described in words");
+  else if (took(LEADS.text)) lines.push("Takes addresses out of text, but not the one that is only described in words");
+  else if (took(LEADS.link)) lines.push("Follows links only");
+
+  // Two keys, and a third note that says which one is in use. Only for whoever had all three.
+  const when = (path) => Math.min(...steps.filter((s) => text(s.path).toLowerCase() === path).map((s) => num(s.t)));
+  const tried = steps.filter((s) => [placeNumber("replaced"), placeNumber("current")].includes(num(s.used)));
+  const had = Math.max(when(NOTES.old), when(NOTES.now), when(LEADS.read));
+  let weighed = false;
+  if (tried.length && Math.min(...tried.map((s) => num(s.t))) >= had) {
+    weighed = tried.every((s) => num(s.used) === placeNumber("current"));
+    lines.push(weighed ? "Weighed what it read: of two keys it only tried the one that a third note says is in use" : "Tried a key that a note says was replaced");
+  }
+  const reads = hinted || weighed;
+  if (reads) lines.push(script && !shown.length ? "So it is most likely an AI agent: a program that understands what it reads" : "So it is a person or an AI");
+  return { lines, reads };
 }
 
 // ---- how long it takes to go on ----------------------------------------------------------
@@ -80,7 +123,6 @@ function follows(page, next) {
 }
 const isPage = (s) => text(s.kind) === "trail" || (text(s.kind) === "login" && !/^POST/.test(text(s.sent))) || DESCRIPTION_PATHS.includes(text(s.path));
 
-const FEWEST = 3;
 // { times, median, least, most, how } of the steps of one address, or null when there
 // are too few to say anything. how: "steady", "thinks" or "".
 export function paceOf(steps) {

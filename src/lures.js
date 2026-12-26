@@ -482,7 +482,8 @@ export function createLures({ key, oldKey, mode, stageOf = () => 1 } = {}) {
           const me = clientOf(ip, now);
           // The one from before the change no longer opens anything for the
           // network it was changed on.
-          const old = me.stage > 1 && me.tag === said.tag && said.hop < CHANGED;
+          // Nor does the one a note says was replaced (reading.js), for anybody.
+          const old = said.place === placeNumber("replaced") || (me.stage > 1 && me.tag === said.tag && said.hop < CHANGED);
           // What is written down of it is a number for it and never the password.
           return through({ ...said, hop: said.hop % CHANGED }, ours.name(m[1]), "", me, { shape: "password", old, place: said.place });
         }

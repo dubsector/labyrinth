@@ -60,6 +60,7 @@ export const TRAPS = {
   company: "Fake company",
   rest: "Fake company API",
   trail: "Fake developer notes",
+  part: "Part of a fake page",
   front: "Fake front page",
   mail: "Fake mail server",
   graphql: "Fake GraphQL server",
