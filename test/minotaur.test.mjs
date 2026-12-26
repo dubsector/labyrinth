@@ -161,3 +161,8 @@ test("an answer is recorded by how it sounds, and by nothing when learning is of
   const off = await send("/wp-login.php", guess(1), { rules: { v: 1, labels: [], bait: [], dismissed: [], paused: { pacing: true, learning: false } } });
   assert.deepEqual([off.status, off.rows[0].blobs[10]], [200, ""]);
 });
+
+test("Minotaur mode for a domain counts for its www address, and for no other", async () => {
+  assert.notEqual((await send("/wp-login.php", guess(1), { host: "www.wild.test" })).text, "the site");
+  for (const host of ["sub.wild.test", "www.tame.test"]) assert.equal((await send("/wp-login.php", guess(1), { host })).text, "the site", host);
+});

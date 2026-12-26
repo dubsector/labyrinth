@@ -12,7 +12,7 @@
 //
 // Only the sites' own names are sent. LABYRINTH_FLAG_CHECK_OFF stops it.
 import { sql, canQuery, readDoc, readDocForChange, writeDoc, datasetOf, KEYS } from "./store.js";
-import { normalizeSites, cleanHost } from "./sites-list.js";
+import { normalizeSites, cleanHost, oneSite, addressOf } from "./sites-list.js";
 
 const HOUR = 3600;
 const DAY = 24 * HOUR;
@@ -72,18 +72,20 @@ export async function noteFlags(env, { now = Date.now() } = {}) {
   const before = normalizeFlags(stored);
   const seconds = Math.floor(now / 1000);
   const list = normalizeSites(await readDoc(env, KEYS.sites));
-  const hosts = new Set(list.sites.map((s) => s.host));
+  // Each site with the addresses it is known by: a domain, its www address, or both.
+  const hosts = new Map(list.sites.map((s) => [s.host, new Set([addressOf(s)])]));
   if (canQuery(env)) {
     try {
       for (const row of await sql(env, `SELECT blob9 AS host, count() AS n FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '30' DAY AND blob9 != '' GROUP BY host ORDER BY n DESC LIMIT 30`)) {
         const host = cleanHost(row.host);
-        if (host && !list.gone.includes(host)) hosts.add(host);
+        const site = oneSite(host);
+        if (host && !list.gone.includes(site)) hosts.set(site, (hosts.get(site) || new Set()).add(host));
       }
     } catch {
       // The sites on the owner's own list are checked all the same.
     }
   }
-  const all = [...hosts].slice(0, FLAG_LIMITS.sites);
+  const all = [...hosts.keys()].slice(0, FLAG_LIMITS.sites);
   const next = { v: 1, sites: {} };
   for (const host of all) next.sites[host] = before.sites[host] || { at: 0, asked: [], on: [] };
   const key = String(env.LABYRINTH_SAFE_BROWSING_KEY || "");
@@ -97,12 +99,13 @@ export async function noteFlags(env, { now = Date.now() } = {}) {
   if (!all.length) return "no sites yet";
   if (!due.length && stored) return "not due";
 
-  const google = key && due.length ? await atGoogle(due, key).catch((err) => (console.log("labyrinth", "Safe Browsing did not answer:", String(err && err.message)), null)) : null;
+  const google = key && due.length ? await atGoogle(due.flatMap((host) => [...hosts.get(host)]), key).catch((err) => (console.log("labyrinth", "Safe Browsing did not answer:", String(err && err.message)), null)) : null;
   await Promise.all(
     due.map(async (host) => {
-      const cloudflare = await atCloudflare(host).catch(() => null);
+      const said = await Promise.all([...hosts.get(host)].map((address) => atCloudflare(address).catch(() => null)));
+      const cloudflare = said.includes(true) || (said.includes(null) ? null : false);
       const had = next.sites[host];
-      const answers = [["cloudflare", cloudflare], ["google", google && google.has(host)]];
+      const answers = [["cloudflare", cloudflare], ["google", google && [...hosts.get(host)].some((address) => google.has(address))]];
       const asked = answers.filter(([, answer]) => answer !== null).map(([name]) => name);
       // A list that did not answer says nothing new: what it said before stands.
       const on = answers.filter(([name, answer]) => (answer === null ? had.on.includes(name) && (name !== "google" || key) : answer)).map(([name]) => name);

@@ -5,7 +5,7 @@ import { page, htmlResponse, secure, heading, freshNonce } from "./shell.js";
 import { readDoc, KEYS, sql, canQuery, withoutIgnored, datasetOf } from "./store.js";
 import { normalizeGangs, gangName } from "./gangs.js";
 import { normalizeDecisions } from "./decide.js";
-import { siteNames } from "./sites-list.js";
+import { siteNames, nameOf } from "./sites-list.js";
 import { bars, table, timeline, card, note, cell, longCell, numCell, fmt, duration, trapName, REPORT_CSS, REPORT_JS } from "./report.js";
 
 const DAY = 86400;
@@ -13,7 +13,8 @@ const top = (column, value = "probes") => `SELECT ${column} AS k, sum(${value}) 
 const QUERIES = [
   "SELECT count(DISTINCT day) AS days, min(day) AS first, sum(probes) AS probes, sum(ms) AS ms, sum(stayed) AS stayed FROM days",
   "SELECT day, sum(probes) AS n, sum(ms) AS ms, sum(stayed) AS stayed FROM days GROUP BY day ORDER BY day DESC LIMIT 1100",
-  "SELECT site AS k, sum(probes) AS n FROM days GROUP BY k ORDER BY n DESC LIMIT 12",
+  // A domain and its www address are one site (sites-list.js).
+  "SELECT CASE WHEN site LIKE 'www.%.%' THEN substr(site, 5) ELSE site END AS k, sum(probes) AS n FROM days GROUP BY k ORDER BY n DESC LIMIT 12",
   top("bot"),
   top("provider"),
   top("country"),
@@ -181,7 +182,7 @@ export function draw([[total], days, sites, bots, providers, countries, decoys, 
     card("Providers", bars(labelled(providers))) +
     card("Countries", bars(labelled(countries))) +
     card("Time wasted by trap", bars(labelled(decoys, trapName), duration)) +
-    (sites.length > 1 ? card("Sites", bars(labelled(sites, (k) => names.get(k) || k))) : "") +
+    (sites.length > 1 ? card("Sites", bars(labelled(sites, (k) => nameOf(names, k)))) : "") +
     card(
       "Day by day",
       table(

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CHECK_JS, sites } from "../src/sites.js";
-import { cleanHost, normalizeSites, applySite, siteNames, LIMITS } from "../src/sites-list.js";
+import { cleanHost, normalizeSites, applySite, siteNames, wildSites, oneSite, addressOf, nameOf, LIMITS } from "../src/sites-list.js";
 import { checkFor, answerCheck } from "../src/check.js";
 import { withoutIgnored, KEYS, CHECK_IP } from "../src/store.js";
 import worker from "../worker.js";
@@ -29,6 +29,29 @@ test("sites are added, renamed and removed, and a damaged list is only made smal
   for (let i = 0; i < LIMITS.sites; i++) many = applySite(many, { do: "save", host: `s${i}.test` }).doc;
   assert.match(applySite(many, { do: "save", host: "one-more.test" }).error, /already/);
   assert.deepEqual(normalizeSites({ v: 1, sites: [null, { host: "x" }, { host: "ok.test", name: 7 }, { host: "ok.test" }] }).sites, [{ host: "ok.test", name: "7", at: 0 }]);
+});
+
+test("a domain and its www address are one site", () => {
+  for (const [host, one] of [["www.shop.test", "shop.test"], ["shop.test", "shop.test"], ["www.com", "www.com"], ["www2.shop.test", "www2.shop.test"], ["www.www.shop.test", "www.shop.test"], ["", ""]]) assert.equal(oneSite(host), one, host);
+  // Two entries become one. Minotaur mode is on only if it was on for both.
+  const both = (a, b) => normalizeSites({ v: 1, sites: [{ host: "shop.test", at: 9, ...a }, { host: "www.shop.test", name: "Shop", at: 5, ...b }] }).sites;
+  assert.deepEqual(both({ minotaur: true }, { minotaur: true }), [{ host: "shop.test", name: "Shop", at: 5, minotaur: true }]);
+  assert.deepEqual(both({ minotaur: true }, {}), [{ host: "shop.test", name: "Shop", at: 5 }]);
+  assert.deepEqual(both({}, { minotaur: true }), [{ host: "shop.test", name: "Shop", at: 5 }]);
+  // One switch, whichever of the two is named, and one that takes both away.
+  let { doc } = applySite(null, { do: "minotaur", host: "www.shop.test" }, 1);
+  assert.deepEqual([...wildSites(doc)], ["shop.test"]);
+  assert.deepEqual(doc.sites.map(addressOf), ["www.shop.test"], "only www is known so far");
+  ({ doc } = applySite(doc, { do: "save", host: "shop.test", name: "Shop" }, 2));
+  assert.deepEqual([doc.sites.map(addressOf), nameOf(siteNames(doc), "www.shop.test"), nameOf(siteNames(doc), "www.other.test")], [["shop.test"], "Shop", "other.test"]);
+  assert.deepEqual([...wildSites(applySite(doc, { do: "calm", host: "www.shop.test" }).doc)], []);
+  assert.deepEqual(applySite(doc, { do: "remove", host: "www.shop.test" }).doc, { v: 1, sites: [], gone: ["shop.test"] });
+  // Two servers with a key each both go on working.
+  const [k1, k2] = ["a".repeat(64), "b".repeat(64)];
+  const keyed = both({ key: k1 }, { key: k2 });
+  assert.deepEqual(keyed.map((s) => [s.host, s.key]), [["shop.test", k1], ["www.shop.test", k2]]);
+  assert.deepEqual(normalizeSites({ v: 1, sites: keyed }).sites, keyed, "and stay so when saved");
+  assert.equal(applySite({ v: 1, sites: keyed }, { do: "pause", host: "www.shop.test" }).doc.sites.map((s) => s.paused).join(), "false,true");
 });
 
 // Ask the real Worker, in front of a site that answers `status`.
@@ -108,6 +131,30 @@ test("the page lists sites added and sites only seen, and escapes what they are 
   } finally {
     globalThis.fetch = real;
   }
+});
+
+test("hits on both addresses land in one row, and one filter covers them", async () => {
+  const kv = { get: async (k) => (k === KEYS.sites ? { v: 1, sites: ["shop.test", "www.shop.test"].map((host) => ({ host, name: "", at: 1, minotaur: true })) } : null), put: async () => {} };
+  const env = { ...base, LABYRINTH_KV: kv, CF_ACCOUNT_ID: "a", LABYRINTH_AE_TOKEN: "t" };
+  const real = globalThis.fetch;
+  const t = Math.floor(Date.now() / 1000) - 60;
+  const queries = [];
+  globalThis.fetch = async (u, init) => Response.json({ data: /AS site/.test(String(init.body)) ? [{ site: "www.shop.test", n: 30, last: t }, { site: "shop.test", n: 12, last: t - 5 }, { site: "www.only.test", n: 3, last: t }] : [] });
+  try {
+    const res = await sites(new Request("https://lab.test/sites"), env, { base: "", session: { email: "o@s.test", exp: 9e9 }, token: "tok", url: new URL("https://lab.test/sites") });
+    const html = await res.text();
+    assert.equal(html.match(/data-check=/g).length, 2);
+    assert.match(html, /shop\.test<br><span class="quieter">and www\.shop\.test<\/span>/);
+    assert.match(html, />42</);
+    assert.equal(html.match(/Turn off<\/button>/g).length, 1);
+    assert.match(res.headers.get("content-security-policy"), /connect-src 'self' https:\/\/shop\.test https:\/\/www\.only\.test;/, "a site with only www is checked there");
+  } finally {
+    globalThis.fetch = real;
+  }
+  const { collect } = await import("../src/report.js");
+  const got = await collect(async (q) => (queries.push(q), []), { dataset: "d", site: "www.shop.test" });
+  assert.equal(got.site, "shop.test");
+  assert.ok(queries.some((q) => q.includes("blob9 IN ('shop.test', 'www.shop.test')")));
 });
 
 test("Activity offers every site on the list, also before it has caught anything", async () => {

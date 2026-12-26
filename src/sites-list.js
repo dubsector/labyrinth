@@ -10,6 +10,13 @@ export function cleanHost(value) {
   text = text.replace(/^https?:\/\//, "").replace(/[/?#].*$/, "").replace(/:\d+$/, "").replace(/\.$/, "");
   return HOST.test(text) && !/^[0-9.]+$/.test(text) ? text : "";
 }
+// A domain and its www address are one site: one entry, one name, one switch,
+// their hits added up. What is recorded keeps the address that was asked.
+export const oneSite = (host) => String(host || "").replace(/^www\.(?=[^.]+\.)/, "");
+// The address to reach an entry at: www only if that is all the owner gave.
+export const addressOf = (site) => (site.www ? `www.${site.host}` : site.host);
+// What to call the site an address belongs to.
+export const nameOf = (names, host) => names.get(oneSite(host)) || oneSite(host);
 const cleanLabel = (value) => String(value || "").replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, " ").trim().slice(0, LIMITS.name);
 
 export function normalizeSites(doc) {
@@ -19,37 +26,57 @@ export function normalizeSites(doc) {
   if (!doc || typeof doc !== "object" || doc.v !== 1 || !Array.isArray(doc.sites)) return out;
   const seen = new Set();
   for (const s of doc.sites) {
-    const host = s && typeof s === "object" ? cleanHost(s.host) : "";
-    if (!host || seen.has(host) || out.sites.length >= LIMITS.sites) continue;
-    seen.add(host);
+    const asked = s && typeof s === "object" ? cleanHost(s.host) : "";
+    if (!asked || seen.has(asked)) continue;
+    seen.add(asked);
+    const host = oneSite(asked);
     const key = typeof s.key === "string" && /^[0-9a-f]{64}$/.test(s.key) ? s.key : "";
-    out.sites.push({ host, name: cleanLabel(s.name), at: Math.max(0, Number(s.at) || 0), ...(s.minotaur === true ? { minotaur: true } : {}), ...(key ? { key, keyAt: Math.max(0, Number(s.keyAt) || 0), paused: s.paused === true } : {}) });
+    const site = { host, ...(s.www === true || asked !== host ? { www: true } : {}), name: cleanLabel(s.name), at: Math.max(0, Number(s.at) || 0), ...(s.minotaur === true ? { minotaur: true } : {}), ...(key ? { key, keyAt: Math.max(0, Number(s.keyAt) || 0), paused: s.paused === true } : {}) };
+    const twin = out.sites.find((other) => other.host === host);
+    if (twin && !(twin.key && key)) merge(twin, site);
+    // Two web servers with a key each: neither may stop working.
+    else if (out.sites.length < LIMITS.sites) out.sites.push(twin ? apart(site, asked) : site);
   }
   for (const value of Array.isArray(doc.gone) ? doc.gone : []) {
-    const host = cleanHost(value);
-    if (!host || seen.has(host) || out.gone.length >= LIMITS.gone) continue;
+    const host = oneSite(cleanHost(value));
+    if (!host || seen.has(host) || out.sites.some((s) => s.host === host) || out.gone.length >= LIMITS.gone) continue;
     seen.add(host);
     out.gone.push(host);
   }
   return out;
 }
+const apart = ({ www, ...site }, host) => ({ ...site, host });
+// Two entries from before a domain and its www address were one. Minotaur mode
+// stays on only if it was on for both: nothing but the owner turns it on.
+function merge(into, other) {
+  into.name ||= other.name;
+  into.at = Math.min(into.at, other.at);
+  if (!other.minotaur) delete into.minotaur;
+  if (!other.www) delete into.www;
+  if (other.key) Object.assign(into, { key: other.key, keyAt: other.keyAt, paused: other.paused });
+}
 // The sites with Minotaur mode on: every trap with a real chance of getting a
 // site flagged as dangerous asks for this first. Nothing turns it on but the
-// owner, site by site.
+// owner, site by site. Ask it with oneSite().
 export const wildSites = (doc) => new Set(normalizeSites(doc).sites.filter((s) => s.minotaur).map((s) => s.host));
 // What the owner calls each site, for the other pages: a Map by host.
 export const siteNames = (doc) => new Map(normalizeSites(doc).sites.filter((s) => s.name).map((s) => [s.host, s.name]));
 
 export function applySite(current, action, now = 0) {
   const doc = normalizeSites(current);
-  const host = cleanHost(action.host);
-  if (!host) return { error: "That does not look like a site's address. It should be like example.com or shop.example.com." };
-  const held = doc.sites.find((s) => s.host === host);
+  const asked = cleanHost(action.host);
+  if (!asked) return { error: "That does not look like a site's address. It should be like example.com or shop.example.com." };
+  const held = doc.sites.find((s) => s.host === asked) || doc.sites.find((s) => s.host === oneSite(asked));
+  const host = held ? held.host : oneSite(asked);
+  const fresh = () => ({ host, ...(asked !== host ? { www: true } : {}), name: "", at: now });
   if (action.do === "save") {
     const name = cleanLabel(action.name);
-    if (held) held.name = name;
+    if (held) {
+      held.name = name;
+      if (asked === host) delete held.www;
+    }
     else if (doc.sites.length >= LIMITS.sites) return { error: `There are already ${LIMITS.sites} sites. Remove one first.` };
-    else doc.sites.push({ host, name, at: now });
+    else doc.sites.push({ ...fresh(), name });
     doc.gone = doc.gone.filter((h) => h !== host);
     return { doc };
   }
@@ -61,7 +88,7 @@ export function applySite(current, action, now = 0) {
   if (action.do === "minotaur" || action.do === "calm") {
     if (!held && action.do === "calm") return { doc };
     if (!held && doc.sites.length >= LIMITS.sites) return { error: `There are already ${LIMITS.sites} sites. Remove one first.` };
-    const site = held || { host, name: "", at: now };
+    const site = held || fresh();
     if (!held) doc.sites.push(site);
     if (action.do === "minotaur") site.minotaur = true;
     else delete site.minotaur;
@@ -72,7 +99,7 @@ export function applySite(current, action, now = 0) {
   if (action.do === "key") {
     if (!/^[0-9a-f]{64}$/.test(action.key || "")) return { error: "That key could not be made. Try again." };
     if (!held && doc.sites.length >= LIMITS.sites) return { error: `There are already ${LIMITS.sites} sites. Remove one first.` };
-    if (!held) doc.sites.push({ host, name: "", at: now });
+    if (!held) doc.sites.push(fresh());
     Object.assign(doc.sites.find((s) => s.host === host), { key: action.key, keyAt: now, paused: false });
     doc.gone = doc.gone.filter((h) => h !== host);
     return { doc };
