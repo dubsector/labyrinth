@@ -339,7 +339,7 @@ export function worldOf(seed, hostname, { story = null, hosts = "", wild = false
   const key = `${host}|${told ? "company" : ""}`;
   let world = kept.get(key);
   if (!world || (told && world.story !== told)) {
-    world = { ...make(seed, host, told), story: told };
+    world = { ...make(seed, host, told), story: told, home: told ? host : "" };
     if (kept.size >= MOST_KEPT) kept.clear();
     kept.set(key, world);
   }
@@ -352,3 +352,8 @@ export let world = PLAIN;
 export function enter(next) {
   world = next || PLAIN;
 }
+
+// The address of somebody who works there. A company that is all made up has them on its
+// own domain, where nobody but its owner has a mailbox. On any other site, which may have
+// real ones, they are on a domain that is set aside for examples.
+export const mailOf = (name) => `${name.toLowerCase()}@${world.home || "example.com"}`;

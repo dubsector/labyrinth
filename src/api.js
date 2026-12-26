@@ -17,7 +17,7 @@
 // gets the site's own 404. No text that a client sends is kept or repeated.
 import { hmac } from "./hmac.js";
 import { HTML, dayOf } from "./decoys.js";
-import { world } from "./world.js";
+import { mailOf, world } from "./world.js";
 import { startJob, jobAt, COME_BACK } from "./jobs.js";
 import { accounts } from "./signin.js";
 import { adminKey } from "./repository.js";
@@ -133,7 +133,7 @@ const user = (n) => {
   // Those with an account in the database are the ones GraphQL has as well.
   const known = world.users[n - 1];
   const role = n === 1 ? "admin" : "member";
-  return { id: n, name, email: `${name.toLowerCase()}@example.com`, role, title, active: known ? true : mix(n, 11) % 6 !== 0, last_login: stamp(orderedAt(1) + 86400 * (420 + (mix(n, 12) % 200))) };
+  return { id: n, name, email: mailOf(name), role, title, active: known ? true : mix(n, 11) % 6 !== 0, last_login: stamp(orderedAt(1) + 86400 * (420 + (mix(n, 12) % 200))) };
 };
 const contact = (n) => NAMES[mix(n, 21) % NAMES.length];
 const customer = (n) => ({

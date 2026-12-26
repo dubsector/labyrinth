@@ -9,7 +9,7 @@
 // name.
 import { HTML, turnWorld, fileDecoy, gitDecoy, isAssistantFile, LISTED, writtenAt, dayOf } from "./decoys.js";
 import { DOC_TOOLS, docTool } from "./trail.js";
-import { world } from "./world.js";
+import { mailOf, world } from "./world.js";
 
 const JSON_TYPE = "application/json; charset=utf-8";
 const STREAM = "text/event-stream; charset=utf-8";
@@ -217,7 +217,7 @@ function callTool(name, args, ctx) {
   }
   if (!NAMES.has(name)) return text("Unknown tool.", true);
   if (JOBS.has(name)) return text({ job_id: `job-${madeNow(ctx.who, ctx.seconds)}`, status: "queued", poll_after_seconds: 30 });
-  const people = world.users.map(([person, before], i) => ({ id: i + 1, name: person, email: `${person.toLowerCase()}@example.com`, password: world.word, created_at: dayOf(writtenAt("/backup/backup.sql") - before) }));
+  const people = world.users.map(([person, before], i) => ({ id: i + 1, name: person, email: mailOf(person), password: world.word, created_at: dayOf(writtenAt("/backup/backup.sql") - before) }));
   switch (name) {
     case "read_file":
       return readFile(args.path, ctx);

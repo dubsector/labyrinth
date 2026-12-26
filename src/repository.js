@@ -19,7 +19,7 @@ import { hmac } from "./hmac.js";
 import { sha1 } from "./sha1.js";
 import { gitDecoy } from "./decoys.js";
 import { placeNumber, plant, dig } from "./planted.js";
-import { numbers, world } from "./world.js";
+import { mailOf, numbers, world } from "./world.js";
 
 const DAY = 86400;
 const text = new TextEncoder();
@@ -171,7 +171,7 @@ function* build(secret, host) {
       if (body.includes(key)) secretBlob = files.get(path).name;
     }
     const at = start + day * DAY + n.between(8 * 3600, 16 * 3600);
-    const by = `${who} <${who.toLowerCase()}@example.com> ${at} +0000`;
+    const by = `${who} <${mailOf(who)}> ${at} +0000`;
     const before = commits.length ? `parent ${commits.at(-1).name}\n` : "";
     commits.push(add("commit", text.encode(`tree ${tree(files).name}\n${before}author ${by}\ncommitter ${by}\n\n${said}\n`)));
     yield null;

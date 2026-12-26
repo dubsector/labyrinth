@@ -39,7 +39,7 @@
 // they always made.
 
 import { BIG_NAME, BIG_SIZE } from "./download.js";
-import { PLAIN, enter, world } from "./world.js";
+import { PLAIN, enter, mailOf, world } from "./world.js";
 
 const TEXT = "text/plain; charset=utf-8";
 export const HTML = "text/html; charset=utf-8";
@@ -223,7 +223,7 @@ function sql(when) {
   for (let i = 0; i < world.users.length; i++) {
     const [name, before] = world.users[i];
     const opened = when - before;
-    rows += `INSERT INTO \`users\` VALUES (${i + 1},'${name}','${name.toLowerCase()}@example.com','${world.word}','${dayOf(opened)} ${clockOf(opened)}');\n`;
+    rows += `INSERT INTO \`users\` VALUES (${i + 1},'${name}','${mailOf(name)}','${world.word}','${dayOf(opened)} ${clockOf(opened)}');\n`;
   }
   // mysqldump writes the hour without a leading zero, padded with a space.
   const clock = clockOf(when);
@@ -783,9 +783,9 @@ const remote = () => `https://git.example.com/${world.app}`;
 const MOST_LINES = 26;
 function reflog({ tip }) {
   const { cloned } = world;
-  let out = `${ZEROS} ${tip} deploy <deploy@example.com> ${cloned} +0000\tclone: from ${remote()}.git\n`;
+  let out = `${ZEROS} ${tip} deploy <${mailOf("deploy")}> ${cloned} +0000\tclone: from ${remote()}.git\n`;
   for (let n = Math.max(1, week - MOST_LINES + 1); n <= week; n++) {
-    out += `${tip} ${tip} deploy <deploy@example.com> ${BEGAN + n * WEEK + 100 + (hash(`deploy ${n}`, 0x811c9dc5) % 1700)} +0000\treset: moving to HEAD\n`;
+    out += `${tip} ${tip} deploy <${mailOf("deploy")}> ${BEGAN + n * WEEK + 100 + (hash(`deploy ${n}`, 0x811c9dc5) % 1700)} +0000\treset: moving to HEAD\n`;
   }
   return out;
 }
