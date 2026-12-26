@@ -7,6 +7,25 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Dashboard 0.32.0 (dashboard-v0.32.0)
+
+- Campaigns: bots that ask one site for the same things within two minutes of each
+  other are put together, when there is one more sign, such as the same provider or
+  a path hardly anybody else asks for. On a name of less than an hour old it takes
+  two. A campaign says how many paths, how far apart and how often.
+- Testing with the same scanner no longer makes a campaign by itself.
+
+**Sites:** nothing to do.
+
+## Dashboard 0.31.0 (dashboard-v0.31.0)
+
+- A line in the Activity list says which name of a made-up company the visitor came
+  to. The site buttons and every total stay one per site.
+- On the Sites page the fake API lights up when it is on, and its button is in line
+  with the one above it.
+
+**Sites:** nothing to do.
+
 ## Dashboard 0.30.1 (dashboard-v0.30.1)
 
 - A scanner that is known by its test names is called the same on a shared page as
