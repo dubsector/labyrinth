@@ -9,6 +9,14 @@ added at the end, never moved or reused. The one exception is `double1` of a
 probe, which was always 1 before Maze 0.43.0. Count probes with
 `sum(_sample_interval)`.
 
+## Dashboard 0.83.0 (dashboard-v0.83.0)
+
+- New: on the Live page, every bot leaves a faint line and a dot on the globe for 10 minutes, one for each kind of thing it was after. They are there as soon as you open the page, and get fainter with time. A click on a faint dot leads to the bot's page.
+- Fixed: when more than 50 requests ended within a few seconds, the Live page never showed some of them. It now takes up to 300 at a time and asks only for what is new.
+- After you move the globe by hand, it slowly turns again after 8 seconds instead of 20.
+
+Sites need to do nothing.
+
 ## Dashboard 0.82.0 (dashboard-v0.82.0)
 
 - New: Health, in the Settings. Everything the dashboard does by itself is listed there with whether it worked, when it last did and what it said. A job that fails, is stopped partway or does not run at all is noticed within hours.

@@ -154,6 +154,21 @@ test("the owner's own visits are left out, and two open pages share a query", ()
   assert.equal(queries.length, 7);
 }));
 
+test("a page that knows some asks only for what came after, and a while before that", () => withRows([row()], async (queries) => {
+  const env = settings(), now = 1798300000000, from = () => Number(/>= (\d+)/.exec(queries.filter((q) => /AS spot/.test(q)).at(-1))[1]);
+  await newest(env, now);
+  assert.equal(from(), 1798300000 - LIVE.back);
+  await newest(env, now, 1798300000 - 40);
+  assert.ok(from() <= 1798300000 - 40 - LIVE.over && from() > 1798300000 - 40 - LIVE.over - 30);
+  const had = queries.length;
+  await newest(env, now + 1000, 1798300000 - 39);
+  assert.equal(queries.length, had, "two pages that know nearly the same share a query");
+  // Never further back than an hour, and nothing but a number gets in.
+  for (const odd of [5, -1, NaN]) { forgetLive(); await newest(env, now, odd); assert.equal(from(), 1798300000 - LIVE.back); }
+  await ask(env, "/live/new?after=1)%20OR%20(1");
+  assert.ok(queries.every((q) => !/OR \(1/.test(q)));
+}));
+
 test("a query that never ends holds up nobody else", async () => {
   const real = globalThis.fetch;
   forgetLive();
@@ -455,6 +470,38 @@ test("those that came and went while nobody looked are lines, and do not fly in"
   assert.equal(page.named["n-now"].textContent, "0");
 });
 
+test("whoever was there in the last ten minutes leaves a faint line and a dot, which leads to its page", async () => {
+  const start = 1798300000, faint = (page) => page.canvasCalls.all.filter(([k, , , r]) => k === "arc" && r === 6);
+  const page = browser({ still: true, answer: answers(() => [row({ t: start - 90 - 60 }), row({ t: start - 90 - 62 }), row({ ip: "192.0.2.2", t: start - 90 - LIVE.trail - 5 })]) });
+  await page.settle();
+  await page.pass(3);
+  assert.equal(faint(page).length, 1, "one for the same kind of the same bot, and none for the one before that");
+  assert.equal(page.named["n-now"].textContent, "0");
+  assert.equal(page.canvasCalls.text.length, 0, "it has no name");
+  const [, x, y] = faint(page)[0];
+  page.fire("click", page.named.globe.heard, { clientX: x / 2, clientY: y / 2 });
+  assert.equal(page.location.href, "/bot?ip=192.0.2.1");
+  // Held, so that it does not turn away.
+  hand(page)("pointerdown", finger(300, 300));
+  await page.pass(LIVE.trail - 70);
+  assert.equal(faint(page).length, 1);
+  await page.pass(20);
+  assert.equal(faint(page).length, 0, "after ten minutes it is gone");
+  assert.equal(page.broken(), "");
+});
+
+test("a burst leaves no more trails than the globe can bear, and none of it is lost", async () => {
+  const start = 1798300000, rows = Array.from({ length: 200 }, (_, i) => row({ ip: `192.0.2.${i}`, t: start - 100, ms: 900 }));
+  const page = browser({ still: true, answer: answers(() => rows) });
+  await page.settle();
+  await page.pass(6);
+  assert.ok(page.canvasCalls.all.filter(([k, , , r]) => k === "arc" && r === 6).length <= LIVE.trails);
+  assert.ok(LIVE.rows >= 200);
+  assert.match(page.asks.at(-1).url, /^\/live\/new/);
+  await page.pass(15);
+  assert.equal(page.asks.at(-1).url, `/live/new?after=${start - 100}`);
+});
+
 test("the list keeps those that are stuck and the line somebody is on", async () => {
   const start = 1798300000;
   const page = browser({ answer: answers((now) => [...Array.from({ length: 45 }, (_, i) => row({ ip: `192.0.2.${i}`, t: Math.min(start - 130 + i, Math.floor(now / 1000)), ms: 900 })).reverse(), row({ ip: "198.51.100.9", t: start - 5, ms: 3000000 })]) });
@@ -662,8 +709,10 @@ test("the globe follows the mouse, and turns by itself again a while after", asy
   assert.deepEqual(spotAt(page, "Brazil"), after);
   on("pointerup", finger(330, 280));
   assert.equal(page.named.globe.className, "");
-  await page.pass(18);
+  await page.pass(7);
   assert.deepEqual(spotAt(page, "Brazil"), after);
+  await page.pass(4);
+  assert.notDeepEqual(spotAt(page, "Brazil"), after, "it turns again after about eight seconds");
   await page.pass(60);
   assert.notDeepEqual(spotAt(page, "Brazil"), after);
   assert.equal(page.broken(), "");
