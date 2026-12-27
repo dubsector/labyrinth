@@ -24,7 +24,8 @@ export const PLACES = {
   map: [23, "the portal's source map"],
   vite: [30, "a file read through the development server"],
   prompt: [22, "a file read on the old server's command line"],
-  // 24 and 29 are taken by modules that are not in yet.
+  // 24 is taken by a module that is not in yet.
+  assist: [29, "the support assistant's instructions"],
   notes: [27, "the notes on the backup"], again: [28, "the settings file of the payouts"],
   cloud: [25, "a cloud key file"], stored: [26, "a file in the storage, which is on the old server too"],
 };

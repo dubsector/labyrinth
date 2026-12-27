@@ -28,6 +28,8 @@ const status = (now) => {
 export function frontPage(part, now = Date.now()) {
   if (part === "docs") return docsPage();
   if (part === "intranet") return companyDecoy("/intranet", now);
+  // Its front page is the sign-in for customers (portal.js), which only a made-up company has.
+  if (part === "portal" && world.story) return { kind: "front", leads: 0, type: HTML, status: 302, body: '<a href="/portal">Continue</a>\n', quick: true, headers: { location: "/portal" } };
   if (part === "status") return { kind: "front", leads: 0, type: HTML, body: status(now) };
   if (part === "api") return { kind: "front", leads: 0, type: "application/json; charset=utf-8", body: `${JSON.stringify({ name: `${world.name} API`, version: world.version, base: "/api/v1", documentation: "/swagger/" }, null, 1)}\n` };
   return null;
@@ -37,5 +39,9 @@ export function frontPage(part, now = Date.now()) {
 // there is the one of that copy.
 const COPIES = { staging: "Staging. A copy of the website for testing, replaced every night.", dev: "Development. Work in progress, may not load." };
 export const showsPages = (part) => part === "main" || Object.hasOwn(COPIES, part);
+// The other names have the frame of those pages and not the pages, so there the links in it
+// lead to the domain itself. What is behind every name stays on it.
+const PAGE_LINK = /href="(\/(?!(?:portal|login|swagger)[/"?])[^"/][^"]*)"/g;
+export const linked = (html, part, home) => (!part || !home || showsPages(part) ? html : html.replace(PAGE_LINK, (_, path) => `href="https://${home}${path}"`));
 export const LOOSE = { staging: "/.env.staging", dev: "/.env.development" };
 export const marked = (html, part) => (Object.hasOwn(COPIES, part) ? html.replace(/<body[^>]*>/, (tag) => `${tag}\n<p><b>${COPIES[part]}</b></p>`) : html);

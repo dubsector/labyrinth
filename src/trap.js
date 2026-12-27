@@ -102,7 +102,7 @@ import { featureOf, isOff, nameIsOff } from "./features.js";
 import { placeNumber, tagOf } from "./planted.js";
 import { isPart, noteDecoy, partDecoy, withTests } from "./reading.js";
 import { has, world } from "./world.js";
-import { frontPage, LOOSE } from "./parts.js";
+import { frontPage, linked, LOOSE } from "./parts.js";
 import { NOT_ON_MAIL, mayBeExchange, exchangeDecoy, VERSION_FILE } from "./exchange.js";
 import { companyDecoy, isCompany } from "./company.js";
 import { baitName, madeUpPath } from "./made-up.js";
@@ -578,7 +578,7 @@ export function labyrinth(request, options = {}) {
   const ownPage = /^same-(origin|site)$/i.test(request.headers.get("sec-fetch-site") || "");
   // An address in the import box is no attack to be recognized either. In the portal only
   // for who is signed in, as nobody else gets to the box.
-  const boxed = options.maze && options.maze.part === "import" && !options.maze.closed && (!isPortal(pathname) || inPortal(request, options.api, options.home || url.hostname, options.now || Date.now()));
+  const boxed = options.maze && options.maze.part === "import" && !options.maze.closed && (isPortal(pathname) ? inPortal(request, options.api, options.home || url.hostname, options.now || Date.now()) : !isOff("api"));
   const attack = via || ownPage || boxed ? "" : exploitOf(request, url);
   if (attack) return serve(request, url, exploitDecoy(attack), options, { planting });
   if (!via && !ownPage && GRAPHQL_PATHS.test(pathname.toLowerCase()) && url.searchParams.get("query")) {
@@ -703,13 +703,13 @@ export function labyrinth(request, options = {}) {
 // take its time.
 // Past what one network may see of a made-up company in a day (budget.js).
 const FULL = { status: 429, type: "text/plain; charset=utf-8", body: "Too many requests\n", quick: true, action: "past its limit for the day", headers: { "retry-after": "3600" } };
-const isDeep = (decoy) => decoy.kind === "rest" || decoy.kind === "trail" || decoy.family === "signin" || decoy.family === "portal" || decoy.family === "exchange" || decoy.family === "inside" || decoy.family === "registry" || decoy.family === "builds" || decoy.family === "line" || decoy.family === "old" || decoy.family === "shell" || decoy.family === "map" || decoy.family === "ask" || decoy.family === "cloud" || decoy.family === "vite" || decoy.family === "circle" || decoy.family === "import";
+const isDeep = (decoy) => decoy.kind === "rest" || decoy.kind === "trail" || decoy.family === "signin" || decoy.family === "portal" || decoy.family === "exchange" || decoy.family === "inside" || decoy.family === "registry" || decoy.family === "builds" || decoy.family === "line" || decoy.family === "old" || decoy.family === "shell" || decoy.family === "map" || decoy.family === "ask" || decoy.family === "cloud" || decoy.family === "vite" || decoy.family === "circle" || decoy.family === "import" || decoy.family === "assist";
 export function serve(request, url, made, options = {}, { steps = 0, via = null, planting = null, unknown = false } = {}) {
   const { onHit, pace, allow, manner } = options;
   const { method } = request;
   const { pathname } = url;
   // On its own name a mail server is all there is.
-  const asked = options.wild === true && options.mail && options.mail.here && made.kind !== "mail" ? NOT_ON_MAIL : made;
+  const asked = options.wild === true && options.mail && options.mail.here && made.kind !== "mail" ? NOT_ON_MAIL : made.framed ? { ...made, body: linked(made.body, options.part, String(options.home || "").replace(/^www\./, "")) } : made;
   const { kind } = asked;
   // What the owner of a made-up company has switched off is not there.
   if (world.story && (nameIsOff(options.part) || isOff(featureOf(asked, pathname, via ? !via.list : looksLikeFile(pathname))))) return null;

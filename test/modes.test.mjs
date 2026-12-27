@@ -16,16 +16,16 @@ const MODE_OF = {
   call: "always", model: "always", graphql: "always", exploit: "always", php: "always", note: "always", html: "always", key: "always", gz: "always", big: "always", zip: "always",
   login: "minotaur", locked: "minotaur", company: "minotaur",
   rest: "api", trail: "api", part: "api", front: "api",
-  mail: "daedalus", registry: "daedalus", health: "daedalus", folder: "daedalus", store: "daedalus", builds: "daedalus", queue: "daedalus", old: "daedalus", shell: "daedalus", map: "daedalus", cloud: "daedalus", ask: "daedalus", vite: "daedalus", circle: "daedalus", import: "daedalus",
+  mail: "daedalus", registry: "daedalus", health: "daedalus", folder: "daedalus", store: "daedalus", builds: "daedalus", queue: "daedalus", old: "daedalus", shell: "daedalus", map: "daedalus", cloud: "daedalus", ask: "daedalus", vite: "daedalus", circle: "daedalus", import: "daedalus", assist: "daedalus",
 };
 // The same for what is sent to a trap (sent.js). Two of them have a wider kind.
-const SENT = { mcp: "always", models: "always", graphql: "always", exploit: "always", login: "minotaur", api: "api", signin: "daedalus", portal: "daedalus", exchange: "daedalus", shell: "daedalus", ask: "daedalus", vite: "daedalus", cloud: "daedalus", import: "daedalus" };
+const SENT = { mcp: "always", models: "always", graphql: "always", exploit: "always", login: "minotaur", api: "api", signin: "daedalus", portal: "daedalus", exchange: "daedalus", shell: "daedalus", ask: "daedalus", vite: "daedalus", cloud: "daedalus", import: "daedalus", assist: "daedalus" };
 
 const ASKED = {
   always: "/.env /.git/config /credentials.json /admin/ /backup.sql /config.yml /settings.json /v1/models /sse /config.php /admin/notes.txt /wp-login.php /id_rsa /db.sql.gz /backup.zip",
   minotaur: "/intranet/",
   api: "/api/v1/users /swagger/ /docs/overview.md",
-  daedalus: "/login /portal /files/ /owa/ /v2/_catalog /actuator /.DS_Store /backup/ /api/v1/export/invoices.csv /api/v1/queue/4021 /portal/app.js.map /requests /.s3cfg /api/v1/payouts /git/floor/raw/main/deploy/keys.txt /portal/import /api/v1/import/orders /api/v1/import/2207",
+  daedalus: "/login /portal /files/ /owa/ /v2/_catalog /actuator /.DS_Store /backup/ /api/v1/export/invoices.csv /api/v1/queue/4021 /portal/app.js.map /requests /.s3cfg /api/v1/payouts /git/floor/raw/main/deploy/keys.txt /portal/import /api/v1/import/orders /api/v1/import/2207 /portal/assist",
 };
 const SEED = "0123456789abcdef".repeat(4);
 const people = ["Ann", "Ben", "Cid", "Dan", "Eve"].map((name, i) => ({ name, role: i ? "Support" : "Operations" }));

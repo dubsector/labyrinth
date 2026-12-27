@@ -21,7 +21,7 @@ const STATES = new Set(["known", "failed", "asking", "guess", "right", "wrong", 
 // Those there is nothing to look up about.
 // What was typed into the import box (fetch-box.js) is an address, and that is known.
 const inTheBox = (g) => importAt((/^\S+ ([^?\s]+)/.exec(g.core || "") || [])[1] || "");
-const PLAIN = new Set(["pair", "guess", "model", "look"]);
+const PLAIN = new Set(["pair", "guess", "model", "look", "prompt"]);
 const SOURCES = /^(nvd\.nist\.gov|(www\.)?cve\.org|github\.com|(www\.)?cisa\.gov|www\.exploit-db\.com)$/;
 const num = (v) => (Number(v) > 0 ? Number(v) : 0);
 const plain = (value, max) => String(value ?? "").replace(/[^\x20-\x7e]/g, " ").replace(/[<>]/g, "").trim().slice(0, max);

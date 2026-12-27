@@ -339,6 +339,8 @@ export async function wholeOf(request, url, { sent = null, family = "", attack =
   let kind = special.map(([, v]) => kindIn(v)).find(Boolean) || kindIn(line) || (chat ? "" : kindIn(start));
   if (!kind && request.headers.has("next-action")) kind = actionKind(start);
   if (!kind && /packed Java|program/.test(is)) kind = /Java object/.test(is) ? "object" : "upload";
+  // A message to the support chat (assist.js), where it is no attack on a server.
+  if (!kind && family === "assist" && bytes.length) kind = "prompt";
   if (!kind && call) kind = "tool";
   if (!kind && chat && bytes.length) kind = "model";
   // What the import box was given, sorted by whose address it is.
@@ -376,7 +378,7 @@ export async function wholeOf(request, url, { sent = null, family = "", attack =
     typed,
     head,
     body: bytes,
-    meta: { start: is ? "" : new TextDecoder().decode(bytes.subarray(0, MOST_TEXT)), odd: marks, pair: pair ? pair.map((p) => p.slice(0, 200)) : null, file: is ? { is, print } : null, fetches: to ? [{ host: to.host.slice(0, 253), port: to.port, path: to.path.slice(0, 120), role: to.sort === "cloud" ? "cloud" : to.sort === "inner" ? "inside" : TESTERS.test(to.host) ? "test" : "call" }] : chat ? [] : fetchesIn(`${core}\n${inner ? inner.text : ""}`, own), inner, length: Math.max(bytes.length, sent ? sent.length : 0) },
+    meta: { start: is ? "" : new TextDecoder().decode(bytes.subarray(0, MOST_TEXT)), odd: marks, pair: pair ? pair.map((p) => p.slice(0, 200)) : null, file: is ? { is, print } : null, fetches: to && to.host ? [{ host: to.host.slice(0, 253), port: to.port, path: to.path.slice(0, 120), role: to.sort === "cloud" ? "cloud" : to.sort === "inner" ? "inside" : TESTERS.test(to.host) ? "test" : "call" }] : chat ? [] : fetchesIn(`${core}\n${inner ? inner.text : ""}`, own), inner, length: Math.max(bytes.length, sent ? sent.length : 0) },
     id: await numberFor(same),
     skeleton: await numberFor(trick),
   };

@@ -18,7 +18,7 @@ import { KINDS, kindIn } from "./attacks.js";
 import { turnWorld } from "./decoys.js";
 import { graphqlReply, GRAPHQL_PATHS } from "./graphql.js";
 import { apiReply, apiImport, API_SENDS } from "./api.js";
-import { portalReply, portalImport, PORTAL_SENDS } from "./portal.js";
+import { assistAnswer, ASSIST_SENDS, portalReply, portalImport, PORTAL_SENDS } from "./portal.js";
 import { PORTAL_BOX } from "./fetch-box.js";
 import { signinReply, SIGNIN_SENDS } from "./signin.js";
 import { askReply, ASK_SENDS } from "./ask.js";
@@ -44,11 +44,13 @@ function shellReply(sent, ctx) {
   if (ctx.visit && ctx.visit.part === "shell") return shellDecoy(ctx.url, ctx.visit, { text: sent.text, secret: ctx.secret, host: ctx.host.toLowerCase().replace(/^www\./, ""), names: ctx.names, planting: ctx.planting });
   return attackReply(sent, ctx);
 }
+// A message for the support chat (portal.js).
+const assistReply = (sent, ctx) => (sent.method === "POST" && assistAnswer(ctx.visit, { sent, json: /^application\/json/i.test(ctx.request.headers.get("content-type") || ""), host: ctx.host, planting: ctx.planting })) || attackReply(sent, ctx);
 // An address for the import box (fetch-box.js).
 function boxReply(sent, ctx) {
   const { visit } = ctx;
   if (!visit || visit.part !== "import" || visit.closed || sent.method !== "POST") return /^same-(origin|site)$/i.test(ctx.request.headers.get("sec-fetch-site") || "") && exploitOf(ctx.request, ctx.url) ? null : attackReply(sent, ctx);
-  if (!PORTAL_BOX.test(ctx.url.pathname)) return apiImport(sent, ctx);
+  if (!PORTAL_BOX.test(ctx.url.pathname)) return apiImport(sent, ctx) || attackReply(sent, ctx);
   return portalImport(sent, ctx, () => attackReply(sent, ctx));
 }
 // Something for the storage that the cloud key opens (cloud.js), which only gives, or for a
@@ -89,6 +91,7 @@ export const FAMILIES = [
   { name: "portal", path: PORTAL_SENDS, api: true, company: true, answer: portalReply },
   // And the colleague who approves an export (ask.js).
   { name: "ask", path: ASK_SENDS, api: true, company: true, answer: askReply },
+  { name: "assist", path: ASSIST_SENDS, api: true, company: true, answer: assistReply },
   // The made-up company's mail server (exchange.js). `company`: only on a host
   // that is all made up. No page there is anybody's own, so its form may be sent
   // with a browser too.

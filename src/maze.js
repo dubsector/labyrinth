@@ -53,6 +53,7 @@ export const MODULES = {
   // What it says of itself here is the same as in circle.js (test/circle.test.mjs).
   circle: { at: (pathname) => /^\/(?:api\/v1\/payouts(?:\/settings)?\/?|git\/[a-z]{2,12}\/raw\/main\/deploy\/keys\.txt|backup\/key-notes\.txt)$/.test(pathname), variants: 3, perDay: 40, together: true, load: () => import("./circle.js") },
   import: { at: importAt, variants: IMPORT_WAYS.length, perDay: IMPORT_PER_DAY, together: true },
+  assist: { at: (pathname) => /^\/portal\/(?:assist|tickets(?:\/[1-9]\d{0,7})?)\/?$/.test(pathname), variants: 3, perDay: 50, together: true, load: () => import("./assist.js") },
 };
 export const MAZE = Object.keys(MODULES);
 export const moduleAt = (pathname, part = "", request = null) => MAZE.find((id) => (!MODULES[id].part || MODULES[id].part === part) && MODULES[id].at(pathname, part, request)) || "";
@@ -107,6 +108,6 @@ export async function openMaze(env, { part, secret, host, ip, client, bot = "", 
   visit.variant = row && row.variant < count ? row.variant : pickVariant({ part, count, who, bot, shares: doc.shares, group, turn: group && !look ? await turnOf(env, group, part, seconds) : null });
   // Asking on after the end is not counted, or that would make for the next one.
   const stays = () => visit.next.end > 0 && row !== null && JSON.stringify(row.state) === JSON.stringify(visit.next);
-  visit.save = () => (visit.next && !stays() ? noteVisit(env, { who, part, bot, variant: visit.variant, state: visit.same ? null : visit.next, now: seconds, had: row }).then((said) => (visit.word ? noteWord(env, visit.word, seconds).then(() => said) : said)) : "nothing to save");
+  visit.save = () => (visit.next && !stays() ? noteVisit(env, { who, part, bot, variant: visit.variant, state: visit.same ? null : visit.next, now: seconds, had: row, unseen: rows.unseen === true }).then((said) => (visit.word ? noteWord(env, visit.word, seconds).then(() => said) : said)) : "nothing to save");
   return visit;
 }

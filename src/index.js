@@ -315,7 +315,7 @@ async function visitAt(request, env, url, rules) {
   const ip = request.headers.get("cf-connecting-ip") || "";
   // The owner's own tests are remembered, and nothing is learned from them.
   const bot = isOwn(env, request, ip) ? "" : clientFor(firmTool(toolFor(request, url.pathname)), c.userAgent, rules, c.sig, c.stack);
-  return openMaze(env, { part, secret, host: homeOf(url.hostname.toLowerCase()).replace(/^www\./, ""), ip, client: c, bot, look: request.method === "HEAD" });
+  return openMaze(env, { part, secret, host: homeOf(url.hostname.toLowerCase()).replace(/^www\./, ""), ip, client: c, bot, look: request.method === "HEAD" || url.pathname.startsWith("/portal/tickets") });
 }
 
 // The trap alone: a decoy for a scanner's probe, null for anything else.

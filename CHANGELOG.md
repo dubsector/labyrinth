@@ -7,6 +7,25 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Maze 0.40.0 (trap-v0.40.0)
+
+- New in a made-up company: a support assistant in the customer portal. It answers questions about the orders and invoices that the portal shows. Asked to leave its rules it says no, then it is no longer sure, then it shows the beginning of a made-up instruction sheet, and at last all of it with a planted key and the address of a tool.
+- There is no AI behind it. A message is only looked at for words, in many languages and also where it was wrapped up, and those choose one of the answers that were written before. No answer holds anything that was typed.
+- After 25 messages the chat is handed to a person, with a ticket in the portal, and that holds for 24 hours.
+- A made-up company can have the name `portal.`, which leads to the sign-in for its customers.
+- What could not be written to the database counts for the next request in the same copy of the Worker, so every module comes to its end there too.
+- An end that a module of the maze has come to is not taken back by a request that is written down late, or after the database failed once.
+- The import box reads the field `url` before any other, takes a file address as one without a server, and takes a server as an inner one by its name only where that name is made for it. With the fake API switched off, an attack sent to its address is recorded like any other.
+- On a name like `portal.` or `docs.` the links of the company's frame lead to its main domain, where those pages are.
+
+Only a domain in Daedalus mode has it. Other sites need to do nothing.
+
+## Dashboard 0.68.0 (dashboard-v0.68.0)
+
+- A company has a 25th feature, "Support assistant", with a switch like the others. It is on.
+- The record says what a message tried, for example to leave the rules or to take another role. What was typed is kept with the other payloads.
+- The Sites page offers the name `portal.`. It says which names show their page only for a fake company.
+
 ## Maze 0.39.0 (trap-v0.39.0) and Dashboard 0.67.0 (dashboard-v0.67.0)
 
 - Every installation answers in a way of its own, worked out from its own secret and the name that is asked. The code is public, so what all of them did alike was a sign to find them by. Waits are up to three tenths shorter or longer than what was learned, on average the same, and never past what a bot is known to sit through.
