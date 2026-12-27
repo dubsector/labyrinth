@@ -11,9 +11,9 @@ const STORY = { name: "Acme Tools", app: "acme", people: ["Ada", "Ben", "Cleo", 
 const today = (days = 0) => new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
 const NAMES = [{ name: "mail", at: 1 }];
 
-async function ask(url, { names = NAMES, hosts = "acme.example", build = `15.2.1111.7 ${today()}`, method = "GET", headers = {}, body, env: more = {} } = {}) {
+async function ask(url, { names = NAMES, daedalus, hosts = "acme.example", build = `15.2.1111.7 ${today()}`, method = "GET", headers = {}, body, env: more = {} } = {}) {
   forget();
-  const list = { v: 1, sites: [{ host: "acme.example", name: "x", minotaur: true, api: true, names }, { host: "shop.example", name: "y", minotaur: true, api: true }] };
+  const list = { v: 1, sites: [{ host: "acme.example", name: "x", minotaur: true, api: true, names, daedalus }, { host: "shop.example", name: "y", minotaur: true, api: true }] };
   const rows = [];
   const lines = [];
   const store = new Map([[KEYS.sites, JSON.stringify(list)]]);
@@ -51,6 +51,10 @@ test("only a company that is all made up has a mail server, and only once its na
     }
   }
   assert.equal((await ask(`${MAIL}/owa/`, { names: [{ name: "mail", at: 1, gone: 2 }] })).text, "own 404");
+  // Its name answers from the first minute, and nothing points to it before it is on the list.
+  const early = { names: [], daedalus: 1 };
+  assert.equal((await ask("https://acme.example/owa/", early)).where, null);
+  assert.equal((await ask(`${MAIL}/owa/`, early)).status, 302);
 });
 
 test("the front leads to the sign-in page, which is the company's own", async () => {

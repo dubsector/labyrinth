@@ -7,6 +7,22 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Maze 0.33.0 (trap-v0.33.0)
+
+- A new address of a made-up company answers from its first minute. Before, a copy of the Worker could take up to five minutes to hear of it, and the first bots came sooner than that.
+- The command line is much harder to tell from a real one. The usual commands heed their options (`uname -m`, `head -1`, `find -name`, `id -u`, `date +%s` and many more), pipes and quotes work, and dates, sizes and rights agree with each other and stay the same from visit to visit. Files can only be made below `/tmp`, and can be deleted again.
+- Conditions, loops and `!` are heeded too, errors do not go down a pipe, and lines typed as the input of a command are no commands.
+- One request can only make the command line do so much, however it is written.
+- The page with the command line now also ends for a bot that opens it again and again and never types anything.
+- A command is found wherever a request carries it: in the address, a form, a form in parts or JSON. Another value next to it no longer hides it.
+- Fixed: where the command line is off and the API is off too, an attack sent to such a page got a plain "not found". It is held and kept again.
+
+## Dashboard 0.61.0 (dashboard-v0.61.0)
+
+- Simple commands typed on the command line no longer use up the day's places for attacks on the Payloads page.
+- A command that opens a way out of the server, such as a reverse shell, counts as an attack on the Payloads page.
+- "Commands with no answer yet" no longer fills up with made-up words: a new one takes the place of the oldest that was typed only once.
+
 ## Maze 0.32.0 (trap-v0.32.0)
 
 - New in a made-up company: a colleague who has to approve an export. The developer notes say where a request is opened. It is told that this person usually answers within two minutes, and what comes back is one more question: which ticket it is for, who keeps that server, which branch goes to production. There are five of them.
