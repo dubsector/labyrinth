@@ -18,6 +18,7 @@ import { normalizePolicy, DOORS, FILES, VOICES, ANY, wayName } from "./pacing.js
 import { kitId, kitInWords, kitName, kitsIn } from "./kits.js";
 import { normalizeJob, tick, STEPS } from "./daily.js";
 import { bounds, forget } from "./index.js";
+import { mayBe } from "./people.js";
 
 const seconds = (ms) => `${(Number(ms) / 1000).toFixed(Number(ms) < 10000 ? 1 : 0)} s`;
 const date = (ms) => (Number(ms) > 0 ? new Date(Number(ms)).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "never");
@@ -349,12 +350,13 @@ export async function learn(request, env, ctx) {
     env.LABYRINTH_MISS_AE ? "" : "Bind an Analytics Engine dataset as <code>LABYRINTH_MISS_AE</code> so it can spot new bait.",
   ].filter(Boolean);
 
+  const owner = mayBe(ctx.session.role || "owner", "owner");
   const body =
-    heading(ctx.session, ctx.base, "learn", { learn: total }) +
+    heading(ctx.session, ctx.base, "learn", { learn: owner ? total : 0 }) +
     flash +
     (unread.length ? `<p class="flash bad">What is saved could not be read just now, so this page may be missing things. Nothing will be changed until it can be read again.</p>` : "") +
     (setup.length ? `<section class="card lead"><h2>Still to set up</h2><ul>${setup.map((s) => `<li>${s}</li>`).join("")}</ul></section>` : "") +
-    `<p class="lead">${total ? `${plural(total, "suggestion")} ${total === 1 ? "needs" : "need"} you. ${rules.paused.deciding ? "Nothing takes effect until you approve it." : "Labyrinth settles the clear ones by itself; these it was not sure about."}${inbox.more ? ` ${inbox.more} more ${inbox.more === 1 ? "waits" : "wait"} behind these: the list holds ${LIMITS.bait} paths at a time.` : ""}` : "Nothing needs you. Labyrinth settles the clear suggestions by itself and leaves only the doubtful ones here."}</p>` +
+    `<p class="lead">${total ? `${plural(total, "suggestion")} ${total === 1 ? "needs" : "need"} ${owner ? "you" : "an owner"}. ${rules.paused.deciding ? "Nothing takes effect until you approve it." : "Labyrinth settles the clear ones by itself; these it was not sure about."}${inbox.more ? ` ${inbox.more} more ${inbox.more === 1 ? "waits" : "wait"} behind these: the list holds ${LIMITS.bait} paths at a time.` : ""}` : "Nothing needs you. Labyrinth settles the clear suggestions by itself and leaves only the doubtful ones here."}</p>` +
     `<div class="grid">${labels.map((s) => labelCard(ctx, s)).join("")}${bait.slice(0, SHOWN).map((s) => baitCard(ctx, s)).join("")}` +
     (bait.length > SHOWN ? `<details class="full"><summary>Show the other ${bait.length - SHOWN}</summary><div class="grid">${bait.slice(SHOWN).map((s) => baitCard(ctx, s)).join("")}</div></details>` : "") +
     decidedSection(ctx, decided, handled, rules, bound, caught, kitsIn(gangsDoc && gangsDoc.kits, rules)) +

@@ -340,7 +340,22 @@ const shell = (title, top, body) => page(`Labyrinth: ${title}`, heading({ ...ses
 const fresh = stateOf({ ...whole, LABYRINTH_AE_TOKEN: "", LABYRINTH_DB: undefined }, []);
 stored.set(KEYS.sites, { v: 1, sites: [{ host: "example.com", name: "Main site" }, { host: "shop.example.com", name: "Shop" }] });
 const sitesPage = await (await sites(new Request("https://lab.example.com/sites"), { ...env, LABYRINTH_COOKIE_SECRET: secret }, { url: new URL("https://lab.example.com/sites"), base: "/lab", home: "/lab", pages, session, token: "preview" })).text();
-const settingsPage = (show) => shell("settings", {}, drawSettings(whole, { ...seen, show, email: session.email, options: { ...seen.options, theme: session.theme || "system", font: session.font || "follow" } }, { here: pages.settings, token: "preview", pages }));
+// A made-up team, who signed in, and what they changed.
+const teamEnv = { ...whole, LABYRINTH_ALLOWED_EMAILS: session.email };
+const team = {
+  owners: [{ email: session.email, seen: nowMs - 2 * HOUR }],
+  people: [{ email: "maya@example.com", role: "analyst", by: session.email, added: 1, seen: nowMs - 26 * HOUR }, { email: "sam@example.com", role: "viewer", by: session.email, added: 2, seen: 0 }],
+};
+const FF = "Firefox on Windows";
+const cameIn = [
+  [2, session.email, "203.0.113.20", "US", FF, ""], [9, "someone@example.net", "198.51.100.77", "NL", "Chrome on Linux", "list"], [26, "maya@example.com", "2001:db8:4::19", "DE", "Safari on Mac", ""],
+  [27, "maya@example.com", "198.51.100.9", "BR", "Chrome on Windows", "other"], [31, session.email, "203.0.113.20", "US", "Safari on iPhone", ""], [52, session.email, "192.0.2.61", "US", FF, ""],
+].map(([h, email, ip, country, browser, refused]) => ({ at: now - h * 3600, email, ip, country, browser, refused }));
+const changed = [
+  [2, session.email, "turned the fake API on for example.com"], [3, session.email, "set Claude's limits to $20 a month and $2 a day"], [25, "maya@example.com", "shared a bot's page"], [26, "maya@example.com", "downloaded every probe"],
+  [30, session.email, "added sam@example.com as Viewer"], [31, session.email, "added maya@example.com as Analyst"], [50, session.email, "turned Shodan on"],
+].map(([h, who, what]) => ({ at: now - h * 3600, who, what }));
+const settingsPage = (show, role = "owner") => page("Labyrinth: settings", heading({ ...session, role, email: role === "owner" ? session.email : "maya@example.com" }, "/lab", "settings") + drawSettings(teamEnv, { ...seen, show, role, people: team, changes: changed, signins: show === "signin" ? cameIn.filter((s) => s.email === (role === "owner" ? session.email : "maya@example.com")) : cameIn, email: role === "owner" ? session.email : "maya@example.com", options: { ...seen.options, theme: session.theme || "system", font: session.font || "follow" } }, { here: pages.settings, token: "preview", pages }), { css: REPORT_CSS + SETTINGS_CSS, script: REPORT_JS, nonce: "preview" });
 // History: thirty days of it, busier each week.
 const { draw: drawHistory } = await import("../src/history.js");
 const dayAt = (i) => new Date((now - (i + 1) * 86400) * 1000).toISOString().slice(0, 10);
@@ -381,6 +396,11 @@ const files = {
   "settings.html": settingsPage("appearance"),
   "settings-lookups.html": settingsPage("lookups"),
   "settings-claude.html": settingsPage("claude"),
+  "settings-users.html": settingsPage("users"),
+  "settings-signins.html": settingsPage("signins"),
+  "settings-changes.html": settingsPage("changes"),
+  "settings-signin.html": settingsPage("signin"),
+  "settings-analyst.html": settingsPage("signin", "analyst"),
   "history.html": historyPage,
   "payloads.html": payloadsPage,
   "setup.html": shell("setup", { setup: fresh.left, bare: true }, drawSetup({}, fresh, { pages, host: "lab.example.com" })),

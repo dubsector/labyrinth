@@ -13,6 +13,7 @@
 // services said. AbuseIPDB's terms ask
 // for permission to pass that on, so all of it is off until the owner switches
 // it on in the Settings.
+import { sha256, utf8 } from "./hmac.js";
 import { esc, page, plain, htmlResponse, secure, freshNonce, LOGO } from "./shell.js";
 import { readDoc, readDocForChange, writeDoc, KEYS } from "./store.js";
 import { when, REPORT_CSS, REPORT_JS } from "./report.js";
@@ -62,13 +63,17 @@ export function cleanCopy(bot) {
     },
   };
 }
+// Who made a link, as a fingerprint: enough for them to turn it off again, and no
+// address in the list.
+export const makerOf = (email) => (email ? [...sha256(utf8(`shared by|${String(email).toLowerCase()}`)).slice(0, 8)].map((b) => b.toString(16).padStart(2, "0")).join("") : "");
+
 // Off until the owner switches it on. Where links were made before there was a
 // switch, it is on until the owner chooses.
 export const sharingOn = (switches, links) => (switches && typeof switches.share === "boolean" ? switches.share : links.length > 0);
 // The links that still work, the newest first.
 export function normalizeShares(doc, at = now()) {
   const list = doc && doc.v === 1 && Array.isArray(doc.links) ? doc.links : [];
-  return list.filter((l) => l && KEY.test(l.key) && num(l.until) > at && l.bot && ADDRESS.test(l.bot.ip)).slice(0, SHARE.most).map((l) => ({ key: l.key, at: num(l.at), until: num(l.until), bot: { ip: l.bot.ip } }));
+  return list.filter((l) => l && KEY.test(l.key) && num(l.until) > at && l.bot && ADDRESS.test(l.bot.ip)).slice(0, SHARE.most).map((l) => ({ key: l.key, at: num(l.at), until: num(l.until), by: /^[0-9a-f]{16}$/.test(l.by) ? l.by : "", bot: { ip: l.bot.ip } }));
 }
 // The list says which links there are, and only the owner changes it. What each
 // shows is in a document of its own, so that bringing one up to date can never
@@ -87,10 +92,10 @@ export async function shareBot(env, bot, days, { at = now(), email = "" } = {}) 
   // Whoever shares is kept out of the page, also when it is brought up to date.
   if (email) {
     const had = await readDocForChange(env, KEYS.sharer);
-    await writeDoc(env, KEYS.sharer, { v: 1, emails: [...new Set([word(email), ...((had && had.emails) || [])])].slice(0, 5) }, { expirationTtl: 32 * DAY });
+    await writeDoc(env, KEYS.sharer, { v: 1, emails: [...new Set([word(email), ...((had && had.emails) || [])])].slice(0, 40) }, { expirationTtl: 32 * DAY });
   }
   await writeDoc(env, copyOf(key), { v: 3, updated: at, checked: at, bot: cleanCopy(bot) }, { expirationTtl: long * DAY });
-  await save(env, [{ key, at, until: at + long * DAY, bot: { ip: bot.ip } }, ...links], at);
+  await save(env, [{ key, at, until: at + long * DAY, by: makerOf(email), bot: { ip: bot.ip } }, ...links], at);
   return "";
 }
 export async function stopSharing(env, key, at = now()) {
@@ -182,10 +187,10 @@ export const copyButton = (address, main = false) => `<button type="button" clas
 
 // The button on a bot's page: makes a link, or shows the one there is. made: it
 // was made just now, so the menu is open with the link ready to copy.
-export function shareMenu({ link, origin, pages, ip, token, failure = "", made = false }) {
+export function shareMenu({ link, origin, pages, ip, token, failure = "", made = false, stop = true }) {
   const form = (fields, inner) => `<form method="post" action="${pages.bot}">${input("token", token)}${input("ip", ip)}${fields}${inner}</form>`;
   const inner = link
-    ? `<input class="address" type="text" readonly aria-label="The link" value="${esc(linkOf(origin, pages, link))}">${copyButton(linkOf(origin, pages, link), true)}<p>Anybody with this link sees the facts about this bot, kept up to date. It stops ${when(link.until, "minute")}.</p><p><a href="${esc(linkOf(origin, pages, link))}" target="_blank" rel="noopener">Open the shared page</a></p>${form(input("do", "unshare") + input("key", link.key), `<button type="submit" class="btn" data-busy="Turning it off...">Turn off</button>`)}`
+    ? `<input class="address" type="text" readonly aria-label="The link" value="${esc(linkOf(origin, pages, link))}">${copyButton(linkOf(origin, pages, link), true)}<p>${stop ? "" : "Somebody else of the team made this link. "}Anybody with it sees the facts about this bot, kept up to date. It stops ${when(link.until, "minute")}.</p><p><a href="${esc(linkOf(origin, pages, link))}" target="_blank" rel="noopener">Open the shared page</a></p>${!stop ? "" : form(input("do", "unshare") + input("key", link.key), `<button type="submit" class="btn" data-busy="Turning it off...">Turn off</button>`)}`
     : made
     ? `<p>The link is made, and takes a moment to show up here.</p><a class="btn" href="${pages.bot}?ip=${encodeURIComponent(ip)}&amp;done=shared">Show it</a>`
     : form(
