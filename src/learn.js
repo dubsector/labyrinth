@@ -20,6 +20,8 @@ import { normalizeJob, tick, STEPS } from "./daily.js";
 import { bounds, forget } from "./index.js";
 import { mayBe } from "./people.js";
 import { wordsOf } from "./memory.js";
+import { ASKERS, asksPaths, normalizeLooked, PATH_LIMITS } from "./looked.js";
+import { allowed } from "./unknown.js";
 
 const seconds = (ms) => `${(Number(ms) / 1000).toFixed(Number(ms) < 10000 ? 1 : 0)} s`;
 const date = (ms) => (Number(ms) > 0 ? new Date(Number(ms)).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "never");
@@ -103,7 +105,25 @@ function labelCard(ctx, s) {
   );
 }
 
-function baitCard(ctx, s) {
+// What Claude found out about a path, or why there is nothing yet (looked.js).
+function lookedNote(one, asking) {
+  if (!one && !asking) return "";
+  const again = one && num(one.tries) < PATH_LIMITS.tries;
+  const lines = [];
+  if (!one) lines.push("Waiting. It is looked up within the hour, as long as your limits allow.");
+  else if (one.state === "asking" && again) lines.push("Being looked up.");
+  else if (one.state === "asking" || one.state === "failed") lines.push(again ? "Waiting: the first try got no answer, so it is asked once more." : "Two tries got no answer.");
+  else if (one.state === "steered") lines.push("The path tried to steer the lookup. Nothing it led to is kept.");
+  else if (one.state === "nothing") lines.push("It found nothing certain.");
+  else {
+    lines.push(`${one.goes ? `<b>${esc(one.goes)}.</b> ` : ""}${esc(one.what)}`);
+    lines.push(`${ASKERS[one.who] ? `${ASKERS[one.who]}. ` : ""}How sure: ${one.sure}. ${one.sources.length ? `Read: ${one.sources.map((url) => (allowed(url) ? `<a href="${esc(url)}" rel="noopener noreferrer" target="_blank">${esc(new URL(url).hostname)}</a>` : esc(new URL(url).hostname))).join(", ")}.` : "No source was found for it."}`);
+  }
+  return `<div class="research"><h3>Claude's research</h3><p>${lines.join("<br>")}</p></div>`;
+}
+const num = (value) => (Number(value) > 0 ? Number(value) : 0);
+
+function baitCard(ctx, s, looked = {}, asking = false) {
   const { caught, ips, needed } = caughtOf(s);
   const clients = (s.clients || []).map((c) => `${esc(kindLabel(c.name))} (${Number(c.n)})`).join(", ");
   const options = TARGETS.map((t) => `<option${t === s.target ? " selected" : ""}>${esc(t)}</option>`).join("");
@@ -115,6 +135,7 @@ function baitCard(ctx, s) {
     fact("Clients", clients) +
     `</dl>` +
     heldNote(s) +
+    lookedNote(Object.hasOwn(looked, s.path) ? looked[s.path] : null, asking) +
     (s.careful ? `<p class="warn">Most of these looked like browsers. Check that no page links here before trapping it.</p>` : "") +
     form(
       ctx,
@@ -246,7 +267,6 @@ function jobSection(ctx, env, job, inbox, rules) {
     research +
     `<p class="note">${ignoredIps(env).length ? `Leaving out ${plural(ignoredIps(env).length, "address")} of your own.` : "To keep your own tests out of the numbers, switch on Your own visits in the Settings."}</p>` +
     `<div class="actions">` +
-    form(ctx, { do: "run" }, button("Check for new patterns now", "", "Checking. This takes a few seconds...")) +
     form(ctx, { do: "pause", what: "learning", on: rules.paused.learning ? "0" : "1" }, button(rules.paused.learning ? "Switch learning back on" : "Switch learning off", "quiet")) +
     `</div></section>`
   );
@@ -336,9 +356,11 @@ export async function learn(request, env, ctx) {
   }
 
   const unread = [];
-  const [rulesDoc, inboxDoc, pacingDoc, jobDoc, decisionsDoc, gangsDoc] = await Promise.all([KEYS.rules, KEYS.inbox, KEYS.pacing, KEYS.job, KEYS.decisions, KEYS.gangs].map((key) => readDoc(env, key, unread)));
+  const [rulesDoc, inboxDoc, pacingDoc, jobDoc, decisionsDoc, gangsDoc, lookedDoc, switches] = await Promise.all([KEYS.rules, KEYS.inbox, KEYS.pacing, KEYS.job, KEYS.decisions, KEYS.gangs, KEYS.looked, KEYS.outside].map((key) => readDoc(env, key, unread)));
   const rules = normalizeRules(rulesDoc);
   const { labels, bait, handled, total, inbox } = forOwner(inboxDoc, withDecisions(rules, decisionsDoc), { research: Boolean(env.LABYRINTH_CLAUDE_KEY) });
+  const looked = normalizeLooked(lookedDoc).paths;
+  const asking = asksPaths(env, switches) && !rules.paused.learning;
   const decided = standing(decisionsDoc, rules);
   const caught = decided.bait.length ? await caughtByPath(env) : null;
   const policy = normalizePolicy(pacingDoc, bounds(env));
@@ -364,8 +386,9 @@ export async function learn(request, env, ctx) {
     (unread.length ? `<p class="flash bad">What is saved could not be read just now, so this page may be missing things. Nothing will be changed until it can be read again.</p>` : "") +
     (setup.length ? `<section class="card lead"><h2>Still to set up</h2><ul>${setup.map((s) => `<li>${s}</li>`).join("")}</ul></section>` : "") +
     `<p class="lead">${total ? `${plural(total, "suggestion")} ${total === 1 ? "needs" : "need"} ${owner ? "you" : "an owner"}. ${rules.paused.deciding ? "Nothing takes effect until you approve it." : "Labyrinth settles the clear ones by itself; these it was not sure about."}${inbox.more ? ` ${inbox.more} more ${inbox.more === 1 ? "waits" : "wait"} behind these: the list holds ${LIMITS.bait} paths at a time.` : ""}` : "Nothing needs you. Labyrinth settles the clear suggestions by itself and leaves only the doubtful ones here."}</p>` +
-    `<div class="grid">${labels.map((s) => labelCard(ctx, s)).join("")}${bait.slice(0, SHOWN).map((s) => baitCard(ctx, s)).join("")}` +
-    (bait.length > SHOWN ? `<details class="full"><summary>Show the other ${bait.length - SHOWN}</summary><div class="grid">${bait.slice(SHOWN).map((s) => baitCard(ctx, s)).join("")}</div></details>` : "") +
+    `<div class="actions lead">${form(ctx, { do: "run" }, button("Check for new patterns now", "", "Checking. This takes a few seconds..."))}</div>` +
+    `<div class="grid">${labels.map((s) => labelCard(ctx, s)).join("")}${bait.slice(0, SHOWN).map((s) => baitCard(ctx, s, looked, asking)).join("")}` +
+    (bait.length > SHOWN ? `<details class="full"><summary>Show the other ${bait.length - SHOWN}</summary><div class="grid">${bait.slice(SHOWN).map((s) => baitCard(ctx, s, looked, asking)).join("")}</div></details>` : "") +
     decidedSection(ctx, decided, handled, rules, bound, caught, kitsIn(gangsDoc && gangsDoc.kits, rules)) +
     pacingSection(ctx, policy, rules, bound) +
     taughtSection(ctx, rules) +

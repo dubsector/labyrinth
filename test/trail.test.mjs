@@ -160,7 +160,9 @@ test("all names are one company: the same records, and a key from one opens the 
   assert.equal(orders.status, 200);
   assert.equal(orders.row.blobs[8], "api.firm.test", "the record says which name it was");
   assert.equal(orders.row.doubles[5], 20);
-  assert.equal((await at("firm.test", "/api/v1/orders", key)).text, orders.text);
+  // How long the key is still good runs on in between.
+  const lasting = (text) => text.replace(/("key_expires_in":\s*)\d+/, "$1");
+  assert.equal(lasting((await at("firm.test", "/api/v1/orders", key)).text), lasting(orders.text));
   assert.equal((await at("docs.firm.test", "/docs/teams.md")).text, (await at("firm.test", "/docs/teams.md")).text);
   assert.match(orders.text, /"data"/);
 });

@@ -51,7 +51,7 @@ const MENU = [
 const menuFor = (role) => (mayBe(role || "owner", "owner") ? MENU : MENU.slice(0, 1));
 const SECTIONS = MENU.flatMap(([, list]) => list.map(([id]) => id));
 // Where the switch that was just pressed is, to come back to.
-const ASKS_CLAUDE = ["names", "unknown"];
+const ASKS_CLAUDE = ["names", "unknown", "paths"];
 const AT = { font: "appearance", theme: "appearance", mine: "users", add: "users", role: "users", remove: "users", others: "signin", look: "lookups", claude: "claude", feed: "alerts", ntfy: "alerts", server: "alerts", test: "alerts", unshare: "sharing" };
 function sectionOf(form) {
   const [act, what] = [form.get("do"), form.get("what")];
@@ -244,7 +244,8 @@ export function drawSettings(env, { show = SECTIONS[0], email = "", mine = { on:
   const claudeCard = () => card(
     "Claude",
     asks("Unknown names", "names", "When a bot goes by a name Labyrinth does not know, Claude looks up what it is, within the hour.") +
-      asks("Unknown attacks", "unknown", "When nothing here explains an attack, Claude looks up what it is aimed at, once a day. It gets a copy without passwords, prompts or addresses.") +
+      asks("Unknown attacks", "unknown", "When nothing here explains an attack, Claude looks up what it does and what it is aimed at, within the hour. It gets a copy without passwords, prompts or addresses.") +
+      asks("Unknown paths", "paths", "When a path on the Learning page is left to you, Claude looks up what it belongs to, within the hour. Only the path is sent.") +
       (claude
         ? row("Spent", spent ? `This month ${dollars(spent.month)} of ${dollars(limits.month)}. Today ${dollars(spent.day)} of ${dollars(limits.day)}.${spent.month >= limits.month || spent.day >= limits.day ? ` <span class="wait">The limit is reached.</span>` : ""} An estimate, from what each answer used.` : "It could not be read just now.", "", each ? `<p class="note">${each}</p>` : "") +
           row("Limits", "In dollars. At either one Claude stops, until the next day or month. Days start at midnight UTC.", "", `<form method="post" action="${here}" class="where">${hidden({ do: "claude" })}${amount("month", "A month")}${amount("day", "A day")}<button type="submit">Save</button></form>`) +

@@ -16,6 +16,7 @@ import { sql, canQuery, readDoc, withoutIgnored, datasetOf, dashboardPages, KEYS
 import { card, note, table, cell, numCell, when, fmt, duration, addressCell, REPORT_CSS, REPORT_JS } from "./report.js";
 import { GANGS_CSS, normalizeGangs, gangName } from "./gangs.js";
 import { marksOf, readBadges } from "./badges.js";
+import { switchesOf } from "./outside.js";
 
 const DAY = 86400;
 // bytes: the most that all of them may take, half of what a free database holds.
@@ -236,17 +237,18 @@ for (const button of document.querySelectorAll("button.copy")) button.addEventLi
 
 const GUESSED = { steered: "The text tried to steer the lookup. Nothing it led to is kept.", nothing: "Claude looked it up and found nothing certain." };
 // What Claude made of one that nothing here explains (unknown.js).
-function guessLines(one, { here, token, id }) {
+function guessLines(one, { here, token, id, why }) {
+  if (why) return [["Looked up", why]];
   if (!one) return [];
   if (Object.hasOwn(GUESSED, one.state)) return [["Looked up", GUESSED[one.state]]];
   if (one.state !== "guess" && one.state !== "right") return [];
   const press = (word, label) => `<form method="post" action="${here}"><input type="hidden" name="token" value="${esc(token)}"><input type="hidden" name="id" value="${id}"><input type="hidden" name="word" value="${word}"><button type="submit" class="quiet">${label}</button></form>`;
-  const said = [`Aimed at ${esc(one.goes)}.`, one.kind ? `${esc(KINDS[one.kind].name)}.` : "", one.did ? esc(`It would have ${WOULD[one.did][0].toLowerCase()}${WOULD[one.did].slice(1)}`) : "", one.cve ? `Possibly <code>${one.cve}</code>, not confirmed.` : ""].filter(Boolean).join(" ");
+  const said = [esc(one.what || ""), one.goes ? `Aimed at ${esc(one.goes)}.` : "", one.kind ? `${esc(KINDS[one.kind].name)}.` : "", one.did ? esc(`It would have ${WOULD[one.did][0].toLowerCase()}${WOULD[one.did].slice(1)}`) : "", one.cve ? `Possibly <code>${one.cve}</code>, not confirmed.` : ""].filter(Boolean).join(" ");
   const from = one.sources.map((url) => `<a href="${esc(url)}" rel="noopener noreferrer" target="_blank">${esc(new URL(url).hostname)}</a>`).join(", ");
-  return [[one.state === "right" ? "Looked up by Claude" : "A guess by Claude", `${said} Found at ${from}.${one.state === "guess" ? `<div class="line">${press("right", "Mark as right")}${press("wrong", "Mark as wrong")}</div>` : ""}`]];
+  return [[one.state === "right" ? "Looked up by Claude" : "A guess by Claude", `${said}${from ? ` Found at ${from}.` : " No source was found for it."}${one.sure ? ` How sure: ${one.sure}.` : ""}${one.state === "guess" ? `<div class="line">${press("right", "Mark as right")}${press("wrong", "Mark as wrong")}</div>` : ""}`]];
 }
 
-export function drawPayloads(groups, { here = "", token = "", unknown = {}, bot = "", marks = null, gangs = [] } = {}) {
+export function drawPayloads(groups, { here = "", token = "", unknown = {}, bot = "", marks = null, gangs = [], asking = false, whyOpen = () => "" } = {}) {
   const lead = `<p class="lead">What bots sent, each different thing once, with what it means. It is kept as it came, with the passwords they tried. Press a row to read it.</p>`;
   const where = new Map(gangs.flatMap((g) => Object.keys(g.members).map((ip) => [ip, g])));
   const row = (g) => {
@@ -260,7 +262,7 @@ export function drawPayloads(groups, { here = "", token = "", unknown = {}, bot 
       ["File", g.file ? `${esc(g.file.is)}, ${fmt(g.length)} bytes${g.got < g.length ? `, of which the first ${fmt(g.got)} are kept` : ""}. SHA-256 <code>${esc(g.file.print)}</code>` : ""],
       ["Hidden part, decoded", g.inner ? `<pre class="sent">${esc(shownSafely(g.inner.text))}</pre><p class="under">${esc(g.inner.how.join(", then "))}. Decoded for reading only, nothing was run.${g.inner.more ? " There are more layers, not opened." : ""}</p>` : ""],
       ["What it is", esc(it.is)],
-      ...(it.goes ? [] : guessLines(unknown[g.skeleton], { here, token, id: g.skeleton })),
+      ...(it.goes ? [] : guessLines(unknown[g.skeleton], { here, token, id: g.skeleton, why: whyOpen(g, unknown[g.skeleton], asking) })),
       ["Goes after", it.goes ? esc(it.goes) : `Nothing in particular. The kind of attack fits many products.`],
       ["CVE", it.cves.length ? `${it.cves.length > 1 ? "One of " : ""}${it.cves.map((id) => `<code>${id}</code>`).join(" ")}` : "None matched. No number is shown without a match."],
       ["Would have done", esc(it.did)],
@@ -359,19 +361,21 @@ async function onePayload(env, ctx, id) {
 export async function payloads(request, env, ctx) {
   if (ctx.url && ctx.url.searchParams.has("id")) return onePayload(env, ctx, Number(ctx.url.searchParams.get("id")));
   let failure = "";
-  const { judge, normalizeUnknown } = await import("./unknown.js");
+  const { judge, normalizeUnknown, whyOpen } = await import("./unknown.js");
   if (ctx.form) {
     failure = await judge(env, String(ctx.form.get("id") || ""), ctx.form.get("word")).catch(() => "That could not be saved just now. Try again in a moment.");
     if (!failure) return new Response(null, { status: 303, headers: { location: `${ctx.base}/payloads`, "cache-control": "no-store", "x-robots-tag": "noindex" } });
   }
-  const [rows, sources, senders, gangs, badges, unknown] = await Promise.all([
+  const [rows, sources, senders, gangs, badges, unknown, switches] = await Promise.all([
     readPayloads(env),
     readSources(env),
     canQuery(env) ? sql(env, sendersQuery(env)).catch(() => ((failure = "How often each was sent could not be read just now."), [])) : [],
     readDoc(env, KEYS.gangs).then((doc) => normalizeGangs(doc).gangs, () => []),
     readBadges(env).catch(() => null),
     readDoc(env, KEYS.unknown).catch(() => null),
+    readDoc(env, KEYS.outside).catch(() => null),
   ]);
+  const asking = Boolean(env.LABYRINTH_CLAUDE_KEY) && switchesOf(switches).unknown;
   // Of one campaign only, from its row on the Campaigns page.
   const one = ctx.url && ctx.url.searchParams.has("campaign") ? gangs.find((g) => String(g.id) === ctx.url.searchParams.get("campaign")) || null : undefined;
   let groups = groupPayloads(rows, senders);
@@ -380,7 +384,7 @@ export async function payloads(request, env, ctx) {
     heading(ctx.session, ctx.base, "payloads") +
     (failure ? `<p class="flash">${failure}</p>` : "") +
     (one === undefined ? "" : `<p class="flash">${one ? `Only what ${esc(gangName(one))} sent, as far as it was kept.` : "That campaign is not on the list any more, so this is everything."} <a href="${ctx.base}/payloads">Show everything</a></p>`) +
-    (env.LABYRINTH_DB ? drawPayloads(groups, { here: `${ctx.base}/payloads`, token: ctx.token, unknown: normalizeUnknown(unknown, Date.now()).seen, bot: dashboardPages(ctx.base).bot, marks: badges && marksOf(badges), gangs }) + (one ? "" : drawSources(sources, senders)) : card("Not set up", `<p>Bind a D1 database as <code>LABYRINTH_DB</code>, and what bots send is kept there.</p>`, "full")) +
+    (env.LABYRINTH_DB ? drawPayloads(groups, { here: `${ctx.base}/payloads`, token: ctx.token, unknown: normalizeUnknown(unknown, Date.now()).seen, bot: dashboardPages(ctx.base).bot, marks: badges && marksOf(badges), gangs, asking, whyOpen }) + (one ? "" : drawSources(sources, senders)) : card("Not set up", `<p>Bind a D1 database as <code>LABYRINTH_DB</code>, and what bots send is kept there.</p>`, "full")) +
     `<div id="tip" hidden></div>`;
   const nonce = freshNonce();
   return htmlResponse(page("Labyrinth: payloads", body, { css: REPORT_CSS + GANGS_CSS + PAYLOADS_CSS, script: REPORT_JS + COPY_SENT_JS, nonce }), 200, [secure(nonce)]);

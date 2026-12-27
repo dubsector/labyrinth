@@ -554,6 +554,7 @@ export const JOBS = [
     const said = [];
     for (const [name, work] of [
       ["unknown attacks", async () => (await import("./unknown.js")).noteUnknown(env, { now })],
+      ["unknown paths", async () => (await import("./looked.js")).notePaths(env, { now })],
       ["alerts", async () => (await import("./alerts.js")).noteAlerts(env, { now })],
       ["newer version", async () => (await import("./update.js")).checkRelease(env, { now })],
     ]) said.push(`${name}: ${await work().catch((err) => `failed: ${String(err && err.message)}`)}`);

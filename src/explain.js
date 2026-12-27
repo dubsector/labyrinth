@@ -94,6 +94,9 @@ const RULES = [
   ["Vite, a server for building websites, left open to the internet", "Program code in the name of a module. This one opens the lock that keeps the server to its own folder. The requests after it can then read any file of the machine.", ["CVE-2026-140097"], /\/@id\/__vite-(browser|optional-peer-dep)[^\n]{0,400}?(`|%60|%0a)/, "read"],
   ["Vite, a server for building websites, left open to the internet", "A look for the helper that an earlier attack leaves behind. If it is there, it runs whatever it is sent.", [], /^\w+ [^\n ]{0,200}\/_sw_rpc\b/, "command"],
   ["GraphQL servers, which answer questions about their data", "The standard question for everything such a server offers: its lists, their fields, and what can be changed. A survey, not an attack. Some scanners send it to every site.", [], /\b__schema\b|\b__type\s{0,3}\(/, "look"],
+  ["A back door on a website that somebody broke into earlier", "A page that runs whatever stands in its address. The sender did not put it there: many bots go around looking for the ones that others left.", [], /^\w+ [^\n ?]{0,200}\.(php\d?|phtml|aspx?|jspx?)\?(cmd|c|exec|execute|command|shell)=/, "command"],
+  ["WordPress", "The old door for programs that write to the site. It takes many passwords in one request, so it is the favorite place to guess them.", [], /^\w+ [^\n ?]{0,200}\/xmlrpc\.php/, "guess"],
+  ["Jenkins, a server that builds software", "Its own page for running program code. It stands open where nobody set a sign-in.", [], /^\w+ \/(jenkins\/)?script(text)?[ ?]/, "command"],
   ["PHPUnit, a testing tool left on a live site", "A test file that runs whatever program code it is sent.", ["CVE-2017-9841"], /\/eval-stdin\.php/, "command"],
   ["Laravel, with its error page Ignition left on", "The error page offers to fix the site by itself, and can be told to change any file.", ["CVE-2021-3129"], /\/_ignition\/(execute-solution|update-config)/, "command"],
   ["Spring Cloud Gateway", "Anybody may add a route, and what is written in a route is run.", ["CVE-2022-22947"], /\/actuator\/gateway\/routes/, "command"],
@@ -144,6 +147,7 @@ const RULES = [
   ["Kubernetes without a sign-in", "The service that runs a cluster takes orders from anybody who can reach it.", [], /^\w+ \/api\/v1\/namespaces/, "command"],
 ];
 
+const ONLY_ASKS = /^\w+ [^\n ?]{0,200}\?(cmd|c|exec|execute|command|shell)=(id|whoami|hostname|uname( -a)?|echo [\w-]{1,40})( http\/[\d.]+)?(\n|$)/;
 const words = (score) => (score >= 9 ? "Critical" : score >= 7 ? "High" : score >= 4 ? "Medium" : "Low");
 
 // row: { kind, text, inner, fetches }. Returns { is, goes, cves, did, serious, used }.
@@ -160,6 +164,8 @@ export function explain({ kind, text = "", inner = "", fetches = [] }) {
     else if (fetches.some((f) => f.role === "test")) did = "test";
     else if (kind !== "log4j" && fetches.some((f) => f.role === "call")) did = "call";
   }
+  // Asking a machine for its name or its user does nothing yet.
+  if (did === "command" && kind === "command" && ONLY_ASKS.test(plain)) did = "test";
   // An address that leads to its sender asks whether the server opens addresses at all.
   const theirs = !rule && kind === "fetch" && fetches.length > 0 && fetches.every((f) => f.role === "call" || f.role === "test");
   if (theirs) did = "test";
