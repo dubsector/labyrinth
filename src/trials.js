@@ -256,7 +256,7 @@ export function readCode(code) {
 export function printOf(part, id, choice) {
   const place = placeOf(`${part}.${id}`);
   const one = place && Number.isInteger(choice) && place.choices[choice];
-  return one ? hex(sha256(utf8(JSON.stringify({ say: one.say, value: one.value }))), 16) : "";
+  return one ? hex(sha256(utf8(JSON.stringify({ say: one.first || one.say, value: one.value }))), 16) : "";
 }
 
 // ---- documents made safe ---------------------------------------------------------------------

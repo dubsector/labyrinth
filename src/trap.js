@@ -107,6 +107,7 @@ import { placeNumber, tagOf } from "./planted.js";
 import { PARTS, valueOf } from "./places.js";
 import { codeOf } from "./trials.js";
 import { isPart, noteDecoy, partDecoy, withTests } from "./reading.js";
+import { waitOf } from "./waits.js";
 import { has, world } from "./world.js";
 import { frontPage, linked, LOOSE } from "./parts.js";
 import { NOT_ON_MAIL, mayBeExchange, exchangeDecoy, VERSION_FILE } from "./exchange.js";
@@ -750,7 +751,7 @@ export function labyrinth(request, options = {}) {
 // take its time. `upto` holds what is planted in it, for the visitors that get all
 // of that at once.
 // Past what one network may see of a made-up company in a day (budget.js).
-const FULL = { status: 429, type: "text/plain; charset=utf-8", body: "Too many requests\n", quick: true, action: "past its limit for the day", headers: { "retry-after": "3600" } };
+const pastLimit = () => ({ status: 429, type: "text/plain; charset=utf-8", body: "Too many requests\n", quick: true, action: "past its limit for the day", headers: { "retry-after": String(waitOf("full")) } });
 const isDeep = (decoy) => decoy.kind === "rest" || decoy.kind === "trail" || decoy.family === "signin" || decoy.family === "portal" || decoy.family === "exchange" || decoy.family === "inside" || decoy.family === "registry" || decoy.family === "builds" || decoy.family === "line" || decoy.family === "old" || decoy.family === "shell" || decoy.family === "map" || decoy.family === "ask" || decoy.family === "cloud" || decoy.family === "vite" || decoy.family === "circle" || decoy.family === "renew" || decoy.family === "import" || decoy.family === "assist";
 export function serve(request, url, made, options = {}, { steps = 0, via = null, planting = null, unknown = false } = {}) {
   const { onHit, pace, allow, manner } = options;
@@ -769,10 +770,10 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
     } catch {
       // A broken hook must not stop the trap.
     }
-    if (!allowed) return asked.full ? new Response("Service Unavailable\n", { status: 503, headers: { "content-type": "text/plain; charset=utf-8", "retry-after": "600", "cache-control": "no-store" } }) : null;
+    if (!allowed) return asked.full ? new Response("Service Unavailable\n", { status: 503, headers: { "content-type": "text/plain; charset=utf-8", "retry-after": String(waitOf("busy")), "cache-control": "no-store" } }) : null;
   }
   // The repository has a limit of its own: a whole copy is a hundred requests.
-  const allowed = options.deep && (asked.family === "repo" ? !options.deep("repo") : isDeep(asked) && !options.deep()) ? { ...FULL, ...(asked.full ? { status: 503 } : {}), kind, family: asked.family } : asked;
+  const allowed = options.deep && (asked.family === "repo" ? !options.deep("repo") : isDeep(asked) && !options.deep()) ? { ...pastLimit(), ...(asked.full ? { status: 503 } : {}), kind, family: asked.family } : asked;
   // What is known of this bot may have to be fetched first (patience.js).
   const waiting = method !== "HEAD" && options.ready ? options.ready() : null;
   if (waiting) return waiting.then(() => serve(request, url, allowed, { ...options, allow: null, deep: null, ready: null }, { steps, via, planting, unknown }));

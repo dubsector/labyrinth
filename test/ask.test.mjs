@@ -7,6 +7,8 @@ import { ASK_PER_DAY, ASK_ROUNDS, ASK_TEXTS, ASK_WAYS, askAt } from "../src/ask.
 import { LINE_TEXTS } from "../src/line.js";
 import { plainWords } from "./plain-words.mjs";
 import { KEYS } from "../src/store.js";
+import { PAIRS, wayWait } from "../src/waits.js";
+import { turnFor } from "../src/world.js";
 
 const SEED = "0123456789abcdef".repeat(4);
 const TUESDAY = Date.UTC(2026, 11, 29, 9, 0, 0);
@@ -17,6 +19,9 @@ const STORY = {
   servers: [["db", "Main database"], ["web", "Website"], ["files", "Shared files"], ["build", "Builds"]].map(([kind, use]) => ({ name: `floor-${kind}-1`, use })),
 };
 const SENT = "Zq7-what-somebody-wrote";
+// How it says the time until a question, and the longest of them here.
+const SPOKEN = { 45: "45 seconds", 60: "a minute", 75: "75 seconds", 90: "a minute and a half", 120: "2 minutes", 150: "two and a half minutes" };
+const LONG = wayWait("ask", 120, turnFor(SEED, "firm.test"));
 console.log = () => {};
 plainWords(ASK_TEXTS, LINE_TEXTS);
 mock.timers.enable({ apis: ["Date"], now: TUESDAY });
@@ -91,7 +96,9 @@ test("who looks things up is asked five questions, gets them right and lands in 
     const ask = firm({ ip: from });
     const { opened, seen, end } = await through(ask, (question) => lookUp(ask, question.replace(/^One more thing\. /, "")));
     assert.equal(opened.status, 201);
-    assert.match(opened.json().message, /^Request \d{4} opened\. .*\w+ usually answers within (2 minutes|a minute)\.$/);
+    assert.match(opened.json().message, /^Request \d{4} opened\. .*\w+ usually answers within .+\.$/);
+    assert.ok(PAIRS.ask.flat().includes(opened.json().retry_after));
+    assert.ok(opened.json().message.endsWith(` within ${SPOKEN[opened.json().retry_after]}.`), "in words what it says as a number");
     assert.equal(opened.headers.get("location"), `/requests/${opened.json().request}`);
     assert.equal(new Set(seen.map((s) => s.code)).size, ASK_ROUNDS);
     for (const s of seen) codes.add(s.code);
@@ -123,7 +130,7 @@ test("who makes something up is closed until tomorrow, and is told what it never
   assert.match(again.said, /again/);
   const id = /Request (\d{4}) opened/.exec(again.text)[1];
   assert.notEqual(Number(id), request);
-  wait(130);
+  wait(LONG + 10);
   assert.ok((await ask(`/requests/${id}`)).said.includes(seen[0].code), "it begins with that");
 });
 
@@ -138,7 +145,7 @@ test("the page is a form, is no hurry, and says so when it is too early", async 
   const early = await ask(at);
   assert.match(early.text, /has not written back yet\. Check again in/);
   assert.match((await ask(at, { body: `answer=${SENT}` })).said, /before it was asked/);
-  wait(130);
+  wait(LONG + 10);
   const asked = await ask(at);
   assert.match(asked.said, /question 1 of 5/);
   assert.ok(asked.text.includes(`<form method="post" action="${at}">`));

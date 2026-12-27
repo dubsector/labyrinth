@@ -10,7 +10,8 @@
 // API (api.js) say it, and nothing a visitor sends is in any answer. After 20 tries
 // imports are disabled, and that holds for a day.
 import { hashUnit } from "./pacing.js";
-import { LOOK_AGAIN, newId, placesOf } from "./line.js";
+import { newId, placesOf } from "./line.js";
+import { waitOf } from "./waits.js";
 
 const DAY = 86400;
 export const IMPORT_TRIES = 20;
@@ -158,7 +159,7 @@ export function inBox(visit, { secret, host = "", address = "", id = 0 }) {
     const next = { ...job, step: Math.min(IMPORT_LOOKS, job.step + 1) };
     if (next.step === IMPORT_LOOKS) return go({ ...had, job: next }, { id, state: "failed", say: `Import ${id} failed: connection refused.`, holdMs: job.step < IMPORT_LOOKS ? LOOK_MS : 0, action: "its import ended, connection refused" });
     const place = placeIn(next);
-    return go({ ...had, job: next }, { id, state: "queued", place, say: `Import ${id} is number ${place} in the line.`, wait: LOOK_AGAIN, holdMs: LOOK_MS, action: `look ${next.step} at its import, number ${place}` });
+    return go({ ...had, job: next }, { id, state: "queued", place, say: `Import ${id} is number ${place} in the line.`, wait: waitOf("look"), holdMs: LOOK_MS, action: `look ${next.step} at its import, number ${place}` });
   }
   if (!address) return go(had, { state: "asks", say: "The address of a file with orders is needed, in the field url.", action: "opened the import box" });
 
@@ -181,7 +182,7 @@ export function inBox(visit, { secret, host = "", address = "", id = 0 }) {
   const job = had.job && had.job.step < IMPORT_LOOKS ? had.job : { id: newId(secret, who, now), step: 0, began: now };
   const place = placeIn(job);
   const past = had.job && had.job.id !== job.id ? [...had.past, had.job.id].slice(-4) : had.past;
-  return go({ ...had, n, tried, past, job }, { id: job.id, state: "queued", place, say: `Accepted. Queued as job ${job.id}, number ${place} in the line.`, wait: LOOK_AGAIN, action: `${action}, accepted` });
+  return go({ ...had, n, tried, past, job }, { id: job.id, state: "queued", place, say: `Accepted. Queued as job ${job.id}, number ${place} in the line.`, wait: waitOf("look"), action: `${action}, accepted` });
 }
 
 const STATUS = { asks: 400, wrong: 400, blocked: 403, off: 403, none: 404 };

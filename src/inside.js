@@ -6,13 +6,14 @@
 //
 // Both end: there are no more messages and files than these, and none leads to
 // another place like it. Searching the mail does not work the first two times, and
-// all files at once are a job of ten minutes (jobs.js) that ends in a list of them.
+// all files at once are a job of some ten minutes (jobs.js) that ends in a list of them.
 //
 // Nothing is stored, and what somebody searches for is compared and dropped. The
 // rules at the top of decoys.js hold here too.
 import { dayOf, clockOf, escapeHtml } from "./decoys.js";
 import { hmac } from "./hmac.js";
-import { startJob, jobAt, COME_BACK } from "./jobs.js";
+import { startJob, jobAt } from "./jobs.js";
+import { waitOf } from "./waits.js";
 import { numbers, world } from "./world.js";
 import { newestTicket, subject } from "./company.js";
 import { deployToken, repositoryPath } from "./repository.js";
@@ -153,7 +154,7 @@ function mail(m, url, { secret, host, seconds, who, look }) {
       searched.set(who, times + 1);
       if (searched.size > MOST_KEPT) searched.delete(searched.keys().next().value);
     }
-    if (times < 2) return shown("Search", `${NAV}<p>The index is being built. Try again in a few minutes.</p>`, { status: 503, slow: true, action: "searched the mail", headers: { "retry-after": "120" } });
+    if (times < 2) return shown("Search", `${NAV}<p>The index is being built. Try again in a few minutes.</p>`, { status: 503, slow: true, action: "searched the mail", headers: { "retry-after": String(waitOf("index")) } });
     const words = String(url.searchParams.get("q") || "").slice(0, 60).toLowerCase().split(/\s+/).filter((w) => w.length > 2);
     const hits = all.map((unused, i) => i).filter((i) => words.length && words.every((w) => `${all[i].from} ${all[i].subject} ${all[i].lines.join(" ")}`.toLowerCase().includes(w)));
     return shown("Search", `${NAV}<p>${hits.length} found.</p>\n${hits.length ? table(["Day", "From", "Subject"], rows(hits)) : ""}\n${box}`, { form: true, slow: true, action: "searched the mail" });
@@ -195,7 +196,7 @@ function files(m, { secret, host, now, pass, look, tag }) {
     if (at.state === "gone") return goTo(302, "/files/", "came for an old list");
     if (at.state === "done") return plain(`${ALL.join("\n")}\n`, "waited for all files to the end");
     const early = at.state === "early";
-    return shown("Files", `${NAV}<h2>All files</h2>\n<p>${early ? "Still being put together." : `Being put together, ${at.progress} of 100 done.`} Look again in ${at.wait} seconds.</p>`, { status: early ? 429 : 202, quick: true, leads: undefined, action: early ? "did not wait for all files" : `all files at ${at.progress} of 100`, headers: { "retry-after": String(at.wait || COME_BACK) } });
+    return shown("Files", `${NAV}<h2>All files</h2>\n<p>${early ? "Still being put together." : `Being put together, ${at.progress} of 100 done.`} Look again in ${at.wait} seconds.</p>`, { status: early ? 429 : 202, quick: true, leads: undefined, action: early ? "did not wait for all files" : `all files at ${at.progress} of 100`, headers: { "retry-after": String(at.wait) } });
   }
   return shown("Files", `${NAV}<h2>Shared files</h2>\n${table(["Folder", "Files"], Object.entries(SHARED).map(([name, list]) => [`<a href="/files/${name}/">${name}</a>`, String(list.length)]))}\n<p><a href="/files/all">Get all files</a> (takes a while)</p>`, { action: "opened the shared files" });
 }

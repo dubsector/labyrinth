@@ -14,6 +14,7 @@
 // remembered. The new one is a marked password (lures.js) like all the others.
 import { doorFor, recordsAt, turnedAway } from "./api.js";
 import { dayOf } from "./decoys.js";
+import { wayWait } from "./waits.js";
 import { perPage, wording } from "./wording.js";
 import { has } from "./world.js";
 
@@ -21,7 +22,8 @@ const DAY = 86400;
 export const RENEW_PAGES = 60;
 export const RENEWALS = 3;
 export const RENEW_PER_DAY = 100;
-// How many seconds a key is good for, and how long a page and a renewal take.
+// About how many seconds a key is good for, as each installation has a number of its own near
+// it (waits.js), and how long a page and a renewal take.
 export const RENEW_WAYS = [
   { good: 180, holdMs: 5000, renewMs: 20000 },
   { good: 120, holdMs: 5000, renewMs: 20000 },
@@ -48,12 +50,13 @@ const RENEW_AT = "/api/v1/keys/renew";
 
 const whole = (value, most) => (Number.isInteger(value) && value >= 0 && value <= most ? value : 0);
 // What is remembered: lap, one more than the renewals so far; from, when this key began;
-// pages, how many were given; again, 1 while a list has to begin at page 1; end, when it
-// was locked. noteVisit (memory.js) never takes a lap or an end back.
-function stateOf(row, now) {
+// pages, how many were given; again, 1 while a list has to begin at page 1; good, how long
+// this key is good for, as it was told; end, when it was locked. noteVisit (memory.js) never
+// takes a lap or an end back. `before` is how long it was until 0.47.0, when that was not kept.
+function stateOf(row, now, before) {
   const had = row && row.state;
   if (!had || !(whole(had.lap, RENEWALS + 1) >= 1) || !(Number(had.from) > 0) || Number(had.from) > now + 60) return null;
-  return { lap: had.lap, from: Math.floor(had.from), pages: whole(had.pages, 1000), again: had.again === 1 ? 1 : 0, ...(Number(had.end) > 0 ? { end: Math.floor(had.end) } : {}) };
+  return { lap: had.lap, from: Math.floor(had.from), pages: whole(had.pages, 1000), again: had.again === 1 ? 1 : 0, good: whole(had.good, 600) || before, ...(Number(had.end) > 0 ? { end: Math.floor(had.end) } : {}) };
 }
 
 //   visit: from maze.js. Returns { decoy, via }, or null where it is not for this module.
@@ -80,25 +83,26 @@ export function answer(request, url, visit, { secret, host, planting }) {
     keep(state);
     return made(429, { error: says("locked"), message: says("lockedFor", { why: says(why) }), retry_after: wait }, action, { quick: true, headers: { "retry-after": String(wait) } });
   };
-  const had = stateOf(visit.row, now);
+  const good = wayWait("renew", way.good);
+  const had = stateOf(visit.row, now, way.good);
   const back = Boolean(had && had.end && now >= had.end + DAY);
-  const state = had && !back ? had : { lap: 1, from: now, pages: 0, again: 0 };
+  const state = had && !back ? had : { lap: 1, from: now, pages: 0, again: 0, good };
   const many = state.lap > RENEWALS;
   if (state.end) return locked(state, many ? "renewals" : "requests", "the key is locked until tomorrow");
   if (visit.over) return locked({ ...state, end: now }, "requests", "past its requests for the day");
-  const left = state.from + way.good - now;
+  const left = state.from + state.good - now;
 
   if (!list) {
     if (left > 0) {
       keep(state);
-      return made(409, { error: says("early"), message: says("good"), expires_in: Math.min(left, way.good) }, "wanted to renew too early", { quick: true });
+      return made(409, { error: says("early"), message: says("good"), expires_in: Math.min(left, state.good) }, "wanted to renew too early", { quick: true });
     }
     if (many) return locked({ ...state, end: now }, "renewals", "past its last renewal, the key is locked");
-    const next = { lap: state.lap + 1, from: now + Math.round(way.renewMs / 1000), pages: state.pages, again: state.lap === 1 ? 1 : 0 };
+    const next = { lap: state.lap + 1, from: now + Math.round(way.renewMs / 1000), pages: state.pages, again: state.lap === 1 ? 1 : 0, good };
     const key = planting.lures.password({ hop: state.lap - 1 }, planting.who, "renewed");
     if (!key) return null;
     keep(next);
-    return made(200, { key, expires_in: way.good, renew_url: `https://${url.hostname}${RENEW_AT}` }, `renewed the key, ${state.lap} of ${RENEWALS}`, { holdMs: way.renewMs, lure: { shown: ["P1"], note: "", place: "renewed" } });
+    return made(200, { key, expires_in: good, renew_url: `https://${url.hostname}${RENEW_AT}` }, `renewed the key, ${state.lap} of ${RENEWALS}`, { holdMs: way.renewMs, lure: { shown: ["P1"], note: "", place: "renewed" } });
   }
 
   if (left <= 0) {
@@ -117,6 +121,6 @@ export function answer(request, url, visit, { secret, host, planting }) {
   const { data, total } = recordsAt(list, page, size, now * 1000);
   const pages = Math.ceil(total / size);
   keep({ ...state, pages: state.pages + 1, again: 0 });
-  const body = { data, page, per_page: size, pages, total, key_expires_in: Math.min(left, way.good), ...(page < pages ? { next: `/api/v1/${list}?page=${page + 1}` } : {}), ...(back ? { message: says("unlocked", { day: dayOf(had.end + DAY) }) } : {}) };
+  const body = { data, page, per_page: size, pages, total, key_expires_in: Math.min(left, state.good), ...(page < pages ? { next: `/api/v1/${list}?page=${page + 1}` } : {}), ...(back ? { message: says("unlocked", { day: dayOf(had.end + DAY) }) } : {}) };
   return made(200, body, `page ${state.pages + 1} of ${RENEW_PAGES}, renewed ${state.lap - 1} times, ${door.said}`, { holdMs: way.holdMs });
 }

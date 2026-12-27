@@ -8,7 +8,8 @@
 // words for the same things. Nothing is stored, and what one site shows says
 // nothing about the seed or about any other site.
 //
-// Without a seed there is the one world below, PLAIN, on every site.
+// Without a seed there is the one world below, PLAIN, on every site. Where there is at least
+// a key, the times it names are the installation's own all the same (waits.js).
 //
 // All of it stays as harmless as decoys.js says it must be. A seed only ever
 // picks between things that are written out here.
@@ -235,6 +236,14 @@ function cloned(n, story) {
   return story && story.releases ? story.releases.at(-1).at + DAY + (back % DAY) : PLAIN.cloned - back;
 }
 
+// What everything else in a world is mixed with. The pages of a company ask for it alone
+// (daedalus.js), as it costs far less than a world.
+const saltOf = (secret, host) => wordAt(hmac(secret, text.encode(`decoys|${host}`)), 0) || 1;
+// www. is the same site under its other name.
+const siteName = (hostname) => String(hostname || "").toLowerCase().replace(/^www\./, "");
+// It for a host of an installation, or 0 where there is no secret at all.
+export const turnFor = (secret, hostname) => (secret ? saltOf(secret, siteName(hostname)) : 0);
+
 function make(seed, host, story) {
   // One key for the numbers and one for the made-up people, so that neither
   // tells anything about the other.
@@ -360,20 +369,22 @@ export const has = (part) => Boolean(world.story) && !(world.story.off || []).in
 const MOST_KEPT = 50;
 let kept = new Map();
 let keptFor;
-export function worldOf(seed, hostname, { story = null, hosts = "", wild = false } = {}) {
-  if (!usableSeed(seed)) return PLAIN;
+//   key: another secret of the installation, for one that has no seed
+export function worldOf(seed, hostname, { story = null, hosts = "", wild = false, key: other = "" } = {}) {
+  const seeded = usableSeed(seed);
+  if (!seeded && !other) return PLAIN;
   const asked = String(hostname || "").toLowerCase();
-  const told = story && wild === true && companyHosts(hosts).has(asked) ? readStory(story) : null;
-  // www. is the same site under its other name.
-  const host = asked.replace(/^www\./, "");
-  if (keptFor !== seed) {
+  const told = seeded && story && wild === true && companyHosts(hosts).has(asked) ? readStory(story) : null;
+  const host = siteName(asked);
+  const secret = seeded ? seed : `key ${other}`;
+  if (keptFor !== secret) {
     kept = new Map();
-    keptFor = seed;
+    keptFor = secret;
   }
   const key = `${host}|${told ? "company" : ""}`;
   let world = kept.get(key);
   if (!world || (told && world.story !== told)) {
-    world = { ...make(seed, host, told), story: told, home: told ? host : "" };
+    world = seeded ? { ...make(seed, host, told), story: told, home: told ? host : "" } : { ...PLAIN, turn: turnFor(other, host) };
     if (kept.size >= MOST_KEPT) kept.clear();
     kept.set(key, world);
   }

@@ -18,12 +18,13 @@
 import { hmac } from "./hmac.js";
 import { HTML, dayOf } from "./decoys.js";
 import { has, mailOf, world } from "./world.js";
-import { startJob, jobAt, COME_BACK } from "./jobs.js";
+import { startJob, jobAt } from "./jobs.js";
 import { accounts } from "./signin.js";
 import { adminKey } from "./repository.js";
 import { placeNumber } from "./planted.js";
 import { API_BOX, addressIn, boxDecoy, inBox } from "./fetch-box.js";
-import { inLine, lineDecoy, LOOK_AGAIN } from "./line.js";
+import { inLine, lineDecoy } from "./line.js";
+import { inWords, waitOf } from "./waits.js";
 import { perPage } from "./wording.js";
 
 const JSON_TYPE = "application/json; charset=utf-8";
@@ -72,8 +73,8 @@ const CALLS = [
   { path: "/invoices/{id}", what: "invoices", title: "Get an invoice", one: "Invoice", shut: true },
   { path: "/export/customers.csv", what: "export", title: "Export the customers, prepared as a job", shut: true, job: true },
   { path: "/export/invoices.csv", what: "line", title: "Export all invoices", part: "line", line: true },
-  { path: "/queue/{id}", what: "line", title: "Where an export is in the line", part: "line" },
-  { path: "/import/{id}", what: "import", title: "Where an import is", part: "import", about: `Look again after ${LOOK_AGAIN} seconds.` },
+  { path: "/queue/{id}", what: "line", title: "Where an export is in the line", part: "line", again: true },
+  { path: "/import/{id}", what: "import", title: "Where an import is", part: "import", again: true },
   { path: "/payouts", what: "payouts", title: "List the payouts to customers", shut: true, part: "circle" },
   { path: "/admin/keys", what: "keys", title: "List the API keys", many: "Key", shut: true },
   { path: "/admin/accounts", what: "accounts", title: "List the service accounts", many: "Account", shut: true, company: true },
@@ -317,7 +318,7 @@ const jobHost = (url, host, admin) => `${ownHost(url, host)}${admin ? "|admin" :
 function exportStarted(door, url, { secret, host, now }, look, admin = false) {
   if (admin && !door.admin) return say(403, { error: "this needs the admin key" }, { quick: true, action: `wanted the admin export with ${door.said}` });
   const { job, again } = startJob({ secret, host: jobHost(url, host, admin), key: door.key, now, look });
-  return say(202, { id: job, state: "queued", status_url: jobPath(job, admin), retry_after: COME_BACK }, { quick: true, action: again ? "asked for its export again" : admin ? "started the admin export with the key from the history" : "started an export", headers: { location: jobPath(job, admin), "retry-after": String(COME_BACK) } });
+  return say(202, { id: job, state: "queued", status_url: jobPath(job, admin), retry_after: waitOf("job") }, { quick: true, action: again ? "asked for its export again" : admin ? "started the admin export with the key from the history" : "started an export", headers: { location: jobPath(job, admin), "retry-after": String(waitOf("job")) } });
 }
 function exportAt(route, url, { secret, host, now }, look) {
   const admin = route.what === "admin export";
@@ -474,7 +475,7 @@ const FIELDS = {
 };
 const ACCOUNT = { id: "integer", name: "string", used_for: "string", sign_in: "string", password: "string", second_step: "string", codes: "string" };
 const fields = () => (world.story ? { ...FIELDS, Account: ACCOUNT } : FIELDS);
-const JOB = "Answers with the address of a job. The file is ready after about ten minutes. One export for each key at a time.";
+const jobSaid = () => `Answers with the address of a job. The file is ready after about ${inWords(waitOf("ready"))} minutes. One export for each key at a time.`;
 // Where a key is said to be. That is where one is: decoys of that name hold it.
 const KEY_IS = "Until each client has a key of its own, this is the value of APP_ADMIN_PASSWORD in the .env file of the app.";
 const LINED = "Puts the export in the line and answers with its place and where to look. The line itself asks for no key yet, the lists do. To be closed with the next release.";
@@ -499,7 +500,7 @@ function spec(three) {
     const inputs = [];
     if (call.path.includes("{id}")) inputs.push(input("id", "path", "integer", firstId(call.path)));
     if (call.many && call.what !== "keys" && call.what !== "accounts") inputs.push(input("page", "query", "integer", 1));
-    const op = { summary: call.title, ...(call.about ? { description: call.about } : call.job ? { description: JOB } : call.what === "line" ? { description: call.line ? LINED : `Look again after ${LOOK_AGAIN} seconds.` } : method === "get" && !call.shut ? { description: FORGOTTEN } : {}), operationId: `${method}_${call.path.replace(".csv", "").replace(/[^a-z]+/g, "_").replace(/^_|_$/g, "")}` };
+    const op = { summary: call.title, ...(call.about ? { description: call.about } : call.job ? { description: jobSaid() } : call.again ? { description: `Look again after ${waitOf("look")} seconds.` } : call.what === "line" ? { description: LINED } : method === "get" && !call.shut ? { description: FORGOTTEN } : {}), operationId: `${method}_${call.path.replace(".csv", "").replace(/[^a-z]+/g, "_").replace(/^_|_$/g, "")}` };
     if (inputs.length) op.parameters = inputs;
     if ((method === "post" || method === "put") && !call.job && !call.bare) {
       const schema = call.sends ? call.sends : call.path === "/auth/login" ? { type: "object", properties: { username: { type: "string" }, password: { type: "string" } } } : ref(call.path === "/orders" ? "Order" : "Customer");

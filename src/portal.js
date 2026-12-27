@@ -14,7 +14,8 @@ import { FRAME_MARK, has, numbers, world } from "./world.js";
 import { PORTAL_BOX, addressIn, boxDecoy, inBox } from "./fetch-box.js";
 import { inLine, lineDecoy } from "./line.js";
 import { PORTAL_SCRIPT } from "./portal-map.js";
-import { HTML_ANSWER, LOCKED, MOST_WRONG, fieldsOf, pass, readPass, sortOf, staffPage, wasWrong, wrongs } from "./signin.js";
+import { HTML_ANSWER, fieldsOf, lockedOut, pass, readPass, sortOf, staffPage, wasWrong } from "./signin.js";
+import { waitOf } from "./waits.js";
 
 const DOOR = /^\/portal\/?$/;
 const ROOM = /^\/portal\/(home|orders|invoices|tickets|keys)(?:\/([1-9]\d{0,7}))?\/?$/;
@@ -26,7 +27,6 @@ export const ASSIST_SENDS = ASSIST;
 export const PORTAL_SENDS = DOOR;
 export const isPortal = (pathname) => DOOR.test(pathname) || ROOM.test(pathname) || LINE.test(pathname) || PORTAL_BOX.test(pathname) || ASSIST.test(pathname);
 
-const HOUR = 3600;
 const COOKIE = "portal_session";
 const LOGIN = (host) => ({ family: "customer login", host, size: 8 });
 // For the settings file (trap.js), marked like every planted key.
@@ -182,10 +182,12 @@ export function portalReply(sent, ctx) {
   if (sent.method !== "POST" || !has("portal")) return null;
   const host = ctx.host.toLowerCase().replace(/^www\./, "");
   const who = `portal|${host}|${ctx.request.headers.get("cf-connecting-ip") || ""}`;
-  if (wrongs(who, seconds) >= MOST_WRONG) return answer(door("Too many attempts, try again in 15 minutes."), { form: true, status: 429, quick: true, action: "too many tries", headers: { "retry-after": String(LOCKED) } });
+  const locked = lockedOut(who, seconds);
+  if (locked) return answer(door(locked.line), { form: true, status: 429, quick: true, action: "too many tries", headers: locked.headers });
   const typed = fieldsOf(sent);
   const used = readLogin(secret, host, typed, busiest(seconds * 1000).customer.id);
-  if (used) return { ...goTo(303, "/portal/home", "signed in as a customer", { "set-cookie": `${COOKIE}=${pass(secret, host, "portal", seconds + HOUR, 0, 0)}; Path=/portal; Max-Age=${HOUR}; HttpOnly; Secure; SameSite=Lax` }), used };
+  const stays = waitOf("customer");
+  if (used) return { ...goTo(303, "/portal/home", "signed in as a customer", { "set-cookie": `${COOKIE}=${pass(secret, host, "portal", seconds + stays, 0, 0)}; Path=/portal; Max-Age=${stays}; HttpOnly; Secure; SameSite=Lax` }), used };
   wasWrong(who, seconds);
   return answer(door("Sign-in failed."), { form: true, status: 401, slow: true, action: `sign-in failed: ${ctx.via ? "a marked password from elsewhere" : sortOf(typed)}` });
 }

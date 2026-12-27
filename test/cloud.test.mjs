@@ -8,12 +8,15 @@ import { MODULES, cloudAt } from "../src/maze.js";
 import { forgetPayloads } from "../src/payloads.js";
 import { placeNumber } from "../src/planted.js";
 import { KEYS } from "../src/store.js";
+import { waitOf } from "../src/waits.js";
+import { turnFor } from "../src/world.js";
 import { TOKENS } from "./lint.mjs";
 
 const SEED = "0123456789abcdef".repeat(4);
 const TUESDAY = Date.UTC(2026, 11, 29, 9, 0, 0);
 const HOUR = 3600000;
 const PAGE = "/cmd.php";
+const BACK = waitOf("restore", turnFor(SEED, "firm.test"));
 const STORY = {
   name: "Example Co", app: "floor",
   people: ["Ann", "Ben", "Cid", "Dan", "Eve"].map((name, i) => ({ name, role: i ? "Support" : "Operations" })),
@@ -142,23 +145,23 @@ test("the storage shows the same files as the command line, and the key in one s
   }
 });
 
-test("the large file is about to come back three times, a minute apart, and then it has failed for a day", async () => {
+test("the large file is about to come back three times, about a minute apart, and then it has failed for a day", async () => {
   const { store, id } = await opened();
   const take = () => store("/floor-files/customers-old.csv");
   const first = await take();
-  assert.deepEqual([first.status, code(first.text), first.headers.get("retry-after")], [403, "InvalidObjectState", "60"]);
+  assert.deepEqual([first.status, code(first.text), first.headers.get("retry-after")], [403, "InvalidObjectState", String(BACK)]);
   later(20000);
-  assert.equal((await take()).headers.get("retry-after"), "40", "too early does not count");
+  assert.equal((await take()).headers.get("retry-after"), String(BACK - 20), "too early does not count");
   for (let look = 2; look <= RESTORE.looks; look++) {
-    later(60000);
-    assert.match((await take()).text, /try again in 60 seconds/, String(look));
+    later(BACK * 1000);
+    assert.ok((await take()).text.includes(`try again in ${BACK} seconds`), String(look));
   }
-  later(60000);
+  later(BACK * 1000);
   assert.match((await take()).text, /restore from the archive failed/);
   later(2 * HOUR);
   assert.match((await take()).text, /restore from the archive failed/);
   later(25 * HOUR);
-  assert.match((await take()).text, /try again in 60 seconds/);
+  assert.ok((await take()).text.includes(`try again in ${BACK} seconds`));
 });
 
 test("after 30 answers the key is disabled for a day, for this visitor only", async () => {
@@ -273,7 +276,7 @@ test("nothing can be put there, and taking all files at once does not hold up th
   for (let i = 0; i < 4; i++) {
     const got = await Promise.all(names.map((name) => store(`/floor-files/${name}`)));
     said.push(/failed/.test(got[names.indexOf("customers-old.csv")].text));
-    later(61000);
+    later((BACK + 1) * 1000);
   }
   assert.ok(said.includes(true) || (await store("/floor-files/customers-old.csv")).text.includes("failed"), said.join());
 });

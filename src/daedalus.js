@@ -12,6 +12,7 @@ import { nearOne } from "./near.js";
 import { normalizeSites, oneSite } from "./sites-list.js";
 import { isOffIn, readStory } from "./world.js";
 import { showsPages, linked, marked } from "./parts.js";
+import { putRight, waitOf } from "./waits.js";
 
 export const companyKey = (host) => `labyrinth/company/${host}`;
 const FRESH_MS = 5 * 60 * 1000;
@@ -85,9 +86,8 @@ export async function companyAt(env, hostname, ctx) {
   return held.docs.get(host);
 }
 
-const HEADERS = { "cache-control": "public, max-age=300", "x-content-type-options": "nosniff", "x-robots-tag": "noindex, nofollow", "referrer-policy": "no-referrer" };
+const headersFor = (turn) => ({ "cache-control": `public, max-age=${waitOf("pages", turn)}`, "x-content-type-options": "nosniff", "x-robots-tag": "noindex, nofollow", "referrer-policy": "no-referrer" });
 const POLICY = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
-const plain = (body, status = 200) => new Response(body, { status, headers: { ...HEADERS, "content-type": "text/plain; charset=utf-8" } });
 const NOTE = "This domain is part of a security research project. The company and everything on this site are fictitious.";
 export const researchNote = NOTE;
 export const keptNote = "Whatever is typed or sent here may be kept.";
@@ -100,10 +100,13 @@ export function securityText(host, contact, now = Date.now()) {
 
 // What a company's host answers. Everything that is not a page is a 404, and
 // the caller gives the trap its turn on those.
-// Its pages are written the way `manner` (manner.js) says, which nobody sees.
-export function answerFor(company, request, url, part = "main", manner = null) {
+// Its pages are written the way `manner` (manner.js) says, which nobody sees. `turn` settles
+// the times they name (waits.js).
+export function answerFor(company, request, url, part = "main", manner = null, turn = 0) {
+  const HEADERS = headersFor(turn);
+  const plain = (body, status = 200) => new Response(body, { status, headers: { ...HEADERS, "content-type": "text/plain; charset=utf-8" } });
   // Pages that were made before the API had a page size of its own name one.
-  const own = (html) => ((said) => (manner ? manner.page(said) : said))(html.replace("Lists come twenty at a time", "Lists come a page at a time"));
+  const own = (html) => ((said) => (manner ? manner.page(said) : said))(putRight(html.replace("Lists come twenty at a time", "Lists come a page at a time"), turn));
   const { pathname } = url;
   const off = (company.story && company.story.off) || [];
   if (company.off || !part || (part !== "main" && off.includes(part))) return plain("Not found\n", 404);

@@ -11,6 +11,21 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
+## Dashboard 0.94.0 (dashboard-v0.94.0)
+
+- It carries Maze 0.48.0. The Experiments page says "about" where a number now differs between installations.
+
+Sites need to do nothing for this.
+
+## Maze 0.48.0 (trap-v0.48.0)
+
+- Every installation now has waits and limits of its own. The code is public, so a number that every maze answered with, such as "try again in 15 minutes" or a key that is good for 180 seconds, was a way to find them all. How long to wait, how long a sign-in or a key lasts, how many wrong passwords are too many and how long an export takes are now drawn from the installation's secret and the name. Texts, headers, the description of the API and the documents all say the same number, and the maze keeps to it.
+- No number is more than a third away from what it was, and on average they are what they were, so bots are held about as long as before. The experiments keep their records. A few of their descriptions now say "about".
+- Nobody who is in the middle of something is treated by the new numbers: a wait, a key or a job from before the update holds as it was told. The made-up code repository keeps all its old commits, so a clone that is under way goes on. Where an export now takes another number of minutes, one new commit says so. One exception: a bot that was told to wait by the pretended model server just before the update may be told so once more, for at most 80 seconds.
+- Numbers that well-known products and standards have are as they were, such as the day a token is good for.
+
+Sites need to do nothing but update.
+
 ## Dashboard 0.93.0 (dashboard-v0.93.0)
 
 - The Payloads page says in one plain line what a bot tried, such as "Tried to read .env, where a site keeps its passwords".

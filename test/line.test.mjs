@@ -12,13 +12,15 @@ import { MAZE, moduleAt, normalizeMaze, openMaze } from "../src/maze.js";
 import { noteMaze } from "../src/maze-day.js";
 import { unpack } from "../src/trials.js";
 import { companyKey } from "../src/daedalus.js";
-import { SWITCHED } from "../src/world.js";
+import { SWITCHED, turnFor } from "../src/world.js";
+import { waitOf } from "../src/waits.js";
 import { sealFor, TEST_HEADER } from "../src/selftest.js";
 
 const SEED = "0123456789abcdef".repeat(4);
 const TUESDAY = Date.UTC(2026, 11, 29, 9, 0, 0);
 const DAY = 86400000;
 const START = "/api/v1/export/invoices.csv";
+const LOOK = waitOf("look", turnFor(SEED, "firm.test"));
 const STORY = {
   name: "Example Co", app: "floor",
   people: ["Ann", "Ben", "Cid", "Dan", "Eve"].map((name, i) => ({ name, role: i ? "Support" : "Operations" })),
@@ -70,12 +72,12 @@ test("a line of 20 looks that gets better, falls back twice and ends for the day
   const { ask, rows } = firm();
   const first = await ask(START);
   const { id, position, status_url: at, retry_after: again } = first.json();
-  assert.deepEqual([first.status, at, again, first.headers.get("retry-after"), first.headers.get("location")], [202, `/api/v1/queue/${id}`, 30, "30", at]);
+  assert.deepEqual([first.status, at, again, first.headers.get("retry-after"), first.headers.get("location")], [202, `/api/v1/queue/${id}`, LOOK, String(LOOK), at]);
   assert.match(first.json().message, /^Queued\. You are number \d+\.$/);
   const seen = [position];
   const said = [];
   for (let i = 1; i <= LINE_CHECKS; i++) {
-    wait(31000);
+    wait((LOOK + 1) * 1000);
     const got = await ask(at);
     assert.equal(got.status, 200);
     said.push(got.json().message);
@@ -147,9 +149,10 @@ test("the portal shows the same line behind its sign-in", async () => {
   assert.match((await ask("/portal/invoices", { headers: { cookie } })).text, /<a href="\/portal\/export">Export all invoices<\/a>/);
   assert.doesNotMatch((await ask("/portal/orders", { headers: { cookie } })).text, /portal\/export"/);
   const page = await ask("/portal/export", { headers: { cookie } });
-  const [, at, id] = /<a href="(\/portal\/export\/(\d{4}))">Check again<\/a> in 30 seconds\./.exec(page.text);
+  const [, at, id, told] = /<a href="(\/portal\/export\/(\d{4}))">Check again<\/a> in (\d+) seconds\./.exec(page.text);
+  assert.equal(Number(told), LOOK);
   assert.match(page.text, /<p>Queued\. You are number \d+\.<\/p>/);
-  assert.equal(page.headers.get("refresh"), `30; url=${at}`);
+  assert.equal(page.headers.get("refresh"), `${LOOK}; url=${at}`);
   assert.match((await ask(at, { headers: { cookie } })).text, /You are number \d+\./);
   assert.equal((await ask(START)).json().id, Number(id), "and the API says the same");
   wait(2 * DAY);

@@ -8,6 +8,8 @@ import { withLabyrinth, forget } from "../src/index.js";
 import { placesOf } from "../src/line.js";
 import { drawSources, forgetPayloads, readSources } from "../src/payloads.js";
 import { KEYS } from "../src/store.js";
+import { waitOf } from "../src/waits.js";
+import { turnFor } from "../src/world.js";
 import { TOKENS } from "./lint.mjs";
 
 const SEED = "0123456789abcdef".repeat(4);
@@ -15,6 +17,7 @@ const TUESDAY = Date.UTC(2026, 11, 29, 9, 0, 0);
 const HOUR = 3600000;
 const API = "/api/v1/import/orders";
 const PAGE = "/portal/import";
+const LOOK = waitOf("look", turnFor(SEED, "firm.test"));
 const STORY = {
   name: "Example Co", app: "floor",
   people: ["Ann", "Ben", "Cid", "Dan", "Eve"].map((name, i) => ({ name, role: i ? "Support" : "Operations" })),
@@ -170,7 +173,7 @@ test("the API's box: what each answer says, and what is written down of it", asy
   assert.match(blocked.tag, /^maze:import:[123]$/);
   const taken = await give("https://evil.test/orders.csv");
   const { id, status_url: at, position } = taken.json();
-  assert.deepEqual([taken.status, at, taken.headers.get("location"), taken.headers.get("retry-after")], [202, `/api/v1/import/${id}`, at, "30"]);
+  assert.deepEqual([taken.status, at, taken.headers.get("location"), taken.headers.get("retry-after")], [202, `/api/v1/import/${id}`, at, String(LOOK)]);
   const look = await ask(at);
   assert.equal(look.status, 200);
   assert.ok(look.json().position < position);
@@ -199,7 +202,7 @@ test("the portal's box is only for who is signed in, and shows the same", async 
   assert.match(blocked.text, /Blocked by policy[\s\S]*<form/);
   const taken = await send("https://evil.test/a.csv");
   const [, at] = /href="(\/portal\/import\/\d{4})"/.exec(taken.text);
-  assert.deepEqual([taken.status, taken.headers.get("refresh")], [200, `30; url=${at}`]);
+  assert.deepEqual([taken.status, taken.headers.get("refresh")], [200, `${LOOK}; url=${at}`]);
   assert.match((await ask(at, { headers })).text, /is number \d+ in the line/);
   assert.match((await ask("/portal/orders", { headers })).text, /href="\/portal\/import"/);
   assert.doesNotMatch((await ask("/portal/invoices", { headers })).text, /portal\/import/);
@@ -308,7 +311,7 @@ test("a job is found by the browser that sent it, whatever headers it adds, and 
   const sent = await ask(PAGE, { method: "POST", headers: { cookie, "cache-control": "max-age=0", "sec-fetch-user": "?1" }, body: "url=https%3A%2F%2Fevil.test%2Fa.csv" });
   const id = /job (\d{4})/.exec(sent.text)[1];
   for (const headers of [{ cookie }, { cookie, "sec-fetch-user": "?1" }]) assert.match((await ask(`${PAGE}/${id}`, { headers })).text, /number \d/);
-  for (let i = 0; i < IMPORT_LOOKS; i++) (later(31000), await ask(`/api/v1/import/${id}`));
+  for (let i = 0; i < IMPORT_LOOKS; i++) (later((LOOK + 1) * 1000), await ask(`/api/v1/import/${id}`));
   later(1000);
   const next = (await give("https://evil.test/b.csv")).json();
   assert.notEqual(String(next.id || next.job), id);
