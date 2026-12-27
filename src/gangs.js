@@ -470,6 +470,9 @@ function toolSigns({ nets = [], testers = {}, signs = {} }) {
   return out;
 }
 
+// What is left of one after members went is only one on two networks or more, or as neighbors.
+const stands = ({ members, why }) => new Set(Object.keys(members).map(networkOf)).size > 1 || (why.includes("network") && Object.keys(members).length > 1);
+
 // What is stored after a run: the ones there were, with what was found now.
 //   rows.nets  the newest visitors, which may not reach back far
 //   rows.sums  what each member did in the whole window, one row for each address.
@@ -515,7 +518,7 @@ export function mergeGangs(before, found, rows, rules, now) {
   // One whose people all went to another is that other one from now on.
   for (const g of doc.gangs) {
     const to = claims.filter((c) => c.g === g).map((c) => became.get(c.group)).find((other) => other && other !== g);
-    if (!to || taken.has(g) || new Set(Object.keys(g.members).map(networkOf)).size > 1) continue;
+    if (!to || taken.has(g) || stands(g)) continue;
     Object.assign(to.members, g.members);
     to.name = to.name || g.name;
     to.first = Math.min(to.first || g.first, g.first || to.first);
@@ -594,9 +597,7 @@ export function mergeGangs(before, found, rows, rules, now) {
     g.members = Object.fromEntries(Object.entries(g.members).filter(([, last]) => now - last < GANG_LIMITS.keepDays * DAY).sort((a, b) => b[1] - a[1]).slice(0, GANG_LIMITS.members));
     if (g.came) g.came = Object.fromEntries(Object.entries(g.came).filter(([ip]) => Object.hasOwn(g.members, ip)));
   }
-  // What is left of one after members went is only one on two networks or more, or as neighbors.
-  const stands = (ips, why) => new Set(ips.map(networkOf)).size > 1 || (why.includes("network") && ips.length > 1);
-  doc.gangs = doc.gangs.filter((g) => stands(Object.keys(g.members), g.why)).sort((a, b) => b.last - a.last).slice(0, GANG_LIMITS.gangs);
+  doc.gangs = doc.gangs.filter((g) => stands(g)).sort((a, b) => b.last - a.last).slice(0, GANG_LIMITS.gangs);
   doc.tools = findTools(rows, new Set(doc.gangs.flatMap((g) => Object.keys(g.members))));
   doc.testers = rows.testers || {};
   doc.signs = rows.signs || {};

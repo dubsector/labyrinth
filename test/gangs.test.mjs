@@ -418,7 +418,7 @@ test("neighbors stay a campaign, and keep the name it was given", () => {
   doc.gangs[0].name = "Ours";
   const next = mergeGangs(doc, findGangs({ nets, paths }), { nets, paths, used: [] }, emptyRules(), NOW + 3600).gangs;
   assert.deepEqual(next.map((g) => [g.id, g.name, Object.keys(g.members).sort()]), [[doc.gangs[0].id, "Ours", [C, D]]]);
-  assert.match(reasonFor(next[0]), /neighbors on one network/);
+  assert.match(reasonFor(next[0]), /neighbors on one network/i);
 });
 
 test("one whose paths were not looked at has not left its campaign", () => {
@@ -436,4 +436,12 @@ test("the newest are looked at first, as many as fit", () => {
   assert.deepEqual(whoFits([A, B, C, D], new Map([[A, 5], [B, 5], [C, 3], [D, 2]]), 10), [A, B]);
   assert.deepEqual(whoFits([A, B, C], new Map([[A, 5], [B, 9], [C, 3]]), 10), [A, C], "one that is too long is passed over");
   assert.deepEqual(whoFits([A, B], new Map(), 10), [A, B], "without the counts all are asked for");
+});
+
+test("neighbors are not swallowed by the campaign one of them went to", () => {
+  const nets = [alone(A), alone(C), alone(D), alone("192.0.2.5")];
+  const members = { [C]: NOW, [D]: NOW, "192.0.2.5": NOW };
+  const old = { v: 1, next: 3, gangs: [{ id: 1, name: "Next door", members, why: ["network"], level: "likely", first: 1, last: NOW }, { id: 2, name: "", members: { [A]: NOW, [B]: NOW }, why: ["list"], level: "possible", first: 1, last: NOW }] };
+  const after = mergeGangs(old, [{ ips: [A, B, C], why: ["list"], level: "likely" }], { nets, paths: [], used: [], looked: new Set() }, emptyRules(), NOW).gangs;
+  assert.deepEqual(after.map((g) => [g.id, g.name, Object.keys(g.members).length]).sort(), [[1, "Next door", 2], [2, "", 3]]);
 });
