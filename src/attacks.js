@@ -35,6 +35,7 @@ export const KINDS = {
   model: { name: "Model request", to: "Use AI for free", attck: "T1496", how: "A question for an AI model that somebody else pays for." },
   pair: { name: "Factory sign-in", to: "Get in", attck: "T1078.001", how: "A name and password a product is delivered with. It works wherever nobody changed them." },
   guess: { name: "Password guess", to: "Get in", attck: "T1110", how: "A name and password tried on a login, usually one of a long list." },
+  test: { name: "Test for a hole", to: "Find a weak server", attck: "T1595.002", how: "A harmless request that only a weak server answers in a certain way. The attack itself goes to those that do." },
   other: { name: "Something else", to: "Not clear", attck: "T1595", how: "Sent to a trap, without the marks of an attack that is known here." },
   hole: { name: "Known weak spot", to: "Get in", attck: "T1190", how: "A request to an address where a certain product is known to have a hole." },
 };
@@ -56,6 +57,8 @@ const SHAPES = [
 ];
 const MOST = 12000;
 
+// A server action (exploits.js) carries an attack or only asks who would answer one.
+export const actionKind = (text) => (/_prefix|_response|\bconstructor\b|\$[0-9a-f]*:/i.test(text) ? "object" : "test");
 // Which kind a text carries, or "".
 export function kindIn(text) {
   const raw = String(text || "").slice(0, MOST).toLowerCase();

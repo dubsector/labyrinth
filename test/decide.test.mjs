@@ -22,7 +22,7 @@ test("only a path that can be nothing but a probe is clear", () => {
 
 test("a clear name is not enough: it takes several addresses, and not browsers", () => {
   assert.equal(judgeBait(path("/info.php")).clear, true);
-  assert.deepEqual([judgeBait(path("/info.php", { sure: 3 })).clear, judgeBait(path("/info.php", { sure: 3 })).later], [false, true]);
+  assert.deepEqual([judgeBait(path("/info.php", { sure: 2 })).clear, judgeBait(path("/info.php", { sure: 2 })).later], [false, true]);
   assert.equal(judgeBait(path("/info.php", { browsers: 0.3 })).clear, false);
   assert.equal(judgeBait(path("/info.php", { careful: true })).clear, false);
   for (const bad of [null, {}, path("/robots.txt"), path("/actuator/*"), path("/.well-known/x.php")]) assert.equal(judgeBait(bad).clear, false);
@@ -37,8 +37,8 @@ test("bots that pose as browsers are told by what else they asked for", () => {
   const posing = { browsers: 1, careful: true };
   for (const p of ["/config.js", "/api/swagger.json", "/api/config", "/test.php", "/linux.js.map"]) {
     assert.equal(judgeBait(path(p, posing)).clear, false, p);
-    assert.equal(judgeBait(path(p, { ...posing, caught: 3 })).clear, false, p);
-    assert.equal(judgeBait(path(p, { ...posing, caught: 4 })).clear, true, p);
+    assert.equal(judgeBait(path(p, { ...posing, caught: 2 })).clear, false, p);
+    assert.equal(judgeBait(path(p, { ...posing, caught: 3 })).clear, true, p);
     assert.equal(judgeBait(path(p, { ...posing, caught: 4, ips: 9 })).clear, false, `${p}: most who ask are not known scanners`);
   }
   for (const p of ["/about", "/remote.php/dav", "/robots.txt", "/version.json"]) assert.equal(judgeBait(path(p, { ...posing, caught: 6 })).clear, false, p);
@@ -142,7 +142,7 @@ test("a damaged or hostile document decides nothing", () => {
 });
 
 test("the owner is only asked about what is doubtful", () => {
-  const inbox = { v: 1, labels: [], bait: [path("/info.php"), path("/about"), path("/server"), path("/x.axd", { sure: 3 })] };
+  const inbox = { v: 1, labels: [], bait: [path("/info.php"), path("/about"), path("/server"), path("/x.axd", { sure: 2 })] };
   const out = forOwner(inbox, emptyRules(), { now: NOW });
   assert.deepEqual(out.bait.map((s) => s.path), ["/about", "/server"]);
   assert.ok(out.bait.every((s) => /ordinary page/.test(s.held)));
@@ -222,7 +222,7 @@ test("the page lists what was decided with a way back, and asks only about the r
 });
 
 test("a path says how far it is from being settled, and a health check never is", () => {
-  assert.deepEqual(caughtOf({ path: "/portal/x", ips: 4, caught: 0 }), { caught: 0, ips: 4, needed: 4 });
+  assert.deepEqual(caughtOf({ path: "/portal/x", ips: 3, caught: 0 }), { caught: 0, ips: 3, needed: 3 });
   assert.deepEqual(caughtOf({ path: "/portal/x", ips: 11, caught: 5 }), { caught: 5, ips: 11, needed: 6 }, "half of them, where there are many");
   for (const p of ["/api/health", "/healthz", "/api/status", "/ping"]) {
     assert.equal(caughtOf({ path: p, ips: 9, caught: 9 }).needed, 0, p);

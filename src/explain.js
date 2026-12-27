@@ -79,7 +79,7 @@ export const WOULD = {
   guess: "Let the attacker in, had the password been right.",
   other: "Not clear from what was sent.",
 };
-const OF_KIND = { log4j: "command", object: "command", xml: "read", upload: "door", code: "command", command: "command", template: "command", database: "database", folder: "read", fetch: "inside", script: "visitors", tool: "tool", model: "model", pair: "admin", guess: "guess", other: "other", hole: "command" };
+const OF_KIND = { log4j: "command", object: "command", xml: "read", upload: "door", code: "command", command: "command", template: "command", database: "database", folder: "read", fetch: "inside", script: "visitors", tool: "tool", model: "model", pair: "admin", guess: "guess", other: "other", hole: "command", test: "test" };
 
 // [product, what the weakness is, its CVE numbers, how the payload looks, what it would have done].
 // The look is matched against the whole payload in lower case, opened and as it came.
@@ -87,6 +87,7 @@ const OF_KIND = { log4j: "command", object: "command", xml: "read", upload: "doo
 const RULES = [
   ["Apache Log4j 2, built into many Java programs", "Log4Shell. A Java program that writes this text to its log with an old Log4j looks up the address in it and loads code from there.", ["CVE-2021-44228"], /\$\{(jndi:|::-j|lower:j|upper:j|env:[^}]{0,40}:-j)/, "command"],
   ["React and Next.js servers", "React2Shell. A packed message for the server's own functions that makes it run what is inside.", ["CVE-2025-55182"], /__proto__[\s\S]{0,300}then|_response[\s\S]{0,200}_prefix/, "command"],
+  ["React and Next.js servers", "A look for React2Shell, without an attack in it. A server with that hole answers this request in its own way.", ["CVE-2025-55182"], /\nnext-action: /, "test"],
   ["PHPUnit, a testing tool left on a live site", "A test file that runs whatever program code it is sent.", ["CVE-2017-9841"], /\/eval-stdin\.php/, "command"],
   ["Laravel, with its error page Ignition left on", "The error page offers to fix the site by itself, and can be told to change any file.", ["CVE-2021-3129"], /\/_ignition\/(execute-solution|update-config)/, "command"],
   ["Spring Cloud Gateway", "Anybody may add a route, and what is written in a route is run.", ["CVE-2022-22947"], /\/actuator\/gateway\/routes/, "command"],

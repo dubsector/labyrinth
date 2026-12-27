@@ -35,7 +35,7 @@ export const LIMITS = {
   why: 160,
 };
 // More than a suggestion needs: here nobody looks before it takes effect.
-export const SURE = { baitIps: 4, labelIps: 4, saysIps: 3, browsers: 0.2, researchDays: 2, caught: 4 };
+export const SURE = { baitIps: 3, labelIps: 4, saysIps: 3, browsers: 0.2, researchDays: 2, caught: 3 };
 
 const DAY_MS = 86400000;
 const count = (value) => Math.max(0, Math.round(Number(value) || 0));

@@ -4,7 +4,7 @@
 // Passwords, keys, cookies, prompts, mail addresses and the like are cut out here,
 // in memory, before anything is stored, and only their kind and length stay. What
 // cannot be cut for sure is not kept at all.
-import { isFactoryName, isFactoryPair, kindIn, opened } from "./attacks.js";
+import { actionKind, isFactoryName, isFactoryPair, kindIn, opened } from "./attacks.js";
 import { tokenless } from "./lures.js";
 
 const MOST_TEXT = 4000;
@@ -272,7 +272,7 @@ export async function payloadOf(request, url, { sent = null, family = "", attack
   const call = family === "mcp" && json && typeof json === "object" ? [].concat(json).find((one) => one && one.method === "tools/call") : null;
 
   let kind = (special.map(([, v]) => kindIn(v)).find(Boolean)) || kindIn(line) || (chat ? "" : kindIn(body));
-  if (!kind && request.headers.has("next-action")) kind = "object";
+  if (!kind && request.headers.has("next-action")) kind = actionKind(body);
   if (!kind && file && /packed Java|program/.test(beginsAs(bytes || []))) kind = /Java object/.test(beginsAs(bytes)) ? "object" : "upload";
   if (!kind && call) kind = "tool";
   if (!kind && chat && body) kind = "model";
@@ -332,7 +332,7 @@ export async function wholeOf(request, url, { sent = null, family = "", attack =
   const pair = pairIn(json, start, signIn);
 
   let kind = special.map(([, v]) => kindIn(v)).find(Boolean) || kindIn(line) || (chat ? "" : kindIn(start));
-  if (!kind && request.headers.has("next-action")) kind = "object";
+  if (!kind && request.headers.has("next-action")) kind = actionKind(start);
   if (!kind && /packed Java|program/.test(is)) kind = /Java object/.test(is) ? "object" : "upload";
   if (!kind && call) kind = "tool";
   if (!kind && chat && bytes.length) kind = "model";
