@@ -12,6 +12,7 @@ import { placeNumber, plant, dig } from "./planted.js";
 import { busiest } from "./api.js";
 import { FRAME_MARK, has, numbers, world } from "./world.js";
 import { inLine, lineDecoy } from "./line.js";
+import { PORTAL_SCRIPT } from "./portal-map.js";
 import { HTML_ANSWER, LOCKED, MOST_WRONG, fieldsOf, pass, readPass, sortOf, staffPage, wasWrong, wrongs } from "./signin.js";
 
 const DOOR = /^\/portal\/?$/;
@@ -42,7 +43,7 @@ const door = (line = "") =>
   drawn(
     "Customer sign-in",
     `<div class="two">\n<form class="card" method="post" action="/portal">\n<h1>Customer sign-in</h1>\n<p>Orders, invoices, tickets and your API keys.</p>\n${line ? `<p class="bad">${line}</p>\n` : ""}<label for="u">Customer number</label>\n<input id="u" name="username" autocomplete="off">\n<label for="p">Password</label>\n<input id="p" name="password" type="password" autocomplete="off">\n<button type="submit">Sign in</button>\n<p class="small">Forgotten it? Your contact here can set a new one. We never send passwords by mail.</p>\n</form>\n` +
-      `<div>\n<h2>What is in the portal</h2>\n<ul>\n<li>Your orders and where they are</li>\n<li>Invoices, open and paid</li>\n<li>Your tickets and their state</li>\n<li>The key for the systems you have connected</li>\n</ul>\n<h2>Not a customer?</h2>\n<p>The portal is for existing customers only. An account comes with the agreement, and nobody can open one here.</p>\n</div>\n</div>`
+      `<div>\n<h2>What is in the portal</h2>\n<ul>\n<li>Your orders and where they are</li>\n<li>Invoices, open and paid</li>\n<li>Your tickets and their state</li>\n<li>The key for the systems you have connected</li>\n</ul>\n<h2>Not a customer?</h2>\n<p>The portal is for existing customers only. An account comes with the agreement, and nobody can open one here.</p>\n</div>\n</div>${has("map") ? `\n<script src="${PORTAL_SCRIPT}"></script>` : ""}`
   );
 
 const TICKETS = [
