@@ -1,6 +1,6 @@
-// Campaigns: addresses on different networks that look like the same people at
-// work. The hourly run groups them, the Campaigns page shows them and lets the
-// owner name them. A campaign only names: it never changes what is trapped.
+// Campaigns: addresses that look like the same people at work. The hourly run groups
+// them, the Campaigns page shows them and lets the owner name them. A campaign only
+// names: it never changes what is trapped.
 // (They were called gangs until Dashboard 0.12.0, and still are in here, in the
 // stored document and in what is exported, so that nothing recorded changes.)
 //
@@ -12,8 +12,11 @@
 //   wave    they started and stopped at about the same time
 //   tool    the same program: user agent, header names and connection
 //   test    they test for a trap with the same kind of name (made-up.js)
-// The first three and the last tie two together; rare needs wave or tool with it. And there
-// is spread: one list shared out over many addresses of one provider.
+//   network neighbors on one small network, begun within the hour, each after many files
+// The first three and the last two tie two together; rare needs wave or tool with it. And
+// there is spread: one list shared out over many addresses of one provider.
+//
+// Neighbors are otherwise no campaign: strangers rent addresses beside each other too.
 //
 // The client signature is not used. One tool can show dozens of them.
 //
@@ -49,11 +52,12 @@ const DAY = 86400;
 export const WINDOW = 14;
 export const GANG_LIMITS = { gangs: 60, members: 60, name: 40, keepDays: 90, leastPaths: 4, pathRows: 3000, addresses: 400, tools: 20, testers: 300, rows: 2000, loud: 25, loudRows: 400 };
 // Starting points, from 31 hours of one site's probes.
-export const TIES = { list: 0.6, rareShare: 0.4, rareOf: 0.05, rareLeast: 3, wave: 900, spreadNetworks: 3, spreadPaths: 3, spreadApart: 0.8, bucket: 80, pairs: 20000 };
+export const TIES = { list: 0.6, rareShare: 0.4, rareOf: 0.05, rareLeast: 3, wave: 900, spreadNetworks: 3, spreadPaths: 3, spreadApart: 0.8, neighborPaths: 10, neighborTime: 3600, bucket: 80, pairs: 20000 };
 const ADDRESS = /^[0-9a-f:.]{3,45}$/;
 export const GANG_WHY = {
   marker: "One used what only another was shown",
   together: "The same things in the same minutes",
+  network: "Neighbors on one network",
   provider: "The same provider",
   spread: "One list shared out between them",
   list: "The same paths",
@@ -196,6 +200,9 @@ function addressesOf(nets, paths) {
   return by;
 }
 
+const neighborly = (a) => a.asked.size >= TIES.neighborPaths;
+const begunWithin = (seconds, mine, theirs) => mine.some((a) => theirs.some((b) => Math.abs(a.first - b.first) <= seconds));
+
 // What ties two addresses together, as a list of the names in GANG_WHY.
 function tiesOf(a, b, { weight, rare, visits, met }) {
   const out = [];
@@ -214,12 +221,13 @@ function tiesOf(a, b, { weight, rare, visits, met }) {
   if (a.tool && a.tool === b.tool) out.push("tool");
   if (a.mark && a.mark === b.mark) out.push("test");
   if (met && met.ok) out.push("together");
+  if (a.net === b.net && neighborly(a) && neighborly(b) && begunWithin(TIES.neighborTime, [a, ...(visits.get(a.ip) || [])], [b, ...(visits.get(b.ip) || [])])) out.push("network");
   if (a.asn && a.asn === b.asn && (out.includes("together") || out.includes("test"))) out.push("provider");
   return out;
 }
 // Many who do not know each other test with the same scanner, so its names only
 // count beside something else.
-const tied = (why, met) => why.includes("marker") || why.includes("together") || (why.includes("test") && (Boolean(met) || why.includes("wave") || why.includes("provider"))) || why.includes("list") || why.includes("order") || (why.includes("rare") && (why.includes("wave") || why.includes("tool")));
+const tied = (why, met) => why.includes("marker") || why.includes("together") || why.includes("network") || (why.includes("test") && (Boolean(met) || why.includes("wave") || why.includes("provider"))) || why.includes("list") || why.includes("order") || (why.includes("rare") && (why.includes("wave") || why.includes("tool")));
 const under = () => {
   const map = new Map();
   return { map, add: (key, ip) => (map.has(key) ? map.get(key).add(ip) : map.set(key, new Set([ip]))) };
@@ -261,6 +269,7 @@ export function findGangs({ nets = [], paths = [], used = [], issued = [], teste
     if (a.order.length >= GANG_LIMITS.leastPaths) near.add(a.order.slice(0, GANG_LIMITS.leastPaths).join("\n"), a.ip);
   }
   for (const a of all.values()) if (a.mark) near.add(`test\n${a.mark}`, a.ip);
+  for (const a of all.values()) if (neighborly(a)) near.add(`network\n${a.net}`, a.ip);
   // Only a token somebody used: being shown one is no sign of anything.
   const tokens = under();
   for (const r of used) if (r.token && all.has(String(r.ip))) tokens.add(r.token, String(r.ip));
@@ -318,7 +327,6 @@ export function findGangs({ nets = [], paths = [], used = [], issued = [], teste
     return { same: head.order.filter((path) => rest.every((a) => a.asked.has(path))).length, within: Math.max(...firsts) - Math.min(...firsts) };
   };
   for (const ips of new Set(inGroup.values())) {
-    if (networks(ips) < 2) continue;
     // What most of its pairs have in common is what is said about it.
     const seen = {};
     let n = 0;
@@ -331,6 +339,7 @@ export function findGangs({ nets = [], paths = [], used = [], issued = [], teste
     const held = Object.keys(GANG_WHY).filter((w) => (w === "marker" ? seen[w] : seen[w] * 2 >= n));
     const best = Object.keys(GANG_WHY).filter((w) => seen[w]);
     const signs = held.length ? held : best.slice(0, 1);
+    if (networks(ips) < 2 && !signs.includes("network")) continue;
     // How close they were, as most of them were, and how often at the most.
     const met = [];
     for (let i = 0; i < ips.length; i++) for (let j = i + 1; j < ips.length; j++) {
@@ -339,10 +348,10 @@ export function findGangs({ nets = [], paths = [], used = [], issued = [], teste
     }
     const middle = (name) => met.map((m) => m[name]).sort((a, b) => a - b)[Math.floor(met.length / 2)];
     const close = signs.includes("together") && met.length ? { paths: middle("paths"), apart: middle("apart"), times: Math.max(...met.map((m) => m.times)) } : null;
-    const others = signs.filter((w) => !["together", "provider", "wave"].includes(w));
+    const others = signs.filter((w) => !["together", "network", "provider", "wave"].includes(w));
     const sure = Boolean(close) && (others.length > 0 || met.filter((m) => m.sure).length * 2 >= met.length || (ips.length >= 4 && ips.every((ip) => ips.filter((to) => (why(ip, to) || []).includes("together")).length >= 3)));
     const mark = signs.includes("test") ? TESTERS.find((name) => ips.filter((ip) => all.get(ip).mark === name).length * 2 >= ips.length) || "" : "";
-    out.push({ ips, why: signs, mark, level: signs.includes("marker") ? "confirmed" : sure || ((signs.includes("list") || signs.includes("test")) && signs.length > 1) ? "likely" : "possible", ...facts(ips), ...(close ? { met: close } : {}) });
+    out.push({ ips, why: signs, mark, level: signs.includes("marker") ? "confirmed" : sure || (["list", "test", "network"].some((w) => signs.includes(w)) && signs.length > 1) ? "likely" : "possible", ...facts(ips), ...(close ? { met: close } : {}) });
   }
 
   // One list shared out: many addresses of one provider with one program, in
@@ -462,6 +471,7 @@ function toolSigns({ nets = [], testers = {}, signs = {} }) {
 //   rows.nets  the newest visitors, which may not reach back far
 //   rows.sums  what each member did in the whole window, one row for each address.
 //              A campaign that is not among the newest is counted from these.
+//   rows.looked  whose paths were compared; nobody else can have left a campaign
 export function mergeGangs(before, found, rows, rules, now) {
   const doc = normalizeGangs(before);
   const known = new Set(rows.nets.filter(isKnown).map((r) => String(r.ip)));
@@ -486,7 +496,8 @@ export function mergeGangs(before, found, rows, rules, now) {
     taken.add(g);
   }
   const grouped = new Set(found.flatMap((group) => group.ips));
-  for (const g of doc.gangs) for (const ip of Object.keys(g.members)) if (grouped.has(ip) || (taken.has(g) && seen.has(ip))) delete g.members[ip];
+  const here = (ip) => seen.has(ip) && (!rows.looked || rows.looked.has(ip));
+  for (const g of doc.gangs) for (const ip of Object.keys(g.members)) if (grouped.has(ip) || (taken.has(g) && here(ip))) delete g.members[ip];
   for (const group of found) {
     let gang = became.get(group);
     if (!gang) {
@@ -580,8 +591,9 @@ export function mergeGangs(before, found, rows, rules, now) {
     g.members = Object.fromEntries(Object.entries(g.members).filter(([, last]) => now - last < GANG_LIMITS.keepDays * DAY).sort((a, b) => b[1] - a[1]).slice(0, GANG_LIMITS.members));
     if (g.came) g.came = Object.fromEntries(Object.entries(g.came).filter(([ip]) => Object.hasOwn(g.members, ip)));
   }
-  // What is left of one after members went is only one on two networks or more.
-  doc.gangs = doc.gangs.filter((g) => new Set(Object.keys(g.members).map(networkOf)).size > 1).sort((a, b) => b.last - a.last).slice(0, GANG_LIMITS.gangs);
+  // What is left of one after members went is only one on two networks or more, or as neighbors.
+  const stands = (ips, why) => new Set(ips.map(networkOf)).size > 1 || (why.includes("network") && ips.length > 1);
+  doc.gangs = doc.gangs.filter((g) => stands(Object.keys(g.members), g.why)).sort((a, b) => b.last - a.last).slice(0, GANG_LIMITS.gangs);
   doc.tools = findTools(rows, new Set(doc.gangs.flatMap((g) => Object.keys(g.members))));
   doc.testers = rows.testers || {};
   doc.signs = rows.signs || {};
@@ -599,6 +611,13 @@ async function sumsFor(env, ips, { from, n, did }) {
   const parts = [];
   for (let i = 0; i < ips.length; i += 800) parts.push(ips.slice(i, i + 800));
   return (await Promise.all(parts.map((some) => sql(env, `SELECT index1 AS ip, ${n}, ${did} ${from} AND index1 IN (${some.map((ip) => `'${ip}'`).join(", ")}) GROUP BY ip LIMIT 800`)))).flat();
+}
+
+// The addresses to look at, the newest first, as far as their paths fit in the rows there
+// are. A few are kept free, as one path can take two.
+export function whoFits(ips, sizes, rows = GANG_LIMITS.pathRows * 0.95) {
+  let left = rows;
+  return ips.filter((ip) => (sizes.get(ip) || 0) <= left && ((left -= sizes.get(ip) || 0), true));
 }
 
 export async function noteGangs(env, { now = Date.now() } = {}) {
@@ -631,14 +650,21 @@ export async function noteGangs(env, { now = Date.now() } = {}) {
   // The paths of the latest visitors, without those everybody knows.
   const known = new Set(nets.filter(isKnown).map((r) => String(r.ip)));
   const ips = [...new Set(nets.map((r) => String(r.ip)))].filter((ip) => ADDRESS.test(ip) && !known.has(ip)).slice(0, GANG_LIMITS.addresses);
-  const paths = ips.length
+  // There are only so many rows of them. The newest whose paths all fit are looked at, not
+  // whoever comes first by the digits of an address.
+  const sizes = ips.length
+    ? await sql(env, `SELECT index1 AS ip, count(DISTINCT blob1) AS paths ${from} AND index1 IN (${ips.map((ip) => `'${ip}'`).join(", ")}) GROUP BY ip LIMIT ${GANG_LIMITS.addresses}`).catch((err) => void console.log("labyrinth", "gangs: how much each one asked for could not be told:", String(err && err.message)) || [])
+    : [];
+  const looked = whoFits(ips, new Map(sizes.map((r) => [String(r.ip), count(r.paths)])));
+  const paths = looked.length
     ? await sql(env, `SELECT index1 AS ip, blob1 AS path, blob2 AS kind, ${n}, min(toUnixTimestamp(timestamp)) AS first, max(toUnixTimestamp(timestamp)) AS last, max(if(${LOGIN_SQL}, 1, 0)) AS login, max(double3) AS stayed, max(double20) AS payload, ` +
-        `max(if(blob20 LIKE '%|typed command%', 1, 0)) AS typed, max(if(blob20 LIKE '%|signed in%', 1, 0)) AS signed, max(double14) AS planted${BREAK_INS.map((name, i) => `, max(if(blob20 LIKE '%|break-in ${name}%', 1, 0)) AS hole${i}`).join("")} ${from} AND index1 IN (${ips.map((ip) => `'${ip}'`).join(", ")}) GROUP BY ip, path, kind ORDER BY ip LIMIT ${GANG_LIMITS.pathRows}`)
+        `max(if(blob20 LIKE '%|typed command%', 1, 0)) AS typed, max(if(blob20 LIKE '%|signed in%', 1, 0)) AS signed, max(double14) AS planted${BREAK_INS.map((name, i) => `, max(if(blob20 LIKE '%|break-in ${name}%', 1, 0)) AS hole${i}`).join("")} ${from} AND index1 IN (${looked.map((ip) => `'${ip}'`).join(", ")}) GROUP BY ip, path, kind ORDER BY ip LIMIT ${GANG_LIMITS.pathRows}`)
     : [];
   // A list that was cut short ends in the middle of an address: leave that one out.
   if (paths.length >= GANG_LIMITS.pathRows) {
     const last = paths[paths.length - 1].ip;
     while (paths.length && paths[paths.length - 1].ip === last) paths.pop();
+    looked.splice(0, looked.length, ...looked.filter((ip) => ip < last));
   }
   // When each of them asked for what, of the last two days: for who was there together.
   const steps = ips.length
@@ -653,7 +679,7 @@ export async function noteGangs(env, { now = Date.now() } = {}) {
   if (!found.length && !Object.keys(testers).length && !Object.keys(signs).length && !normalizeGangs(before).gangs.length && !kitsIn(before && before.kits).length && !findKits({ nets, paths, known: (ip) => known.has(ip) }).length) return "none yet";
   const theirs = [...new Set([...normalizeGangs(before).gangs.flatMap((g) => Object.keys(g.members)), ...found.flatMap((g) => g.ips)])].filter((ip) => ADDRESS.test(ip));
   const sums = await sumsFor(env, theirs, { from, n, did });
-  const doc = mergeGangs(before, found, { nets, sums: sums.length || !theirs.length ? sums : null, paths, used, testers, signs, ties, dates }, withDecisions(normalizeRules(rules), decisions), Math.floor(now / 1000));
+  const doc = mergeGangs(before, found, { nets, sums: sums.length || !theirs.length ? sums : null, paths, used, testers, signs, ties, dates, looked: new Set(looked) }, withDecisions(normalizeRules(rules), decisions), Math.floor(now / 1000));
   await writeDoc(env, KEYS.gangs, doc);
   return `${doc.gangs.length} known, ${found.length} seen in ${WINDOW} days, ${ties.filter((t) => t.ok).length} pairs together among ${steps.length} rows, ${nets.length} kinds of visitors back to ${nets.length ? new Date(count(nets[nets.length - 1].last) * 1000).toISOString().slice(5, 16) : "nowhere"} (${loud ? loud.split(",").length : 0} loud), ${Object.keys(signs).length} known by what they do, ${doc.kits.list.length} kits`;
 }
@@ -679,6 +705,7 @@ export function reasonFor(g) {
   const met = g.met || { paths: 0, apart: 0, times: 1 };
   const parts = {
     together: `${met.paths ? `${met.paths} of the same paths` : "the same paths"}, typically ${met.apart < 2 ? "in the same second" : `${met.apart} seconds apart`}${met.times > 1 ? `, seen together ${met.times === 2 ? "twice" : `${met.times} times`}` : ""}`,
+    network: "neighbors on one network",
     provider: "same provider",
     spread: `one list of ${same || "paths"} shared out between them`,
     list: g.same > 3 ? `the same ${same}` : "nearly the same list of paths",
@@ -718,7 +745,7 @@ const list = (paths) => `<span class="many">${paths.map((p) => `<code>${esc(p)}<
 export function drawGangs(doc, { here, token, bot = "", marks = null, naming = true, rules = null, base = "", may = {}, now = Math.floor(Date.now() / 1000) }) {
   const { gangs, tools, at, kits: stored } = normalizeGangs(doc);
   const kits = kitsIn(stored, rules);
-  const lead = `<p class="lead">Addresses on different networks that look like the same people at work, from the probes of the last ${WINDOW} days. Press a name to see why.</p>`;
+  const lead = `<p class="lead">Addresses that look like the same people at work, from the probes of the last ${WINDOW} days. Press a name to see why.</p>`;
   const addresses = (ips) => `<span class="ips">${ips.map((ip) => `<span>${addressCell(ip, bot, marks).html}</span>`).join("")}</span>`;
   const networksOf = (ips) => new Set(ips.map(networkOf)).size;
   const kitsOf = (g) => kits.filter((k) => Object.keys(k.members).some((ip) => Object.hasOwn(g.members, ip)));
@@ -828,7 +855,7 @@ export function drawGangs(doc, { here, token, bot = "", marks = null, naming = t
             ),
           "full"
         )
-      : card("No campaigns yet", `<p>Nothing recorded so far ties two networks together. This is looked at every few hours.${looked}</p>`, "full")) +
+      : card("No campaigns yet", `<p>Nothing recorded so far ties two addresses together. This is looked at every few hours.${looked}</p>`, "full")) +
     (kits.length
       ? card(
           "Kits",
