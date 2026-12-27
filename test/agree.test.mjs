@@ -71,6 +71,30 @@ test("the API, GraphQL and the tool server have the same people, customers and k
   }
 });
 
+test("the settings in the handover folder are the company's own, and their key opens the API", async () => {
+  for (const letter of LETTERS) {
+    const ask = firm(letter);
+    const folder = `/ops/handover-${/handover-([0-9a-f]{20})/.exec((await ask("/.env")).text)[1]}`;
+    const env = (await ask(`${folder}/prod.env`)).text;
+    const live = (await ask(`${folder}/live.json`)).json();
+    const [, key] = /^APP_ADMIN_PASSWORD=(app-[0-9a-f]{20})$/m.exec(env);
+    assert.deepEqual([live.admin_password, live.username], [key, "floor"]);
+    assert.match(env, /^APP_URL=https:\/\/firm\.test$/m);
+    assert.match(env, /^DB_DATABASE=floor$/m);
+    assert.match((await ask(`${folder}/dump.sql`)).text, /Database: floor$/m);
+    assert.doesNotMatch(env, /EXAMPLE|0{8}|A{8}/);
+    // The word that every other settings file has for a password is in neither.
+    const [, word] = /^DB_PASSWORD=(.*)$/m.exec((await ask("/.env")).text);
+    assert.ok(!env.includes(`=${word}\n`) && !Object.values(live).includes(word), word);
+    assert.equal((await ask("/api/v1/admin/keys", { headers: { "x-api-key": key } })).status, 200);
+    assert.equal((await ask("/api/v1/admin/keys", { headers: { "x-api-key": word } })).status, 403);
+    for (const name of ["prod.env", "live.json", "dump.sql"]) {
+      const [got, head] = [await ask(`${folder}/${name}`), await ask(`${folder}/${name}`, { method: "HEAD" })];
+      assert.deepEqual([head.status, head.headers.get("content-type"), Number(head.headers.get("content-length"))], [200, got.headers.get("content-type"), got.text.length], name);
+    }
+  }
+});
+
 test("the documents say what the API and the list of backups show", async () => {
   for (const letter of LETTERS) {
     const ask = firm(letter);

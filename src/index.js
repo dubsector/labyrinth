@@ -76,6 +76,7 @@ import { isLeftover } from "./leftovers.js";
 import { isPortal } from "./portal.js";
 import { isStore } from "./stores.js";
 import { leftAt } from "./old.js";
+import { isOnward } from "./onward.js";
 import { shellAt } from "./command-line.js";
 import { mapAt } from "./portal-map.js";
 import { askAt } from "./ask.js";
@@ -319,6 +320,10 @@ async function visitAt(request, env, url, rules) {
   return openMaze(env, { part, secret, host: homeOf(url.hostname.toLowerCase()).replace(/^www\./, ""), ip, client: c, bot, look: request.method === "HEAD" || url.pathname.startsWith("/portal/tickets") });
 }
 
+// An address of the open development server (vite.js). On the names it did not always have,
+// only where it is switched on, so that nothing is different there without it.
+const devAt = (env, url) => isViteHost(url.hostname) && viteAt(url.pathname) && (/^staging\./i.test(url.hostname) || (Boolean(env[STORY]) && !offIn(env, "vite")));
+
 // The trap alone: a decoy for a scanner's probe, null for anything else.
 async function trap(request, env, url, ctx) {
   await spotTest(request, env, url.hostname);
@@ -334,7 +339,7 @@ async function trap(request, env, url, ctx) {
   // So may the sign-in of a company that is all made up (signin.js), what lies
   // behind it (inside.js) and its code repository (repository.js).
   // And what it left readable (leftovers.js), and the parts of its pages (reading.js).
-  const door = (isPart(url.pathname) || isSignin(url.pathname) || isPortal(url.pathname) || isInside(url.pathname) || isLeftover(url.pathname) || isStore(url.pathname) || leftAt(url.pathname) || shellAt(url.pathname) || mapAt(url.pathname) || cloudAt(url.pathname, url.hostname.split(".")[0].toLowerCase(), request) || askAt(url.pathname) || (isViteHost(url.hostname) && viteAt(url.pathname)) || url.pathname.startsWith("/git/")) && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname);
+  const door = (isPart(url.pathname) || isSignin(url.pathname) || isPortal(url.pathname) || isInside(url.pathname) || isLeftover(url.pathname) || isStore(url.pathname) || leftAt(url.pathname) || shellAt(url.pathname) || mapAt(url.pathname) || cloudAt(url.pathname, url.hostname.split(".")[0].toLowerCase(), request) || askAt(url.pathname) || devAt(env, url) || (isOnward(url.pathname) && Boolean(env[STORY]) && !offIn(env, "onward")) || url.pathname.startsWith("/git/")) && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname);
   // So may the mail server of a company that is all made up.
   const mail = mayBeExchange(url.pathname) && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname);
   if (!builtIn && !front && !door && !mail && neverBait(url.pathname) && !markedTool(request) && !exploitOf(request, url)) return null;

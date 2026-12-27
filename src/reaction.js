@@ -30,9 +30,15 @@ export function handedWhere(steps) {
   return used.length ? `double12 IN (${each("used")}) AND double13 IN (${each("from")})` : "";
 }
 
+// The handover folder shows the same key to everyone who has its address (lures.js), so
+// whoever opened it at an address made for another network took that key itself.
+const SETTINGS = /^\/ops\/handover-\{t\}\/(?:live\.json|prod\.env)$/;
+const openedBy = (steps, s, site) => steps.filter((r) => SETTINGS.test(text(r.path)) && !(num(r.flags) & 1) && num(r.net) === num(s.net) && oneSite(text(r.site)) === site && num(r.t) <= num(s.t));
+
 // Every key that was used, once for each place and network it came from, the first
-// time: { place, seconds, same, asn, org }. seconds is null where nobody was seen
-// taking it, same null where the key does not say who was shown it.
+// time: { place, seconds, same, own, asn, org }. seconds is null where nobody was seen
+// taking it, same null where the key does not say who was shown it. own: it took the
+// key itself, and only the address where it lies was another network's.
 export function usesOf(steps, handed = []) {
   const out = new Map();
   for (const s of [...steps].sort((a, b) => began(a) - began(b))) {
@@ -44,9 +50,11 @@ export function usesOf(steps, handed = []) {
     if (out.has(key)) continue;
     const start = began(s);
     // Rows are written when an answer ends, so one that ended in the same second counts.
-    const taken = handed.filter((r) => num(r.place) === place && num(r.net) === from && oneSite(text(r.site)) === site && num(r.t) <= num(s.t)).sort((a, b) => num(b.t) - num(a.t));
+    const opened = place === placeNumber("handover") && from !== num(s.net) ? openedBy(steps, s, site) : [];
+    const own = opened.length > 0;
+    const taken = (own ? opened : handed.filter((r) => num(r.place) === place && num(r.net) === from && oneSite(text(r.site)) === site && num(r.t) <= num(s.t))).sort((a, b) => num(b.t) - num(a.t));
     const by = taken.find((r) => num(r.t) <= start + 1) || taken.at(-1);
-    out.set(key, { place, same: from ? from === num(s.net) : null, seconds: from && by ? Math.max(0, start - num(by.t)) : null, asn: by ? text(by.asn) : "", org: by ? text(by.org) : "" });
+    out.set(key, { place, same: from ? from === num(s.net) : null, own, seconds: from && by ? Math.max(0, start - num(by.t)) : null, asn: by ? text(by.asn) : "", org: by ? text(by.org) : "" });
   }
   return [...out.values()];
 }
@@ -65,6 +73,7 @@ export function useInWords(use, { asn = "", nameOf = (r) => r.org } = {}) {
   const from = `${name[0].toUpperCase()}${name.slice(1)}`;
   if (use.same === null) return ["", from];
   const start = `${from}${use.seconds === null ? "" : `, used ${span(use.seconds)}`}`;
+  if (use.own) return ["Passed on", `${start}. It opened the folder itself, at an address that was shown to another network`];
   if (!use.same) return ["Passed on", `${start}. It was shown to ${!use.asn && !use.org ? "another network" : use.asn && use.asn === asn ? "another network of the same provider" : nameOf(use) || "an unknown network"}`];
   if (use.seconds === null) return ["", start];
   return [use.seconds < AT_ONCE ? "Used at once, by a program" : use.seconds > LATER ? "Kept for later" : "", start];

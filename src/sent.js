@@ -17,6 +17,7 @@ import { exploitOf, exploitDecoy, SERVER_ACTION } from "./exploits.js";
 import { KINDS, kindIn } from "./attacks.js";
 import { turnWorld } from "./decoys.js";
 import { graphqlReply, GRAPHQL_PATHS } from "./graphql.js";
+import { gqlReply } from "./more-names.js";
 import { apiReply, apiImport, API_SENDS } from "./api.js";
 import { assistAnswer, ASSIST_SENDS, portalReply, portalImport, PORTAL_SENDS } from "./portal.js";
 import { PORTAL_BOX } from "./fetch-box.js";
@@ -98,11 +99,14 @@ export const FAMILIES = [
   { name: "exchange", path: EXCHANGE_SENDS, api: true, company: true, blind: true, answer: exchangeReply },
   // Anything else that is sent to such a host, where what was sent is an attack.
   // Without one it may be for one of the two, and else the site's own 404 stands.
+  // Before that, a question for its GraphQL server under another name (more-names.js).
   {
     name: "exploit",
     path: /^\//,
     company: true,
     answer: (sent, ctx) => {
+      const asked = ctx.secret && !ctx.visit ? gqlReply(sent, ctx.path) : null;
+      if (asked) return asked;
       const kind = kindIn(sent.text);
       return kind ? exploitDecoy(KINDS[kind].name) : moduleReply(sent, ctx);
     },

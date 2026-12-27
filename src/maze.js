@@ -21,7 +21,7 @@ import { OLD_PER_DAY, OLD_WAYS, leftAt } from "./old.js";
 import { SHELL_COMMANDS, SHELL_WAYS, shellAt } from "./command-line.js";
 import { MAP_PER_DAY, MAP_WAYS, mapAt } from "./portal-map.js";
 import { ASK_PER_DAY, ASK_WAYS, askAt } from "./ask.js";
-import { VITE_WAYS, viteAt } from "./vite.js";
+import { VITE_NAMES, VITE_WAYS, viteAt } from "./vite.js";
 import { FULL_AT, shareToday } from "./usage.js";
 
 const DAY = 86400;
@@ -40,7 +40,7 @@ export function cloudAt(pathname, part, request) {
 
 // By the name of its switch: which addresses it has, how many variants, and how many
 // answers a visitor gets in a day where that is less than all of them together.
-// `part` is for one that has a name of its own (parts.js), and `load` for one whose code is
+// `part` is for one that has a name of its own (parts.js), or several, and `load` for one whose code is
 // only loaded when it is asked for: it gives { answer }, which trap.js calls. `together` is
 // for one that a visitor goes through with more than one program: they count as one.
 export const MODULES = {
@@ -49,7 +49,8 @@ export const MODULES = {
   shell: { part: "old", at: shellAt, variants: SHELL_WAYS.length, perDay: 2 * SHELL_COMMANDS },
   map: { at: mapAt, variants: MAP_WAYS.length, perDay: MAP_PER_DAY },
   ask: { at: askAt, variants: ASK_WAYS.length, perDay: ASK_PER_DAY },
-  vite: { part: "staging", at: viteAt, variants: VITE_WAYS.length, together: true },
+  // The storage on backup. (cloud.js) has every signed request there, whatever it asks for.
+  vite: { part: VITE_NAMES, at: (pathname, part, request) => viteAt(pathname) && !(part === "backup" && request !== null && cloudAt(pathname, part, request)), variants: VITE_WAYS.length, together: true },
   cloud: { at: cloudAt, variants: 3, perDay: 30, together: true, load: () => import("./cloud.js") },
   // What it says of itself here is the same as in circle.js (test/circle.test.mjs).
   circle: { at: (pathname) => /^\/(?:api\/v1\/payouts(?:\/settings)?\/?|git\/[a-z]{2,12}\/raw\/main\/deploy\/keys\.txt|backup\/key-notes\.txt)$/.test(pathname), variants: 3, perDay: 40, together: true, load: () => import("./circle.js") },
@@ -59,7 +60,8 @@ export const MODULES = {
   assist: { at: (pathname) => /^\/portal\/(?:assist|tickets(?:\/[1-9]\d{0,7})?)\/?$/.test(pathname), variants: 3, perDay: 50, together: true, load: () => import("./assist.js") },
 };
 export const MAZE = Object.keys(MODULES);
-export const moduleAt = (pathname, part = "", request = null) => MAZE.find((id) => (!MODULES[id].part || MODULES[id].part === part) && MODULES[id].at(pathname, part, request)) || "";
+const isFor = (own, part) => !own || own === part || (Array.isArray(own) && own.includes(part));
+export const moduleAt = (pathname, part = "", request = null) => MAZE.find((id) => isFor(MODULES[id].part, part) && MODULES[id].at(pathname, part, request)) || "";
 
 // ---- what is known for all visitors --------------------------------------------------
 

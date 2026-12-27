@@ -9,6 +9,22 @@ added at the end, never moved or reused. The one exception is `double1` of a
 probe, which was always 1 before Maze 0.43.0. Count probes with
 `sum(_sample_interval)`.
 
+## Maze 0.45.0 (trap-v0.45.0)
+
+- New for a made-up company: **Redirects**. Many bots ask for the same names on every site, such as /admin, /backups or /api/v2. On each address of the company two or three of these names now send the bot on to another module, such as the staff sign-in or the backups. Most bots follow without reading anything. It is one step and no more. It is off until you switch it on, in the list of modules of the company.
+- **The fake development server is on more addresses** of a made-up company: api, docs, dev, status, intranet, backup, ci and portal. Until now it was only on staging. Each address is a machine of its own, with another project, folder, version and settings file. A bot that opens the lock on one of them has opened it there only. It is still off until you switch it on.
+- **A made-up company answers more of the names bots ask for.** Its GraphQL server is also at `/api/gql` and `/graphql/api`, and at `/api` for whoever sends it a question. A plain visit to `/api` shows what the API says about itself. There is a settings script at `/config.js` and `/api/config.js`, and service account files at names such as `/serviceAccountKey.json`. Each holds a planted key that opens the made-up API, and no private key. `/.pypirc`, `/git-credentials` and `/.env.production.local` answer too.
+- **The folder that the planted notes tell of keeps its promise.** Its settings hold a marked password now, where there were only placeholders. When it is used, Labyrinth says that it came from there. The database dump in that folder is from the day before, so that it fits the notes.
+
+Update the dashboard too: an older one does not know the new place of a password, nor the redirects. Sites without a made-up company can update when it suits them. Only the folder of the planted notes changes there.
+
+## Dashboard 0.81.0 (dashboard-v0.81.0)
+
+- It carries Maze 0.45.0.
+- The Maze page says how many visitors were sent on by a redirect, and how many followed. A row at the door says from which name the bot came.
+- A key from the handover folder that is used by a bot which opened that folder itself is no longer called "passed on" without saying so.
+- Fixed: the Maze page listed the development server and the command line for a company that had never switched them on.
+
 ## Dashboard 0.80.0 (dashboard-v0.80.0)
 
 - New: the threat score goes by CISA's list of holes that are used in real attacks. A bot that tries one of them scores higher than with any other known attack, and highest while the hole has been on the list for less than 90 days. The reason names the product, the number of the hole and since when it is on the list.

@@ -118,6 +118,16 @@ test("at once, collected first, and passed on are told apart, without the time i
   assert.deepEqual(words(used(T + 23), []), ["", "A .env file"]);
   assert.deepEqual(words(used(T + 23), [{ ...handed[0], site: "other.test" }]), ["", "A .env file"], "a key of another site is another key");
   assert.equal(usesOf([used(T + 23), used(T + 50), used(T + 51, { used: 99 })], handed).length, 1);
+
+  // The handover folder shows everyone the same key. Whoever came by an address made for
+  // another network and opened it there is not said to have the key from that network.
+  const settings = [{ ...handed[0], place: 31 }];
+  const late = used(T + 7220, { used: 31, net: 8 });
+  const opened = (more) => step(T + 7180, "/ops/handover-{t}/prod.env", { site: "firm.test", lure: 10, flags: 2, net: 8, ...more });
+  const said = (...steps) => useInWords(usesOf(steps, settings).at(-1), { asn: "64500" });
+  assert.deepEqual(said(opened(), late), ["Passed on", "The settings in the handover folder, used 20 seconds later. It opened the folder itself, at an address that was shown to another network"]);
+  const passed = ["Passed on", "The settings in the handover folder, used 2 hours later. It was shown to another network of the same provider"];
+  for (const other of [{ flags: 3 }, { net: 9 }, { site: "other.test" }, { t: T + 7300 }, { path: "/ops/handover-{t}/dump.sql" }]) assert.deepEqual(said(opened(other), late), passed, JSON.stringify(other));
   assert.equal(handedWhere([used(T), step(T, "/")]), "double12 IN (1) AND double13 IN (7)");
   assert.equal(handedWhere([step(T, "/"), { used: "1) OR (1", from: "x" }]), "");
 });

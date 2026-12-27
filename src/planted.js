@@ -12,7 +12,8 @@ import { hmac } from "./hmac.js";
 import { networkOf } from "./budget.js";
 
 // Where a key can lie. The number is what a key and a recorded row carry, so it is
-// never given to another place. 0 is a key from before they said so.
+// never given to another place. 0 is a key from before they said so, and 31 is the last
+// that a marked password has room for (lures.js).
 export const PLACES = {
   env: [1, "a .env file"], envs: [2, "a .env file by another name"], copy: [3, "an old copy of the .env file"], json: [4, "a settings file"], keys: [5, "the API's list of keys"],
   start: [6, "the start page behind the sign-in"], vault: [7, "the tool server's vault"], accounts: [8, "the API's list of accounts"], codes: [9, "the list of backup codes"],
@@ -27,6 +28,7 @@ export const PLACES = {
   renewed: [24, "a key that the API renewed"],
   assist: [29, "the support assistant's instructions"],
   notes: [27, "the notes on the backup"], again: [28, "the settings file of the payouts"],
+  handover: [31, "the settings in the handover folder"],
   cloud: [25, "a cloud key file"], stored: [26, "a file in the storage, which is on the old server too"],
 };
 const NAMES = new Map(Object.values(PLACES));

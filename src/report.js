@@ -79,6 +79,7 @@ export const TRAPS = {
   renew: "Key that runs out",
   import: "Fake import box",
   assist: "Fake support assistant",
+  onward: "Redirect to another trap",
   graphql: "Fake GraphQL server",
   exploit: "Break-in attempt, held",
   php: "Fake PHP config",

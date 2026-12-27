@@ -432,8 +432,9 @@ const FEATURES = [
   ["assist", "Support assistant", "A chat in the customer portal that can be talked into showing its instructions"],
   ["map", "Source map", "What the portal's script was made from, with a key in it"],
   ["ask", "Approval by a colleague", "Questions about the company before an export, which an AI agent goes and looks up"],
-  ["vite", "Development server", "On the staging address, with a hole that bots look for since November 2026. This one can get the domain listed as open to attack"],
+  ["vite", "Development server", "On most of the company's subdomains, with a hole that bots look for since November 2026. This one can get the domain listed as open to attack"],
   ["shell", "Command line", "On the old server, as if an intruder had left it. This one can get the domain listed as hacked"],
+  ["onward", "Redirects", "Two or three names that bots try on every site send them on to another feature"],
   ["cloud", "Cloud keys", "A forgotten key file, and a storage that it opens. Needs the address of the backups"],
 ];
 // Those that need an address of their own, which the owner adds on the Sites page.

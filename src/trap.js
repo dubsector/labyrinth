@@ -81,7 +81,7 @@
 //             request.signal, which on Workers needs a compatibility date of
 //             2026-11-17 or the enable_request_signal flag.
 import { exploitOf, exploitDecoy } from "./exploits.js";
-import { graphqlReply, GRAPHQL_PATHS } from "./graphql.js";
+import { graphqlAsked, graphqlReply, GRAPHQL_PATHS } from "./graphql.js";
 import { presented } from "./sent.js";
 import { bigPart } from "./download.js";
 import { HTML, turnWorld, shutFolder, fileDecoy, gitDecoy, wordpressDecoy, serverDecoy, isServerPath, isAssistantFile, listing } from "./decoys.js";
@@ -92,9 +92,11 @@ import { isInside, insideDecoy } from "./inside.js";
 import { customerLogin, inPortal, isPortal, portalDecoy } from "./portal.js";
 import { isStore, storeDecoy } from "./stores.js";
 import { oldDecoy, sentToOld } from "./old.js";
+import { onwardDecoy, sentFrom, withFrom } from "./onward.js";
 import { viteDecoy } from "./vite.js";
 import { mapDecoy, readInMap } from "./portal-map.js";
 import { askDecoy } from "./ask.js";
+import { moreDecoy } from "./more-names.js";
 import { shellDecoy } from "./command-line.js";
 import { isFolder, isLeftover, isNamed, isOn, leftoverDecoy } from "./leftovers.js";
 import { isRepository, repositoryDecoy } from "./repository.js";
@@ -591,8 +593,8 @@ export function labyrinth(request, options = {}) {
   const boxed = options.maze && options.maze.part === "import" && !options.maze.closed && (isPortal(pathname) ? inPortal(request, options.api, options.home || url.hostname, options.now || Date.now()) : !isOff("api"));
   const attack = via || ownPage || boxed ? "" : exploitOf(request, url);
   if (attack) return serve(request, url, exploitDecoy(attack), options, { planting });
-  if (!via && !ownPage && GRAPHQL_PATHS.test(pathname.toLowerCase()) && url.searchParams.get("query")) {
-    return serve(request, url, { ...graphqlReply({ json: { query: url.searchParams.get("query"), variables: { after: /"page-2"/.test(url.searchParams.get("variables") || "") ? "page-2" : "" } } }), family: "graphql" }, options, { planting });
+  if (!via && !ownPage && GRAPHQL_PATHS.test(pathname.toLowerCase()) && graphqlAsked(url)) {
+    return serve(request, url, { ...graphqlReply({ json: graphqlAsked(url) }), family: "graphql" }, options, { planting });
   }
   // The made-up company's API, where the owner switched it on. Such a site has
   // no API of its own, so one of its own pages asking changes nothing here.
@@ -620,6 +622,9 @@ export function labyrinth(request, options = {}) {
       const made = visit.code.answer(request, url, visit, { secret, host: (options.home || url.hostname).toLowerCase().replace(/^www\./, ""), names: options.names || {}, part: options.part, planting });
       if (made) return serve(request, url, made.decoy, options, { via: made.via, planting });
     }
+    // A name that sends on to the door of a module (onward.js).
+    const onward = onwardDecoy(pathname, { secret, host: (options.home || url.hostname).toLowerCase().replace(/^www\./, ""), part: options.part });
+    if (onward) return serve(request, url, onward, options, { planting });
     const gone = world.story && options.part !== "old" ? sentToOld(pathname, options.names || {}) : null;
     if (gone) return serve(request, url, gone, options, { planting });
     const made = apiDecoy(request, url, { secret, now: options.now || Date.now(), planting, host: options.home, tag, visit });
@@ -667,6 +672,8 @@ export function labyrinth(request, options = {}) {
       const copy = fileDecoy(pathname.toLowerCase(), planting && dresser(planting, null, "copy"));
       if (copy && typeof copy.body === "string") return serve(request, url, { ...copy, body: copy.body + envLines(secret, home, tag), plants: "copy" }, options, { planting });
     }
+    const more = moreDecoy(url, { host: home, planting, dress: planting && dresser(planting, null) });
+    if (more) return serve(request, url, more, options, { planting });
     if (isSettings(pathname)) {
       const made = fileDecoy(`${pathname.replace(/\.json$/, "")}.json`, planting && dresser(planting, null));
       if (made && typeof made.body === "string" && has("portal")) made.body = `${JSON.stringify({ ...JSON.parse(made.body), portal: { path: "/portal", ...customerLogin(secret, home, tag, options.now || Date.now()) } }, null, 2)}\n`;
@@ -839,7 +846,7 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
   if (big && paced) paced = { ...paced, tag: "" };
   const said = big ? `from ${big.share} of 100` : decoy.action;
   // An address that stands in the source map, as it stands there.
-  const action = world.story && has("map") && readInMap(url) ? `${said || "asked"}, from the source map` : said;
+  const action = world.story && has("map") && readInMap(url) ? `${said || "asked"}, from the source map` : withFrom(said, sentFrom(url, options.part));
 
   const stay = timeStay(request.signal, delayMs);
   if (typeof onHit === "function") {
