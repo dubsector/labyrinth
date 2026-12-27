@@ -296,9 +296,9 @@ export function drawPayloads(groups, { here = "", token = "", unknown = {}, bot 
               { name: "What was sent" },
               { name: "Trying to" },
               { name: "CVE" },
-              { name: "Aimed at" },
+              { name: "Aimed at", wide: true },
               { name: "Times", num: true },
-              { name: "Addresses", num: true },
+              { name: "Bots", num: true },
               { name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true, sorted: true },
             ],
             groups.map(row)

@@ -261,10 +261,13 @@ export async function lookUp(env, { now = Date.now(), most = OUTSIDE_LIMITS.perP
       const badness = (ip) => ((doc.ips[ip] || {}).abuse || {}).score || 0;
       const old = (ip) => asking.some((what) => doc.ips[ip][what] && seconds - doc.ips[ip][what].at >= DAY);
       const active = (await trappedRows(env, "", OUTSIDE_LIMITS.active)).map((r) => r.ip).filter((ip) => badness(ip) && !todo.includes(ip));
+      // Those of long ago that nobody ever asked about, as long as there is room to keep them.
+      const never = () => (Object.keys(doc.ips).length + todo.length + OUTSIDE_LIMITS.perPress > OUTSIDE_LIMITS.kept ? [] : trappedRows(env, "", 90));
       for (const ip of active.sort((a, b) => badness(b) - badness(a)).slice(0, worst).filter(old).slice(0, spare)) {
         anew.add(ip);
         todo.push(ip);
       }
+      if (todo.length < Math.min(most, room)) todo.push(...(await never()).map((r) => r.ip).filter((ip) => !doc.ips[ip] && !todo.includes(ip)).slice(0, Math.min(most, room) - todo.length));
     }
     // No answer at all, or a fault on their side, is worth asking once more. A
     // refusal ("too many requests") is not.

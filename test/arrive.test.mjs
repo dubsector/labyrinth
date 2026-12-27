@@ -177,6 +177,46 @@ test("who did not answer is left to the hourly run", async () => {
   assert.deepEqual(w.asked.map((url) => new URL(url).host), ["api.abuseipdb.com"]);
 });
 
+test("one that was left halfway is asked about again when it is back, or when the next one comes", async () => {
+  const w = world();
+  const cut = (ip) => w.env.LABYRINTH_DB.db.prepare("UPDATE arrived SET body = '?' WHERE ip = ?").run(ip);
+  await w.run(async () => {
+    for (const ip of ["192.0.2.7", "192.0.2.8"]) await arrived(w.env, ip, { now: NOW });
+    cut("192.0.2.7");
+    cut("192.0.2.8");
+    assert.deepEqual(await answersHeld(w.env), {}, "a mark is no answer");
+    w.asked.length = 0;
+    forget();
+    assert.equal(await arrived(w.env, "192.0.2.7", { now: NOW + 5000 }), "not now", "it may still be on its way");
+    forget();
+    assert.equal(await arrived(w.env, "192.0.2.7", { now: NOW + 90000 }), "asked");
+    assert.ok(w.asked.some((url) => url.includes("192.0.2.7")) && w.asked.some((url) => url.includes("192.0.2.8")));
+    w.asked.length = 0;
+    await arrived(w.env, "192.0.2.9", { now: NOW + 200000 });
+    assert.ok(w.asked.every((url) => url.includes("192.0.2.9")), "nothing is left");
+  });
+  assert.equal(Object.keys(await answersHeld(w.env)).length, 3);
+});
+
+test("the hourly run catches up on bots of long ago that nobody asked about", async () => {
+  const w = world();
+  const real = w.fetch;
+  w.fetch = async (url, init) => (init && /'90' DAY/.test(init.body) ? Response.json({ data: [{ ip: "192.0.2.50", n: 1 }] }) : real(url));
+  await w.run(() => lookUp(w.env, { retries: 0, worst: 5 }));
+  assert.equal(w.asked.length, 2);
+  w.asked.length = 0;
+  await w.run(() => lookUp(w.env, { retries: 0, worst: 5 }));
+  assert.equal(w.asked.length, 0, "once");
+});
+
+test("a service that fails once is asked once more", async () => {
+  const w = world();
+  const real = w.fetch;
+  let failed = 0;
+  w.fetch = async (url) => (String(url).includes("abuseipdb") && !failed++ ? new Response("", { status: 503 }) : real(url));
+  assert.equal(await w.run(() => arrived(w.env, "192.0.2.7")), "asked");
+});
+
 test("the bot's page shows the answers at once, and as text", async () => {
   const w = world({ rows: ["192.0.2.7"] });
   const url = new URL("https://lab.test/bot?ip=192.0.2.7");
