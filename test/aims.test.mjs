@@ -202,7 +202,7 @@ test("the page shows all three, and one failed question costs one card", async (
   // Whoever tried to break in is in the steps too, and is counted once more apart from them.
   const some = good.results.reach.rows.map((r, i) => ({ ...r, tried: i < 3 ? 1 : 0 }));
   const broke = render({ ...good, results: { ...good.results, reach: { rows: some } } }, { base: "/lab", now: S, news });
-  assert.match(broke, /at the furthest step it reached\.<\/p><h2 class="next">At any step<\/h2><div class="rows"><div class="row"><span class="lbl" title="Sent a known attack[^"]*">Tried to break in<\/span>.*?class="n">3</s);
+  assert.match(broke, /at the furthest step it reached\.<\/p><h2 class="next">At any step<\/h2><div class="rows"><div class="row"><span class="lbl" title="Sent a known attack[^"]*"><a [^>]*>Tried to break in<\/a><\/span>.*?class="n">3</s);
   assert.equal([...broke.matchAll(/, tried to break in</g)].length, 3);
   assert.ok(!render({ ...good, results: { ...good.results, reach: { rows: some.map((r) => ({ ...r, tried: 0 })) } } }, { base: "/lab", now: S, news }).includes("Tried to break in"));
   const bad = render({ ...good, results: { ...good.results, took: { rows: [], error: "no" } } }, { base: "/lab", now: S, news });

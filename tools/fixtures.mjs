@@ -145,13 +145,14 @@ export function answers(probes, { bucket = 6 * HOUR, recent = 300, earlier = [] 
     },
     was: { rows: grouped(earlier, (p) => `${p.asn}\n${p.country}`, (p) => ({ asn: p.asn, org: p.org, country: p.country, n: 0, ms: 0, seen: new Set(), began: p.t }), (g, p) => ((g.n += 1), (g.ms += p.ms), g.seen.add(p.ip))).map(({ seen, ...row }) => ({ ...row, ips: seen.size })) },
     each: { rows: grouped([...probes.map((p) => [p, "held"]), ...earlier.map((p) => [p, "before"])], ([p]) => p.ip, ([p]) => ({ ip: p.ip, held: 0, before: 0 }), (g, [p, when]) => (g[when] += p.ms)) },
+    seen: { rows: grouped([...earlier, ...probes], (p) => p.ip, (p) => ({ ip: p.ip, n: 0, before: 0, last: p.t, again: 4000000000 }), (g, p) => ((g.n += 1), (g.last = Math.max(g.last, p.t)), earlier.includes(p) ? (g.before = Math.max(g.before, p.t)) : (g.again = Math.min(g.again, p.t)))) },
     versions: { rows: grouped(probes.filter((p) => p.version), (p) => p.version, (p) => ({ v: p.version, t: p.t }), () => {}) },
     blank: { rows: [] },
     sites: { rows: k("site") },
     time: { rows: counted((p) => p.t - (p.t % bucket), (p) => ({ t: p.t - (p.t % bucket), n: 0, ms: 0 })).sort((a, b) => a.t - b.t) },
     networks: { rows: counted((p) => p.asn, (p) => ({ asn: p.asn, org: p.org, n: 0, ms: 0 })) },
     countries: { rows: k("country") },
-    paths: { rows: k("path") },
+    paths: { rows: counted((p) => `${p.path}\n${p.kind}`, (p) => ({ k: p.path, kind: p.kind, n: 0, ms: 0 })) },
     traps: { rows: k("kind").sort((a, b) => b.ms - a.ms) },
     clients: { rows: counted((p) => `${p.ip}\n${p.tool}\n${p.ua}\n${p.sig}`, (p) => ({ ip: p.ip, worn: p.worn || 0, bare: p.bare || 0, mute: p.mute || 0, tool: p.tool, ua: p.ua, sig: p.sig, stack: p.stack, n: 0, ms: 0 })) },
     asks: { rows: counted((p) => `${p.ip}\n${p.path}\n${p.kind}`, (p) => ({ ip: p.ip, path: p.path, kind: p.kind, n: 0, ms: 0 })) },
@@ -163,6 +164,8 @@ export function answers(probes, { bucket = 6 * HOUR, recent = 300, earlier = [] 
         (g, p) => {
           g.seen.add(p.path);
           if (p.stayed && ["env", "git", "json"].includes(p.kind)) g.found = 1;
+          if (p.kind === "exploit") g.tried = 1;
+          if (p.used) g.used = 1;
         }
       ).map(({ seen, ...row }) => ({ ...row, paths: seen.size })),
     },
@@ -196,6 +199,8 @@ export function answers(probes, { bucket = 6 * HOUR, recent = 300, earlier = [] 
 // text and answers from the above. For the timing script, which goes through
 // report() exactly as a real request does.
 const TELLS = [
+  ["AS before, max(toUnix", "seen"],
+  ["SELECT blob5 AS asn, blob6 AS org, SUM", "networks"],
   ["AS began", "was"],
   ["AS held", "each"],
   ["blob16 AS v", "versions"],
@@ -217,7 +222,28 @@ const TELLS = [
   ["blob1 AS k,", "paths"],
   ["blob2 AS k,", "traps"],
   ["AS mute", "clients"],
+  ["blob1 AS path, blob2 AS kind", "asks"],
+  ["SELECT index1 AS ip, SUM(_sample_interval) AS n FROM", "sources"],
 ];
+// The same for questions that are only about some of the probes: by address, network,
+// country, path or trap (picked.js).
+export function picking(probes, options) {
+  return async (sql) => {
+    let some = probes;
+    // Some paths of one trap, or some of another.
+    const pairs = [...sql.matchAll(/\(blob2 = '([^']*)' AND blob1 IN \(([^)]*)\)\)/g)];
+    if (pairs.length) {
+      const those = new Set(pairs.flatMap(([, kind, paths]) => [...paths.matchAll(/'([^']*)'/g)].map((v) => `${kind} ${v[1]}`)));
+      return runner(answers(some.filter((p) => those.has(`${p.kind} ${p.path}`)), options))(sql);
+    }
+    for (const [column, field] of [["index1", "ip"], ["blob5", "asn"], ["blob7", "country"], ["blob1", "path"], ["blob2", "kind"]]) {
+      const m = sql.match(new RegExp(` AND ${column} (?:IN \\(([^)]*)\\)|= ('[^']*'))`));
+      const values = m && new Set([...(m[1] || m[2]).matchAll(/'([^']*)'/g)].map((v) => v[1]));
+      if (values && !(column === "blob2" && sql.includes("AS pages"))) some = some.filter((p) => values.has(p[field]));
+    }
+    return runner(answers(some, options))(sql);
+  };
+}
 export function runner(results) {
   return async (sql) => {
     const tell = TELLS.find(([piece]) => sql.includes(piece));

@@ -11,7 +11,7 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
-## Dashboard 0.90.0 (dashboard-v0.90.0)
+## Dashboard 0.91.0 (dashboard-v0.91.0)
 
 - It carries Maze 0.47.0.
 - New: **Experiments**, next to Maze under Learning. The maze of a made-up company now tries small differences by itself, such as how long a file takes or what stands next to a planted key. It measures which way keeps bots in the maze longest, and gives that one to more and more of them.
@@ -35,6 +35,15 @@ Sites with a made-up company need Maze 0.47.0 to take part. The others need to d
 - The maze remembers up to 20,000 visitors, and which way up to 20,000 networks saw. No address is stored for that, only a code.
 
 Sites without a made-up company need to do nothing. The others: update them and the dashboard at about the same time. With an older dashboard everything stays as it was.
+
+## Dashboard 0.90.0 (dashboard-v0.90.0)
+
+- Click a name in any list on the Activity page, such as a provider, a country, a path, a tool or a step, and the whole page shows only the bots behind it, with everything else they did. "Everyone" at the top goes back. The choice stays when you change the range, and is not kept for the next visit.
+- New card: new and returning IPs. It says how many had been here before, and how long they stayed away.
+
+A page about one tool, path, trap, goal or step shows the 300 busiest of its bots, and says so when there are more.
+
+Sites need to do nothing.
 
 ## Dashboard 0.89.0 (dashboard-v0.89.0)
 
