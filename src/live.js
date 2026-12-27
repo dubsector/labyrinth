@@ -10,7 +10,8 @@
 //
 // While it is open and somebody looks at it, the page asks for the newest probes every 15
 // seconds. That is one request and one query, or none while the last answer is fresh:
-// 240 requests an hour of the 100,000 a day.
+// 240 requests an hour of the 100,000 a day. The first answer goes back an hour, the ones
+// after it only as far as what is new, so that a burst has room.
 import { sql, canQuery, readDoc, withoutIgnored, datasetOf, KEYS } from "./store.js";
 import { page, htmlResponse, secure, heading, freshNonce, MINOTAUR } from "./shell.js";
 import { afterFor } from "./classify.js";
@@ -21,7 +22,7 @@ import { readSpot } from "./distance.js";
 import { GATES, LAND } from "./gates.js";
 import { COASTS, BORDERS, OPEN, LANDS, middleOf } from "./lands.js";
 
-export const LIVE = { every: 15, kept: 10, rows: 50, back: 3600, behind: 90, idle: 1800, arcs: 40, lines: 30 };
+export const LIVE = { every: 15, kept: 10, rows: 300, back: 3600, over: 180, behind: 90, idle: 1800, arcs: 40, lines: 30, trail: 600, trails: 80 };
 
 // What they were after, in the words of the Activity page, with the color for the dark and
 // the one for daylight. Whatever is not here has the last one. Green is Labyrinth's own.
@@ -92,21 +93,24 @@ async function again(name, seconds, make, now) {
   return answer;
 }
 
-export async function newest(env, now = Date.now()) {
+//   after: the newest probe that the page knows, in seconds, or 0. Some turn up late, so an
+//          answer goes back a while before that. In steps, for pages that share a query.
+export async function newest(env, now = Date.now(), after = 0) {
+  const since = Math.floor(now / 1000) - LIVE.back, begin = Math.max(since, after > 0 ? Math.floor((after - LIVE.over) / 30) * 30 : 0);
   // Whom to leave out can change from one minute to the next, so it is a part of the name.
   const others = withoutIgnored(env, now);
-  const from = `FROM ${datasetOf(env)} WHERE toUnixTimestamp(timestamp) >= ${Math.floor(now / 1000) - LIVE.back}${others}`;
+  const from = `FROM ${datasetOf(env)} WHERE toUnixTimestamp(timestamp) >= `;
   const [bots, hour] = await Promise.all([
-    again(`bots ${others}`, LIVE.kept, async () => {
+    again(`bots ${begin === since ? 0 : begin} ${others}`, LIVE.kept, async () => {
       const [rows, rules, decisions] = await Promise.all([
-        sql(env, `SELECT toUnixTimestamp(timestamp) AS t, index1 AS ip, blob1 AS path, blob2 AS kind, blob5 AS asn, blob7 AS country, blob8 AS city, double1 AS spot, double2 AS ms, double3 AS stayed ${from} ORDER BY t DESC LIMIT ${LIVE.rows}`),
+        sql(env, `SELECT toUnixTimestamp(timestamp) AS t, index1 AS ip, blob1 AS path, blob2 AS kind, blob5 AS asn, blob7 AS country, blob8 AS city, double1 AS spot, double2 AS ms, double3 AS stayed ${from}${begin}${others} ORDER BY t DESC LIMIT ${LIVE.rows}`),
         readDoc(env, KEYS.rules),
         readDoc(env, KEYS.decisions),
       ]);
       return drawnFrom(rows, afterFor(withDecisions(normalizeRules(rules), decisions)));
     }, now),
     again(`hour ${others}`, 60, async () => {
-      const [r = {}] = await sql(env, `SELECT sum(_sample_interval) AS n, sum(double2 * _sample_interval) AS ms ${from}`);
+      const [r = {}] = await sql(env, `SELECT sum(_sample_interval) AS n, sum(double2 * _sample_interval) AS ms ${from}${since}${others}`);
       return { n: Number(r.n) || 0, ms: Number(r.ms) || 0 };
     }, now),
   ]);
@@ -118,7 +122,7 @@ const json = (body, status = 200) =>
 export async function liveNew(request, env) {
   if (!canQuery(env)) return json({ error: "The key for the numbers is missing." }, 503);
   try {
-    return json(await newest(env));
+    return json(await newest(env, Date.now(), Number(new URL(request.url).searchParams.get("after")) || 0));
   } catch (err) {
     console.log("labyrinth", "the live page got no answer:", String(err && err.message));
     return json({ error: "The numbers could not be read just now." }, 502);
@@ -156,7 +160,7 @@ export function drawLive() {
     `</div><div class="live"><section class="card"><h2>Where they come from</h2>` +
     `<div class="round"><canvas id="globe" width="1280" height="1280" tabindex="0" role="application" aria-label="A globe. Colored arcs lead from where each bot's address is registered, through the gate that caught it, to the Labyrinth mark above. The list next to it says the same in words. The arrow keys turn it, plus and minus zoom, and 0 brings it back."></canvas>` +
     `<div class="zoom"><button type="button" class="btn" id="closer" aria-label="Zoom in" title="Zoom in">+</button><button type="button" class="btn" id="farther" aria-label="Zoom out" title="Zoom out" aria-disabled="true">&minus;</button><button type="button" class="btn" id="back" hidden>Reset</button></div></div>` +
-    `<p class="note">Drag the globe to turn it, and zoom with the buttons. After a click on it, the mouse wheel zooms too. A bot has one line for each kind of thing it asks for at once. The more of them wait for an answer, the thicker the line.</p>` +
+    `<p class="note">Drag the globe to turn it, and zoom with the buttons. After a click on it, the mouse wheel zooms too. A bot has one line for each kind of thing it asks for at once. The more of them wait for an answer, the thicker the line. The faint lines are the bots of the last ${LIVE.trail / 60} minutes.</p>` +
     `<ul class="key" id="key" aria-label="What the colors say">${KINDS.map(([name], i) => `<li><i class="spot k${i}"></i>${name}<b></b></li>`).join("")}<li><i class="spot gate"></i>Gate</li></ul></section>` +
     `<section class="card"><h2>Latest visits</h2><div class="asks"><span id="state" role="status">Asking for the newest bots</span><button type="button" class="btn" id="pause">Pause</button></div>` +
     `<ol class="come" id="come"></ol><p class="empty" id="none" hidden>No bot in the last hour.</p></section></div>`
@@ -223,6 +227,7 @@ function settle(b, now) {
 function begin(b, now, fresh) {
   fresh = fresh && now - b.to < 60000;
   fly(b, now, fresh);
+  leave(b, now);
   list.prepend(lineOf(b));
   settle(b, now);
   if (fresh && !still.matches) b.li.firstChild.classList.add("fresh");
@@ -297,6 +302,34 @@ function fly(b, now, fresh) {
     one.held = Math.max(...one.asks.map((r) => r.to));
     // The last one stays, as the arc fades by it.
     one.asks = one.asks.filter((r) => r.until > now || r.until === one.until);
+  }
+}
+// Whoever was there leaves a faint line and a dot, one for each kind of thing, for a while
+// after the last request. So there is something to see also for who just opened the page.
+const trails = new Map();
+function leave(b, now) {
+  if (!(b.at || b.gate) || b.to < now - HAS.trail * 1000) return;
+  const key = b.ip + " " + b.gate, id = key + " " + b.kind;
+  let t = trails.get(id);
+  if (!t) {
+    const n = [...trails.values()].filter((other) => other.key === key).length;
+    t = { key, ip: b.ip, gate: b.gate, p: b.at && xyz(b.at[0], b.at[1]), kind: b.kind, last: 0, glow: 0, beside: LANE * 0.7 * Math.ceil(n / 2) * (n % 2 ? 1 : -1) };
+  }
+  t.last = Math.max(t.last, b.to);
+  // The one that was there last comes last, and the first ones go when there are too many.
+  trails.delete(id);
+  trails.set(id, t);
+}
+// Its strength goes down with the minutes, and comes up only once the arc itself has been drawn.
+function fadeTrails(now, past) {
+  const extra = trails.size - HAS.trails;
+  let i = 0;
+  for (const [id, t] of trails) {
+    const arc = [...arcs.values()].find((a) => a.key === t.key && a.kind === t.kind), left = 1 - (now - t.last) / (HAS.trail * 1000);
+    if (arc && arc.beside !== null) t.beside = arc.beside;
+    const to = i++ < extra ? 0 : left > 0 ? Math.min(1, 0.35 + 0.65 * left) : 0;
+    if (!(arc && now - arc.from < 1500)) t.glow += Math.max(-past / 2000, Math.min(past / 1000, to - t.glow));
+    if (t.glow <= 0 && !to) trails.delete(id);
   }
 }
 // How an arc is now, and how it lies next to the others of the same bot. All of it changes
@@ -426,6 +459,14 @@ function name(said, x, y, color, taken, bright, key, close, { many = 0, room = 0
   }
   return false;
 }
+// The way from a place on the globe up to the mark. Those of one bot part from each other on
+// the way and meet again at both ends.
+function wayFrom(at, beside, r) {
+  const px = CX + at[0] * r, py = CY - at[1] * r, out = 1.25 + 0.25 * Math.max(0, at[1]);
+  const [ux, uy] = [MARK[0] - px, MARK[1] + 50 - py], far = Math.hypot(ux, uy) || 1, aside = [(-uy / far) * beside * 2, (ux / far) * beside * 2];
+  const cx = CX + at[0] * r * out * 1.15 + aside[0], cy = Math.min(CY - at[1] * r * out, MARK[1] + 190) - 120 + aside[1];
+  return (t) => { const u = 1 - t; return [u * u * px + 2 * u * t * cx + t * t * MARK[0], u * u * py + 2 * u * t * cy + t * t * (MARK[1] + 50)]; };
+}
 const diamond = (x, y, s) => { g.moveTo(x, y - s); g.lineTo(x + s, y); g.lineTo(x, y + s); g.lineTo(x - s, y); g.closePath(); };
 const within = (v) => Math.max(0, Math.min(1, v));
 // From 0 behind the globe to 1 in front of it, so that nothing pops up at its edge.
@@ -460,16 +501,30 @@ function draw(now, past = within((now - drawn) / 1000) * 1000) {
   for (const [code, gate] of gates) { const [x, y, z] = turn(gate.p); if (z > 0.05 && !busy.has(code)) diamond(CX + x * r, CY - y * r, 5); }
   g.globalAlpha = 0.5; g.fillStyle = colors.green; g.fill(); g.globalAlpha = 1;
   const flying = [], names = [], sets = arrange(shown, now, past), under = [];
+  // The trails lie under all that is there now. Behind the globe there is nothing of them.
+  fadeTrails(now, past);
+  for (const t of trails.values()) {
+    const own = t.p && turn(t.p), at = t.gate ? turn(gates.get(t.gate).p) : own, front = side(at[2]) * t.glow, mine = own ? side(own[2]) * t.glow : 0;
+    g.strokeStyle = g.fillStyle = colors.k[t.kind]; g.lineCap = "round";
+    if (front > 0) {
+      const point = wayFrom(at, t.beside, r);
+      g.beginPath(); g.moveTo(...point(0));
+      for (let k = 1; k <= 24; k++) g.lineTo(...point(k / 24));
+      g.globalAlpha = 0.34 * front; g.lineWidth = 3; g.stroke();
+    }
+    if (mine > 0) {
+      const x = CX + own[0] * r, y = CY - own[1] * r;
+      g.globalAlpha = 0.6 * mine; g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill();
+      if (isAddress(t.ip)) spots.push([x, y, t]);
+    }
+  }
+  g.globalAlpha = 1;
   for (const a of shown) {
     const age = now - a.from, color = colors.k[a.kind];
     const own = a.p && turn(a.p), at = a.gate ? turn(gates.get(a.gate).p) : own;
     const front = side(at[2]), px = CX + at[0] * r, py = CY - at[1] * r;
-    const out = 1.25 + 0.25 * Math.max(0, at[1]);
-    // Those of one bot part from each other on the way and meet again at both ends.
-    const [ux, uy] = [MARK[0] - px, MARK[1] + 50 - py], far = Math.hypot(ux, uy) || 1, aside = [(-uy / far) * a.beside * 2, (ux / far) * a.beside * 2];
-    const cx = CX + at[0] * r * out * 1.15 + aside[0], cy = Math.min(CY - at[1] * r * out, MARK[1] + 190) - 120 + aside[1];
     const reach = still.matches ? 1 : within(age / 1300);
-    const point = (t) => { const u = 1 - t; return [u * u * px + 2 * u * t * cx + t * t * MARK[0], u * u * py + 2 * u * t * cy + t * t * (MARK[1] + 50)]; };
+    const point = wayFrom(at, a.beside, r);
     g.lineCap = "round"; g.lineJoin = "round"; g.strokeStyle = color;
     const begin = 0.18 * (1 - front);
     if (reach > begin) {
@@ -565,7 +620,7 @@ function under(e) {
 // ---- turned by hand ----
 // It turns by itself, slowly, until somebody takes it, and again a while after they let go.
 // So it does with reduced motion, which many phones ask for to save the battery: "Pause" stops it.
-const REST = 20000, FLAT = 80 * RAD;
+const REST = 8000, FLAT = 80 * RAD;
 const fingers = new Map();
 let tick = 0, since = -REST, before = since, moved = 0, taken = false, apart = 0;
 // While the page is paused, the time on the globe stands still, also when somebody turns it.
@@ -662,13 +717,14 @@ function tell() {
   $("state").className = running() && !wrong ? "on" : "";
   say("state", over || (paused ? "Paused. Nothing is asked for." : idle() ? "Stopped after " + HAS.idle / 60 + " minutes without a click." : wrong || BEHIND));
 }
+let newest = 0;
 async function ask() {
   clearTimeout(timer);
   if (busy || !running()) return tell();
   busy = true;
   asked = Date.now();
   try {
-    const res = await fetch(HAS.ask, { credentials: "same-origin", signal: AbortSignal.timeout(HAS.every * 1000), headers: { accept: "application/json" } });
+    const res = await fetch(HAS.ask + (newest ? "?after=" + newest : ""), { credentials: "same-origin", signal: AbortSignal.timeout(HAS.every * 1000), headers: { accept: "application/json" } });
     if (res.status === 401 || res.status === 403) over = "Your session has ended. Reload the page to sign in again.";
     else if (!res.ok) wrong = "The dashboard has no answer just now. Trying again.";
     else take(await res.json());
@@ -688,6 +744,7 @@ function take(got) {
   const fresh = got.bots.filter((b) => !known.has(b.id)).reverse();
   for (const b of fresh) {
     known.add(b.id);
+    newest = Math.max(newest, b.t);
     b.to = b.t * 1000;
     b.from = b.to - b.ms;
     b.shown = b.from;
@@ -695,7 +752,7 @@ function take(got) {
     // How late a record is, for whoever wants to know: at most this long.
     if (!first) late.push(Math.round((Number(got.now) - b.to) / 1000));
   }
-  for (const id of known) { if (known.size <= 600) break; known.delete(id); }
+  for (const id of known) { if (known.size <= 2000) break; known.delete(id); }
   late.splice(0, late.length - 50);
   canvas.dataset.late = late.join(" ");
   waiting = waiting.concat(fresh).sort((a, b) => a.from - b.from);
