@@ -27,6 +27,7 @@ export const ROOMS = {
   b: { n: 9, name: "the backups", story: true, on: "backup", at: (mail, names) => `https://${names.backup}/`, say: (at) => `The nightly copies of the database are listed at ${at}.` },
   g: { n: 10, name: "the builds", story: true, on: "ci", at: (mail, names) => `https://${names.ci}/`, say: (at) => `Which change went out with which build is shown at ${at}.` },
   p: { n: 11, name: "the customer portal", story: true, part: "portal", at: () => "/portal", say: (at) => `What a customer sees of an order is in the portal at ${at}.` },
+  o: { n: 12, name: "the old server", story: true, on: "old", at: (mail, names) => `https://${names.old}/`, say: (at) => `The server from before the move still answers at ${at}.` },
 };
 const LETTERS = Object.keys(ROOMS);
 export const SEEN = new RegExp(`^[${LETTERS.join("")}]{0,${LETTERS.length}}$`);
@@ -45,6 +46,7 @@ export function roomOf(decoy) {
   if (family === "backups") return "b";
   if (family === "builds") return "g";
   if (family === "settings") return "h";
+  if (family === "old") return "o";
   if (kind === "rest") return "a";
   return kind === "trail" ? "d" : "";
 }

@@ -430,6 +430,7 @@ const NAMED = [
   ["backup", "Backups", "The fake backups"],
   ["ci", "Builds", "The fake build server"],
   ["status", "Status page", "Says that everything works"],
+  ["old", "Old server", "What a forgotten server left readable"],
 ];
 // The names a site answers on, and those the owner has taken back for good.
 const namesAt = (site) => new Set(((site && site.names) || []).filter((n) => !n.gone).map((n) => n.name));

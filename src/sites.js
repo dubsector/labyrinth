@@ -235,7 +235,7 @@ function meter({ used, workers, error }, limit) {
 
 // The other names of a made-up company (parts.js): the ones there are, and the
 // next one with what to do at Cloudflare. Labyrinth changes nothing there itself.
-const SHOWS = { api: "The fake API", staging: "A copy of the pages, with its own .env", docs: "The developer notes", dev: "Another copy of the pages", status: "A plain status page", intranet: "The fake intranet", mail: "The fake mail server", backup: "The fake backups", ci: "The fake build server" };
+const SHOWS = { api: "The fake API", staging: "A copy of the pages, with its own .env", docs: "The developer notes", dev: "Another copy of the pages", status: "A plain status page", intranet: "The fake intranet", mail: "The fake mail server", backup: "The fake backups", ci: "The fake build server", old: "The forgotten server" };
 // Minotaur mode matters too much for one wrong click, so it asks first.
 function question(s, { here, hidden }) {
   if (!s) return "";

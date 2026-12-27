@@ -9,7 +9,7 @@ const hostAllowed = (host) => /^(?:[a-z0-9-]+\.)*(?:example\.(?:com|net|org)|exa
 const addressAllowed = (ip) => ip === "127.0.0.1" || /^(192\.0\.2|198\.51\.100|203\.0\.113)\.\d{1,3}$/.test(ip);
 const TLDS = "com|net|org|edu|gov|mil|io|dev|app|co|ai|me|sh|us|uk|de|fr|nl|ru|cn|jp|in|info|biz|xyz|cloud|online|site|tech|example|invalid|test|local|localhost|internal|lan|corp|home";
 // Tokens in the formats providers use, and password hashes.
-const TOKENS = [
+export const TOKENS = [
   /\bgh[pousr]_[A-Za-z0-9]{8,}/,
   /\bgithub_pat_/,
   /\bglpat-/,

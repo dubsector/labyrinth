@@ -88,6 +88,7 @@ import { isSignin, signinDecoy, isEnvCopy, envLines } from "./signin.js";
 import { isInside, insideDecoy } from "./inside.js";
 import { customerLogin, isPortal, portalDecoy } from "./portal.js";
 import { isStore, storeDecoy } from "./stores.js";
+import { oldDecoy, sentToOld } from "./old.js";
 import { isFolder, isLeftover, isNamed, isOn, leftoverDecoy } from "./leftovers.js";
 import { isRepository, repositoryDecoy } from "./repository.js";
 import { featureOf, isOff, nameIsOff } from "./features.js";
@@ -569,6 +570,13 @@ export function labyrinth(request, options = {}) {
   if (!via && secret) {
     const tag = networkTag(request, planting, secret);
     const visit = options.maze || null;
+    // The server it forgot, on its own name and pointed to from the others (old.js).
+    if (visit && visit.part === "old") {
+      const left = oldDecoy(pathname, visit, { secret, host: (options.home || url.hostname).toLowerCase().replace(/^www\./, ""), names: options.names || {}, planting });
+      return left && serve(request, url, left, options, { planting });
+    }
+    const gone = world.story && options.part !== "old" ? sentToOld(pathname, options.names || {}) : null;
+    if (gone) return serve(request, url, gone, options, { planting });
     const made = apiDecoy(request, url, { secret, now: options.now || Date.now(), planting, host: options.home, tag, visit });
     if (made) return serve(request, url, made.decoy, options, { via: made.via, planting });
     const its = { secret, host: (options.home || url.hostname).toLowerCase().replace(/^www\./, ""), path: pathname };
@@ -660,7 +668,7 @@ export function labyrinth(request, options = {}) {
 // take its time.
 // Past what one network may see of a made-up company in a day (budget.js).
 const FULL = { status: 429, type: "text/plain; charset=utf-8", body: "Too many requests\n", quick: true, action: "past its limit for the day", headers: { "retry-after": "3600" } };
-const isDeep = (decoy) => decoy.kind === "rest" || decoy.kind === "trail" || decoy.family === "signin" || decoy.family === "portal" || decoy.family === "exchange" || decoy.family === "inside" || decoy.family === "registry" || decoy.family === "builds" || decoy.family === "line";
+const isDeep = (decoy) => decoy.kind === "rest" || decoy.kind === "trail" || decoy.family === "signin" || decoy.family === "portal" || decoy.family === "exchange" || decoy.family === "inside" || decoy.family === "registry" || decoy.family === "builds" || decoy.family === "line" || decoy.family === "old";
 export function serve(request, url, made, options = {}, { steps = 0, via = null, planting = null, unknown = false } = {}) {
   const { onHit, pace, allow } = options;
   const { method } = request;
