@@ -13,6 +13,12 @@ added at the end, never moved or reused.
 - New there: the address you are signed in with, and a button that shows every table column again.
 - Settings opens faster, as it only reads what the section shows.
 
+## Dashboard 0.50.1 (dashboard-v0.50.1)
+
+- Hardly anything is sorted under "Other" anymore. Many more file names have their category: login services, cloud keys, build files, logs, editors' folders and command histories. What was saved as "Other" is sorted again.
+- New category "Planted backdoors": programs other attackers leave behind on a site they got into. A bot that looks for them is a "Backdoor hunter".
+- A path no name gives away takes the category of what the same bots were mostly after. Learning says "probably" then.
+
 ## Maze 0.26.0 (trap-v0.26.0)
 
 - A made-up company can do without any of its 15 features: its website, customer portal, API, staff

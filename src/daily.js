@@ -12,6 +12,7 @@
 // code here only handles tens of rows.
 import { sql, canQuery, readDocForChange, writeDoc, literal, withoutIgnored, KEYS, datasetOf, missesOf } from "./store.js";
 import { normalizeRules } from "./rules.js";
+import { guessTargets } from "./sort.js";
 import { normalizeInbox, labelSuggestions, baitSuggestions, waiting, forOwner } from "./suggest.js";
 import { decide, withDecisions, normalizeDecisions, LIMITS as DECIDE } from "./decide.js";
 import { learn, normalizePolicy, DEFAULTS } from "./pacing.js";
@@ -155,6 +156,8 @@ const steps = {
     const inbox = normalizeInbox(previous);
     const tally = {};
     inbox.bait = baitSuggestions({ rows, crawled, caught }, rules, previous, now, tally);
+    // What no name gives away is guessed from what else the same bots were after.
+    await guessTargets(env, inbox.bait, rows, missed, rules).catch(() => 0);
     inbox.more = tally.more;
     work.did.looked = tally.looked;
     inbox.at = now;

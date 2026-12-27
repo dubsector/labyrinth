@@ -10,6 +10,7 @@ import { kindLabel } from "./classify.js";
 import { esc, page, htmlResponse, secure, heading, freshNonce, BUSY_JS } from "./shell.js";
 import { EXPORT_LIB, TABLE_JS, tableTools } from "./tables.js";
 import { sql, readDoc, readDocForChange, writeDoc, canQuery, ignoredIps, withoutIgnored, datasetOf, KEYS } from "./store.js";
+import { targetFor } from "./classify.js";
 import { normalizeRules, applyAction, TARGETS } from "./rules.js";
 import { forOwner, LIMITS } from "./suggest.js";
 import { standing, withDecisions, LIMITS as DECIDE, caughtOf } from "./decide.js";
@@ -117,7 +118,7 @@ function baitCard(ctx, s) {
       ctx,
       { do: "bait" },
       `<p><label>Trap <input name="path" value="${esc(s.path)}" maxlength="200" required></label> <span class="note">end with * to trap everything that starts with it</span></p>` +
-        `<div class="after"><span>It is after <b>${esc(s.target)}</b></span><details><summary>Change</summary><select name="target" aria-label="What it is after">${options}</select></details></div>${button("Approve")}`
+        `<div class="after"><span>It is ${s.guess ? "probably " : ""}after <b>${esc(s.target)}</b>${s.guess ? ", like most of what these bots asked for" : ""}</span><details><summary>Change</summary><select name="target" aria-label="What it is after">${options}</select></details></div>${button("Approve")}`
     ) +
     form(ctx, { do: "dismiss", id: s.id }, button("Dismiss", "quiet")) +
     `</article>`
@@ -201,7 +202,7 @@ function taughtSection(ctx, rules) {
     .map((l, i) => `<tr><td>${esc(l.name)}</td><td>${esc(how(l))}</td><td>${form(ctx, { do: "unlabel", index: i, name: l.name }, button("Remove", "quiet"))}</td></tr>`)
     .join("");
   const bait = rules.bait
-    .map((b, i) => `<tr><td><code>${esc(b.path)}${b.prefix ? "*" : ""}</code></td><td>${esc(b.target)}</td><td>${form(ctx, { do: "unbait", index: i, path: b.path }, button("Remove", "quiet"))}</td></tr>`)
+    .map((b, i) => `<tr><td><code>${esc(b.path)}${b.prefix ? "*" : ""}</code></td><td>${esc(b.target === "Other" ? targetFor(b.path) : b.target)}</td><td>${form(ctx, { do: "unbait", index: i, path: b.path }, button("Remove", "quiet"))}</td></tr>`)
     .join("");
   const options = TARGETS.map((t) => `<option${t === "Other" ? " selected" : ""}>${esc(t)}</option>`).join("");
   return (

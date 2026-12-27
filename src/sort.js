@@ -17,7 +17,7 @@ const list = (values) => values.map((v) => `'${v}'`).join(", ");
 // asked: { path, ip } for the addresses in question, did: { ip, path, kind, n } for all
 // those bots asked for. Each network has one vote, and only if it was mostly after one
 // kind of thing: a bot that asks for everything says nothing. Returns path -> { target, of, all }.
-export function votes(asked, did, after) {
+export function votes(asked, did, after, least = SORT.networks) {
   const mine = new Map();
   for (const r of did) {
     const what = after(r.path, r.kind);
@@ -43,9 +43,27 @@ export function votes(asked, did, after) {
     for (const network of networks) if (vote.has(network)) n.set(vote.get(network), (n.get(vote.get(network)) || 0) + 1);
     const [first] = [...n].sort((a, b) => b[1] - a[1]);
     // Out of all that asked, those who say nothing included.
-    if (first && first[1] >= SORT.networks && first[1] >= SORT.share * networks.size) out.set(path, { target: first[0], of: first[1], all: networks.size });
+    if (first && first[1] >= least && first[1] >= SORT.share * networks.size) out.set(path, { target: first[0], of: first[1], all: networks.size });
   }
   return out;
+}
+
+// The same for the paths that wait on the Learning page and that nothing here knows by
+// name. One network is enough there, as it is only said to be likely. rows: { path } as
+// they were asked for; missed: the query for those that found nothing. Changes the
+// suggestions in place, and says how many.
+export async function guessTargets(env, open, rows, missed, rules) {
+  const unknown = new Map(open.filter((s) => s.target === "Other").slice(0, 2 * SORT.perRun).map((s) => [s.path, s]));
+  const paths = [...new Set(rows.map((r) => String(r.path)))].filter((path) => PLAIN_PATH.test(path) && unknown.has(path.toLowerCase())).slice(0, 40);
+  if (!paths.length) return 0;
+  const asked = await sql(env, `SELECT blob1 AS path, index1 AS ip ${missed} AND blob1 IN (${list(paths)}) GROUP BY path, ip LIMIT 400`);
+  const ips = [...new Set(asked.map((r) => String(r.ip)))].filter((ip) => /^[0-9a-f.:]{3,45}$/i.test(ip)).slice(0, SORT.ips);
+  if (!ips.length) return 0;
+  const did = await sql(env, `SELECT index1 AS ip, blob1 AS path, blob2 AS kind, sum(_sample_interval) AS n FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${SORT.days}' DAY${withoutIgnored(env)} AND index1 IN (${list(ips)}) GROUP BY ip, path, kind ORDER BY n DESC LIMIT 1500`);
+  const known = new Set(ips);
+  const found = votes(asked.filter((r) => known.has(String(r.ip))).map((r) => ({ path: String(r.path).toLowerCase(), ip: r.ip })), did, afterFor(rules), 1);
+  for (const [path, { target }] of found) Object.assign(unknown.get(path), { target, guess: true });
+  return found.size;
 }
 
 export async function noteSorts(env, { now = Date.now() } = {}) {
