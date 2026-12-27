@@ -283,7 +283,7 @@ test("the dashboard can live at /lab or at the root of a host of its own", async
   assert.equal(dashboardBase({ LABYRINTH_DASHBOARD_PATH: "/" }), "");
   assert.equal(dashboardBase({ LABYRINTH_DASHBOARD_PATH: "/stats/" }), "/stats");
   for (const bad of ["lab", "/a b", "//x", "/<x>", "/" + "a".repeat(80), "/x?y"]) assert.equal(dashboardBase({ LABYRINTH_DASHBOARD_PATH: bad }), "/lab", bad);
-  assert.deepEqual(dashboardPages(""), { home: "/", live: "/live", liveNew: "/live/new", callback: "/callback", logout: "/logout", learn: "/learn", export: "/export", history: "/history", sites: "/sites", daedalus: "/daedalus", gangs: "/campaigns", payloads: "/payloads", known: "/known", bot: "/bot", inter: "/inter.woff2", mono: "/mono.woff2", feed: "/feed", settings: "/settings", setup: "/setup", share: "/share", app: "/app.webmanifest", icon192: "/icon-192.png", icon512: "/icon-512.png", maskable: "/icon-maskable.png" });
+  assert.deepEqual(dashboardPages(""), { home: "/", live: "/live", liveNew: "/live/new", callback: "/callback", logout: "/logout", learn: "/learn", way: "/learn/maze", wanted: "/campaigns/wanted", export: "/export", history: "/history", sites: "/sites", daedalus: "/daedalus", gangs: "/campaigns", payloads: "/payloads", known: "/known", bot: "/bot", inter: "/inter.woff2", mono: "/mono.woff2", feed: "/feed", settings: "/settings", setup: "/setup", share: "/share", app: "/app.webmanifest", icon192: "/icon-192.png", icon512: "/icon-512.png", maskable: "/icon-maskable.png" });
   assert.equal(dashboardPages("/lab").learn, "/lab/learn");
 });
 

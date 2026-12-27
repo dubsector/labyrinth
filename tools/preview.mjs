@@ -13,10 +13,12 @@
 import { live, drawnFrom } from "../src/live.js";
 import { spotOf } from "../src/distance.js";
 import { mkdir, writeFile } from "node:fs/promises";
-import { page, plain, heading } from "../src/shell.js";
+import { page, plain, heading, views, VIEWS_CSS } from "../src/shell.js";
 import { render, RANGES, REPORT_CSS, REPORT_JS } from "../src/report.js";
 import { learn } from "../src/learn.js";
 import { drawGangs, GANGS_CSS, RENAME_JS } from "../src/gangs.js";
+import { drawWay, WAY_CSS } from "../src/way.js";
+import { decisionOf, drawWanted, WANTED_CSS } from "../src/wanted.js";
 import { drawKnown, KNOWN_CSS } from "../src/known.js";
 import { drawBot, factsToShare, BOT_CSS } from "../src/bot.js";
 import { normalizeRules } from "../src/rules.js";
@@ -207,6 +209,7 @@ const decisionsDoc = {
 // Where learn() reads its documents from: a Map, standing in for the store.
 const stored = new Map([
   [KEYS.rules, rulesDoc],
+  [KEYS.sites, { v: 1, sites: [{ host: "company.example", daedalus: 1, names: [] }] }],
   [KEYS.inbox, inboxDoc],
   [KEYS.pacing, pacingDoc],
   [KEYS.job, jobDoc],
@@ -251,6 +254,7 @@ const ago = (hours) => now - hours * 3600;
 const gangsPage = page(
   "Labyrinth: campaigns",
   heading(session, "/lab", "gangs", { learn: waitingCount }) +
+    views("/lab", "gangs") +
     drawGangs(
       {
         v: 1,
@@ -277,8 +281,60 @@ const gangsPage = page(
       },
       { here: "/lab/campaigns", token: "preview", bot: "/lab/bot", base: "/lab", marks, may: { payloads: true, feed: true }, now }
     ),
-  { css: REPORT_CSS + GANGS_CSS, script: REPORT_JS + RENAME_JS, nonce: "preview" }
+  { css: REPORT_CSS + GANGS_CSS + VIEWS_CSS, script: REPORT_JS + RENAME_JS, nonce: "preview" }
 );
+const mazePage = page(
+  "Labyrinth: through the maze",
+  heading(session, "/lab", "learn", { learn: waitingCount }) +
+    views("/lab", "way") +
+    drawWay(
+      {
+        v: 1, at: ago(1), since: ago(14 * 24), seen: 312, shown: 118, used: 61, depth: [96, 48, 17], back: 31, lost: 21960000, deepest: { n: 9, at: ago(46), gang: 1, name: "The dotenv crew" },
+        parts: [
+          ["website", 214, 121, 41, null], ["files", 187, 96, 41, 49], ["api", 61, 38, 96, 7], ["signin", 58, 30, 24, 2], ["old", 44, 19, 52, 6], ["docs", 41, 29, 9, null], ["line", 38, 22, 312, null, 4], ["ask", 22, 5, 405, null, 1], ["shell", 24, 6, 148, 1, 2],
+          ["renew", 21, 9, 228, 3, 2], ["cloud", 12, 5, 87, 2], ["vite", 9, 3, 64, 1], ["circle", 7, 4, 190, 2], ["import", 3, 0, 31, null], ["assist", 0, 0, 0, 0],
+        ].map(([id, v, on, each, keys, best = 0]) => ({ id, v, on, ms: v * each * 1000, keys, best })),
+        stops: [["Files", 24], ["Approval by a colleague: question 1 of 5", 13], ["Waiting line: first look", 11], ["Key that runs out: the key ran out", 10], ["Command line: first command", 8], ["API: asked for a key", 6], ["Circle of keys: door 2", 3]].map(([what, n]) => ({ what, n })),
+        ways: [
+          { way: ["files", "api", "line"], n: 22, ms: 449000, who: "Kit 1, looks like a Go program" }, { way: ["files", "old", "shell"], n: 19, ms: 241000, who: "Claims to be a browser" }, { way: ["files", "api", "renew"], n: 17, ms: 365000, who: "Python script" },
+          { way: ["vite", "cloud"], n: 5, ms: 151000, who: "Kit 4 · Break-in attempts" }, { way: ["files", "api", "line", "ask", "circle"], n: 4, ms: 1532000, who: "The dotenv crew" },
+        ],
+      },
+      { bot: "/lab/bot" }
+    ),
+  { css: REPORT_CSS + VIEWS_CSS + WAY_CSS, script: REPORT_JS, nonce: "preview" }
+);
+const wantedPage = (() => {
+  const gang = (id, name, addresses) => ({ id: `campaign-${id}`, gang: id, name, addresses });
+  const lone = (ip, ...from) => ({ id: ip, ip, from });
+  const entries = [
+    [gang(1, "The dotenv crew", 4), 94, ["Used 3 planted keys, one of them shown to another address", "Got through 9 modules of the maze", "Typed 31 commands on the old server", "Came back on 6 days"], 2472000, 2],
+    [lone("203.0.113.47", "Example Broadband", "BR"), 88, ["Sent 3 kinds of break-in attempts, such as Vite", "Used a planted key", "Came back on 4 days", "A person probably looked too"], 1310000, 5],
+    [gang(20, "The Underslept Geese", 6), 81, ["Used 2 planted keys", "Got through 5 modules of the maze", "Came back on 3 days"], 1120000, 28],
+    [lone("198.51.100.9", "Sample Cloud", "NL"), 74, ["Put 4 addresses of its own into the import box", "Used a planted key"], 890000, 30],
+    [gang(35, "The Damp Interns", 11), 69, ["Sent a break-in attempt: React server action", "Used a planted key"], 655000, 6],
+    [lone("192.0.2.201", "Example Hosting", "US"), 61, ["Used a planted key that another address was shown", "Got through 3 modules of the maze"], 2010000, 75],
+    [gang(13, "The Grumpy Pickles", 17), 55, ["Came back on 9 days", "Got through 3 modules of the maze"], 365000, 50],
+    [lone("198.51.100.202", "Another Host", "DE"), 52, ["Sent a break-in attempt: PHPUnit", "Typed 4 commands on the old server"], 148000, 9],
+    [lone("203.0.113.141", "DigitalOcean", "SG"), 47, ["Used a planted key", "Sent 212 requests"], 96000, 100],
+    [gang(21, "The Caffeinated Lobsters", 2), 41, ["Got through 6 modules of the maze", "Came back on 4 days"], 231000, 200],
+  ].map(([who, danger, reasons, ms, hours]) => ({ ...who, danger, reasons, ms, last: ago(hours) }));
+  const week = Math.floor(now / 604800);
+  const ids = entries.map((e) => e.id);
+  return page(
+    "Labyrinth: most wanted",
+    heading(session, "/lab", "gangs", { learn: waitingCount }) +
+      views("/lab", "wanted") +
+      drawWanted(
+        {
+          v: 1, at: ago(1), list: entries, weeks: [{ week, ids }, { week: week - 1, ids: ["campaign-20", "campaign-7", ids[5], "192.0.2.77", ids[1], ids[3], ids[9], ids[6], ids[8], "198.51.100.31"] }],
+          gone: [{ ...gang(7, "The Sleepy Otters", 3), was: 2, at: ago(30), why: "Not seen for 12 days" }, { ...lone("192.0.2.77", "", ""), was: 4, at: ago(50), why: "Others passed it" }, { ...lone("198.51.100.31", "", ""), was: 10, at: ago(70), why: "Turned out to be a known service" }],
+        },
+        { here: "/lab/campaigns/wanted", token: "preview", bot: "/lab/bot", base: "/lab", may: { feed: true, unwant: true }, now }
+      ),
+    { css: REPORT_CSS + GANGS_CSS + VIEWS_CSS + WANTED_CSS, script: REPORT_JS, nonce: "preview" }
+  );
+})();
 // The Live page asks for its bots by itself. Here the answer is written into it.
 const livePage = await (async () => {
   const at = [["US", "Ashburn", 39, -77, "IAD"], ["DE", "Frankfurt", 50, 9, "FRA"], ["SG", "Singapore", 1, 104, "SIN"], ["BR", "Sao Paulo", -23, -47, "GRU"], ["NL", "Amsterdam", 52, 5, "AMS"], ["IN", "Mumbai", 19, 73, "BOM"]];
@@ -433,6 +489,8 @@ const files = {
   "shared.html": sharedPage,
   "known.html": knownPage,
   "campaigns.html": gangsPage,
+  "maze.html": mazePage,
+  "wanted.html": wantedPage,
   "live.html": livePage,
   "activity.html": activity,
   "learning.html": learning,

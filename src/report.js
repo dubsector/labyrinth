@@ -17,7 +17,7 @@
 // user agents) or comes from a registry (network names), so every value goes
 // through esc() on its way into the page.
 import { placeName } from "./planted.js";
-import { esc, grouped } from "./shell.js";
+import { esc, grouped, SEG_CSS } from "./shell.js";
 import { EXPORT_LIB, TABLE_JS, tableTools } from "./tables.js";
 import { providerFor } from "./providers.js";
 import { afterFor, shownAs } from "./classify.js";
@@ -859,9 +859,7 @@ export const REPORT_CSS =
   `.card[data-piece]{min-height:20rem}.card[data-piece][hidden]{display:none}` +
   `.tiles,.grid{transition:opacity .12s}[aria-busy=true] .tiles,[aria-busy=true] .grid{opacity:.4;pointer-events:none}` +
   `.filters{display:flex;flex-wrap:wrap;gap:.75rem 1.5rem;margin:0 0 1.25rem}` +
-  `.seg{display:flex;flex-wrap:wrap;gap:2px;padding:2px;background:var(--panel);border:1px solid var(--line);border-radius:6px;max-width:100%}` +
-  `.seg a{display:flex;align-items:center;min-height:40px;padding:0 .9rem;border-radius:4px;color:var(--dim);text-decoration:none;white-space:nowrap}` +
-  `.seg .n{margin-left:.6em;color:var(--dim);font-size:.9em}.seg a:hover{color:var(--text)}.watch{align-self:center}.seg a[aria-current]{background:var(--lit,var(--raised));color:var(--green);font-weight:var(--on,inherit);box-shadow:var(--ring,none)}` +
+  SEG_CSS +
   // The headline numbers. Time wasted is the one the page is for, so it is
   // the largest thing on it and takes two places.
   `.tiles{display:grid;gap:1.25rem;grid-template-columns:minmax(0,2fr) repeat(4,minmax(0,1fr));margin:0 0 1.25rem}` +

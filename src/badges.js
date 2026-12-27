@@ -172,6 +172,7 @@ export async function keptLists(env, on, now = Date.now()) {
 // What came of it has a table of its own, as many copies of the Worker write at
 // once. The hourly run finds the same by itself, so rows go after some days.
 export const COMPARED = "CREATE TABLE IF NOT EXISTS compared (ip TEXT PRIMARY KEY, at INTEGER NOT NULL, marks INTEGER NOT NULL) STRICT, WITHOUT ROWID";
+export const COMPARED_AT = "CREATE INDEX IF NOT EXISTS compared_at ON compared (at)";
 export const noteCompared = (env, ip, at, marks) => env.LABYRINTH_DB.prepare("INSERT OR REPLACE INTO compared (ip, at, marks) VALUES (?, ?, ?)").bind(ip, at, marks).run();
 // No table yet means nobody arrived.
 async function tidy(env, before) {
@@ -184,12 +185,10 @@ async function tidy(env, before) {
 
 // The badges for the pages: the document, and who was compared on arrival since.
 export async function readBadges(env) {
-  const [had, want, rows] = await Promise.all([
-    readDoc(env, KEYS.badges),
-    wanted(env),
-    env.LABYRINTH_DB ? env.LABYRINTH_DB.prepare("SELECT ip, at, marks FROM compared ORDER BY at DESC LIMIT 1000").all().then((r) => r.results || [], () => []) : [],
-  ]);
+  const [had, want] = await Promise.all([readDoc(env, KEYS.badges), wanted(env)]);
   const doc = normalizeBadges(had);
+  // Only those since: asked for on many pages, and every row looked at counts.
+  const rows = env.LABYRINTH_DB ? await env.LABYRINTH_DB.prepare("SELECT ip, at, marks FROM compared WHERE at > ? ORDER BY at DESC LIMIT 1000").bind(doc.at).all().then((r) => r.results || [], () => []) : [];
   for (const row of rows) {
     const [ip, at, marks] = [String(row.ip), count(row.at), count(row.marks) & want];
     if (at <= doc.at || !ADDRESS.test(ip)) continue;

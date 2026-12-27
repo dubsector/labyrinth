@@ -23,7 +23,7 @@
 //
 // The groups are kept in one document. One keeps its number and its name as
 // members come and go; two that turn out to be one become the older one.
-import { esc, page, htmlResponse, secure, heading, freshNonce } from "./shell.js";
+import { esc, page, htmlResponse, secure, heading, freshNonce, views, VIEWS_CSS } from "./shell.js";
 import { sql, canQuery, readDoc, readDocForChange, writeDoc, withoutIgnored, datasetOf, missesOf, dashboardPages, KEYS } from "./store.js";
 import { addressCell, bigTile, card, note, table, cell, numCell, when, fmt, duration, REPORT_CSS, REPORT_JS } from "./report.js";
 import { marksOf, readBadges } from "./badges.js";
@@ -899,7 +899,7 @@ export async function gangs(request, env, ctx) {
   }
   const role = ctx.session.role || "owner";
   const [doc, badges, rulesDoc, decisions] = await Promise.all([readDoc(env, KEYS.gangs), readBadges(env), readDoc(env, KEYS.rules), readDoc(env, KEYS.decisions)]);
-  const body = heading(ctx.session, ctx.base, "gangs") + (failure ? `<p class="flash">${esc(failure)}</p>` : "") + drawGangs(doc, { here, token: ctx.token, bot: `${ctx.base}/bot`, base: ctx.base, marks: marksOf(badges), naming: mayPress(role, "gangs", ""), rules: withDecisions(normalizeRules(rulesDoc), decisions), may: { payloads: mayOpen(role, "payloads"), feed: mayOpen(role, "feed") } }) + `<div id="tip" hidden></div>`;
+  const body = heading(ctx.session, ctx.base, "gangs") + views(ctx.base, "gangs") + (failure ? `<p class="flash">${esc(failure)}</p>` : "") + drawGangs(doc, { here, token: ctx.token, bot: `${ctx.base}/bot`, base: ctx.base, marks: marksOf(badges), naming: mayPress(role, "gangs", ""), rules: withDecisions(normalizeRules(rulesDoc), decisions), may: { payloads: mayOpen(role, "payloads"), feed: mayOpen(role, "feed") } }) + `<div id="tip" hidden></div>`;
   const nonce = freshNonce();
-  return htmlResponse(page("Labyrinth: campaigns", body, { app: ctx.base, css: REPORT_CSS + GANGS_CSS, script: REPORT_JS + RENAME_JS, nonce }), failure ? 400 : 200, [secure(nonce)]);
+  return htmlResponse(page("Labyrinth: campaigns", body, { app: ctx.base, css: REPORT_CSS + GANGS_CSS + VIEWS_CSS, script: REPORT_JS + RENAME_JS, nonce }), failure ? 400 : 200, [secure(nonce)]);
 }

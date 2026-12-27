@@ -7,7 +7,7 @@
 // Almost everything shown here began as text a scanner sent, or as text a
 // model wrote after reading such text, so all of it goes through esc().
 import { kindLabel } from "./classify.js";
-import { esc, page, htmlResponse, secure, heading, freshNonce, BUSY_JS } from "./shell.js";
+import { esc, page, htmlResponse, secure, heading, freshNonce, views, BUSY_JS, SEG_CSS, VIEWS_CSS } from "./shell.js";
 import { EXPORT_LIB, TABLE_JS, tableTools } from "./tables.js";
 import { sql, readDoc, readDocForChange, writeDoc, canQuery, ignoredIps, withoutIgnored, datasetOf, KEYS } from "./store.js";
 import { targetFor } from "./classify.js";
@@ -22,6 +22,9 @@ import { mayBe } from "./people.js";
 import { wordsOf } from "./memory.js";
 import { ASKERS, asksPaths, normalizeLooked, PATH_LIMITS } from "./looked.js";
 import { allowed } from "./unknown.js";
+import { companiesIn } from "./way.js";
+import { unwanted } from "./wanted.js";
+import { gangName } from "./gangs.js";
 
 const seconds = (ms) => `${(Number(ms) / 1000).toFixed(Number(ms) < 10000 ? 1 : 0)} s`;
 const date = (ms) => (Number(ms) > 0 ? new Date(Number(ms)).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "never");
@@ -244,6 +247,20 @@ function taughtSection(ctx, rules) {
   );
 }
 
+// Who the owner took off the Most wanted list (wanted.js), each with a way back.
+function unwantedSection(ctx, rules, gangs) {
+  const rows = unwanted(rules)
+    .map(({ decision, gang, ip }) => {
+      const one = gang && (Array.isArray(gangs) ? gangs : []).find((g) => g && Number(g.id) === gang);
+      return `<tr><td>${esc(ip || (one ? gangName(one) : `Campaign ${gang}`))}</td><td>${form(ctx, { do: "restore", id: decision }, button("Undo", "quiet"))}</td></tr>`;
+    });
+  if (!rows.length) return "";
+  return (
+    `<section class="card"><h2>Not wanted</h2><p>You took these off the Most wanted list. After Undo they can be on it again, within three hours.</p>` +
+    `<div class="scroll" tabindex="0" role="group" aria-label="Table, scrolls sideways"><table id="unwanted"><thead><tr><th>Who</th><th><span class="sr">Undo</span></th></tr></thead><tbody>${rows.join("")}</tbody></table></div></section>`
+  );
+}
+
 // What bots typed on the fake command line that it has no answer for (command-line.js).
 const wordsSection = (words) =>
   words.length
@@ -276,6 +293,7 @@ function jobSection(ctx, env, job, inbox, rules) {
 // of label and value, the forms under it, and the one button on each card
 // that changes something, filled so it reads as the thing to press.
 const CSS =
+  SEG_CSS + VIEWS_CSS +
   `.after{display:flex;flex-wrap:wrap;align-items:center;gap:0 1rem;margin:0 0 .75rem}.after summary{min-height:40px;display:inline-flex;align-items:center;cursor:pointer;color:var(--link)}` +
   `.lead{margin:0 0 1.25rem}dl{margin:0 0 .75rem}dl div{display:flex;gap:.75rem;padding:.3rem 0;border-bottom:1px solid var(--line)}dl div:last-child{border-bottom:0}` +
   `dt{flex:0 0 7.5rem;color:var(--dim)}dd{margin:0;min-width:0;overflow-wrap:anywhere}` +
@@ -356,7 +374,7 @@ export async function learn(request, env, ctx) {
   }
 
   const unread = [];
-  const [rulesDoc, inboxDoc, pacingDoc, jobDoc, decisionsDoc, gangsDoc, lookedDoc, switches] = await Promise.all([KEYS.rules, KEYS.inbox, KEYS.pacing, KEYS.job, KEYS.decisions, KEYS.gangs, KEYS.looked, KEYS.outside].map((key) => readDoc(env, key, unread)));
+  const [rulesDoc, inboxDoc, pacingDoc, jobDoc, decisionsDoc, gangsDoc, lookedDoc, switches, sitesDoc] = await Promise.all([KEYS.rules, KEYS.inbox, KEYS.pacing, KEYS.job, KEYS.decisions, KEYS.gangs, KEYS.looked, KEYS.outside, KEYS.sites].map((key) => readDoc(env, key, unread)));
   const rules = normalizeRules(rulesDoc);
   const { labels, bait, handled, total, inbox } = forOwner(inboxDoc, withDecisions(rules, decisionsDoc), { research: Boolean(env.LABYRINTH_CLAUDE_KEY) });
   const looked = normalizeLooked(lookedDoc).paths;
@@ -382,6 +400,7 @@ export async function learn(request, env, ctx) {
   const owner = mayBe(ctx.session.role || "owner", "owner");
   const body =
     heading(ctx.session, ctx.base, "learn", { learn: owner ? total : 0 }) +
+    (companiesIn(sitesDoc).length ? views(ctx.base, "learn") : "") +
     flash +
     (unread.length ? `<p class="flash bad">What is saved could not be read just now, so this page may be missing things. Nothing will be changed until it can be read again.</p>` : "") +
     (setup.length ? `<section class="card lead"><h2>Still to set up</h2><ul>${setup.map((s) => `<li>${s}</li>`).join("")}</ul></section>` : "") +
@@ -392,6 +411,7 @@ export async function learn(request, env, ctx) {
     decidedSection(ctx, decided, handled, rules, bound, caught, kitsIn(gangsDoc && gangsDoc.kits, rules)) +
     pacingSection(ctx, policy, rules, bound) +
     taughtSection(ctx, rules) +
+    unwantedSection(ctx, rules, gangsDoc && gangsDoc.gangs) +
     wordsSection(await wordsOf(env)) +
     jobSection(ctx, env, job, inbox, rules) +
     `</div>`;
