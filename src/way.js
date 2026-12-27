@@ -105,7 +105,7 @@ export function lastWords(room, sent) {
 // Everything added up.
 //   parts   { room, v, ms, n } over everybody, by module
 //   all, shown, back   how many addresses came, were shown a key, came back another day
-//   used    { ip, place }, who used which key
+//   used    { ip, place }, who used which key, or 0 for a marked password
 //   rows    { ip, room, sent, bot, first, last, ms, shown } of those looked at one by one
 //   gangs   [{ id, name, ips }], kits [{ name, ips }], on { room: true }, best { room: variant }
 export function addUp({ parts = [], all = 0, shown = 0, back = null, used = [], rows = [], gangs = [], kits = [], on = {}, best = {}, cut = false, since = 0 }, now) {
@@ -224,7 +224,7 @@ export async function noteWay(env, { now = Date.now() } = {}) {
     sql(env, `SELECT count(DISTINCT index1) AS v ${from} AND double12 > 0`),
     // The page does without this one if it cannot be asked.
     sql(env, `SELECT count() AS v FROM (SELECT index1 AS ip, min(${t}) AS a, max(${t}) AS b ${from} GROUP BY ip) WHERE b - a >= ${WAY.back}`).catch((err) => void console.log("labyrinth", "way: who came back could not be counted:", String(err && err.message)) || null),
-    sql(env, `SELECT index1 AS ip, double14 AS place, ${n} ${from} AND double14 > 0 GROUP BY ip, place LIMIT 500`),
+    sql(env, `SELECT index1 AS ip, double14 AS place, ${n} ${from} AND (double14 > 0 OR double6 = 20) GROUP BY ip, place LIMIT 500`),
     readDoc(env, KEYS.gangs),
     Promise.all(companies.map(async (s) => [s.host, ((await env.LABYRINTH_KV.get(companyKey(s.host), "json")) || {}).story || {}])),
     env.LABYRINTH_DB ? import("./memory.js").then(({ sumsOf }) => sumsOf(env, seconds)).catch(() => []) : [],
@@ -294,12 +294,12 @@ export function drawWay(doc, { bot = "" } = {}) {
     bigTile("Went deeper", `${fmt(d.depth[0])} of ${fmt(d.seen)}`, "visitors went on to a second module of the maze.", " hero") +
     bigTile("Deepest", deepest ? `${fmt(deepest.n)} modules` : "–", deepest ? `${bot && who.name ? `<a href="${bot}?${who.at}">${esc(who.name)}</a>` : esc(who.name)}, ${when(deepest.at)}.` : "Nobody went on so far.") +
     bigTile("Time lost deeper in", duration(d.lost), "After the first module.") +
-    bigTile("Used a key", fmt(d.used), "Visitors who used a planted key.") +
+    bigTile("Used a key", fmt(d.used), "Visitors who used a planted key or password.") +
     bigTile("Nobody found", fmt(unseen.length), unseen.length ? `${esc(unseen.slice(0, 3).join(", "))}${unseen.length > 3 ? ` and ${unseen.length - 3} more` : ""}.` : "Every module had visitors.") +
     `</div>`;
   const far = [
     { label: "Came to the company", n: d.seen }, { label: "Were shown a planted key", n: d.shown }, { label: "Went on to a second module", n: d.depth[0] }, { label: "Three modules or more", n: d.depth[1] },
-    { label: "Five modules or more", n: d.depth[2] }, { label: "Used a planted key", n: d.used }, ...(d.back === null ? [] : [{ label: "Came back another day", n: d.back }]),
+    { label: "Five modules or more", n: d.depth[2] }, { label: "Used a planted key or password", n: d.used }, ...(d.back === null ? [] : [{ label: "Came back another day", n: d.back }]),
   ];
   const first = Math.max(0, d.seen - d.depth[0]);
   const stops = [{ label: "Before a second module", n: first }, ...d.stops.map((r) => ({ label: r.what, n: r.n }))];
