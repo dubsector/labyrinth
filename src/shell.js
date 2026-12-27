@@ -9,6 +9,13 @@ import { mayOpen } from "./people.js";
 // Most values need no escaping, and this runs for every cell on a page, so
 // look before replacing.
 const UNSAFE = /[&<>"']/;
+// 12345.6 as "12,345.6". Written out, because the first use of the built-in formatter
+// alone costs a request more computing than Cloudflare's free plan allows.
+export function grouped(n) {
+  const [whole, rest] = String(Math.round(Number(n) * 1000) / 1000).split(".");
+  return whole.replace(/\B(?=(\d{3})+$)/g, ",") + (rest ? `.${rest}` : "");
+}
+
 export function esc(value) {
   const s = String(value === undefined || value === null ? "" : value);
   if (!UNSAFE.test(s)) return s;

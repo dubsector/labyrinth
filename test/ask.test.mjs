@@ -42,7 +42,7 @@ function firm({ off = [], company = "firm.test", ip = "203.0.113.9" } = {}) {
     return { status: res.status, text: answer, headers: res.headers, none: answer === "the site", row, said: row ? row.blobs[19] : "", tag: row ? row.blobs[10] : "", json: () => JSON.parse(answer) };
   };
 }
-const rowsOf = (html) => [...html.matchAll(/<tr>(<td>.*?)<\/tr>/g)].map((m) => m[1].split("</td>").map((c) => c.replace(/<[^>]+>/g, "")));
+const rowsOf = (html) => [...html.matchAll(/<tr>(<td>.*?)<\/tr>/g)].map((m) => m[1].split("</td>").map((c) => [...c.matchAll(/(?:^|>)([^<]*)/g)].map((t) => t[1]).join("")));
 
 // Looks the answer up on the pages, and nowhere else.
 async function lookUp(ask, question) {
