@@ -119,6 +119,9 @@ function adjustable(table, tools) {
   const names = heads.map((th) => th.dataset.key || th.textContent.trim());
   const fixed = heads.map((th) => th.dataset.x === "skip");
   const was = keptColumns()[id] || {};
+  // Which columns are there is the owner's choice once they made one. Until then
+  // those that say the least go first, one by one, while the table is too wide.
+  let chosen = was.chosen === true || (Array.isArray(was.away) && was.away.length > 0);
   let wider = was.wider === true;
   const wide = new Map(Object.entries(was.wide || {}).filter(([name, w]) => names.includes(name) && w >= 40 && w <= 4000));
   const away = new Set((Array.isArray(was.away) ? was.away : []).filter((name) => names.includes(name) && !fixed[names.indexOf(name)]));
@@ -159,7 +162,7 @@ function adjustable(table, tools) {
   function keep() {
     wider = wide.size > 0 && spills();
     const all = keptColumns();
-    if (wide.size || away.size) all[id] = { wide: Object.fromEntries(wide), away: [...away], ...(wider ? { wider } : {}) };
+    if (wide.size || chosen) all[id] = { wide: Object.fromEntries(wide), away: chosen ? [...away] : [], ...(chosen ? { chosen } : {}), ...(wider ? { wider } : {}) };
     else delete all[id];
     try {
       localStorage.setItem(COLUMNS_KEPT, JSON.stringify(all));
@@ -202,6 +205,17 @@ function adjustable(table, tools) {
     extra.remove();
     resize(i, Math.ceil(most));
     keep();
+  }
+
+  // On a phone every table is pushed sideways anyway, so there all of it stays.
+  function spare() {
+    if (chosen || !roomy.matches) return;
+    const least = names.filter((name, i) => heads[i].dataset.spare).sort((a, b) => heads[names.indexOf(a)].dataset.spare - heads[names.indexOf(b)].dataset.spare);
+    for (const name of least) {
+      if (!spills()) return;
+      away.add(name);
+      draw();
+    }
   }
 
   heads.forEach((th, i) => {
@@ -262,6 +276,7 @@ function adjustable(table, tools) {
     box.addEventListener("change", () => {
       if (box.checked) away.delete(name);
       else away.add(name);
+      chosen = true;
       draw();
       keep();
     });
@@ -276,7 +291,9 @@ function adjustable(table, tools) {
   reset.addEventListener("click", () => {
     wide.clear();
     away.clear();
+    chosen = false;
     draw();
+    spare();
     keep();
   });
   list.append(reset);
@@ -297,6 +314,7 @@ function adjustable(table, tools) {
     if (td && roomy.matches && !td.title && td.scrollWidth > td.clientWidth) td.title = td.textContent.trim();
   });
   draw();
+  if (!wide.size) spare();
   // Widths from when the table held less, or from a bigger screen, can push its last
   // columns out of sight. Where all of it fits without them they are left out this time.
   // Somebody who made it wider than the page on purpose keeps it so.
@@ -304,7 +322,9 @@ function adjustable(table, tools) {
     const had = [...wide];
     wide.clear();
     draw();
+    spare();
     if (spills()) {
+      if (!chosen) away.clear();
       for (const [name, w] of had) wide.set(name, w);
       draw();
     }
@@ -376,7 +396,8 @@ for (const table of document.querySelectorAll("table[data-file]")) {
       else save(name + ".json", "application/json", toJson(headers, rows()));
     });
   }
-  adjustable(table, tools);
+  // Once the rest of the script is through: it writes the times out longer.
+  queueMicrotask(() => adjustable(table, tools));
 }
 // The raw data as CSV: the same lines the NDJSON link downloads, fetched here
 // and rewritten with the same rules as any other CSV on the page.

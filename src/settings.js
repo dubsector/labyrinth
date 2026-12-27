@@ -146,7 +146,7 @@ export async function settings(request, env, ctx) {
   const view = { show, email: ctx.session.email, spend, limits: limitsOf(optionsDoc, env), mine: { on: !env.LABYRINTH_MINE || env.LABYRINTH_MINE.on, count: mineCount(env, { email: ctx.session.email, all }) }, options: { ...normalizeOptions(optionsDoc), ...(ctx.session.theme ? { theme: ctx.session.theme } : {}), ...(ctx.session.font ? { font: ctx.session.font } : {}) }, role, people, changes, signins, called, name: ctx.session.name, on: switchesOf(switches, env), alerts: normalizeAlerts(alertsDoc), read: Number(feedDoc && feedDoc.at) || 0, asked, state, bots, names, shares: normalizeShares(sharesDoc), sharing: sharingOn(switches, normalizeShares(sharesDoc)), origin: ctx.url.origin };
   const body = heading({ ...ctx.session, font: view.options.font, theme: view.options.theme }, ctx.base, "settings") + flashOf(failure, ctx.url.searchParams.get("done")) + drawSettings(env, view, { here, token: ctx.token, pages: ctx.pages, newer: ctx.session.newer });
   const nonce = freshNonce();
-  return htmlResponse(page("Labyrinth: settings", body, { css: REPORT_CSS + SETTINGS_CSS, script: (show === "changes" || show === "signins" ? REPORT_JS : TIME_JS) + LOOK_JS + COPY_JS + COLUMNS_JS, nonce }), failure ? 400 : 200, [secure(nonce, true)]);
+  return htmlResponse(page("Labyrinth: settings", body, { app: ctx.base, css: REPORT_CSS + SETTINGS_CSS, script: (show === "changes" || show === "signins" ? REPORT_JS : TIME_JS) + LOOK_JS + COPY_JS + COLUMNS_JS, nonce }), failure ? 400 : 200, [secure(nonce, true)]);
 }
 
 // Colors and font are each person's own where there is a database to keep them in.
@@ -394,7 +394,7 @@ export async function setup(request, env, ctx) {
     if (!state.left) await setOption(env, "ready", true).catch(() => {});
   }
   const body = heading(session, ctx.base, "setup") + drawSetup(env, state, { pages: ctx.pages, host: ctx.url.host });
-  return htmlResponse(page("Labyrinth: setup", body, { css: REPORT_CSS + SETTINGS_CSS }), 200, [secure()]);
+  return htmlResponse(page("Labyrinth: setup", body, { app: ctx.base, css: REPORT_CSS + SETTINGS_CSS }), 200, [secure()]);
 }
 
 const code = (name) => `<code>${esc(name)}</code>`;

@@ -292,7 +292,8 @@ function providerChart({ known, unknown }, field, show) {
 // export writes for a column of numbers or times.
 //   file  what a saved copy is called, before its date
 //   cut   set when the list was cut short on the way here: says so by the buttons
-// A column is { name, num?, desc?, sorted?, wide?, x?, key? }: x is "t" for a
+// A column is { name, num?, desc?, sorted?, wide?, x?, key?, spare? }: spare says in
+// which order columns are left out while the table is too wide, 1 first; x is "t" for a
 // time (unix seconds in `sort`), and key is its name in an export when the
 // name on screen would not say enough, as with a time span held in ms.
 export function table(id, file, columns, rows, cut = "") {
@@ -317,7 +318,7 @@ export function table(id, file, columns, rows, cut = "") {
       .map((c) => {
         const x = c.x || (c.num ? "n" : "");
         return (
-          `<th${c.num ? ` class="num"` : ""}${x ? ` data-x="${x}"` : ""}${c.key ? ` data-key="${c.key}"` : ""}` +
+          `<th${c.num ? ` class="num"` : ""}${x ? ` data-x="${x}"` : ""}${c.key ? ` data-key="${c.key}"` : ""}${c.spare ? ` data-spare="${c.spare}"` : ""}` +
           `${c.sorted ? ` aria-sort="${c.sorted === true ? "descending" : c.sorted}"` : ""}>` +
           `<button type="button"${c.num || c.desc ? " data-desc" : ""}>${c.name}</button></th>`
         );
@@ -392,18 +393,18 @@ const recentTable = (rows, rules, manySites, file, names, bot, marks, verdicts, 
     [
       { name: "Time", key: "Time (UTC)", x: "t", desc: true, sorted: true },
       ...(manySites ? [{ name: "Site" }] : []),
-      { name: "IP" },
-      { name: "Provider" },
-      { name: "Network", wide: "m" },
-      { name: "Country" },
-      { name: "City" },
-      { name: "Path", wide: "line m" },
-      { name: "After" },
-      { name: "Trap" },
-      { name: "Delay", key: "Delay (ms)", num: true },
+      { name: "IP", wide: "clip" },
+      { name: "Provider", wide: "clip" },
+      { name: "Network", wide: "clip m", spare: 1 },
+      { name: "Country", spare: 5 },
+      { name: "City", wide: "clip", spare: 2 },
+      { name: "Path", wide: "clip m" },
+      { name: "After", wide: "clip" },
+      { name: "Trap", wide: "clip", spare: 6 },
+      { name: "Delay", key: "Delay (ms)", num: true, spare: 3 },
       { name: "Held for", key: "Held for (ms)", num: true },
-      { name: "Tool" },
-      { name: "User agent", wide: "line" },
+      { name: "Tool", wide: "clip" },
+      { name: "User agent", wide: "line", spare: 4 },
     ],
     rows.map((r) => [
       timeCell(r.t),
@@ -459,7 +460,7 @@ function luresCard(noted, followed, issued, keys, rules, file, bot, marks, verdi
       ? table(
           "lures",
           `lures-${file}`,
-          [{ name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true, sorted: true }, { name: "What it did" }, { name: "By" }, { name: "IP" }, { name: "Tool" }, { name: "Provider" }, { name: "First shown to" }, { name: "Times", num: true }, { name: "User agent", wide: "line" }],
+          [{ name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true, sorted: true }, { name: "What it did" }, { name: "By", spare: 3 }, { name: "IP", wide: "clip" }, { name: "Tool", wide: "clip" }, { name: "Provider", wide: "clip", spare: 2 }, { name: "First shown to", wide: "clip" }, { name: "Times", num: true }, { name: "User agent", wide: "line", spare: 1 }],
           rows.map((r) => {
             const provider = providerFor(r.asn, r.org);
             return [{ html: when(r.last), sort: Number(r.last) }, cell(lureText(r)), cell(has(r, 8) ? "Probably a person" : "A program"), addressCell(r.ip, bot, marks), whoCell(shownAs(r.tool, r.ua, rules, text(r.sig), text(r.stack)), verdicts && verdicts.get(text(r.ip))), cell(provider ? provider.name : ""), origin(r), numCell(r.n), longCell(r.ua)];
@@ -475,17 +476,17 @@ const sourceTable = (rows, file, bot, marks, cut, called, stepAt) =>
     "sources",
     `busiest-ips-${file}`,
     [
-      { name: "IP" },
+      { name: "IP", wide: "clip" },
       { name: "Probes", num: true, sorted: true },
       { name: "Time wasted", key: "Time wasted (ms)", num: true },
       { name: "Paths tried", num: true },
-      { name: "Tool" },
-      { name: "Dressed as" },
+      { name: "Tool", wide: "clip" },
+      { name: "Dressed as", spare: 3 },
       { name: "How far it got" },
-      { name: "Provider" },
-      { name: "Network", wide: "m" },
-      { name: "Country" },
-      { name: "First seen", key: "First seen (UTC)", x: "t", desc: true },
+      { name: "Provider", wide: "clip" },
+      { name: "Network", wide: "clip m", spare: 1 },
+      { name: "Country", spare: 4 },
+      { name: "First seen", key: "First seen (UTC)", x: "t", desc: true, spare: 2 },
       { name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true },
     ],
     rows.map((r) => [
@@ -893,10 +894,12 @@ export const REPORT_CSS =
   `.card h2.next{margin-top:1.75rem}.ip{display:inline-flex;align-items:baseline;gap:.2rem .9rem}.ip .badge{margin:0}.badge.sure{color:var(--green);border-color:var(--green)}.badge.false{color:var(--bad);border-color:var(--bad)}.badge{display:inline-block;margin-left:.35rem;padding:0 .45em;border:1px solid var(--warn);border-radius:4px;line-height:1.45;color:var(--warn);font-size:.85em;white-space:nowrap}` +
   `td details summary{display:list-item;min-height:24px;cursor:pointer;color:var(--dim)}td details[open] summary{margin:0}tr.open td,tr.more td{background:var(--raised)}` +
   `code{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:0 .3em}` +
-  // On a big screen: four boxes beside each other, and the long list of probes
-  // closer together, so that what is left over goes to the user agent.
-  `@media (min-width:1700px){.grid{grid-template-columns:repeat(auto-fit,minmax(520px,1fr))}#recent td,#recent th button{padding-left:.6rem;padding-right:.6rem}` +
-  `#recent td:last-child{width:100%;max-width:0;min-width:18rem}#recent th:last-child{min-width:18rem}#recent td.m:not(.line){max-width:12rem;overflow:hidden;text-overflow:ellipsis}}` +
+  // From a laptop on: what is long is cut, and there in full when pointed at (tables.js); a
+  // badge goes under its address. On a big screen also four boxes beside each other, and
+  // the lists closer together, so that what is left over goes to the user agent.
+  `@media (min-width:641px){td.clip{max-width:13rem;overflow:hidden;text-overflow:ellipsis}#recent td .ip,#sources td .ip,#lures td .ip{flex-wrap:wrap;max-width:11rem}#recent td .ip a,#sources td .ip a,#lures td .ip a{max-width:100%;overflow:hidden;text-overflow:ellipsis}}` +
+  `@media (min-width:1700px){.grid{grid-template-columns:repeat(auto-fit,minmax(520px,1fr))}#recent td,#recent th button,#sources td,#sources th button,#lures td,#lures th button{padding-left:.6rem;padding-right:.6rem}` +
+  `#recent td:last-child,#lures td:last-child{width:100%;max-width:0;min-width:9rem}#recent th:last-child,#lures th:last-child{min-width:9rem}}` +
   `@media (max-width:1100px){.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}.hero{grid-column:1/-1}}` +
   `@media (max-width:640px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem}.grid{gap:.75rem}.big{font-size:1.6rem}.hero .big{font-size:3rem}` +
   `.seg{flex:1 1 100%}.seg a{flex:1 1 auto;justify-content:center;padding:0 .6rem}.plot{height:160px}.rows{grid-template-columns:fit-content(60%) minmax(2.5rem,1fr) auto}}`;

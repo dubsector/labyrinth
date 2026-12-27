@@ -90,6 +90,9 @@ const GRAY =
   `--green:#0a6b34;--link:#0a6b34;--mark:#12813f;--track:#cde5d5;--warn:#8a5200;--bad:#a51d1d;--go:#0a6b34;--lit:#d2eedb;--field:#ffffff;${DAYLIGHT}`;
 // A page follows the computer, dark or paper, unless the owner picked one on the Settings page.
 const FIXED = { dark: `<style>${DARK}</style>`, paper: `<style>${PAPER}</style>`, gray: `<style>${GRAY}</style>` };
+// And the phone's own bar above the page is in the page's color.
+const bar = (css, when = "") => `<meta name="theme-color" content="${/--bg:(#[0-9a-f]{6})/.exec(css)[1]}"${when}>`;
+const BARS = { "": bar(PAPER, ` media="(prefers-color-scheme:light)"`) + bar(DARK), dark: bar(DARK), paper: bar(PAPER), gray: bar(GRAY) };
 const BASE_CSS =
   `${DARK}@media (prefers-color-scheme:light){${PAPER}}` +
   `*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}` +
@@ -103,7 +106,8 @@ const BASE_CSS =
   `.brand{display:flex;align-items:center;gap:.6rem;min-height:44px;margin:0;font-size:1.15rem;font-weight:700;letter-spacing:.04em;color:var(--green)}` +
   `.tabs{display:flex;gap:.25rem;align-self:flex-end;overflow-x:auto;max-width:100%}` +
   `.tabs a{display:flex;align-items:center;min-height:44px;padding:0 .9rem;color:var(--dim);text-decoration:none;border-bottom:2px solid transparent;white-space:nowrap}` +
-  `.tabs a:hover{color:var(--text)}.tabs a[aria-current]{color:var(--green);border-bottom-color:var(--green)}` +
+  // On a phone the bar starts at the page that is open, and not always at Activity.
+  `.tabs a:hover{color:var(--text)}.tabs a[aria-current]{color:var(--green);border-bottom-color:var(--green);scroll-initial-target:nearest}` +
   `.count{color:var(--bg);background:var(--warn);border-radius:999px;padding:0 .5em;margin-left:.5em;font-weight:700;font-size:.9em}` +
   `.who{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:0 1rem;margin:0 0 0 auto;color:var(--dim);font-size:15px;min-width:0}` +
   `.who span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}.who a{display:inline-flex;align-items:center;min-height:40px}.who .gear{justify-content:center;min-width:40px;margin:0 -.5rem;color:var(--dim)}.who .gear:hover,.who .gear[aria-current]{color:var(--green)}` +
@@ -145,7 +149,7 @@ const BASE_CSS =
   // A big screen shows more of a list: as many rows as fit under the bar and the
   // filter, and more of what is cut to one line.
   `@media (min-width:1100px){.scroll{max-height:max(600px,100vh - 11rem)}}@media (min-width:1700px){td.line{max-width:27vw}}` +
-  `@media (max-width:640px){.edge{display:none}.columns>div{right:auto;left:0}.columns label{min-height:40px}body{padding-top:.5rem}.top{margin-bottom:1.25rem}.tabs{order:3;flex-basis:100%}.who{flex:1 1 100%;flex-wrap:nowrap;justify-content:flex-start;font-size:14px;margin:0}.who .me{flex:1 1 auto;min-width:0}.who .pre{display:none}.who span{flex:none}.card{padding:1rem}th,td{padding:.5rem .7rem}th button{padding:0 .7rem}}` +
+  `@media (max-width:640px){.edge{display:none}.tools{position:relative}.tools .columns{position:static}.columns>div{right:auto;left:0;top:auto;margin-top:.4rem}.tools .columns>div{max-width:100%}.columns label{min-height:40px}body{padding-top:.5rem}.top{margin-bottom:1.25rem}.tabs{order:3;flex-basis:100%}.who{flex:1 1 100%;flex-wrap:nowrap;justify-content:flex-start;font-size:14px;margin:0}.who .me{flex:1 1 auto;min-width:0}.who .pre{display:none}.who span{flex:none}.card{padding:1rem}th,td{padding:.5rem .7rem}th button{padding:0 .7rem}}` +
   `@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}`;
 
 // The typeface of daylight, and of an owner who picked it on the Settings page: Inter
@@ -175,14 +179,16 @@ function typeface({ theme, font }, pages) {
 const FOOT_CSS = `.foot{margin:2.5rem 0 .5rem;text-align:center;color:var(--green)}.foot a{color:var(--green)}.foot span{letter-spacing:.08em}.foot a{margin-left:1.25rem}`;
 const FOOT = `<footer class="foot"><span>Those who dare enter the Labyrinth.</span> <a href="https://github.com/dubsector/labyrinth" target="_blank" rel="noopener noreferrer">GitHub</a></footer>`;
 
-// options: { css, script, nonce, about } - about is what a chat app shows of a
-// link to the page; script only runs with a nonce, which the
+// options: { css, script, nonce, about, app } - about is what a chat app shows of a
+// link to the page; app is the dashboard's base, for a page of the phone app (app.js), which
+// asks for its description with the cookie, as that is behind the login; script only runs with a nonce, which the
 // response's Content-Security-Policy must carry too (see secure()).
 export function page(title, bodyHtml, options = {}) {
   return (
     `<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">` +
     `<meta name="viewport" content="width=device-width, initial-scale=1">` +
     `<meta name="robots" content="noindex, nofollow"><link rel="icon" href="${FAVICON}"><title>${esc(title)}</title>` +
+    (typeof options.app === "string" ? `<link rel="manifest" href="${dashboardPages(options.app).app}" crossorigin="use-credentials">` : "") +
     (options.about ? `<meta name="description" content="${esc(options.about)}"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(options.about)}">` : "") +
     `<style>${BASE_CSS}${options.css ? options.css + FOOT_CSS : ""}</style></head><body><div class="wrap">` +
     bodyHtml +
@@ -249,7 +255,7 @@ export function heading(session, base, current, counts = {}) {
   const tabs = [...(session.bare ? [] : NAV.filter(([name]) => mayOpen(session.role || "owner", name))), ...(session.setup ? [["setup", "Setup"]] : [])];
   const numbers = { ...counts, setup: session.setup };
   return (
-    (Object.hasOwn(FIXED, session.theme || "") ? FIXED[session.theme] : "") +
+    (Object.hasOwn(FIXED, session.theme || "") ? BARS[session.theme] + FIXED[session.theme] : BARS[""]) +
     typeface(session, pages) +
     `<header class="top"><h1 class="brand">${LOGO}Labyrinth</h1><nav class="tabs" aria-label="Pages">` +
     tabs.map(([name, label]) => {

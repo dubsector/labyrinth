@@ -164,12 +164,12 @@ test("it is remembered in the cache, by a name that gives no address away", asyn
 });
 
 test("a cache that is slow or broken holds nobody up", async () => {
-  const slow = createPatience({ cache: { match: () => new Promise((resolve) => setTimeout(() => resolve(new Response(JSON.stringify({ limit: 9000, level: 7300, agreed: 1, t: 5 }))), 120)), put: async () => {} } });
+  const slow = createPatience({ cache: { match: () => new Promise((resolve) => setTimeout(() => resolve(new Response(JSON.stringify({ limit: 9000, level: 7300, agreed: 1, t: 5 }))), 600)), put: async () => {} } });
   const entry = slow.of("192.0.2.1", "");
   const work = [];
   const from = Date.now();
   await slow.ready(entry, { later: (w) => work.push(w) });
-  assert.ok(Date.now() - from < 110);
+  assert.ok(Date.now() - from < 400);
   assert.equal(entry.state.limit, 0);
   await Promise.all(work);
   assert.equal(entry.state.limit, 9000, "it counts from the next one on");

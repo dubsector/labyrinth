@@ -589,7 +589,7 @@ export async function bot(request, env, ctx) {
   const { url, base, home, pages } = ctx;
   const nonce = freshNonce();
   const show = (inner, status = 200) =>
-    htmlResponse(page("Labyrinth: bot", heading(ctx.session, base, "bot") + inner + `<div id="tip" hidden></div>`, { css: REPORT_CSS + BOT_CSS, script: REPORT_JS + BUSY_JS + COPY_JS, nonce }), status, [secure(nonce)]);
+    htmlResponse(page("Labyrinth: bot", heading(ctx.session, base, "bot") + inner + `<div id="tip" hidden></div>`, { app: base, css: REPORT_CSS + BOT_CSS, script: REPORT_JS + BUSY_JS + COPY_JS, nonce }), status, [secure(nonce)]);
   const back = `<a href="${home}">Back to Activity</a>`;
   const ip = text(ctx.form ? ctx.form.get("ip") : url.searchParams.get("ip")).toLowerCase();
   if (!ctx.form && url.searchParams.get("peek") === "1") return peek(env, ip);

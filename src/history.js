@@ -37,7 +37,7 @@ export async function history(request, env, { session, base }) {
   const head = heading(session, base, "history");
   const show = (inner) => {
     const nonce = freshNonce();
-    return htmlResponse(page("Labyrinth: history", head + inner, { css: REPORT_CSS, script: REPORT_JS, nonce }), 200, [secure(nonce)]);
+    return htmlResponse(page("Labyrinth: history", head + inner, { app: base, css: REPORT_CSS, script: REPORT_JS, nonce }), 200, [secure(nonce)]);
   };
   if (!env.LABYRINTH_DB) {
     return show(`<section class="card"><h2>Not set up</h2><p>Bind a D1 database as <code>LABYRINTH_DB</code> and the daily totals are kept for good. Without it, probes can be looked back on for about three months.</p></section>`);

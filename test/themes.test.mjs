@@ -42,7 +42,7 @@ test("the letters follow the colors, unless one is picked", () => {
   for (const theme of Object.keys(THEMES)) {
     assert.equal(inter({ theme, font: "mono" }), false);
     assert.equal(inter({ theme, font: "inter" }), true);
-    assert.ok(!top({ theme, font: "inter" }).includes("prefers-color-scheme"));
+    assert.ok(!top({ theme, font: "inter" }).replace(/<meta[^>]*>/g, "").includes("@media"));
     for (const css of top({ theme, font: "follow" }).match(/<style>.*?<\/style>/gs) || []) assert.equal(css.split("{").length, css.split("}").length);
   }
   assert.equal(top({ theme: "constructor", font: "mono" }).includes("<style>"), false);
@@ -63,4 +63,10 @@ test("daylight is only what daylight brings: in the dark each style is as it was
   // A page anybody can see follows the computer too, and loads no typeface.
   const plain = page("x", "y");
   assert.ok(plain.includes("@media (prefers-color-scheme:light){:root{color-scheme:light;--bg:#e9e1d0") && !plain.includes("@font-face"));
+});
+
+test("the phone's bar above the page has the color of the page", () => {
+  const bars = (session) => [...heading({ email: "a@b.test", ...session }, "", "home").matchAll(/<meta name="theme-color" content="(#\w+)"( media="[^"]*")?>/g)].map((m) => m[1] + (m[2] ? " light" : ""));
+  assert.deepEqual(bars({}), ["#e9e1d0 light", "#0c0f0e"]);
+  assert.deepEqual([bars({ theme: "dark" }), bars({ theme: "paper" }), bars({ theme: "gray" })], [["#0c0f0e"], ["#e9e1d0"], ["#e3e7eb"]]);
 });

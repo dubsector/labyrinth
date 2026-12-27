@@ -398,5 +398,5 @@ export async function learn(request, env, ctx) {
   // The page's only script sorts nothing and sends nothing: it saves the
   // tables above as files (tables.js).
   const nonce = freshNonce();
-  return htmlResponse(page("Labyrinth: learning", body, { css: CSS, script: EXPORT_LIB + TABLE_JS + BUSY_JS, nonce }), failure ? 400 : 200, [secure(nonce)]);
+  return htmlResponse(page("Labyrinth: learning", body, { app: ctx.base, css: CSS, script: EXPORT_LIB + TABLE_JS + BUSY_JS, nonce }), failure ? 400 : 200, [secure(nonce)]);
 }

@@ -355,7 +355,7 @@ async function onePayload(env, ctx, id) {
   const nonce = freshNonce();
   const back = `<p><a href="${ctx.base}/payloads">Back to all of them</a></p>`;
   const body = heading(ctx.session, ctx.base, "payloads") + back + (one ? card("All of it", `<pre class="sent whole">${esc(shownSafely(one.text))}</pre>`, "full") : card("Not here", "<p>That one is not kept any more.</p>", "full"));
-  return htmlResponse(page("Labyrinth: payload", body, { css: REPORT_CSS + PAYLOADS_CSS, script: "", nonce }), one ? 200 : 404, [secure(nonce)]);
+  return htmlResponse(page("Labyrinth: payload", body, { app: ctx.base, css: REPORT_CSS + PAYLOADS_CSS, script: "", nonce }), one ? 200 : 404, [secure(nonce)]);
 }
 
 export async function payloads(request, env, ctx) {
@@ -387,5 +387,5 @@ export async function payloads(request, env, ctx) {
     (env.LABYRINTH_DB ? drawPayloads(groups, { here: `${ctx.base}/payloads`, token: ctx.token, unknown: normalizeUnknown(unknown, Date.now()).seen, bot: dashboardPages(ctx.base).bot, marks: badges && marksOf(badges), gangs, asking, whyOpen }) + (one ? "" : drawSources(sources, senders)) : card("Not set up", `<p>Bind a D1 database as <code>LABYRINTH_DB</code>, and what bots send is kept there.</p>`, "full")) +
     `<div id="tip" hidden></div>`;
   const nonce = freshNonce();
-  return htmlResponse(page("Labyrinth: payloads", body, { css: REPORT_CSS + GANGS_CSS + PAYLOADS_CSS, script: REPORT_JS + COPY_SENT_JS, nonce }), 200, [secure(nonce)]);
+  return htmlResponse(page("Labyrinth: payloads", body, { app: ctx.base, css: REPORT_CSS + GANGS_CSS + PAYLOADS_CSS, script: REPORT_JS + COPY_SENT_JS, nonce }), 200, [secure(nonce)]);
 }

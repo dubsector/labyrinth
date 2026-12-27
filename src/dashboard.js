@@ -203,6 +203,9 @@ export async function dashboard(request, env) {
     return new Response("Method not allowed", { status: 405, headers: { allow: entry.post ? "GET, POST" : "GET", "x-robots-tag": "noindex" } });
   }
 
+  // The phone app's icons: no data, and asked for without a cookie (app.js).
+  if (entry.open) return entry.show(request);
+
   // A program that reads the feed has a key and no session (feed.js). Without
   // a good key it is like anybody else who is not signed in.
   if (name === "feed" && request.headers.has("authorization")) {
@@ -416,6 +419,9 @@ export async function dashboard(request, env) {
     if (name === "home" && own.bare) return new Response(null, { status: 302, headers: { location: pages.setup, "cache-control": "no-store", "x-robots-tag": "noindex" } });
   }
   const answer = await entry.show(request, env, { url, session: { ...session, role, name: who.name, newer, danger, low, ...own }, token, base: BASE, home: HOME, pages, form });
+  // The app's description and its icons, and no other file: Chrome loads them as the page would.
+  const policy = answer.headers.get("content-security-policy") || "";
+  if (policy.includes("img-src data:")) answer.headers.set("content-security-policy", policy.replace("img-src data:", `manifest-src ${url.origin}${pages.app}; img-src data: ${ICONS.map((name) => url.origin + pages[name]).join(" ")}`));
   // A press that worked ends in a way back to the page, and a download in a file.
   if (form && answer.status === 303) await noteChange(env, session.email, saidOf(name, form));
   if (entry.logs && request.method === "GET" && answer.status === 200) await noteChange(env, session.email, entry.logs(url.searchParams));
@@ -425,6 +431,7 @@ export async function dashboard(request, env) {
   return new Response(request.method === "HEAD" ? null : forRole(await answer.text(), role, name), answer);
 }
 
+const ICONS = ["icon192", "icon512", "maskable"];
 // The pages behind the login, by their name in dashboardPages() (store.js).
 // Adding a page is its address there, and one entry here:
 //   show    answers it: (request, env, context) => Response. context carries
@@ -436,6 +443,7 @@ export async function dashboard(request, env) {
 //   back    true if a sign-in that started on this page returns to it.
 //   refuse  true if a request without a session is refused outright instead
 //           of being sent to sign in.
+//   open    true for a file that holds no data and asks for no login.
 //   logs    what a download from it is called in the change log.
 // Who may open it and press what is in people.js. A page not named there is an
 // owner's.
@@ -454,6 +462,8 @@ const PAGES = {
   gangs: { post: true, back: true, show: async (request, env, context) => (await import("./gangs.js")).gangs(request, env, context) },
   inter: { refuse: true, show: async (request) => (await import("./fonts.js")).font(request, "inter") },
   mono: { refuse: true, show: async (request) => (await import("./fonts.js")).font(request, "mono") },
+  app: { refuse: true, show: async (request, env, { base }) => (await import("./app.js")).manifest(request, base) },
+  ...Object.fromEntries(ICONS.map((name) => [name, { open: true, show: async (request) => (await import("./app.js")).icon(request, name) }])),
   feed: { refuse: true, logs: (asked) => (asked.get("what") === "block" ? "downloaded the block list" : "read the data feed"), show: async (request, env, context) => (await import("./feed.js")).feed(request, env, context) },
   settings: { post: true, back: true, show: async (request, env, context) => (await import("./settings.js")).settings(request, env, context) },
   setup: { back: true, show: async (request, env, context) => (await import("./settings.js")).setup(request, env, context) },
@@ -521,5 +531,5 @@ async function activity(request, env, { url, session, base, home, pages }) {
   console.log("labyrinth", "activity drawn:", JSON.stringify({ piece, range: chosen.get("range") || "", ms: Date.now() - started }));
   if (!top) return htmlResponse(body, 200, [secure(randB64url(16))]);
   const nonce = randB64url(16);
-  return htmlResponse(page("Labyrinth", body, { css: REPORT_CSS + RATED_CSS + PEEK_CSS, script: REPORT_JS + PEEK_JS, nonce }), 200, [secure(nonce, true)]);
+  return htmlResponse(page("Labyrinth", body, { app: base, css: REPORT_CSS + RATED_CSS + PEEK_CSS, script: REPORT_JS + PEEK_JS, nonce }), 200, [secure(nonce, true)]);
 }
