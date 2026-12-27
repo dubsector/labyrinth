@@ -25,18 +25,18 @@
 // members come and go; two that turn out to be one become the older one.
 import { esc, page, htmlResponse, secure, heading, freshNonce } from "./shell.js";
 import { sql, canQuery, readDoc, readDocForChange, writeDoc, withoutIgnored, datasetOf, missesOf, dashboardPages, KEYS } from "./store.js";
-import { addressCell, card, note, table, cell, numCell, when, fmt, duration, REPORT_CSS, REPORT_JS } from "./report.js";
+import { addressCell, bigTile, card, note, table, cell, numCell, when, fmt, duration, REPORT_CSS, REPORT_JS } from "./report.js";
 import { marksOf, readBadges } from "./badges.js";
 import { networkOf } from "./budget.js";
-import { shownAs, isCrawler, serviceFor, targetFor } from "./classify.js";
+import { shownAs, isCrawler, serviceFor, targetFor, wantedAs } from "./classify.js";
 import { score } from "./score.js";
 import { testerOf, TESTERS } from "./made-up.js";
 import { AGENT, agentIn, cleanSigns, DESCRIBED, programOf, saysMore, signsOf } from "./signs.js";
 import { TOGETHER, namesSince, visitsOf, sameWave, meetingsOf, togetherness, cleanTies, pairOf } from "./together.js";
-import { findKits, kitsIn, mergeKits, normalizeKits } from "./kits.js";
+import { findKits, kitAfter, kitName, kitsIn, mergeKits, normalizeKits } from "./kits.js";
 import { providerFor } from "./providers.js";
-import { LOGIN_SQL } from "./aims.js";
-import { mayPress } from "./people.js";
+import { DATA, LOGIN_SQL, SECRETS, TOOK_PAGES } from "./aims.js";
+import { mayOpen, mayPress } from "./people.js";
 import { normalizeRules } from "./rules.js";
 import { withDecisions } from "./decide.js";
 
@@ -63,6 +63,11 @@ export const GANG_WHY = {
 };
 export const LEVELS = { confirmed: "Confirmed", likely: "Likely", possible: "Possible" };
 const levelOf = (why) => (why.includes("marker") ? "confirmed" : why.includes("paths") ? "likely" : "possible");
+// How far a campaign got, the furthest last. What is stored is the word in front.
+export const GOT = {
+  asked: "Only asked for files", read: "Read a fake secret", folder: "Opened a bait folder", took: "Took fake data", tried: "Tried to break in",
+  key: "Used a planted key", signed: "Signed in", typed: "Typed commands",
+};
 const clean = (value, max) => String(value === undefined || value === null ? "" : value).replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max);
 const count = (value) => Math.max(0, Math.round(Number(value) || 0));
 
@@ -80,6 +85,10 @@ export function normalizeGangs(doc) {
       mark: TESTERS.includes(g.mark) ? g.mark : "", why: words(g.why, 8).filter((w) => Object.hasOwn(GANG_WHY, w)), tools: words(g.tools, 3), providers: words(g.providers, 3), paths: words(g.paths, 5), members,
       level: Object.hasOwn(LEVELS, g.level || "") ? g.level : levelOf(words(g.why, 8)), old: !Object.hasOwn(LEVELS, g.level || ""),
       same: count(g.same), within: count(g.within), score: Math.min(100, count(g.score)),
+      // Not there in a document from before 0.69.0, until the next run.
+      ...(Object.hasOwn(GOT, g.got || "") ? { got: g.got } : {}), ...(typeof g.sent === "boolean" ? { sent: g.sent } : {}),
+      ...(Number.isFinite(g.day) && Number.isFinite(g.eve) ? { day: count(g.day), eve: count(g.eve) } : {}),
+      ...(g.came && typeof g.came === "object" ? { came: Object.fromEntries(Object.entries(g.came).filter(([ip, t]) => Object.hasOwn(members, ip) && count(t)).map(([ip, t]) => [ip, count(t)])) } : {}),
       ...(g.met && typeof g.met === "object" && count(g.met.paths) ? { met: { paths: count(g.met.paths), apart: count(g.met.apart), times: Math.max(1, count(g.met.times)) } } : {}),
       waves: g.waves && typeof g.waves === "object" ? { n: count(g.waves.n), gap: count(g.waves.gap), last: count(g.waves.last) } : { n: 0, gap: 0, last: 0 },
     });
@@ -418,6 +427,17 @@ function openScore({ mine = [], asked = [], used = [] }, gang, now) {
   ).open;
 }
 
+// How far these got, from what each asked for and what each used that was planted.
+export function gotTo(asked, used) {
+  if (asked.some((r) => count(r.typed))) return "typed";
+  if (asked.some((r) => count(r.signed))) return "signed";
+  if (asked.some((r) => count(r.planted)) || used.some((r) => count(r.lure) === 20)) return "key";
+  if (asked.some((r) => r.kind === "exploit" || count(r.login))) return "tried";
+  if (new Set(asked.filter((r) => DATA.includes(r.kind)).map((r) => r.path)).size >= TOOK_PAGES) return "took";
+  if (used.some((r) => count(r.lure))) return "folder";
+  return asked.some((r) => SECRETS.includes(r.kind) && count(r.stayed)) ? "read" : "asked";
+}
+
 // Which addresses gave their tool away, for the kits: proof, or a hint only.
 const PROVEN = { openhack: "OpenHack", artex: "Artex", nuclei: "Nuclei", agent: "an AI agent" };
 function toolSigns({ nets = [], testers = {}, signs = {} }) {
@@ -513,7 +533,12 @@ export function mergeGangs(before, found, rows, rules, now) {
     const mine = active.get(g) || [];
     g.probes = mine.reduce((sum, r) => sum + count(r.n), 0);
     g.ms = mine.reduce((sum, r) => sum + count(r.ms), 0);
+    // The last day, and the one before it.
+    g.day = mine.reduce((sum, r) => sum + count(r.day), 0);
+    g.eve = mine.reduce((sum, r) => sum + count(r.both), 0) - g.day;
+    g.came = g.came || {};
     for (const r of mine) {
+      if (count(r.first)) g.came[r.ip] = Math.min(g.came[r.ip] || count(r.first), count(r.first));
       g.members[r.ip] = Math.max(g.members[r.ip] || 0, count(r.last));
       g.first = Math.min(g.first || count(r.first), count(r.first));
       g.last = Math.max(g.last, count(r.last));
@@ -524,6 +549,10 @@ export function mergeGangs(before, found, rows, rules, now) {
       g.tools = most(mine.map((r) => [shownAs(r.tool, r.ua, rules, r.sig || "", r.stack || ""), count(r.n)]), 3);
       g.providers = most(mine.map((r) => [(providerFor(r.asn, r.org) || {}).name || clean(r.org, 80), count(r.n)]), 3);
       const asked = Object.keys(g.members).flatMap((ip) => (each.has(ip) ? each.get(ip).asked : []));
+      if (asked.length) {
+        g.got = gotTo(asked, Object.keys(g.members).flatMap((ip) => (each.has(ip) ? each.get(ip).used : [])));
+        g.sent = asked.some((r) => count(r.payload));
+      }
       const paths = most(asked.map((r) => [r.path, count(r.n)]), 5);
       if (paths.length) {
         g.paths = paths;
@@ -534,6 +563,7 @@ export function mergeGangs(before, found, rows, rules, now) {
     }
     // No address is kept longer than the probes it came from.
     g.members = Object.fromEntries(Object.entries(g.members).filter(([, last]) => now - last < GANG_LIMITS.keepDays * DAY).sort((a, b) => b[1] - a[1]).slice(0, GANG_LIMITS.members));
+    if (g.came) g.came = Object.fromEntries(Object.entries(g.came).filter(([ip]) => Object.hasOwn(g.members, ip)));
   }
   // What is left of one after members went is only one on two networks or more.
   doc.gangs = doc.gangs.filter((g) => new Set(Object.keys(g.members).map(networkOf)).size > 1).sort((a, b) => b.last - a.last).slice(0, GANG_LIMITS.gangs);
@@ -552,10 +582,12 @@ export async function noteGangs(env, { now = Date.now() } = {}) {
   if (!env.LABYRINTH_KV || !canQuery(env)) return "skipped";
   const from = `FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${WINDOW}' DAY${withoutIgnored(env)}`;
   const n = "sum(_sample_interval) AS n";
+  const day = Math.floor(now / 1000) - DAY;
   const [nets, used, issued, tests] = await Promise.all([
     sql(
       env,
       `SELECT index1 AS ip, blob3 AS tool, blob4 AS ua, blob5 AS asn, blob6 AS org, blob12 AS sig, blob13 AS stack, blob14 AS names, blob15 AS http, max(double11) AS vals, ${n}, sum(double2 * _sample_interval) AS ms, ` +
+        `sum(if(toUnixTimestamp(timestamp) > ${day}, 1, 0) * _sample_interval) AS day, sum(if(toUnixTimestamp(timestamp) > ${day - DAY}, 1, 0) * _sample_interval) AS both, ` +
         `min(toUnixTimestamp(timestamp)) AS first, max(toUnixTimestamp(timestamp)) AS last ${from} GROUP BY ip, tool, ua, asn, org, sig, stack, names, http ORDER BY last DESC LIMIT 2000`
     ),
     sql(env, `SELECT index1 AS ip, blob19 AS token, double6 AS lure, double7 AS flags, ${n} ${from} AND blob19 != '' GROUP BY ip, token, lure, flags ORDER BY n DESC LIMIT 300`),
@@ -567,7 +599,8 @@ export async function noteGangs(env, { now = Date.now() } = {}) {
   const known = new Set(nets.filter(isKnown).map((r) => String(r.ip)));
   const ips = [...new Set(nets.map((r) => String(r.ip)))].filter((ip) => ADDRESS.test(ip) && !known.has(ip)).slice(0, GANG_LIMITS.addresses);
   const paths = ips.length
-    ? await sql(env, `SELECT index1 AS ip, blob1 AS path, blob2 AS kind, ${n}, min(toUnixTimestamp(timestamp)) AS first, max(toUnixTimestamp(timestamp)) AS last, max(if(${LOGIN_SQL}, 1, 0)) AS login ${from} AND index1 IN (${ips.map((ip) => `'${ip}'`).join(", ")}) GROUP BY ip, path, kind ORDER BY ip LIMIT ${GANG_LIMITS.pathRows}`)
+    ? await sql(env, `SELECT index1 AS ip, blob1 AS path, blob2 AS kind, ${n}, min(toUnixTimestamp(timestamp)) AS first, max(toUnixTimestamp(timestamp)) AS last, max(if(${LOGIN_SQL}, 1, 0)) AS login, max(double3) AS stayed, max(double20) AS payload, ` +
+        `max(if(blob20 LIKE '%|typed command%', 1, 0)) AS typed, max(if(blob20 LIKE '%|signed in%', 1, 0)) AS signed, max(double14) AS planted ${from} AND index1 IN (${ips.map((ip) => `'${ip}'`).join(", ")}) GROUP BY ip, path, kind ORDER BY ip LIMIT ${GANG_LIMITS.pathRows}`)
     : [];
   // A list that was cut short ends in the middle of an address: leave that one out.
   if (paths.length >= GANG_LIMITS.pathRows) {
@@ -633,42 +666,107 @@ const afterOf = (g) => {
   return [...n].sort((a, b) => b[1] - a[1]).map(([what]) => what)[0] || "Other";
 };
 
-export function drawGangs(doc, { here, token, bot = "", marks = null, naming = true }) {
-  const { gangs, tools, at } = normalizeGangs(doc);
+// Whether it is still at it.
+export function nowOf(g, now) {
+  const days = Math.floor((now - g.last) / DAY);
+  return days < 1 ? "Active now" : days < 7 ? `Quiet for ${some(days, "day", "days")}` : "Gone quiet";
+}
+// The last day beside the one before it. Within a tenth is the same.
+export function trendOf(g) {
+  if (g.day === undefined) return "";
+  if (!g.eve) return !g.day ? "" : g.last - g.first < DAY ? "new" : "up from 0";
+  return Math.abs(g.day - g.eve) * 10 <= g.eve ? "about the same" : `${g.day > g.eve ? "up" : "down"} from ${fmt(g.eve)}`;
+}
+const list = (paths) => `<span class="many">${paths.map((p) => `<code>${esc(p)}</code>`).join(" ")}</span>`;
+
+//   may   what the reader may open: { payloads, feed }
+export function drawGangs(doc, { here, token, bot = "", marks = null, naming = true, rules = null, base = "", may = {}, now = Math.floor(Date.now() / 1000) }) {
+  const { gangs, tools, at, kits: stored } = normalizeGangs(doc);
+  const kits = kitsIn(stored, rules);
   const lead = `<p class="lead">Addresses on different networks that look like the same people at work, from the probes of the last ${WINDOW} days. Press a name to see why.</p>`;
+  const addresses = (ips) => `<span class="ips">${ips.map((ip) => `<span>${addressCell(ip, bot, marks).html}</span>`).join("")}</span>`;
+  const networksOf = (ips) => new Set(ips.map(networkOf)).size;
+  const kitsOf = (g) => kits.filter((k) => Object.keys(k.members).some((ip) => Object.hasOwn(g.members, ip)));
+  const active = gangs.filter((g) => now - g.last < DAY);
+  const fresh = gangs.filter((g) => now - g.first < 7 * DAY).length;
+  const busier = active.filter((g) => trendOf(g).startsWith("up")).length;
+  const tiles =
+    `<div class="tiles">` +
+    bigTile("Active now", `${fmt(active.length)} of ${fmt(gangs.length)}`, `${gangs.length === 1 ? "campaign was" : "campaigns were"} here in the last day. ${fmt(fresh)} new this week, ${fmt(busier)} getting busier.`, " hero") +
+    bigTile("Addresses", fmt(new Set(gangs.flatMap((g) => Object.keys(g.members))).size), "In all campaigns together.") +
+    bigTile("Time wasted", duration(gangs.reduce((sum, g) => sum + g.ms, 0)), `In the last ${WINDOW} days.`) +
+    bigTile("New this week", fmt(fresh), "Campaigns not seen before.") +
+    bigTile("Kits", fmt(kits.length), "Programs that strangers share.") +
+    `</div>`;
   const row = (g) => {
     const ips = Object.keys(g.members);
-    const networks = new Set(ips.map(networkOf)).size;
+    const networks = networksOf(ips);
+    const after = wantedAs(afterOf(g));
+    const mine = kitsOf(g);
+    const came = Object.values(g.came || {}).filter((t) => now - t < 7 * DAY).length;
+    const trend = trendOf(g);
     const lines = [
+      ["In short", `${some(ips.length, "address", "addresses")} on ${some(networks, "network", "networks")}${after && `, after ${after}`}.${g.got ? ` ${GOT[g.got]}.` : ""}${g.ms ? ` Lost ${duration(g.ms)} here.` : ""}`],
       ["Why", reasonFor(g)],
-      ["Asks for", g.paths.length ? `<span class="many">${g.paths.map((p) => `<code>${esc(p)}</code>`).join(" ")}</span>` : ""],
+      ["Asks for", g.paths.length ? list(g.paths) : ""],
       ["When", g.waves.n > 1 ? `At least ${fmt(g.waves.n)} times, about ${around(g.waves.gap)} apart, last ${when(g.waves.last, "minute")}` : g.first ? `Once, ${when(g.first, "minute")}` : ""],
       ["From", `${g.providers.length ? `${esc(g.providers.join(", "))}, ` : ""}${some(networks, "network", "networks")}`],
       ["Looks like", esc(g.tools.join(", "))],
+      ["Kit", mine.map((k) => `<a href="#kit-${k.id}">${esc(kitName(k, rules))}</a>`).join(", ")],
+      // Of one that is new itself, everybody is.
+      ["New addresses", g.came && now - g.first >= 7 * DAY ? `${fmt(came)} of ${fmt(ips.length)} were not seen before this week` : ""],
       ["Person", g.person ? "Probably one of them looked too" : ""],
-      ["Probes", fmt(g.probes)],
-      ["Addresses", `<span class="ips">${ips.map((ip) => `<span>${addressCell(ip, bot, marks).html}</span>`).join("")}</span>`],
+      ["Probes", `${fmt(g.probes)} in the last ${WINDOW} days`],
+      ["Addresses", addresses(ips)],
     ];
     const cells = [
       { html: `<div class="named"><details><summary>${esc(gangName(g))}</summary></details>${naming ? `<button type="button" class="rename" aria-label="Rename ${esc(gangName(g))}">Rename</button>` : ""}</div>`, sort: gangName(g) },
+      { html: `${nowOf(g, now)}${now - g.first < DAY ? ` <span class="badge" title="First seen less than a day ago">New</span>` : ""}`, sort: g.last },
       cell(LEVELS[g.level]),
-      cell(afterOf(g)),
+      g.got ? { html: GOT[g.got], sort: Object.keys(GOT).indexOf(g.got) } : { html: "–", sort: "" },
+      cell(mine.map((k) => k.tool || `Kit ${k.id}`).join(", ")),
       numCell(ips.length),
+      g.day === undefined ? { html: "–", sort: "" } : { html: `${fmt(g.day)}${trend ? ` ${trend}` : ""}`, sort: g.day },
       { html: duration(g.ms), sort: g.ms },
-      // One of the old rules has none until the next run.
-      g.old ? { html: "–", sort: "" } : numCell(g.score),
-      { html: when(g.last), sort: g.last },
+      { html: when(g.last, "minute"), sort: g.last },
     ];
+    const buttons = [
+      bot ? `<a class="btn" href="${bot}?campaign=${g.id}">See every visit</a>` : "",
+      may.payloads && g.sent ? `<a class="btn" href="${base}/payloads?campaign=${g.id}">What they sent</a>` : "",
+      may.feed ? `<a class="btn" href="${base}/feed?what=block&amp;campaign=${g.id}" download>Block list of this campaign</a>` : "",
+    ].filter(Boolean);
     cells.more =
       `<div><form method="post" action="${here}" class="line" hidden><input type="hidden" name="token" value="${esc(token)}"><input type="hidden" name="id" value="${g.id}">` +
       `<label>New name <input name="name" value="${esc(gangName(g))}" maxlength="${GANG_LIMITS.name}"></label><button type="submit">Save</button></form>` +
       `<dl class="facts">${lines.filter(([, html]) => html).map(([name, html]) => `<dt>${name}</dt><dd>${html}</dd>`).join("")}</dl>` +
-      `${bot ? `<a class="btn" href="${bot}?campaign=${g.id}">See every visit</a>` : ""}</div>`;
+      `${buttons.length ? `<p class="line">${buttons.join("")}</p>` : ""}</div>`;
+    return cells;
+  };
+  const kitRow = (k) => {
+    const ips = Object.keys(k.members);
+    const using = gangs.filter((g) => ips.some((ip) => Object.hasOwn(g.members, ip)));
+    const cells = [
+      { html: `<details id="kit-${k.id}"><summary>${esc(kitName(k, rules))}</summary></details>`, sort: k.id },
+      cell(kitAfter(k, rules)),
+      numCell(ips.length),
+      numCell(networksOf(ips)),
+      cell(using.map(gangName).join(", ") || "None, only strangers"),
+      numCell(k.days),
+      { html: when(k.first, "minute"), sort: k.first },
+      { html: when(k.last, "minute"), sort: k.last },
+    ];
+    const lines = [
+      ["Its list", list(k.core)],
+      ["Campaigns", using.map((g) => (bot ? `<a href="${bot}?campaign=${g.id}">${esc(gangName(g))}</a>` : esc(gangName(g)))).join(", ")],
+      ["Addresses", addresses(ips)],
+    ];
+    cells.more = `<div><dl class="facts">${lines.filter(([, html]) => html).map(([name, html]) => `<dt>${name}</dt><dd>${html}</dd>`).join("")}</dl></div>`;
     return cells;
   };
   const looked = at ? ` Last looked at ${when(at)}.` : "";
   return (
     lead +
+    (gangs.length || kits.length ? tiles : "") +
     `<div class="grid">` +
     (gangs.length
       ? card(
@@ -678,22 +776,47 @@ export function drawGangs(doc, { here, token, bot = "", marks = null, naming = t
             "campaigns",
             [
               { name: "Name" },
+              { name: "Now", desc: true },
               { name: "How sure" },
-              { name: "After" },
+              { name: "Got to", desc: true },
+              { name: "Kit" },
               { name: "Addresses", num: true },
+              { name: "Last day", key: "Probes in the last day", num: true },
               { name: "Time wasted", key: "Time wasted (ms)", num: true },
-              { name: "Score", num: true },
               { name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true, sorted: true },
             ],
             gangs.map(row)
           ) +
             note(
               `Confirmed means proof: one used what only another was shown. Likely means the same list and at least one more sign. Possible means less than that. ` +
-                `Probes and time are of the last ${WINDOW} days, and the score is the highest among its addresses, from what Labyrinth saw itself. A campaign only gives them a name, and changes nothing about what is trapped.${looked}`
+                `Last day counts the probes of the 24 hours before Labyrinth last looked, beside the 24 hours before those. Time is of the last ${WINDOW} days. A campaign only gives them a name, and changes nothing about what is trapped.${looked}`
             ),
           "full"
         )
       : card("No campaigns yet", `<p>Nothing recorded so far ties two networks together. This is looked at every few hours.${looked}</p>`, "full")) +
+    (kits.length
+      ? card(
+          "Kits",
+          `<p class="lead">A kit is the program a bot runs. Strangers on different days who connect the same way and ask for the same list run the same kit. A campaign is who works together.</p>` +
+            table(
+              "kits",
+              "kits",
+              [
+                { name: "Kit" },
+                { name: "Looks for" },
+                { name: "Addresses", num: true },
+                { name: "Networks", num: true },
+                { name: "Campaigns using it", wide: true },
+                { name: "Days seen", num: true },
+                { name: "First seen", key: "First seen (UTC)", x: "t", desc: true },
+                { name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true, sorted: true },
+              ],
+              kits.map(kitRow)
+            ) +
+            note("A kit is only a name. Nothing is trapped, scored or tied together by it."),
+          "full"
+        )
+      : "") +
     (tools.length
       ? card(
           "Same tool",
@@ -739,6 +862,15 @@ for (const button of document.querySelectorAll("button.rename")) button.addEvent
   row.nextElementSibling.querySelector("form").hidden = false;
   row.nextElementSibling.querySelector("input[name=name]").select();
 });
+// A link to a kit opens its row too.
+for (const link of document.querySelectorAll('a[href^="#kit-"]')) link.addEventListener("click", () => {
+  const kit = document.getElementById(link.hash.slice(1));
+  if (!kit) return;
+  const row = kit.closest("tr");
+  kit.open = true;
+  row.classList.add("open");
+  row.nextElementSibling.hidden = false;
+});
 `;
 
 export async function gangs(request, env, ctx) {
@@ -765,7 +897,9 @@ export async function gangs(request, env, ctx) {
       failure = "The name could not be saved just now. Try again in a moment.";
     }
   }
-  const body = heading(ctx.session, ctx.base, "gangs") + (failure ? `<p class="flash">${esc(failure)}</p>` : "") + drawGangs(await readDoc(env, KEYS.gangs), { here, token: ctx.token, bot: `${ctx.base}/bot`, marks: marksOf(await readBadges(env)), naming: mayPress(ctx.session.role || "owner", "gangs", "") }) + `<div id="tip" hidden></div>`;
+  const role = ctx.session.role || "owner";
+  const [doc, badges, rulesDoc, decisions] = await Promise.all([readDoc(env, KEYS.gangs), readBadges(env), readDoc(env, KEYS.rules), readDoc(env, KEYS.decisions)]);
+  const body = heading(ctx.session, ctx.base, "gangs") + (failure ? `<p class="flash">${esc(failure)}</p>` : "") + drawGangs(doc, { here, token: ctx.token, bot: `${ctx.base}/bot`, base: ctx.base, marks: marksOf(badges), naming: mayPress(role, "gangs", ""), rules: withDecisions(normalizeRules(rulesDoc), decisions), may: { payloads: mayOpen(role, "payloads"), feed: mayOpen(role, "feed") } }) + `<div id="tip" hidden></div>`;
   const nonce = freshNonce();
   return htmlResponse(page("Labyrinth: campaigns", body, { css: REPORT_CSS + GANGS_CSS, script: REPORT_JS + RENAME_JS, nonce }), failure ? 400 : 200, [secure(nonce)]);
 }

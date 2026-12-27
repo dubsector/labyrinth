@@ -2,7 +2,7 @@
 // and that the page shows nothing a scanner sent as anything but text.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { findGangs, findTools, reasonFor, mergeGangs, normalizeGangs, noteGangs, gangs, drawGangs, nickname, gangName, nameTesters, testersIn, GANG_LIMITS } from "../src/gangs.js";
+import { gotTo, nowOf, trendOf, findGangs, findTools, reasonFor, mergeGangs, normalizeGangs, noteGangs, gangs, drawGangs, nickname, gangName, nameTesters, testersIn, GANG_LIMITS } from "../src/gangs.js";
 import { namesSince } from "../src/together.js";
 import { emptyRules } from "../src/rules.js";
 import { KEYS } from "../src/store.js";
@@ -180,6 +180,60 @@ test("the run reads, stores and says what it did; the page names a gang", async 
   assert.equal((await show({ id: "7", name: "Mine" })).status, 303);
   assert.equal(JSON.parse(store.get(KEYS.gangs)).gangs[1].name, "Mine");
   assert.match(drawGangs(null, { here: "/gangs", token: "t" }), /No campaigns yet/);
+});
+
+test("the page says who is active, how far they got, and which kit they run", async () => {
+  const kits = { next: 3, list: [
+    { id: 1, key: "a", tool: "", like: "a Go program", core: ["/.env", "/.env.bak"], members: { "10.1.1.1": NOW, "10.4.1.1": NOW }, days: 3, first: NOW - 9 * 86400, last: NOW },
+    { id: 2, key: "b", tool: "", like: "", core: ["/.git/config"], members: { "10.5.1.1": NOW, "10.6.1.1": NOW }, days: 2, first: NOW - 9 * 86400, last: NOW },
+  ] };
+  const members = { "10.1.1.1": NOW - 7200, "10.2.1.1": NOW - 7200 };
+  const doc = { gangs: [
+    { id: 1, first: NOW - 20 * 86400, last: NOW - 7200, why: ["list"], level: "likely", paths: ["/.env"], members, got: "key", sent: true, day: 84, eve: 46, came: { "10.1.1.1": NOW - 20 * 86400, "10.2.1.1": NOW - 86400 } },
+    { id: 2, first: NOW - 9 * 86400, last: NOW - 3 * 86400 - 60, why: ["list"], level: "likely", paths: [], members: { "10.7.1.1": NOW, "10.8.1.1": NOW } },
+  ], kits };
+  const draw = (one, more = {}) => drawGangs(one, { here: "/gangs", token: "t", bot: "/bot", now: NOW, ...more });
+  const html = draw(doc, { may: { payloads: true, feed: true } });
+  assert.match(html, />1 of 2</);
+  assert.match(html, /Active now<\/td>/);
+  assert.match(html, /Quiet for 3 days<\/td>/);
+  assert.match(html, /Used a planted key/);
+  assert.match(html, /84 up from 46/);
+  assert.match(html, /1 of 2 were not seen before this week/);
+  assert.match(html, /<a href="#kit-1">Kit 1, looks like a Go program<\/a>/);
+  assert.match(html, /<details id="kit-1">[\s\S]*?<td class="wide">The /);
+  assert.match(html, /<details id="kit-2">[\s\S]*?None, only strangers/);
+  assert.match(html, /payloads\?campaign=1"/);
+  assert.match(html, /feed\?what=block&amp;campaign=2"/);
+  // Not for one who may not open those pages, and no kits: no card for them.
+  assert.ok(!/payloads\?campaign|what=block/.test(draw(doc)));
+  assert.ok(!/<h2>Kits<\/h2>[\s\S]*id="kits"/.test(draw({ ...doc, kits: null })));
+  // One undone on the Learning page is no kit.
+  assert.ok(!draw(doc, { rules: { ...emptyRules(), dismissed: ["kit:1"] } }).includes("kit-1"));
+  // From before those were stored: empty cells, nothing made up.
+  const old = draw({ gangs: [{ id: 3, first: NOW - 9 * 86400, last: NOW, why: ["list"], level: "likely", members }] });
+  assert.ok(!/undefined|NaN|New addresses/.test(old));
+  assert.equal(nowOf({ last: NOW - 30 * 86400 }, NOW), "Gone quiet");
+  assert.deepEqual([[10, 10], [100, 95], [3, 9], [0, 0]].map(([day, eve]) => trendOf({ day, eve, first: 1, last: NOW })), ["about the same", "about the same", "down from 9", ""]);
+});
+
+test("how far a campaign got is the furthest of all it did", () => {
+  const row = (more) => ({ path: "/.env", kind: "env", ...more });
+  assert.equal(gotTo([row()], []), "asked");
+  assert.equal(gotTo([row({ stayed: 1 })], []), "read");
+  assert.equal(gotTo([row({ stayed: 1 })], [{ lure: 12 }]), "folder");
+  assert.equal(gotTo([1, 2, 3, 4, 5].map((n) => row({ path: "/api/" + n, kind: "rest" })), [{ lure: 12 }]), "took");
+  assert.equal(gotTo([row({ kind: "exploit" })], []), "tried");
+  assert.equal(gotTo([row({ planted: 7 })], []), "key");
+  assert.equal(gotTo([row({ login: 1 })], [{ lure: 20 }]), "key");
+  assert.equal(gotTo([row({ signed: 1 }), row({ planted: 7 })], []), "signed");
+  assert.equal(gotTo([row({ signed: 1 }), row({ typed: 1 })], []), "typed");
+  // What the run stores of it.
+  const net = (ip, more) => ({ ip, n: 5, ms: 10, first: NOW - 100, last: NOW, tool: "", ua: "x", ...more });
+  const found = [{ ips: ["10.1.1.1", "10.2.1.1"], why: ["list"], level: "likely" }];
+  const [g] = mergeGangs(null, found, { nets: [net("10.1.1.1", { day: 4, both: 6 }), net("10.2.1.1", { day: 1, both: 1 })], paths: [{ ip: "10.1.1.1", n: 1, ...row({ typed: 1, payload: 3 }) }], used: [] }, emptyRules(), NOW).gangs;
+  assert.deepEqual([g.got, g.sent, g.day, g.eve, g.came], ["typed", true, 5, 2, { "10.1.1.1": NOW - 100, "10.2.1.1": NOW - 100 }]);
+  assert.deepEqual(normalizeGangs(JSON.parse(JSON.stringify({ gangs: [g] }))).gangs[0].came, g.came);
 });
 
 // Everybody asks for the first three, and nobody but A and B for the rare one.

@@ -160,10 +160,18 @@ export async function blockList(env) {
   return [...nets].filter(([net, n]) => n >= FEED.least && !spared.has(net)).map(([net]) => net);
 }
 
-export function asFormat(list, format, at) {
+// The addresses of one campaign, all of them: what is never to be blocked is
+// left off, and so are the owner's own.
+export async function campaignList(env, id) {
+  const gang = normalizeGangs(await readDoc(env, KEYS.gangs)).gangs.find((g) => String(g.id) === String(id));
+  const own = new Set(ignoredIps(env).map(blockable));
+  return gang ? { name: gangName(gang), list: [...new Set(Object.keys(gang.members).map(blockable))].filter((net) => net && !own.has(net)) } : null;
+}
+
+export function asFormat(list, format, at, campaign = "") {
   const four = list.filter((net) => !net.includes(":"));
   const six = list.filter((net) => net.includes(":"));
-  const head = `# Labyrinth: ${list.length} addresses that fell into at least ${FEED.least} traps in the last ${FEED.days} days\n# Made ${iso(Math.floor(at / 1000))}. Fetch it again every hour or so: old addresses drop off.\n`;
+  const head = `# Labyrinth: ${list.length} addresses ${campaign ? `of the campaign ${campaign.replace(/[^\x20-\x7e]/g, "?")}` : `that fell into at least ${FEED.least} traps in the last ${FEED.days} days`}\n# Made ${iso(Math.floor(at / 1000))}. Fetch it again every hour or so: old addresses drop off.\n`;
   const set = (name, kind, items) => `add set inet labyrinth ${name} { type ${kind}; flags interval; }\nflush set inet labyrinth ${name}\n${items.length ? `add element inet labyrinth ${name} { ${items.join(", ")} }\n` : ""}`;
   if (format === "nft") return `${head}add table inet labyrinth\n${set("block4", "ipv4_addr", four)}${set("block6", "ipv6_addr", six)}`;
   if (format === "ipset") {
@@ -194,6 +202,11 @@ export async function feed(request, env, ctx, { program = false, now = Date.now(
   const what = asked.get("what");
   const format = asked.get("format") || "txt";
   if (what !== "events" && !(what === "block" && Object.hasOwn(FORMATS, format))) return answer("Ask for what=events or what=block, the second with format=txt, ipset or nft.\n", 400, "text/plain");
+  if (what === "block" && asked.has("campaign")) {
+    const one = await campaignList(env, asked.get("campaign")).catch(() => undefined);
+    if (!one) return answer(one === null ? "That campaign is not on the list any more.\n" : "The list could not be read just now. Try again later.\n", one === null ? 404 : 503, "text/plain");
+    return answer(asFormat(one.list, format, now, one.name), 200, "text/plain", program ? {} : { "content-disposition": `attachment; filename="labyrinth-campaign.${format}"` });
+  }
   if (!canQuery(env)) return answer("Not set up yet: the dashboard cannot read its numbers.\n", 503, "text/plain");
   let out;
   try {

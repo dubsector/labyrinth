@@ -440,6 +440,7 @@ export function drawModel(m, { gang = null, look = () => "", share = "", names =
     ["Person", person ? `<span class="person">Probably.${shared ? "" : " A planted address was opened in what looks like an ordinary browser."}</span>` : ""],
     ["Campaign", campaign ? `<a href="${bot}?campaign=${campaign}">${esc(m.campaign)}</a>` : esc(m.campaign)],
     ["Tied together by", gang ? reasonFor(gang) : ""], ["How sure", gang ? LEVELS[gang.level] : ""],
+    ["Threat score", gang && !gang.old ? `${fmt(gang.score)}, the highest among its addresses, from what Labyrinth saw itself` : ""],
   ]);
   const { rated, on, said, ipsum, hosts, used, tor, drop } = m.panel;
   const panel = othersPanel({

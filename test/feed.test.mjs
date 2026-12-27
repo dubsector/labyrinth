@@ -88,3 +88,15 @@ test("the three formats, and no empty list when something goes wrong", async () 
   assert.equal(res.status, 503);
   await withRows([], async () => assert.equal((await ask(envWith(), "what=block&format=exe", `Bearer ${KEY}`)).status, 400));
 });
+
+test("the block list of one campaign is its addresses, without the owner's own", async () => {
+  const members = Object.fromEntries(["203.0.113.8", "198.51.100.7", "192.0.2.77", "2001:db8:1:1::5", "104.16.0.9"].map((ip) => [ip, 1798300000]));
+  const env = envWith({ [KEYS.gangs]: { gangs: [{ id: 4, name: "Caf\u00e9", first: 1, last: 1798300000, why: ["list"], level: "likely", members }] } });
+  // Nothing has to be counted for it.
+  const [res, asked] = await withRows([], () => ask(env, "what=block&campaign=4", `Bearer ${KEY}`));
+  const text = await res.text();
+  assert.equal(asked.length, 0);
+  assert.deepEqual(text.split("\n").filter((line) => line && !line.startsWith("#")), ["203.0.113.8", "198.51.100.7", "2001:db8:1:1::/64"]);
+  assert.match(text, /^# Labyrinth: 3 addresses of the campaign Caf\?\n/);
+  for (const id of ["9", "", "x"]) assert.equal((await ask(env, `what=block&campaign=${id}`, `Bearer ${KEY}`)).status, 404, id);
+});
