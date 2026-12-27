@@ -8,7 +8,7 @@
 //
 // Nothing here ever opens an address that a payload names, or runs any of it. Files
 // leave this page only as a download without a type.
-import { KINDS } from "./attacks.js";
+import { KINDS, actionKind, kindIn } from "./attacks.js";
 import { coreOf, wholeOf } from "./cut.js";
 import { explain, WOULD } from "./explain.js";
 import { esc, page, htmlResponse, secure, heading, freshNonce } from "./shell.js";
@@ -19,7 +19,8 @@ import { marksOf, readBadges } from "./badges.js";
 
 const DAY = 86400;
 // bytes: the most that all of them may take, half of what a free database holds.
-export const PAYLOADS = { perDay: 500, perMinute: 30, days: 90, bytes: 250e6, again: DAY / 4, remember: 2000, shown: 200, senders: 5000 };
+// perDay, perMinute: for attacks, and for those of which there is no end.
+export const PAYLOADS = { perDay: [2000, 500], perMinute: [300, 30], days: 90, bytes: 250e6, again: DAY / 4, remember: 2000, shown: 200, senders: 5000 };
 // How much of what was inside a list shows (cut.js).
 const BEGIN = 4000;
 // Those of which there is no end. They have a day's most of their own, and a share of
@@ -34,7 +35,7 @@ export const TABLES = [
 
 // ---- keeping ----------------------------------------------------------------
 
-const fresh = () => ({ seen: new Map(), full: [0, 0], minute: 0, inMinute: 0, tables: false });
+const fresh = () => ({ seen: new Map(), full: [0, 0], minute: 0, inMinute: [0, 0], tables: false });
 let held = fresh();
 export const forgetPayloads = () => void (held = fresh());
 
@@ -50,9 +51,9 @@ export async function keepPayload(env, request, how, now = Date.now()) {
   const endless = ENDLESS.includes(made.kind) ? 1 : 0;
   if (seconds - (mine.seen.get(made.id) || 0) < PAYLOADS.again || mine.full[endless] === today) return made.id;
   const minute = Math.floor(seconds / 60);
-  if (mine.minute !== minute) Object.assign(mine, { minute, inMinute: 0 });
-  if (mine.inMinute >= PAYLOADS.perMinute) return made.id;
-  mine.inMinute++;
+  if (mine.minute !== minute) Object.assign(mine, { minute, inMinute: [0, 0] });
+  if (mine.inMinute[endless] >= PAYLOADS.perMinute[endless]) return made.id;
+  mine.inMinute[endless]++;
   const db = env.LABYRINTH_DB;
   if (!mine.tables) {
     await db.batch(TABLES.map((text) => db.prepare(text)));
@@ -64,7 +65,7 @@ export async function keepPayload(env, request, how, now = Date.now()) {
       "INSERT INTO requests (id, skeleton, first, last, endless, size, kind, meta, head, body) SELECT ?1, ?2, ?3, ?3, ?4, ?5, ?6, ?7, ?8, ?9 WHERE EXISTS (SELECT 1 FROM requests WHERE id = ?1) OR (SELECT count(*) FROM requests WHERE endless = ?4 AND first >= ?10) < ?11 " +
         "ON CONFLICT (id) DO UPDATE SET last = excluded.last WHERE requests.last < ?12"
     )
-    .bind(made.id, made.skeleton, seconds, endless, meta.length + made.head.length + made.body.length, made.kind, meta, made.head, made.body, today, PAYLOADS.perDay, seconds - PAYLOADS.again)
+    .bind(made.id, made.skeleton, seconds, endless, meta.length + made.head.length + made.body.length, made.kind, meta, made.head, made.body, today, PAYLOADS.perDay[endless], seconds - PAYLOADS.again)
     .run();
   if (!done.meta.changes) {
     const row = await db.prepare("SELECT 1 AS is_there FROM requests WHERE id = ?").bind(made.id).first();
@@ -120,10 +121,13 @@ function readRow(row) {
   const left = length - (bytes ? got : Math.min(got, BEGIN));
   const more = left > 0 ? `\n[and ${left.toLocaleString("en-US")} more bytes]` : "";
   const head = String(row.head);
+  // A server action says so in a header, which is short and was not among the odd ones.
+  const action = /\nnext-action: [^\n]*/i.exec(head);
+  const kind = action && row.kind === "object" && !kindIn(start) ? actionKind(start) : row.kind;
   return {
-    id: num(row.id), skeleton: num(row.skeleton), first: num(row.first), last: num(row.last), kind: Object.hasOwn(KINDS, row.kind) ? row.kind : "other",
+    id: num(row.id), skeleton: num(row.skeleton), first: num(row.first), last: num(row.last), kind: Object.hasOwn(KINDS, kind) ? kind : "other",
     text: head + (file ? `\n\n[${file.is}, ${length.toLocaleString("en-US")} bytes]` : plain ? `\n\n${plain}${more}` : ""),
-    core: coreOf({ line: head.split("\n")[0], odd: (Array.isArray(meta.odd) ? meta.odd : []).map(String), body: start }),
+    core: coreOf({ line: head.split("\n")[0], odd: [...(action ? [action[0].slice(1, 200)] : []), ...(Array.isArray(meta.odd) ? meta.odd : []).map(String)], body: start }),
     inner, fetches, pair, file, bytes, got, length,
   };
 }
