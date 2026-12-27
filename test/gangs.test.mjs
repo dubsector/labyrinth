@@ -2,7 +2,7 @@
 // and that the page shows nothing a scanner sent as anything but text.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { gotTo, nowOf, trendOf, findGangs, findTools, reasonFor, mergeGangs, normalizeGangs, noteGangs, gangs, drawGangs, nickname, gangName, nameTesters, testersIn, GANG_LIMITS } from "../src/gangs.js";
+import { whoFits, gotTo, nowOf, trendOf, findGangs, findTools, reasonFor, mergeGangs, normalizeGangs, noteGangs, gangs, drawGangs, nickname, gangName, nameTesters, testersIn, GANG_LIMITS } from "../src/gangs.js";
 import { namesSince } from "../src/together.js";
 import { emptyRules } from "../src/rules.js";
 import { KEYS } from "../src/store.js";
@@ -392,4 +392,48 @@ test("only a password that was sent raises the score of a campaign, not a login 
     return mergeGangs({}, findGangs({ nets, paths }), { nets, paths, used: [] }, emptyRules(), NOW).gangs[0].score;
   };
   assert.ok(of(1) > of(0), `${of(1)} ${of(0)}`);
+});
+
+test("neighbors at work in the same minutes are one, strangers beside each other are not", () => {
+  const many = (name, size = 12) => Array.from({ length: size }, (_, i) => `/${name}-${i}`);
+  const paths = (...of) => of.flatMap(([ip, name, size]) => asked(ip, many(name, size)));
+  const at = (ip, first, more = {}) => alone(ip, { first, last: first + 200, ...more });
+  const same = { ua: "same/1" };
+  const start = NOW - 7200;
+  const found = (one, two, asks = paths([C, "c"], [D, "d"])) => short(findGangs({ nets: [one, two], paths: asks }));
+  assert.deepEqual(found(at(C, start), at(D, start + 60)), [[[C, D], ["network", "wave"], "likely"]], "within two minutes, with any program");
+  assert.deepEqual(found(at(C, start), at(D, start + 600)), [], "ten minutes apart they can be strangers");
+  assert.deepEqual(found(at(C, start, same), at(D, start + 3000, same)), [[[C, D], ["network", "tool"], "likely"]], "with the same program an hour will do");
+  assert.deepEqual(found(at(C, start, same), at(D, start + 4000, same)), [], "and no longer than that");
+  assert.deepEqual(found(at(C, start), at(D, start + 60), paths([C, "c"], [D, "d", 9])), [], "one that asked for little is no sign");
+  assert.deepEqual(found(at(A, start), at(B, start + 60), paths([A, "c"], [B, "d"])), [], "nor is the same minute on two networks");
+});
+
+test("neighbors stay a campaign, and keep the name it was given", () => {
+  const nets = [net(C), net(D)];
+  const paths = [C, D].flatMap((ip) => asked(ip, Array.from({ length: 12 }, (_, i) => `/${ip}-${i}`)));
+  const found = findGangs({ nets, paths });
+  const doc = mergeGangs(null, found, { nets, paths, used: [] }, emptyRules(), NOW);
+  assert.equal(doc.gangs.length, 1);
+  doc.gangs[0].name = "Ours";
+  const next = mergeGangs(doc, findGangs({ nets, paths }), { nets, paths, used: [] }, emptyRules(), NOW + 3600).gangs;
+  assert.deepEqual(next.map((g) => [g.id, g.name, Object.keys(g.members).sort()]), [[doc.gangs[0].id, "Ours", [C, D]]]);
+  assert.match(reasonFor(next[0]), /neighbors on one network/);
+});
+
+test("one whose paths were not looked at has not left its campaign", () => {
+  const nets = [alone(A), alone(B), alone(C)];
+  const paths = [A, B, C].flatMap((ip) => asked(ip, LIST));
+  const doc = mergeGangs(null, findGangs({ nets, paths }), { nets, paths, used: [] }, emptyRules(), NOW);
+  assert.equal(Object.keys(doc.gangs[0].members).length, 3);
+  const fewer = paths.filter((r) => r.ip !== C);
+  const after = (looked) => Object.keys(mergeGangs(doc, findGangs({ nets, paths: fewer }), { nets, paths: fewer, used: [], looked }, emptyRules(), NOW + 60).gangs[0].members).sort();
+  assert.deepEqual(after(new Set([A, B])), [B, C, A].sort());
+  assert.deepEqual(after(new Set([A, B, C])), [B, A].sort(), "one that was looked at has");
+});
+
+test("the newest are looked at first, as many as fit", () => {
+  assert.deepEqual(whoFits([A, B, C, D], new Map([[A, 5], [B, 5], [C, 3], [D, 2]]), 10), [A, B]);
+  assert.deepEqual(whoFits([A, B, C], new Map([[A, 5], [B, 9], [C, 3]]), 10), [A, C], "one that is too long is passed over");
+  assert.deepEqual(whoFits([A, B], new Map(), 10), [A, B], "without the counts all are asked for");
 });

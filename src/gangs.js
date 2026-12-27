@@ -12,7 +12,8 @@
 //   wave    they started and stopped at about the same time
 //   tool    the same program: user agent, header names and connection
 //   test    they test for a trap with the same kind of name (made-up.js)
-//   network neighbors on one small network, begun within the hour, each after many files
+//   network neighbors on one small network, each after many files, begun within the hour
+//           with the same program or within two minutes with any
 // The first three and the last two tie two together; rare needs wave or tool with it. And
 // there is spread: one list shared out over many addresses of one provider.
 //
@@ -52,7 +53,7 @@ const DAY = 86400;
 export const WINDOW = 14;
 export const GANG_LIMITS = { gangs: 60, members: 60, name: 40, keepDays: 90, leastPaths: 4, pathRows: 3000, addresses: 400, tools: 20, testers: 300, rows: 2000, loud: 25, loudRows: 400 };
 // Starting points, from 31 hours of one site's probes.
-export const TIES = { list: 0.6, rareShare: 0.4, rareOf: 0.05, rareLeast: 3, wave: 900, spreadNetworks: 3, spreadPaths: 3, spreadApart: 0.8, neighborPaths: 10, neighborTime: 3600, bucket: 80, pairs: 20000 };
+export const TIES = { list: 0.6, rareShare: 0.4, rareOf: 0.05, rareLeast: 3, wave: 900, spreadNetworks: 3, spreadPaths: 3, spreadApart: 0.8, neighborPaths: 10, neighborTime: 3600, neighborSoon: 120, bucket: 80, pairs: 20000 };
 const ADDRESS = /^[0-9a-f:.]{3,45}$/;
 export const GANG_WHY = {
   marker: "One used what only another was shown",
@@ -221,7 +222,9 @@ function tiesOf(a, b, { weight, rare, visits, met }) {
   if (a.tool && a.tool === b.tool) out.push("tool");
   if (a.mark && a.mark === b.mark) out.push("test");
   if (met && met.ok) out.push("together");
-  if (a.net === b.net && neighborly(a) && neighborly(b) && begunWithin(TIES.neighborTime, [a, ...(visits.get(a.ip) || [])], [b, ...(visits.get(b.ip) || [])])) out.push("network");
+  // Of two with the same program an hour will do. A provider full of bots has strangers at
+  // work within any hour, but hardly within the same two minutes.
+  if (a.net === b.net && neighborly(a) && neighborly(b) && begunWithin(out.includes("tool") ? TIES.neighborTime : TIES.neighborSoon, [a, ...(visits.get(a.ip) || [])], [b, ...(visits.get(b.ip) || [])])) out.push("network");
   if (a.asn && a.asn === b.asn && (out.includes("together") || out.includes("test"))) out.push("provider");
   return out;
 }
