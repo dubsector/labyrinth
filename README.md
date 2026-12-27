@@ -14,9 +14,12 @@ in front of your sites, and the **Dashboard**. It runs on Cloudflare Workers and
 - **Your site comes first.** Labyrinth only looks at what your site has already answered with a 404.
 - **A trap, not a weapon.** Everything it sends is inert: placeholders, made-up people, files that lead nowhere.
 - **It learns.** It works out what holds each kind of bot the longest, and every decision can be undone.
+- **The maze improves itself.** A made-up company tries small differences on its visitors, and keeps what holds them the longest.
 - **It tells bots apart.** Campaigns puts addresses that look like the same people together, Known bots tells the real Google from a fake one, and every bot gets a score from 0 to 100.
 - **It shows them live.** A globe with every bot as it walks in: where it comes from, which Cloudflare data center caught it, and what it was after.
 - **It shows what bots send.** Payloads keeps everything a bot sends to a trap, with the passwords it tried and the files it left, and explains it.
+- **It names the worst.** Most wanted lists the ten most dangerous visitors, and Reports writes the text for a hosting company whose bots keep coming. You send it yourself.
+- **It checks itself.** The Health page shows whether everything the dashboard does by itself worked, and your phone hears when something fails.
 - **It works with your other tools.** A block list for your firewall, a feed for Wazuh, alerts to your phone through ntfy, and lookups at Shodan and AbuseIPDB. All off until you switch them on.
 
 ## Quick start
