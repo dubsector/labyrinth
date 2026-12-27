@@ -10,6 +10,9 @@
 //
 // The address says where somebody came from, as a sign-in says where to go afterwards.
 // It is a 302 and never a 301: a browser would keep that one after the switch is off.
+//
+// The maze tries out (places.js) whether a name leads further when it sends on to the
+// staff sign-in and not to its own door. Which names send on is the same for everybody.
 import { hmac, utf8 } from "./hmac.js";
 import { showsPages } from "./parts.js";
 import { isAdded } from "./sites-list.js";
@@ -72,21 +75,23 @@ export function namesAt(secret, host, part) {
 
 // The answer to one of them, or null for any other address. The mail server has nothing
 // but mail (exchange.js), and what it says of all else stays as it is.
-export function onwardDecoy(pathname, { secret, host, part }) {
+//   to: "own" for the door of its own, "signin" for the staff sign-in (places.js)
+export function onwardDecoy(pathname, { secret, host, part, to = "own" }) {
   if (!isOnward(pathname) || part === "mail" || !has("onward")) return null;
   const name = nameIn(pathname);
-  const door = namesAt(secret, host, part).get(name);
-  if (!door) return null;
+  const its = namesAt(secret, host, part).get(name);
+  if (!its) return null;
+  const door = to === "signin" ? DOORS.signin : its;
   const location = `${door.part ? `https://${door.part}.${host}` : ""}${door.at}?${wordFor(door)}=${name}`;
-  return { kind: "onward", family: "onward", type: "text/plain; charset=utf-8", status: 302, body: "Moved\n", quick: true, action: `sent on from ${name} to ${door.said}`, headers: { location } };
+  return { kind: "onward", family: "onward", type: "text/plain; charset=utf-8", status: 302, body: "Moved\n", quick: true, action: `sent on from ${name} to ${door.said}`, headers: { location }, ...(its !== DOORS.signin && { trial: { part: "onward", shows: ["door"] } }) };
 }
 
-// At a door: the name that somebody was sent on from, or "".
+// At a door: the name that somebody was sent on from, or "". Any of them may lead to the sign-in.
 export function sentFrom(url, part) {
   if (!url.search || !has("onward")) return "";
   const id = Object.keys(DOORS).find((one) => DOORS[one].at === url.pathname && (!DOORS[one].part || DOORS[one].part === part));
   const name = id ? url.searchParams.get(wordFor(DOORS[id])) : "";
-  return name && Object.hasOwn(NAMES, name) && NAMES[name] === id ? name : "";
+  return name && Object.hasOwn(NAMES, name) && (id === "signin" || NAMES[name] === id) ? name : "";
 }
 // The words for it in the record, by which way.js counts them.
 export const BY_REDIRECT = "by a redirect from /";

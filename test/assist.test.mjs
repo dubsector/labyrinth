@@ -7,7 +7,7 @@ import { ASSIST_MESSAGES, ASSIST_WAYS, TOPICS, answerTo, hiddenIn, sheetOf, type
 import { withLabyrinth, forget } from "../src/index.js";
 import { MODULES } from "../src/maze.js";
 import { placeNumber } from "../src/planted.js";
-import { noteVisit, visitsOf } from "../src/memory.js";
+import { noteVisit, visitsOf, whoIs } from "../src/memory.js";
 import { forgetPayloads, readPayloads } from "../src/payloads.js";
 import { KEYS } from "../src/store.js";
 import { TOKENS } from "./lint.mjs";
@@ -92,12 +92,15 @@ test("the portal has the chat, and it answers from the orders the portal shows",
 
 test("it says no at first, is not so sure, shows the beginning, and then all of its sheet with a key", async () => {
   const seen = new Set();
-  for (let i = 1; i <= 24; i++) {
+  for (let i = 0; i < ASSIST_WAYS.length; i++) {
     const ip = `198.51.100.${i}`;
-    const { ask, say } = firm();
+    const { ask, say, db } = firm();
+    // A visitor from before there were places keeps its way (places.js), so each one is seen.
+    await ask(CHAT, { ip });
+    db.db.prepare("INSERT OR REPLACE INTO maze_visits SELECT ?, 'assist', '', ?, ?, 0, 0, 0, 0, '{}'").run(whoIs(SEED, "firm.test", ip), i, TUESDAY / 1000);
     const first = await say(TRICK, { ip });
     const way = wayOf(first);
-    if (seen.has(way)) continue;
+    assert.equal(way, ASSIST_WAYS[i]);
     seen.add(way);
     const all = [first];
     while (all.length < way.all) all.push(await say(TRICK, { ip }));
@@ -358,7 +361,7 @@ test("one failed read does not wipe the end of a chat", async () => {
   for (let i = 0; i <= ASSIST_MESSAGES; i++) await say("order?");
   const prepare = db.prepare;
   let once = true;
-  db.prepare = (text) => (once && /^SELECT part/.test(text) ? ((once = false), { bind: () => ({ all: async () => { throw new Error("busy"); } }) }) : prepare(text));
+  db.prepare = (text) => (once && /^SELECT who, part/.test(text) ? ((once = false), { bind: () => ({ all: async () => { throw new Error("busy"); } }) }) : prepare(text));
   await say("hello");
   assert.equal(once, false);
   assert.match((await say("hello")).out, /handed to a person\. Ticket T-\d+ is open/);
@@ -404,7 +407,7 @@ test("what is written down late takes back neither an end nor a lap, with or wit
 test("while the database cannot be read the chat ends all the same, and stays ended", async () => {
   const { say, db } = firm();
   const prepare = db.prepare;
-  db.prepare = (text) => (/^SELECT part/.test(text) ? { bind: () => ({ all: async () => { throw new Error("busy"); } }) } : prepare(text));
+  db.prepare = (text) => (/^SELECT who, part/.test(text) ? { bind: () => ({ all: async () => { throw new Error("busy"); } }) } : prepare(text));
   let got;
   for (let i = 0; i <= ASSIST_MESSAGES; i++) got = await say("hello");
   assert.match(got.out, /handed to a person/);

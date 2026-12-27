@@ -1,5 +1,5 @@
 // The waiting line, and what every module of the maze shares: the memory of who
-// asks, the limits, the variants and what is learned from them.
+// asks, the limits, and what the hourly run does for them.
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
@@ -7,10 +7,10 @@ import { withLabyrinth, forget } from "../src/index.js";
 import { KEYS } from "../src/store.js";
 import { LINE_CHECKS, LINE_TEXTS, LINE_WAYS, NEARLY, inLine, placesOf } from "../src/line.js";
 import { plainWords } from "./plain-words.mjs";
-import { MEMORY, noteVisit, visitsOf, clearOld, sumsOf } from "../src/memory.js";
-import { LEARN, learnShares, pickVariant } from "../src/variants.js";
+import { MEMORY, noteVisit, visitsOf, clearOld } from "../src/memory.js";
 import { MAZE, moduleAt, normalizeMaze, openMaze } from "../src/maze.js";
 import { noteMaze } from "../src/maze-day.js";
+import { unpack } from "../src/trials.js";
 import { companyKey } from "../src/daedalus.js";
 import { SWITCHED } from "../src/world.js";
 import { sealFor, TEST_HEADER } from "../src/selftest.js";
@@ -231,17 +231,12 @@ test("without a database, or with one that fails, it answers all the same and st
   }
 });
 
-test("the owner's own test is remembered, but nothing is learned from it", async () => {
+test("the owner's own test is remembered, but as nobody's, and it is not recorded", async () => {
   const key = "t".repeat(40);
   const { ask, db, rows } = firm({ more: { LABYRINTH_TEST_KEY: key } });
   await ask(START, { headers: { [TEST_HEADER]: await sealFor(key, "firm.test") } });
   assert.equal(rows.length, 0);
   assert.equal(db.db.prepare("SELECT bot FROM maze_visits").get().bot, "");
-  assert.deepEqual(await sumsOf({ LABYRINTH_DB: db }, TUESDAY / 1000), []);
-  // Nor from what the same visitor did without the seal. Others count as before.
-  const env = { LABYRINTH_DB: db }, [{ who }] = db.db.prepare("SELECT who FROM maze_visits").all();
-  for (const one of [who, "somebody else"]) await noteVisit(env, { who: one, part: "map", bot: "Claims to be a browser", variant: 1, state: {}, now: TUESDAY / 1000 });
-  assert.deepEqual((await sumsOf(env, TUESDAY / 1000)).map((r) => [r.part, r.visitors]), [["map", 1]]);
 });
 
 test("the places fit every variant, whoever asks, and are more on a Monday", () => {
@@ -260,30 +255,13 @@ test("the places fit every variant, whoever asks, and are more on a Monday", () 
   for (const state of [{}, { id: "4021" }, { id: 4021, step: 99, began: 1 }, { id: 5, step: 1, began: 1 }]) assert.equal(inLine({ now: TUESDAY / 1000, who: "a", variant: 0, row: { state, at: 1 } }, { secret: SEED }).state, "queued");
 });
 
-test("variants: even at first, by campaign in turn, and by what was learned", async () => {
-  const pick = (more) => Array.from({ length: 4000 }, (_, i) => pickVariant({ part: "line", count: 4, who: `w${i}`, bot: "Nmap", ...more })).reduce((n, v) => (n[v]++, n), [0, 0, 0, 0]);
-  for (const n of pick()) assert.ok(n > 850 && n < 1150, "about a quarter each");
-  const [best, ...rest] = pick({ shares: { line: { Nmap: [0.7, 0.1, 0.1, 0.1] } } });
-  assert.ok(best > 2650 && best < 2950 && rest.every((n) => n > 300 && n < 500));
-  // Shares outside the limits are not used, whoever wrote them.
-  for (const bad of [[1, 0, 0, 0], [0.8, 0.1, 0.05, 0.05], [0.5, 0.5], "x", [NaN, 0.4, 0.3, 0.3]]) for (const n of pick({ shares: { line: { Nmap: bad } } })) assert.ok(n > 850 && n < 1150);
-
+test("what an older version learned or dealt in turn changes nothing", async () => {
   const ips = ["203.0.113.1", "203.0.113.2", "203.0.113.3", "203.0.113.4"];
-  const { ask, db } = firm({ docs: { [KEYS.maze]: { v: 1, day: 1, groups: Object.fromEntries(ips.map((ip) => [ip, 7])) } } });
-  for (const ip of ips) await ask(START, { ip });
-  assert.deepEqual(db.db.prepare("SELECT variant FROM maze_visits ORDER BY variant").all().map((r) => r.variant), [0, 1, 2, 3], "no two of a campaign get the same while another is unused");
-  await ask(START, { ip: ips[0] });
-  assert.equal(db.db.prepare("SELECT n FROM maze_groups").get().n, 4, "each keeps the one it has");
-});
-
-test("learning stays inside its limits, whatever the numbers say", () => {
-  const row = (variant, visitors, ms, n, bot = "Nmap", part = "line") => ({ part, bot, variant, visitors, ms, n });
-  const four = (visitors) => [0, 1, 2, 3].map((v) => row(v, visitors, 1000 * (v === 2 ? 90 : 10), 10));
-  assert.deepEqual(learnShares(four(30), { line: 4 }), { line: { Nmap: [0.1, 0.1, 0.7, 0.1] } });
-  assert.deepEqual(learnShares(four(29), { line: 4 }), {}, "too few have seen them");
-  assert.deepEqual(learnShares(four(30).slice(1), { line: 4 }), {}, "one was never seen");
-  assert.deepEqual(learnShares([...four(30), row(9, 900, 1e12, 1), row(0, 900, 1e12, 1, "x", "other")], { line: 4 }).line.Nmap, [0.1, 0.1, 0.7, 0.1]);
-  for (const wild of [0, 1e15]) for (const bots of learnShares([0, 1, 2].map((v) => row(v, 1e6, v ? wild : 5, 1)), { line: 3 }).line.Nmap) assert.ok(bots >= LEARN.floor && bots <= LEARN.best);
+  // Without a plan (trials.js) it is the first for all.
+  const { ask, db } = firm({ docs: { [KEYS.maze]: { v: 1, day: 1, shares: { line: { Unknown: [0.1, 0.1, 0.1, 0.7] } }, groups: Object.fromEntries(ips.map((ip) => [ip, 7])) } } });
+  for (const ip of ips) assert.equal((await ask(START, { ip })).row.blobs[10], "maze:line:1");
+  assert.deepEqual(db.db.prepare("SELECT variant FROM maze_visits").all().map((r) => unpack(r.variant)), ips.map(() => ({ group: 0, choices: [0, 0, 0, 0], old: null })));
+  assert.throws(() => db.db.prepare("SELECT 1 FROM maze_groups"), /no such table/);
 });
 
 test("old visitors go, and there are never too many", async () => {
@@ -293,10 +271,11 @@ test("old visitors go, and there are never too many", async () => {
   await visitsOf(env, "x");
   const put = db.db.prepare("INSERT INTO maze_visits VALUES (?, 'line', 'Nmap', 0, ?, 1, 0, 1, 1, '{}')");
   db.db.exec("BEGIN");
-  for (let i = 0; i < 5200; i++) put.run(`w${i}`, now - i);
+  for (let i = 0; i < MEMORY.rows + 200; i++) put.run(`w${i}`, now - i);
   put.run("old", now - 31 * 86400);
-  db.db.exec("COMMIT");
+  db.db.exec("COMMIT; CREATE TABLE maze_groups (who TEXT)");
   await clearOld(env, now);
+  assert.throws(() => db.db.prepare("SELECT 1 FROM maze_groups"), /no such table/, "one of an older version");
   assert.equal(db.db.prepare("SELECT count(*) AS n FROM maze_visits").get().n, MEMORY.rows);
   assert.ok(db.db.prepare("SELECT 1 FROM maze_visits WHERE who = 'w0'").get(), "the newest stay");
   // Time between two requests counts as held, up to ten minutes.
@@ -304,23 +283,26 @@ test("old visitors go, and there are never too many", async () => {
   assert.deepEqual({ ...db.db.prepare("SELECT n, ms, today FROM maze_visits WHERE who = 'm'").get() }, { n: 3, ms: 640000, today: 1 });
 });
 
-test("once a day it learns, and a domain that is listed is switched off until the owner says so", async () => {
+test("once a day old visitors are cleared away, and a domain that is listed is switched off until the owner says so", async () => {
   const db = d1();
   const store = new Map(Object.entries({
     [KEYS.sites]: SITES,
     [companyKey("firm.test")]: { v: 1, host: "firm.test", story: { ...STORY, off: ["mail"] }, pages: { "/": "x" } },
     [KEYS.companies]: { v: 1, companies: { "firm.test": { host: "firm.test", off: ["mail"] } } },
-    [KEYS.gangs]: { v: 1, gangs: [{ id: 3, members: { "203.0.113.9": 5 } }] },
+    [KEYS.maze]: { v: 1, shares: { line: { Nmap: [0.1, 0.7, 0.1, 0.1] } }, groups: { "203.0.113.9": 3 }, trials: { v: 1, salt: "ab".repeat(16), on: true } },
   }).map(([k, v]) => [k, JSON.stringify(v)]));
   const writes = [];
   const env = { LABYRINTH_DB: db, LABYRINTH_KV: { get: async (k, how) => (store.has(k) ? (how ? JSON.parse(store.get(k)) : store.get(k)) : null), put: async (k, v) => (writes.push(k), void store.set(k, v)) } };
   await visitsOf(env, "x");
   const put = db.db.prepare("INSERT INTO maze_visits VALUES (?, 'line', 'Nmap', ?, ?, 10, ?, 1, 1, '{}')");
-  for (let i = 0; i < 120; i++) put.run(`w${i}`, i % 4, TUESDAY / 1000 - i, i % 4 === 1 ? 900000 : 1000);
+  for (let i = 0; i < 120; i++) put.run(`w${i}`, i % 4, TUESDAY / 1000 - i * 86400, 1000);
   const run = () => noteMaze(env, { now: Date.now() });
   const kept = (key) => JSON.parse(store.get(key));
-  assert.equal(await run(), "1 kinds of bot learned");
-  assert.deepEqual([kept(KEYS.maze).shares, kept(KEYS.maze).groups], [{ line: { Nmap: [0.1, 0.7, 0.1, 0.1] } }, { "203.0.113.9": 3 }]);
+  assert.equal(await run(), "old visitors cleared away");
+  const { n, least } = db.db.prepare("SELECT count(*) AS n, min(at) AS least FROM maze_visits").get();
+  assert.ok(n > 10 && n < 120 && least > TUESDAY / 1000 - 100 * 86400, "those of the last weeks are still there");
+  // What was learned before there were experiments holds no longer, and the plan of those is left as it is.
+  assert.deepEqual([kept(KEYS.maze).shares, kept(KEYS.maze).groups, kept(KEYS.maze).trials.salt], [{}, undefined, "ab".repeat(16)]);
   wait(3600000);
   assert.equal(await run(), "nothing new");
   assert.deepEqual(writes, [KEYS.maze], "one write a day");
@@ -341,8 +323,7 @@ test("once a day it learns, and a domain that is listed is switched off until th
 test("a damaged document costs nothing", async () => {
   for (const doc of [null, 5, "x", [], { shares: 5, groups: [], flagged: "x" }, { shares: { line: null, other: {} }, groups: { a: "x", b: -1 } }]) {
     const got = normalizeMaze(doc);
-    assert.deepEqual([got.groups, got.flagged], [{}, {}]);
-    assert.ok(Object.keys(got.shares).every((id) => id === "line"));
+    assert.deepEqual([got.shares, got.flagged, got.trials], [{}, {}, null]);
   }
   const visit = await openMaze({}, { part: "line", secret: SEED, host: "firm.test", ip: "" });
   assert.equal(await visit.save(), "nothing to save");

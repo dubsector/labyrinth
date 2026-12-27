@@ -2,6 +2,7 @@
 // that Cloudflare's free plan allows, on the worst of days.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
 import { JOBS, OFTEN, labyrinthScheduled } from "../src/index.js";
 
 const HOUR = 3600000;
@@ -18,10 +19,41 @@ const rowsFor = (now) =>
     lure: i % 25 ? 0 : 20, flags: i % 7 ? 0 : 3, token: "", stayed: 1, sent: "", day: "2026-12-19", pace: "steady:long:a", planned: 5000, arm: "a", held: 5000,
   }));
 
+// The database, which counts what it is asked: once for each question, and every statement.
+function d1(tell) {
+  const db = new DatabaseSync(":memory:");
+  const wrap = (text, values = []) => {
+    const get = (how) => async () => {
+      tell(1);
+      const made = db.prepare(text);
+      return how === "first" ? made.get(...values) || null : how === "run" ? { meta: { changes: Number(made.run(...values).changes) }, results: [] } : { results: made.all(...values), meta: {} };
+    };
+    return { bind: (...more) => wrap(text, more), all: get("all"), first: get("first"), run: get("run"), now: () => db.prepare(text).all(...values) };
+  };
+  return {
+    prepare: (text) => wrap(text),
+    async batch(list) {
+      tell(list.length);
+      db.exec("BEGIN");
+      try {
+        const all = list.map((one) => ({ results: one.now(), meta: {} }));
+        db.exec("COMMIT");
+        return all;
+      } catch (err) {
+        db.exec("ROLLBACK");
+        throw err;
+      }
+    },
+  };
+}
+
 function world() {
   const stored = new Map([["labyrinth/outside", JSON.stringify({ v: 1, shodan: true, abuse: true, ipsum: true, drop: true, tor: true, names: true, unknown: true })]]);
+  stored.set("labyrinth/sites", JSON.stringify({ v: 1, sites: [{ host: "s1.example.com", at: 1, daedalus: true, names: [] }] }));
   const clock = { now: START };
   let asked = [];
+  // What was asked of the two stores: every question, and the statements of the database.
+  let inside = { kv: 0, db: 0, statements: 0 };
   const answer = (body, headers) => new Response(typeof body === "string" ? body : JSON.stringify(body), { status: 200, headers: { "content-type": "application/json", ...headers } });
   const fetching = async (input) => {
     const url = String(input && input.url ? input.url : input);
@@ -34,14 +66,15 @@ function world() {
   };
   const env = {
     LABYRINTH_ROLE: "dashboard", LABYRINTH_DASHBOARD_HOST: "lab.example.com", LABYRINTH_DATASET: "labyrinth", CF_ACCOUNT_ID: "a".repeat(32), LABYRINTH_AE_TOKEN: "t".repeat(40), LABYRINTH_CLAUDE_KEY: "k".repeat(40), LABYRINTH_ABUSEIPDB_KEY: "k".repeat(40), LABYRINTH_NTFY: "https://ntfy.example/labyrinth",
+    LABYRINTH_DB: d1((statements) => (inside.db++, (inside.statements += statements))),
     LABYRINTH_KV: {
-      get: async (key, how) => { const v = stored.get(key); return v === undefined ? null : how && (how.type === "json" || how === "json") ? JSON.parse(v) : v; },
-      put: async (key, value) => void stored.set(key, String(value)),
+      get: async (key, how) => { inside.kv++; const v = stored.get(key); return v === undefined ? null : how && (how.type === "json" || how === "json") ? JSON.parse(v) : v; },
+      put: async (key, value) => (inside.kv++, void stored.set(key, String(value))),
       delete: async (key) => void stored.delete(key),
       list: async () => ({ keys: [...stored.keys()].map((name) => ({ name })), list_complete: true }),
     },
   };
-  return { env, clock, fetching, stored, count: () => { const had = asked; asked = []; return had; } };
+  return { env, clock, fetching, stored, count: () => { const had = asked; asked = []; return had; }, countInside: () => { const had = inside; inside = { kv: 0, db: 0, statements: 0 }; return had; } };
 }
 
 test("every task has three minutes of the hour to itself", () => {
@@ -75,6 +108,38 @@ test("no run asks other servers more than 40 times, over a whole day", async () 
   assert.ok((most.get("known bots") || []).length > 5 && (most.get("outside lookups") || []).length > 1 && (most.get("gangs") || []).length >= 5, "the day was a busy one");
 });
 
+// The experiments have the most to ask of the database, and ask the other servers as well.
+test("the run of the experiments stays below 40 with both stores counted, in every step it has", async () => {
+  const its = world();
+  const real = globalThis.fetch;
+  const log = console.log;
+  const said = [];
+  globalThis.fetch = its.fetching;
+  console.log = (...parts) => said.push(parts.join(" "));
+  const slot = JOBS.findIndex(([name]) => name === "maze") * 180000;
+  let most = 0;
+  let statements = 0;
+  try {
+    for (let hour = 0; hour < 24 * 11; hour++) {
+      its.clock.now = START + hour * HOUR + slot;
+      its.count();
+      its.countInside();
+      await labyrinthScheduled({ cron: OFTEN, scheduledTime: its.clock.now }, its.env, { waitUntil() {} });
+      const inside = its.countInside();
+      most = Math.max(most, its.count().length + inside.kv + inside.db);
+      statements = Math.max(statements, inside.statements);
+    }
+  } finally {
+    globalThis.fetch = real;
+    console.log = log;
+  }
+  if (process.env.SHOW) console.log(most, statements, said.join("\n"));
+  for (const what of ["ways to try are written down", "visitors written down", "added up to", "new plan from", "looked what became"]) assert.ok(said.some((one) => one.includes(what)), what);
+  assert.ok(!said.some((one) => /failed/.test(one)), "none of them failed");
+  assert.ok(most <= 40, `${most} questions`);
+  assert.ok(statements <= 45, `${statements} statements, and the free plan allows 50`);
+});
+
 test("called once an hour, everything still runs, in the same order", async () => {
   const its = world();
   const real = globalThis.fetch;
@@ -90,4 +155,7 @@ test("called once an hour, everything still runs, in the same order", async () =
   }
   const names = said.filter((s) => s.endsWith(":")).map((s) => s.replace(/( failed)?:$/, "")).filter((s) => JOBS.some(([name]) => name === s));
   assert.deepEqual(names, JOBS.map(([name]) => name));
+  // There is no room for a step of the experiments then.
+  assert.equal(its.stored.has("labyrinth/maze") && JSON.parse(its.stored.get("labyrinth/maze")).trials, null);
+  assert.ok(!its.stored.has("labyrinth/trials"));
 });

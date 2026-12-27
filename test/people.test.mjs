@@ -86,8 +86,8 @@ const actOf = (form) => (/name="do" value="([a-z]*)"/.exec(form) || [])[1] || ""
 
 test("each role opens its own pages and no other, whatever address is typed", async () => {
   const { env, owner, ana, vic } = await team();
-  const viewer = ["/", "/live", "/live/new", "/learn", "/campaigns", "/known", "/history", "/bot?ip=192.0.2.1", "/bot?ip=192.0.2.1&peek=1", "/settings"];
-  const analyst = ["/payloads", "/payloads?id=1", "/payloads?id=1&get=1", "/export?what=probes&range=24h", "/export?what=addresses", "/feed?what=block", "/sites", "/daedalus"];
+  const viewer = ["/", "/live", "/live/new", "/learn", "/learn/experiments", "/campaigns", "/known", "/history", "/bot?ip=192.0.2.1", "/bot?ip=192.0.2.1&peek=1", "/settings"];
+  const analyst = ["/payloads", "/payloads?id=1", "/payloads?id=1&get=1", "/export?what=probes&range=24h", "/export?what=addresses", "/export?what=experiment-log&month=2026-12", "/export?what=experiment-columns", "/feed?what=block", "/sites", "/daedalus"];
   for (const path of viewer) for (const who of [owner, ana, vic]) assert.equal((await open(env, who, path)).status, 200, `${who.email} ${path}`);
   for (const path of analyst) {
     for (const who of [owner, ana]) assert.ok([200, 404].includes((await open(env, who, path)).status), `${who.email} ${path}`);
@@ -109,6 +109,7 @@ test("a form sent by hand is refused before anything happens", async () => {
     ["/sites", { do: "save", host: "shop.test", name: "x" }], ["/sites", { do: "minotaur", host: "shop.test", sure: "1" }], ["/sites", { do: "minotaur", host: "shop.test" }], ["/sites", { do: "key", host: "shop.test" }],
     ["/daedalus", { do: "start", host: "company.test", name: "x" }], ["/daedalus?do=start", { host: "company.test" }],
     ["/learn", { do: "pause", what: "learning", on: "1" }], ["/learn", { do: "bait", path: "/x", target: "Other" }], ["/learn", { do: "run" }], ["/learn", {}],
+    ["/learn/experiments", { do: "switch", on: "0" }], ["/learn/experiments", { do: "research", size: "0" }], ["/learn/experiments", { do: "putback", place: "old.wait" }], ["/learn/experiments", {}],
     ...["outside", "feed", "ntfy", "server", "claude", "unshare", "mine", "test", "look", "add", "role", "remove", "", "nothing", "constructor"].map((act) => ["/settings", { do: act, what: "shodan", on: "1", email: VIC, role: "owner", month: "900", day: "900" }]),
     ["/payloads", { id: "1", word: "right" }], ["/bot", { do: "other", ip: "192.0.2.1" }],
   ];

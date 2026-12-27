@@ -7,13 +7,16 @@
 // without a complaint. Nothing in it leads out of the company, and the script does
 // nothing at all: no browser may run it either, as the page that names it allows
 // none. After ten answers in a day the maps are switched off until tomorrow.
+import { valueOf } from "./places.js";
 import { has, world } from "./world.js";
 
 const DAY = 86400;
 const SCRIPT_TYPE = "text/javascript; charset=utf-8";
 export const MAP_PER_DAY = 10;
 export const PORTAL_SCRIPT = "/portal/app.js";
-// They differ in what the list of addresses begins with, and in how long the map takes.
+// For visitors from before 0.47.0: they differ in what the list of addresses begins with, and
+// in how long the map takes. For all others it begins as the first of these, and places.js
+// says how long.
 export const MAP_WAYS = [
   { first: "line", holdMs: 5000 },
   { first: "api", holdMs: 7500 },
@@ -62,12 +65,12 @@ const mapOf = (files) => `${JSON.stringify({ version: 3, file: "app.js", sourceR
 const SCRIPT = () => `/* ${world.app} portal ${world.version} */\n(function () {\n  "use strict";\n  var page = document.querySelector("main");\n  if (page) page.setAttribute("data-ready", "1");\n})();\n//# sourceMappingURL=app.js.map\n`;
 const settings = (host) => `window.__env = ${JSON.stringify({ APP: world.app, VERSION: world.version, API_URL: `https://${host}/api/v1`, PORTAL: "/portal" })};\n//# sourceMappingURL=app.js.map\n`;
 
-const given = (visit, body, action, more = {}) => ({ kind: "map", family: "map", type: SCRIPT_TYPE, body, action, tag: `maze:map:${visit.variant + 1}`, ...more });
+const given = (visit, body, action, more = {}) => ({ kind: "map", family: "map", type: SCRIPT_TYPE, body, action, tag: `maze:map:${visit.variant + 1}`, trial: { part: "map", shows: [] }, ...more });
 //   visit: from maze.js. planting as in trap.js, or null. names: { backup: "backup.example.com", ... }
 export function mapDecoy(pathname, visit, { host, names, planting }) {
   const what = mapAt(pathname);
   if (!what || !has("map") || !visit || visit.closed) return null;
-  const { now, variant } = visit;
+  const { now, old = null, choice = {} } = visit;
   const had = visit.row ? visit.row.state : {};
   const ended = Number(had.end) > now - DAY ? Number(had.end) : visit.over ? now : 0;
   if (ended) {
@@ -78,7 +81,7 @@ export function mapDecoy(pathname, visit, { host, names, planting }) {
   visit.next = { read: read + (what === "map" ? 1 : 0) };
   if (what === "script") return given(visit, SCRIPT(), "read the portal's script", { holdMs: 3000 });
   if (what === "settings") return given(visit, settings(host), "read the portal's settings script", { holdMs: 3000 });
-  const way = MAP_WAYS[variant] || MAP_WAYS[0];
+  const way = old === null ? { ...MAP_WAYS[0], holdMs: valueOf("map", "wait", choice.wait) } : MAP_WAYS[old];
   const key = (planting && planting.lures.password(null, planting.who, "map")) || "";
-  return given(visit, mapOf(sources(way, { host, names, key })), read ? "read the source map again" : "read the portal's source map", { type: "application/json; charset=utf-8", holdMs: way.holdMs, ...(key ? { lure: { shown: ["P1"], note: "", place: "map" } } : {}) });
+  return given(visit, mapOf(sources(way, { host, names, key })), read ? "read the source map again" : "read the portal's source map", { type: "application/json; charset=utf-8", holdMs: way.holdMs, trial: { part: "map", shows: ["wait", "lead"] }, upto: [key], ...(key ? { lure: { shown: ["P1"], note: "", place: "map" } } : {}) });
 }

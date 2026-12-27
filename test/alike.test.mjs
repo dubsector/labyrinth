@@ -2,9 +2,11 @@
 // Asks made-up installations for the same addresses and compares what they say.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { withLabyrinth } from "../src/index.js";
+import { withLabyrinth, forget } from "../src/index.js";
 import { KEYS } from "../src/store.js";
 import { mannerOf } from "../src/manner.js";
+import { PLACES } from "../src/places.js";
+import { groupOf } from "../src/trials.js";
 import { KINDS, makePages, makeStory } from "../src/company-kit.js";
 
 console.log = () => {};
@@ -24,16 +26,16 @@ const story = {
 const SEEDS = ["0123456789abcdef", "f00dfeedcafe4321", "1a2b3c4d5e6f7081", "9b8a7c6d5e4f3021", "77aa66bb55cc44dd"].map((s) => s.repeat(4));
 const [A, B] = SEEDS;
 
-async function ask(seed, path, { method = "GET", headers = {}, body: sent } = {}) {
+async function ask(seed, path, { method = "GET", headers = {}, body: sent, trials = null, ip = "203.0.113.9" } = {}) {
   const waits = [];
   const env = {
     LABYRINTH_SEED: seed, LABYRINTH_KEY: seed.slice(0, 40), LABYRINTH_COMPANY_HOSTS: HOST,
     LABYRINTH_DELAY_MS: "2", LABYRINTH_MIN_DELAY_MS: "1", LABYRINTH_MAX_DELAY_MS: "3",
     LABYRINTH_NET_BURST: "100000", LABYRINTH_NET_DAY: "100000", LABYRINTH_DEEP_DAY: "100000",
-    LABYRINTH_KV: { get: async (key) => (key === KEYS.sites ? sites : null) },
+    LABYRINTH_KV: { get: async (key) => (key === KEYS.sites ? sites : key === KEYS.maze ? { v: 1, trials } : null) },
   };
   const [, name, rest] = /^([a-z]*)(\/.*)$/.exec(path);
-  const request = new Request(`https://${name ? `${name}.` : ""}${HOST}${rest}`, { method, body: sent, headers: { "cf-connecting-ip": "203.0.113.9", "user-agent": "x", ...headers } });
+  const request = new Request(`https://${name ? `${name}.` : ""}${HOST}${rest}`, { method, body: sent, headers: { "cf-connecting-ip": ip, "user-agent": "x", ...headers } });
   const site = withLabyrinth({ fetch: async () => new Response("", { status: 404 }) }, { story });
   const res = await site.fetch(request, env, { waitUntil: (p) => waits.push(p) });
   const body = await res.text();
@@ -50,7 +52,10 @@ const MOST = {
   "/.git/logs/HEAD": 0, "/.aws/credentials": 67, "/.vscode/sftp.json": 86,
   "/swagger.json": 98, "/openapi.json": 98, "/swagger/": 92, "/api/v1/users": 0, "/api/v1/customers": 0, "/api/v1/orders": 0, "/api/v1/export/invoices.csv": 0, "/api/v1/admin/keys": 0, "/v1/models": 0, "/api/tags": 0, "/actuator/env": 0,
   "/login": 92, "/admin": 38, "/intranet/": 43, "/docs/environments.md": 67,
-  "old/": 94, "old/info.php": 96, "old/server-status": 97, "old/logs/error.log": 0, "old/.bash_history": 60,
+  "old/": 94, "old/info.php": 96, "old/server-status": 97, "old/logs/error.log": 0,
+  // It was 60 for the variant that this visitor used to get, and always 70 for the first one,
+  // which is now what everybody gets.
+  "old/.bash_history": 70,
   "backup/": 44, "ci/": 50, "status/": 91, "docs/": 91, "api/": 0, "portal/portal": 100,
 };
 const linesOf = (text) => [...new Set(text.split("\n").map((line) => line.trim()).filter((line) => line.length > 3))];
@@ -68,6 +73,26 @@ test("the same address says something else in another installation, and the same
       for (const got of [one, two]) assert.doesNotMatch(got.body + JSON.stringify(got.headers), /labyrinth|minotaur|daedalus/i, path);
     })
   );
+});
+
+test("nor does any of the choices that the maze tries make them more alike", async () => {
+  const ip = Array.from({ length: 200 }, (_, i) => `10.7.${i}.9`).find((one) => groupOf(one, 0) === 3);
+  const where = { old: ["old/info.php", "old/server-status", "old/logs/error.log", "old/.bash_history"], files: ["/.env", "/.env.bak", "/config.json", "/.claude/settings.json", "/.cursor/mcp.json"] };
+  const more = [];
+  for (const { key, part, choices } of Object.values(PLACES).filter(({ part }) => where[part])) {
+    for (const c of choices.keys()) {
+      forget();
+      const trials = { salt: "0123456789abcdef".repeat(2), on: true, research: 0, now: { [key]: { "*": choices.map((_, i) => (i === c ? 1 : 0)) } } };
+      for (const path of where[part]) {
+        const [one, two] = await Promise.all([A, B].map((seed) => ask(seed, path, { trials, ip })));
+        const theirs = new Set(linesOf(two.body));
+        const mine = linesOf(one.body);
+        const share = Math.round((100 * mine.filter((line) => theirs.has(line)).length) / mine.length);
+        if (share > MOST[path]) more.push(`${key} ${c}, ${path}: ${share} of 100 lines are the same, at most ${MOST[path]} were`);
+      }
+    }
+  }
+  assert.deepEqual(more, []);
 });
 
 test("no header is the same in five of them, and JSON is not laid out alike", async () => {

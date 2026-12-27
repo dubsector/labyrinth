@@ -4,19 +4,24 @@
 // comes back next week is told what became of the last time.
 //
 // A visitor is an address together with how its program asks, kept as a hash. What
-// changes from one request to the next, or once it is signed in, is left out of that. A row holds numbers and short words of our own, never
+// changes from one request to the next, or once it is signed in, is left out of that. Modules that
+// several programs of one visitor go through know it by its address alone. A row holds numbers and short words of our own, never
 // anything a visitor sent. It is found by its key: one read a request, and at
-// most one write. Rows go after 30 days, and there are 5,000 at most.
+// most one write. Rows go after 30 days, and there are 20,000 at most.
+//
+// What a visitor gets of what the maze tries goes by its network (trials.js), and so all
+// visitors of one have to get the same. That is a small row of its own, for a network and a
+// module: read with the others, and written with them once a day or when it changes.
 //
 // Without a database, or while it does not answer, this copy of the Worker
 // remembers by itself for as long as it runs. No answer ever fails over this.
 import { hmac } from "./hmac.js";
 
 const DAY = 86400;
-export const MEMORY = { perDay: 150, rows: 5000, keepDays: 30, waitMs: 2000, gap: 600, local: 500, words: 200 };
+export const MEMORY = { perDay: 150, rows: 20000, keepDays: 30, waitMs: 2000, gap: 600, local: 500, words: 200 };
 const TABLES = [
   "CREATE TABLE IF NOT EXISTS maze_visits (who TEXT NOT NULL, part TEXT NOT NULL, bot TEXT NOT NULL, variant INTEGER NOT NULL, at INTEGER NOT NULL, n INTEGER NOT NULL, ms INTEGER NOT NULL, day INTEGER NOT NULL, today INTEGER NOT NULL, state TEXT NOT NULL, PRIMARY KEY (who, part)) STRICT, WITHOUT ROWID",
-  "CREATE TABLE IF NOT EXISTS maze_groups (grp INTEGER NOT NULL, part TEXT NOT NULL, n INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (grp, part)) STRICT, WITHOUT ROWID",
+  "CREATE TABLE IF NOT EXISTS maze_networks (net TEXT NOT NULL, part TEXT NOT NULL, variant INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (net, part)) STRICT, WITHOUT ROWID",
   "CREATE TABLE IF NOT EXISTS maze_words (word TEXT PRIMARY KEY, n INTEGER NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL) STRICT, WITHOUT ROWID",
 ];
 const text = new TextEncoder();
@@ -73,13 +78,20 @@ function readRow(r) {
   return { variant: count(r.variant), at: count(r.at), n: count(r.n), day: count(r.day), today: count(r.today), state: state && typeof state === "object" ? state : {} };
 }
 
-// All rows of one visitor, by module.
-export async function visitsOf(env, who) {
+// Two modules that knew a visitor by its program as well until 0.47.0. For 30 days after that
+// version, what they wrote down lies under the older name.
+const MOVED = ["old", "map"];
+// All rows of one visitor, by module. `before`: the older name, for one of those two. Its
+// newest row counts until there is one under the name of today, and says so with `moved`.
+// `net`: the name of its network, whose rows are in `networks` of what is returned.
+export async function visitsOf(env, who, before = "", net = "") {
   const db = env.LABYRINTH_DB;
   if (db) {
     try {
-      const { results = [] } = await asked(db, () => db.prepare("SELECT part, variant, at, n, day, today, state FROM maze_visits WHERE who = ?1").bind(who).all());
-      const rows = new Map(results.map((r) => [String(r.part), readRow(r)]));
+      const { results = [] } = await asked(db, () => db.prepare("SELECT who, part, variant, at, n, day, today, state FROM maze_visits WHERE who IN (?1, ?2) UNION ALL SELECT '', part, variant, at, 0, 0, 0, '' FROM maze_networks WHERE net = ?3").bind(who, before || who, net).all());
+      const own = results.filter((r) => r.who === who || (r.who && MOVED.includes(r.part))).sort((a, b) => a.at - b.at || (a.who === who) - (b.who === who));
+      const rows = new Map(own.map((r) => [String(r.part), r.who === who ? readRow(r) : { ...readRow(r), moved: true }]));
+      rows.networks = new Map(results.filter((r) => !r.who).map((r) => [String(r.part), { variant: count(r.variant), at: count(r.at) }]));
       // What could not be written down before is only known here.
       for (const [part, row] of local.get(who) || []) rows.set(part, newerOf(rows.get(part), row));
       return rows;
@@ -90,6 +102,7 @@ export async function visitsOf(env, who) {
   const rows = new Map(local.get(who) || []);
   // What is written down there could not be seen, so it must not be replaced.
   rows.unseen = Boolean(db);
+  rows.networks = new Map();
   return rows;
 }
 
@@ -97,8 +110,11 @@ export async function visitsOf(env, who) {
 // once both count. Time between two of them counts as held, up to ten minutes. Without a
 // `state` the one there is stays, and so does one that is a lap ahead (circle.js): what was
 // asked at the same time may be written down in any order. For the same reason an end is not
-// taken back for a day. With `unseen` the one there is could not be read, and stays.
-export async function noteVisit(env, { who, part, bot = "", variant, state, now, had = null, unseen = false }) {
+// taken back for a day. With `unseen` the one there is could not be read, and stays. One that
+// was found under an older name goes on under this one, with its counts. `variant` is what it
+// got this time, and replaces what it had, or it would jump back to that later on. With `net`
+// it is written down for its network too.
+export async function noteVisit(env, { who, part, bot = "", variant, state, now, had = null, unseen = false, net = "" }) {
   const day = dayOf(now);
   const db = env.LABYRINTH_DB;
   const here = local.get(who) && local.get(who).get(part);
@@ -109,18 +125,19 @@ export async function noteVisit(env, { who, part, bot = "", variant, state, now,
   const next = !state || (ends && !state.end) || (was.lap > state.lap && (ends || !was.end)) ? was : state;
   const remember = () => putLocal(who, part, { variant, at: now, n: row ? row.n + 1 : 1, day, today: row && row.day === day ? row.today + 1 : 1, state: next });
   // A state that only this copy knows is written down with the next one that can be.
-  const put = state || (here && row === here && here.state) || null;
+  const put = state || (row && (row.moved || row === here) && row.state) || null;
+  const brought = row && row.moved ? [row.n, row.day === day ? row.today : 0] : [0, 0];
   if (db) {
     try {
-      await asked(db, () =>
+      const note = () =>
         db
           .prepare(
-            "INSERT INTO maze_visits (who, part, bot, variant, at, n, ms, day, today, state) VALUES (?1, ?2, ?3, ?4, ?5, 1, 0, ?6, 1, coalesce(?7, '{}')) ON CONFLICT (who, part) DO UPDATE SET " +
-              "n = n + 1, ms = ms + 1000 * min(max(excluded.at - at, 0), ?8), today = CASE WHEN day = excluded.day THEN today + 1 ELSE 1 END, day = excluded.day, at = max(at, excluded.at), state = CASE WHEN ?7 IS NULL OR ?9 OR (json_extract(state, '$.end') > ?5 - 86400 AND json_extract(?7, '$.end') IS NULL) OR (json_extract(state, '$.lap') > json_extract(?7, '$.lap') AND coalesce(json_extract(state, '$.end'), ?5) > ?5 - 86400) THEN state ELSE ?7 END"
+            "INSERT INTO maze_visits (who, part, bot, variant, at, n, ms, day, today, state) VALUES (?1, ?2, ?3, ?4, ?5, 1 + ?10, 0, ?6, 1 + ?11, coalesce(?7, '{}')) ON CONFLICT (who, part) DO UPDATE SET " +
+              "variant = CASE WHEN ?9 THEN variant ELSE excluded.variant END, n = n + 1, ms = ms + 1000 * min(max(excluded.at - at, 0), ?8), today = CASE WHEN day = excluded.day THEN today + 1 ELSE 1 END, day = excluded.day, at = max(at, excluded.at), state = CASE WHEN ?7 IS NULL OR ?9 OR (json_extract(state, '$.end') > ?5 - 86400 AND json_extract(?7, '$.end') IS NULL) OR (json_extract(state, '$.lap') > json_extract(?7, '$.lap') AND coalesce(json_extract(state, '$.end'), ?5) > ?5 - 86400) THEN state ELSE ?7 END"
           )
-          .bind(who, part, String(bot).slice(0, 80), variant, now, day, put && JSON.stringify(put), MEMORY.gap, unseen && !here ? 1 : 0)
-          .run()
-      );
+          .bind(who, part, String(bot).slice(0, 80), variant, now, day, put && JSON.stringify(put), MEMORY.gap, unseen && !here ? 1 : 0, ...brought);
+      const noteNet = () => db.prepare("INSERT INTO maze_networks (net, part, variant, at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (net, part) DO UPDATE SET variant = excluded.variant, at = max(at, excluded.at)").bind(net, part, variant, now);
+      await asked(db, () => (net ? db.batch([note(), noteNet()]) : note().run()));
       // While it cannot be read, this copy goes on counting.
       if (unseen) remember();
       else if (here) local.get(who).delete(part);
@@ -131,20 +148,6 @@ export async function noteVisit(env, { who, part, bot = "", variant, state, now,
   }
   remember();
   return "remembered here";
-}
-
-// Which one of a campaign this is, counted for each module: 0 for the first, and so on.
-// null when that cannot be told.
-export async function turnOf(env, group, part, now) {
-  const db = env.LABYRINTH_DB;
-  if (!db) return null;
-  try {
-    const row = await asked(db, () => db.prepare("INSERT INTO maze_groups (grp, part, n, at) VALUES (?1, ?2, 1, ?3) ON CONFLICT (grp, part) DO UPDATE SET n = n + 1, at = excluded.at RETURNING n").bind(group, part, now).first());
-    return row ? count(row.n) - 1 : null;
-  } catch (err) {
-    failed("could not tell a campaign apart", err);
-    return null;
-  }
 }
 
 // Commands that nobody has written an answer for yet (command-line.js): the first word
@@ -179,14 +182,7 @@ export async function wordsOf(env, limit = 30) {
   }
 }
 
-// For the daily job: how each variant did with each kind of bot, and old rows gone. Somebody
-// who sent a test of the owner's anywhere (no bot's name) is left out with everything else
-// they did: a test that was sent without its seal looks like a bot.
-export async function sumsOf(env, now) {
-  const db = env.LABYRINTH_DB;
-  const { results = [] } = await asked(db, () => db.prepare("SELECT part, bot, variant, count(*) AS visitors, sum(ms) AS ms, sum(n) AS n FROM maze_visits WHERE bot != '' AND at > ?1 AND who NOT IN (SELECT who FROM maze_visits WHERE bot = '') GROUP BY part, bot, variant").bind(now - MEMORY.keepDays * DAY).all());
-  return results.map((r) => ({ part: String(r.part), bot: String(r.bot), variant: count(r.variant), visitors: count(r.visitors), ms: count(r.ms), n: count(r.n) }));
-}
+// For the daily job.
 export async function clearOld(env, now) {
   const db = env.LABYRINTH_DB;
   const before = now - MEMORY.keepDays * DAY;
@@ -194,7 +190,10 @@ export async function clearOld(env, now) {
     db.batch([
       db.prepare("DELETE FROM maze_visits WHERE at < ?1").bind(before),
       db.prepare("DELETE FROM maze_visits WHERE at < (SELECT at FROM maze_visits ORDER BY at DESC LIMIT 1 OFFSET ?1)").bind(MEMORY.rows - 1),
-      db.prepare("DELETE FROM maze_groups WHERE at < ?1").bind(before),
+      db.prepare("DELETE FROM maze_networks WHERE at < ?1").bind(before),
+      db.prepare("DELETE FROM maze_networks WHERE at < (SELECT at FROM maze_networks ORDER BY at DESC LIMIT 1 OFFSET ?1)").bind(MEMORY.rows - 1),
+      // In use until 0.47.0.
+      db.prepare("DROP TABLE IF EXISTS maze_groups"),
       db.prepare("DELETE FROM maze_words WHERE last < ?1").bind(before),
     ])
   );

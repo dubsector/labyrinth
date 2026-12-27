@@ -12,16 +12,18 @@
 // examples. Whoever sends a program to a back door that an earlier attack would have
 // left gets the one line that says somebody is there, and nothing after it.
 //
-//   - a check gets its answer at once, a file takes as long as the variant says
+//   - a check gets its answer at once, a file takes as long as places.js says
 //   - 20 files a day on all names together, after that the server refuses
 //   - the lock is opened for one name, and the others stay shut
 import { HTML, escapeHtml, fileDecoy } from "./decoys.js";
 import { exploitDecoy } from "./exploits.js";
 import { hmac, utf8 } from "./hmac.js";
 import { LOOSE } from "./parts.js";
+import { valueOf } from "./places.js";
 import { sha1 } from "./sha1.js";
 import { has, world } from "./world.js";
 
+// How long a file takes for visitors from before 0.47.0.
 export const VITE_WAYS = [{ holdMs: 5000 }, { holdMs: 10000 }, { holdMs: 16000 }];
 export const VITE_FILES = 20;
 const VERSION = "6.4.5";
@@ -240,7 +242,7 @@ const say = (visit, type, body, action, more = {}) => {
   // By what is in it, as the packages of such a server make one.
   const bytes = utf8(body);
   const print = `${bytes.length.toString(16)}-${btoa(String.fromCharCode(...sha1(bytes))).slice(0, 27)}`;
-  return { kind: "vite", family: "vite", type, body, action, quick: true, tag: `maze:vite:${visit.variant + 1}`, headers: { "cache-control": "no-cache", vary: "Origin", etag: `W/"${print}"` }, ...more };
+  return { kind: "vite", family: "vite", type, body, action, quick: true, tag: `maze:vite:${visit.variant + 1}`, trial: { part: "vite", shows: [] }, headers: { "cache-control": "no-cache", vary: "Origin", etag: `W/"${print}"` }, ...more };
 };
 // A file handed over as it is has the two marks of the package that does that there: its
 // length, and when it was written.
@@ -284,7 +286,7 @@ function unlocked(state, name, now) {
 //   its: { secret, host, names, planting }, as for the old server (old.js)
 export function viteDecoy(url, visit, { secret, host, names, planting }) {
   if (!visit || visit.closed || visit.over) return null;
-  const { now, variant } = visit;
+  const { now, old = null, choice = {} } = visit;
   const its = machineOf(secret, host, nameIn(url));
   const state = stateOf(visit);
   const open = openOn(state, its.name);
@@ -327,7 +329,9 @@ export function viteDecoy(url, visit, { secret, host, names, planting }) {
   visit.next = { ...state, files: state.files + 1 };
   const body = file[1]();
   const env = file[3];
-  const more = { quick: false, holdMs: VITE_WAYS[variant].holdMs, ...(env && env.lure ? { lure: env.lure } : file[2] || (key && body.includes(key)) ? { lure: { shown: ["P1"], note: "", place: file[2] || "vite" } } : {}) };
+  // What is planted in it: of the settings the last such line, of a key file the address too.
+  const upto = env ? [env.lure ? env.lure.top.trimEnd().split("\n").at(-1) : ""] : file[2] === "cloud" ? [cloud, names.backup] : [key];
+  const more = { quick: false, holdMs: old === null ? valueOf("vite", "wait", choice.wait) : VITE_WAYS[old].holdMs, trial: { part: "vite", shows: ["wait", "lead"] }, upto, ...(env && env.lure ? { lure: env.lure } : file[2] || (key && body.includes(key)) ? { lure: { shown: ["P1"], note: "", place: file[2] || "vite" } } : {}) };
   const what = `${open && !trick ? "read a file" : "read a file by an older trick"}, number ${state.files + 1}`;
   // As the server wraps a file that it is asked to hand over as a module.
   if (/\.wasm\?init/i.test(`${pathname}${search}`)) return say(visit, SCRIPT, `import initWasm from "/@id/__x00__vite/wasm-helper.js"; export default opts => initWasm(opts, "data:application/octet-stream;base64,${base64(body)}")\n`, what, more);

@@ -4,8 +4,8 @@
 // shows the same one (old.js). Nothing is stored and there is no such server.
 //
 // Three things point from there to the rest of the maze: a key, the names of other
-// servers, and what is behind the API. Which file holds which goes by the variant a
-// visitor has (variants.js). What the owner has switched off is not named.
+// servers, and what is behind the API. Which file holds which goes by what a visitor
+// was given (old.js). What the owner has switched off is not named.
 //
 // The rules at the top of decoys.js hold here too. No text is longer than 8 KB, and
 // the commands in the history do nothing but ask this company's own addresses.

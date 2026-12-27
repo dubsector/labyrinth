@@ -534,7 +534,10 @@ export function createLures({ key, oldKey, mode, stageOf = () => 1 } = {}) {
     // with a dated note in it was written, for the decoy to use as its own.
     // `key` is what a file that is said to hold the live values has in it where
     // others have a placeholder.
-    dress({ kind, name = "", host, ip, via = null, now, steps = 0, path = "", place = "" } = {}) {
+    // `beside` is what stands next to the key in a file of a company that is all made up, as
+    // places.js has it: "vault" or "api", and "" anywhere else. It comes back with the
+    // text where it counted, which is not so in a file that a lure led to.
+    dress({ kind, name = "", host, ip, via = null, now, steps = 0, path = "", place = "", beside = "" } = {}) {
       if (!live) return null;
       const h = hostOf(host);
       if (h === null) return null;
@@ -572,6 +575,8 @@ export function createLures({ key, oldKey, mode, stageOf = () => 1 } = {}) {
       }
 
       const { say } = world;
+      const tried = via ? "" : beside;
+      const api = tried === "api" ? `https://${h.replace(/^www\./, "")}/api/v1` : "";
       const dates = datesOf(me.week);
       const when = writtenOn(me.week, me.tag);
       const tripwire = mint(h, TRIPWIRE, 0, me.week, me.tag);
@@ -603,9 +608,9 @@ export function createLures({ key, oldKey, mode, stageOf = () => 1 } = {}) {
           else if (n === 2) top += `BACKUP_DIR="${add("L2", `/backups/nightly-${token(2)}/`)}"\n`;
           else top += `LEGACY_ENV_FILE=${add("L7", `/releases/${dates.digits}-${token(7)}/.env`)}\n`;
         }
-        top += `${me.stage > 1 ? say(`# Changed on ${dates.day}, the old value was found in use:`) : say("# Not rotated yet:")}\nAPP_ADMIN_PASSWORD=${passwordFor(h, me, 0, lies)}\nVAULT_PATH=${VAULT_AT}\n`;
+        top += `${me.stage > 1 ? say(`# Changed on ${dates.day}, the old value was found in use:`) : say("# Not rotated yet:")}\nAPP_ADMIN_PASSWORD=${passwordFor(h, me, 0, lies)}\n${api ? `API_URL=${api}` : `VAULT_PATH=${VAULT_AT}`}\n`;
         shown.push("P1");
-        return { shown, note: tripwire, leads, top, when, place: lies };
+        return { shown, note: tripwire, leads, top, when, place: lies, beside: tried };
       }
 
       if (kind === "json") {
@@ -614,9 +619,9 @@ export function createLures({ key, oldKey, mode, stageOf = () => 1 } = {}) {
           if (n === 4) top += `  "export_url": "https://${h}${add("L4", `/exports/vault-${token(4)}.json`)}",\n`;
           else top += `  "last_error": "upload to offsite storage failed; dump left at ${add("L6", `/backups/failed-${token(6)}/dump.sql`)}",\n`;
         }
-        top += `  "admin_password": "${passwordFor(h, me, 0, place || "json")}",\n  "vault_path": "${VAULT_AT}",\n`;
+        top += `  "admin_password": "${passwordFor(h, me, 0, place || "json")}",\n  ${api ? `"api_url": "${api}"` : `"vault_path": "${VAULT_AT}"`},\n`;
         shown.push("P1");
-        return { shown, note: "", leads, top, place: place || "json" };
+        return { shown, note: "", leads, top, place: place || "json", beside: tried };
       }
 
       // The file a lead said a failed upload had left behind: all that is
