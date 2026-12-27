@@ -18,6 +18,7 @@
 // that all research shares.
 import { sql, canQuery, readDocForChange, writeDoc, withoutIgnored, datasetOf, KEYS } from "./store.js";
 import { clientFor, declared, VAGUE } from "./classify.js";
+import { isCommon, nameIn } from "./self-name.js";
 import { knownBot } from "./known.js";
 import { switchesOf } from "./outside.js";
 import { networkOf } from "./budget.js";
@@ -30,41 +31,6 @@ export const NAME_LIMITS = { perRun: 4, tries: 2, kept: 400, days: 14, networks:
 const count = (value) => Math.max(0, Math.round(Number(value) || 0));
 const money = (value) => (Number(value) > 0 ? Math.round(Number(value) * 10000) / 10000 : 0);
 const text = (value, max) => String(value === undefined || value === null ? "" : value).replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, max);
-
-// ---- which name is worth asking about -----------------------------------------
-
-// What ordinary browsers put in theirs, and words that name nobody.
-const COMMON = new Set(
-  ("mozilla applewebkit khtml gecko chrome chromium crios safari version mobile edg edge edga edgios firefox fxios opr opera presto trident msie iemobile seamonkey " +
-    "windows macintosh linux android iphone ipad ipod cros x11 wayland win64 wow64 win32 compatible intel ppc arm mac cpu tablet touch unknown khtml, " +
-    "bot bots crawler spider scanner scan client test tests http https browser agent user-agent useragent script tool app web null none undefined").split(" ")
-);
-// Nobody calls a program "xkqvzt" or "aGVsbG8Q": letters that cannot be said,
-// or capitals and digits all through it.
-export function looksMade(word) {
-  const letters = word.replace(/[^a-z]/gi, "");
-  return letters.length < 3 || !/[aeiouy]/i.test(letters) && letters.length > 4 || /[bcdfghjklmnpqrstvwxz]{5}/i.test(word) || (word.match(/[a-z][A-Z]/g) || []).length > 3 || (word.match(/\d/g) || []).length > 3;
-}
-const fits = (word) => /^[A-Za-z][A-Za-z0-9._-]{2,29}$/.test(word) && !COMMON.has(word.toLowerCase()) && !looksMade(word);
-
-// { key, word, match } or null. match is what a label looks for in a user agent.
-export function nameIn(userAgent) {
-  const ua = String(userAgent || "").slice(0, 400);
-  const named = (word, match) => ({ key: word.toLowerCase(), word, match: match.toLowerCase() });
-  for (const [, word] of ua.matchAll(/(?:^|[\s(;,])([A-Za-z][A-Za-z0-9._-]{0,60})\/[\w.]/g)) if (fits(word)) return named(word, `${word}/`);
-  if (!/^mozilla\//i.test(ua)) {
-    const [word] = ua.trim().split(/[\s/(;,]/);
-    return fits(word) ? named(word, word) : null;
-  }
-  // A phone's model is in there too, and is nothing to ask about.
-  const inside = /^[^(]*\(([^)]*)\)/.exec(ua);
-  if (!inside || /android|iphone|ipad|cros/i.test(inside[1])) return null;
-  for (const part of inside[1].split(";")) {
-    const [word] = part.trim().split(/[\s/:]/);
-    if (word.length > 3 && fits(word)) return named(word, word);
-  }
-  return null;
-}
 
 // ---- what is kept ---------------------------------------------------------------
 
@@ -226,6 +192,10 @@ export async function noteSaid(env, { now = Date.now() } = {}) {
   }
   let left = Math.min(NAME_LIMITS.saysPerRun, NAME_LIMITS.says - next.labels.filter((l) => SAID.test(l.name)).length);
   let given = 0;
+  // One from before a word was known to be a common one goes again.
+  const had = next.labels.length;
+  next.labels = next.labels.filter((l) => !(SAID.test(l.name) && isCommon(l.ua)));
+  const dropped = had - next.labels.length;
   for (const { word, match, networks } of found.values()) {
     const id = saysId(match);
     const name = cleanName(`Says: ${word}`);
@@ -235,7 +205,7 @@ export async function noteSaid(env, { now = Date.now() } = {}) {
     left--;
     given++;
   }
-  if (given) await writeDoc(env, KEYS.decisions, normalizeDecisions(next));
+  if (given || dropped) await writeDoc(env, KEYS.decisions, normalizeDecisions(next));
   return `${given} names several networks use`;
 }
 

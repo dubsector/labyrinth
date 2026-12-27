@@ -9,6 +9,14 @@ added at the end, never moved or reused. The one exception is `double1` of a
 probe, which was always 1 before Maze 0.43.0. Count probes with
 `sum(_sample_interval)`.
 
+## Dashboard 0.76.1 (dashboard-v0.76.1)
+
+- Clearer labels. A bot that is no browser and gives itself a name is shown by it right away ("Says: monitord-discovery"), instead of "Unknown", "Other self-named bot" or "Claims to be a browser". Before, it took three networks that use the same name.
+- Recorded Future's scanner and the Git client have names of their own.
+- Fixed: an ordinary Firefox on Ubuntu could be labeled "Says: Ubuntu", as if that were a bot. The label goes away by itself within the hour.
+
+Sites need to do nothing.
+
 ## Dashboard 0.76.0 (dashboard-v0.76.0)
 
 - **New page: Maze**, next to Learning. It shows how far visitors get in the made-up company: how many went on to a second module, who got deepest, where they give up, what each module of the maze is worth, and the ways that are walked the most. It is there when a site has the made-up company.
