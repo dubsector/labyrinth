@@ -7,6 +7,20 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Maze 0.27.0 (trap-v0.27.0)
+
+- New in a made-up company: the waiting line. The API and the customer portal offer an export of all invoices, and whoever asks for it is told its place in a line and to look again in 30 seconds. The place gets better, a restart puts it far back, and after 20 looks the exports are down until tomorrow. Whoever comes back after that hears what became of its export and may queue again.
+- It is the first of a set of modules that share a memory: one small row for each visitor in `LABYRINTH_DB`, found by a hash, with nothing in it that a visitor sent. Rows go after 30 days, and there are 5,000 at most. Without that database each copy of the Worker remembers by itself.
+- A visitor gets 150 answers a day from all of these modules together. Once 60% of the day's free requests are gone, they take no new visitors.
+- Each module comes in a few variants. Which one holds a kind of bot longest is learned once 30 of them have seen each, within fixed limits. Members of one campaign get different ones.
+
+Only a domain in Daedalus mode uses this. Other sites need to do nothing.
+
+## Dashboard 0.54.0 (dashboard-v0.54.0)
+
+- A company has a 16th feature, "Waiting line", with a switch like the others. It is on.
+- When a company's domain turns up on a list of dangerous sites, its waiting line is switched off by itself. Only the owner switches it on again.
+
 ## Dashboard 0.53.0 (dashboard-v0.53.0)
 
 - Your username is shown in place of your e-mail address: at the top, in the sign-in history and in the change log. The list of users has the address in small print. The name comes from your login server at the next sign-in, and is only shown: who may sign in goes by the address and the account, as before. Cloudflare Access sends no username, so the address stays there.

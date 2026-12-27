@@ -420,6 +420,7 @@ const FEATURES = [
   ["registry", "Image registry", "The releases as container images"],
   ["settings", "Settings page", "The application's own state and settings"],
   ["folders", "Folder index", "A forgotten file that names folders"],
+  ["line", "Waiting line", "An export of all invoices that never gets ready"],
 ];
 // Those that need an address of their own, which the owner adds on the Sites page.
 const NAMED = [

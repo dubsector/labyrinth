@@ -48,7 +48,7 @@ export const EXPLORING = "Fake company";
 export const BY_TRAP = {
   company: EXPLORING, trail: EXPLORING, front: EXPLORING, locked: EXPLORING, part: EXPLORING,
   mail: "Mail server", exploit: "Break-in attempts", login: "Admin logins", git: "Source code", html: "WordPress",
-  rest: "API details", graphql: "API details", api: "API details",
+  rest: "API details", graphql: "API details", api: "API details", queue: "API details",
   stream: "AI tools and models", call: "AI tools and models", model: "AI tools and models",
   sql: "Backups and database dumps", gz: "Backups and database dumps", big: "Backups and database dumps", zip: "Backups and database dumps",
   store: "Backups and database dumps", builds: "Source code", registry: "Source code", health: "Config files", folder: "Config files",

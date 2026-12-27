@@ -314,7 +314,7 @@ export const isCompanyHost = (said, hostname) => {
 //     releases?: [{ version: "4.2.0", at }], the oldest first and `at` in seconds,
 //     incidents?: [{ at, what }], off?: [one of SWITCHED], frame?: a page of the site with
 //     FRAME_MARK where its text goes }
-export const SWITCHED = ["website", "portal", "api", "signin", "files", "code", "registry", "settings", "folders", "mail", "docs", "staging", "backup", "ci", "status"];
+export const SWITCHED = ["website", "portal", "api", "signin", "files", "code", "registry", "settings", "folders", "line", "mail", "docs", "staging", "backup", "ci", "status"];
 export const FRAME_MARK = "<!-- page -->";
 const frameOf = (html) => (typeof html === "string" && html.length < 40000 && html.startsWith("<!DOCTYPE html>") && html.split(FRAME_MARK).length === 2 && !/<script|<iframe/i.test(html) ? html : "");
 const checked = new WeakMap();
