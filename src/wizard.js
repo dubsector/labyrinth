@@ -8,7 +8,7 @@ import { SETTINGS_CSS, out, titled } from "./settings.js";
 import { readDoc, readDocForChange, writeDoc, onDashboardHost, KEYS } from "./store.js";
 import { cleanHost, normalizeSites, oneSite, LIMITS } from "./sites-list.js";
 import { SWITCHED, companyHosts, usableSeed } from "./world.js";
-import { cleanContact, companyKey, readCompany, researchNote } from "./daedalus.js";
+import { cleanContact, companyKey, readCompany, researchNote, keptNote } from "./daedalus.js";
 import { KINDS, NAME_MAX, nameFault, makeStory, makePages, givenOf, allFaults, textFault, TEXTS, lookOf, thingsOf, toldOf } from "./company-kit.js";
 import { doorFor, goodReceipt } from "./check.js";
 
@@ -217,7 +217,7 @@ export async function press(env, form, { now = Date.now(), dashboard = "", chose
       Object.assign(to, { site: form.get("what"), made: d.made || Math.floor(now / 1000) });
     } else if (act === "part") {
       const what = String(form.get("what"));
-      if (!SWITCHED.includes(what)) return refuse("There is no such part.");
+      if (!SWITCHED.includes(what)) return refuse("There is no such module.");
       to.off = d.off.includes(what) ? d.off.filter((id) => id !== what) : [...d.off, what];
     } else if (act === "stock") to.texts = {};
     else {
@@ -436,7 +436,7 @@ export function draw(env, { host, d, site, doors = [], typed = () => "", open = 
           )
         : "";
   const size = story && (story.site === "full" ? ["small", "Small site"] : ["full", "Full site"]);
-  const changes = story ? `${form(button("size", size[1]), { what: size[0] })}<a class="btn" href="${opened("parts")}">Change parts</a><a class="btn" href="${opened("texts")}">Change texts</a>` : "";
+  const changes = story ? `${form(button("size", size[1]), { what: size[0] })}<a class="btn" href="${opened("parts")}">Change modules</a><a class="btn" href="${opened("texts")}">Change texts</a>` : "";
 
   const says = d
     ? [
@@ -502,7 +502,7 @@ export function draw(env, { host, d, site, doors = [], typed = () => "", open = 
           pick("mail", "mail", [["forward", "Forward mail"], ["none", "No mail"]], d.mail, "Mail on this domain") +
           `<p>${d.mail === "forward" ? `Cloudflare's Email Routing passes mail for one address on to a mailbox you have. It is free, and lets you use an address on ${esc(d.host)}.` : `The domain refuses all mail, so the contact has to be on another domain.`}</p>` +
           `<p><label>Contact address <input name="contact" type="email" value="${esc(typed("contact") || d.contact)}" placeholder="security@${d.mail === "forward" ? esc(d.host) : "example.com"}" maxlength="120" required></label></p>` +
-          `<p>The note at <code>/.well-known/security.txt</code> will read:</p><p><code>${esc(researchNote)}</code></p><p>Use an address made for this, without your name in it.</p><div class="acts">${button("contact", "Next", true)}</div>`
+          `<p>The note at <code>/.well-known/security.txt</code> will read:</p><p><code>${esc(researchNote)} ${esc(keptNote)}</code></p><p>Use an address made for this, without your name in it.</p><div class="acts">${button("contact", "Next", true)}</div>`
       ),
     () => {
       const row = (id, html) => `<div><dt>${d.records.includes(id) ? `<b class="good">In place</b>` : `<b class="wait">Waiting</b>`}</dt><dd>${html}</dd></div>`;
@@ -549,7 +549,7 @@ export function draw(env, { host, d, site, doors = [], typed = () => "", open = 
     card(
       "This company",
       `<dl class="facts">${fact("Domain", "", done[0] ? esc(host) : later(1))}${fact("Name", "", done[1] && d ? esc(d.name) : site ? esc(site.name) : later(2))}${fact("Kind", "", done[1] && d ? esc(kindOf(d.kind).said) : later(2))}${fact("State", "", state)}</dl>` +
-        `<h2 class="extra">What it will not do</h2><p class="sub">No sign-ups, nothing for sale, no real names, hidden from search engines. Its only forms are the sign-ins for customers and staff, and nothing typed there is kept.</p>` +
+        `<h2 class="extra">What it will not do</h2><p class="sub">No sign-ups, nothing for sale, no real names, hidden from search engines. Its only forms are the sign-ins for customers and staff.</p><h2 class="extra">What it keeps</h2><p class="sub">What is typed or sent there is kept as it came, like in every other trap, and shows under Payloads.</p>` +
         (site
           ? `<h2 class="extra">Remove it</h2><p class="sub">The company is deleted for good. What was recorded stays.</p>${form(`<p><label>Type the domain <input name="again" maxlength="200" autocomplete="off" placeholder="${esc(host)}" required></label></p><div class="acts">${button("remove", "Remove")}</div>`)}`
           : done[0]
@@ -567,7 +567,7 @@ const CSS =
   `.daedalus [hidden]{display:none}.daedalus .note+.acts{margin-top:.9rem}.daedalus .step form{margin:0}.daedalus .step p{margin:.6rem 0 0}.daedalus .step .facts{margin:.9rem 0 0}.daedalus .step .acts{margin-top:.9rem}.daedalus .step .pick{width:max-content;max-width:100%;margin:.75rem 0 0}.daedalus .step label{color:var(--text)}` +
   `.tickbox{display:flex;align-items:center;gap:.6rem;min-height:40px;margin-top:.6rem;cursor:pointer}.tickbox input{flex:none;width:1.1rem;height:1.1rem;min-height:0!important;margin:0;accent-color:var(--green)}.step p.passed{color:var(--link)}` +
   `.beware{margin:.9rem 0 0;padding:.6rem .9rem;border:1px solid var(--warn);border-left-width:3px;border-radius:4px}` +
-  `.daedalus .parts div{align-items:center;min-height:40px}.parts .line{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem .75rem}.step input.wide{width:100%}${SWITCH_CSS}`;
+  `.daedalus div.step{display:block}.daedalus .parts div{align-items:center;min-height:40px}.parts .line{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem .75rem}.step input.wide{width:100%}${SWITCH_CSS}`;
 
 // Runs in the browser. "Check again" first asks the domain itself, both with and
 // without www: only a request from outside shows whether the route is there.

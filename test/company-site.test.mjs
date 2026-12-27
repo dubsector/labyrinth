@@ -148,9 +148,11 @@ test("size, parts and texts can be changed before and after it is on", async () 
   page = (await show(env, `?host=${HOST}&open=parts`)).text;
   assert.deepEqual([page.match(/class="switch lit"/g).length, page.match(/class="switch"/g).length], [2, 2]);
   assert.match(page, /<code>backup\.example\.org<\/code>/);
+  if (page.includes('<div class="step">')) assert.match(page, /\.daedalus div\.step\{display:block\}/, "the list has the whole width");
+  assert.ok(!/nothing (typed|sent)[^.]*kept/i.test(page) && page.includes("is kept as it came"));
   for (const what of ["portal", "registry"]) await show(env, "", { do: "part", what });
   assert.deepEqual(saved(), before);
-  assert.match((await show(env, "", { do: "part", what: "constructor" })).failed, /no such part/);
+  assert.match((await show(env, "", { do: "part", what: "constructor" })).failed, /no such module/);
 
   // Small and full again: the people and the numbers stay.
   assert.equal((await show(env, "", { do: "size", what: "small" })).status, 303);

@@ -1,8 +1,8 @@
 // The made-up company's portal for its customers: a sign-in, and behind it one
 // customer's orders, invoices, tickets and a page with a key. Only on a host that
 // is all made up, like the sign-in of the staff (signin.js), and what is said there
-// holds here: guessing never works, what is typed is compared with the planted
-// login and dropped, and every failure reads the same.
+// holds here: guessing never works, what is typed is only compared with the
+// planted login, and every failure reads the same.
 //
 // The one login that works lies in a settings file. The orders and invoices are
 // the API's own records, so the two never differ. Everything is of a fixed size:
