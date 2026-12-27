@@ -131,3 +131,16 @@ test("the types are plain words, and a borrowed name is of the type it claims", 
   const html = drawKnown({ v: 2, at: 1, bots: [{ name: "probe.example", kind: "x", role: "link", ips: { "192.0.2.1": ["open", 1, "", "x"] } }] });
   assert.ok(html.includes("Calls itself") && html.includes("Type") && !html.includes("Here to") && !html.includes("Name it gives"));
 });
+
+test("every service that has a name of its own is a known bot with a domain to check it by", async () => {
+  const { SERVICES, serviceFor } = await import("../src/classify.js");
+  const { knownBot } = await import("../src/known.js");
+  const agents = { "Palo Alto Xpanse": "Expanse, a Palo Alto Networks company", InternetMeasurement: "InternetMeasurement/1.0", Odin: "getodin.com", "Recorded Future": "Mozilla/5.0 (compatible; RecordedFuture Global Inventory Crawler)" };
+  for (const name of SERVICES) {
+    const ua = agents[name] || name;
+    assert.equal(serviceFor(ua), name, ua);
+    const bot = knownBot(ua);
+    assert.equal(bot.name, name);
+    assert.ok(bot.at.length && bot.at.every((d) => d.includes(".")), name);
+  }
+});
