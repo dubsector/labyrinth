@@ -254,7 +254,7 @@ test("a feature without its address is turned on first, says which one to add, a
   const page = async () => (await show(env, `?host=${HOST}`)).text;
   const press = (fields) => show(env, "", fields);
   let html = await page();
-  assert.ok(html.includes("9 of 15 features on") && !html.includes("Almost on") && !html.includes("status.example.org"));
+  assert.ok(html.includes("9 of 15 features on") && !html.includes("Almost on") && !html.includes("Add the address"));
   assert.equal(html.match(/class="switch"/g).length, 6);
   assert.match((await press({ do: "address", what: "status" })).failed, /not waiting/);
   const before = saved();
