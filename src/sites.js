@@ -215,7 +215,7 @@ export async function sites(request, env, ctx) {
   // the sites on this list.
   const [name, policy] = secure(nonce, true);
   const connect = ["'self'", ...list.map((s) => `https://${reachedAt(s)}`), ...list.filter((s) => s.minotaur && s.api && nextPart(s)).map((s) => `https://${nextPart(s)}.${s.host}`)].join(" ");
-  return htmlResponse(page("Labyrinth: sites", body, { css: REPORT_CSS + CSS, script: EXPORT_LIB + TABLE_JS + TIME_JS + CHECK_JS + NAME_JS, nonce }), failure ? 400 : 200, [[name, policy.replace("connect-src 'self'", `connect-src ${connect}`)]]);
+  return htmlResponse(page("Labyrinth: sites", body, { app: ctx.base, css: REPORT_CSS + CSS, script: EXPORT_LIB + TABLE_JS + TIME_JS + CHECK_JS + NAME_JS, nonce }), failure ? 400 : 200, [[name, policy.replace("connect-src 'self'", `connect-src ${connect}`)]]);
 }
 
 // The day's requests against what the plan allows (usage.js).

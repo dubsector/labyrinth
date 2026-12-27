@@ -162,7 +162,7 @@ export function drawLive() {
 export async function live(request, env, { session, base, pages }) {
   const nonce = freshNonce();
   const has = { ask: pages.liveNew, bot: pages.bot, home: pages.live, ...LIVE, gates: GATES, land: LAND, names: KINDS.map(([name]) => name), mark: MINOTAUR.flatMap((row, y) => row.map(([a, b]) => [a, y, b - a + 1])) };
-  return htmlResponse(page("Labyrinth: live", heading(session, base, "live") + drawLive(), { css: REPORT_CSS + LIVE_CSS, script: `const HAS = ${JSON.stringify(has).replace(/</g, "\\u003c")};${LIVE_JS}`, nonce }), 200, [secure(nonce, true)]);
+  return htmlResponse(page("Labyrinth: live", heading(session, base, "live") + drawLive(), { app: base, css: REPORT_CSS + LIVE_CSS, script: `const HAS = ${JSON.stringify(has).replace(/</g, "\\u003c")};${LIVE_JS}`, nonce }), 200, [secure(nonce, true)]);
 }
 
 // Runs in the browser. What a scanner sent only ever goes in through textContent.

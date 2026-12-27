@@ -482,5 +482,5 @@ export async function known(request, env, ctx) {
   const [doc, badges] = await Promise.all([readKnown(env), readBadges(env)]);
   const body = heading(ctx.session, ctx.base, "known") + drawKnown(doc, `${ctx.base}/bot`, marksOf(badges)) + `<div id="tip" hidden></div>`;
   const nonce = freshNonce();
-  return htmlResponse(page("Labyrinth: known bots", body, { css: REPORT_CSS + GANGS_CSS + KNOWN_CSS, script: REPORT_JS, nonce }), 200, [secure(nonce)]);
+  return htmlResponse(page("Labyrinth: known bots", body, { app: ctx.base, css: REPORT_CSS + GANGS_CSS + KNOWN_CSS, script: REPORT_JS, nonce }), 200, [secure(nonce)]);
 }

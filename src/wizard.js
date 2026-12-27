@@ -400,7 +400,7 @@ export async function wizard(request, env, ctx) {
   const [name, policy] = secure(nonce, true);
   const waiting = d && site ? d.want.filter((id) => !namesAt(site).has(id) && !retiredAt(site).has(id)) : [];
   const connect = ["'self'", ...doors.map(([one]) => `https://${one}`), ...waiting.map((id) => `https://${id}.${host}`)].join(" ");
-  return htmlResponse(page("Labyrinth: Daedalus mode", body, { css: REPORT_CSS + SETTINGS_CSS + CSS, script: TIME_JS + DOOR_JS + ADDRESS_JS, nonce }), failure ? 400 : 200, [[name, policy.replace("connect-src 'self'", `connect-src ${connect}`)]]);
+  return htmlResponse(page("Labyrinth: Daedalus mode", body, { app: ctx.base, css: REPORT_CSS + SETTINGS_CSS + CSS, script: TIME_JS + DOOR_JS + ADDRESS_JS, nonce }), failure ? 400 : 200, [[name, policy.replace("connect-src 'self'", `connect-src ${connect}`)]]);
 }
 
 // One of its pages, as it will look. Its links lead to the others here.
