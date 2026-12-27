@@ -160,11 +160,14 @@ export function explain({ kind, text = "", inner = "", fetches = [] }) {
     else if (fetches.some((f) => f.role === "test")) did = "test";
     else if (kind !== "log4j" && fetches.some((f) => f.role === "call")) did = "call";
   }
+  // An address that leads to its sender asks whether the server opens addresses at all.
+  const theirs = !rule && kind === "fetch" && fetches.length > 0 && fetches.every((f) => f.role === "call" || f.role === "test");
+  if (theirs) did = "test";
   const cves = rule ? rule[2] : [];
   const top = cves.map((id) => CVES[id]).filter(Boolean).sort((a, b) => b[0] - a[0])[0];
   const since = cves.map((id) => (CVES[id] || [])[1]).filter(Boolean).sort()[0] || "";
   return {
-    is: rule ? rule[1] : known.how,
+    is: rule ? rule[1] : theirs ? "An address of the sender's own, to see whether the server opens it." : known.how,
     goes: rule ? rule[0] : "",
     cves,
     did: WOULD[did],

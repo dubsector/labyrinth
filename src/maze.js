@@ -11,6 +11,7 @@
 // one never waits for anything. Once a day it learns which variants hold bots
 // longest, and switches itself off on a domain that is on a list of dangerous
 // sites (maze-day.js).
+import { IMPORT_PER_DAY, IMPORT_WAYS, importAt } from "./fetch-box.js";
 import { KEYS } from "./store.js";
 import { MEMORY, whoIs, visitsOf, noteVisit, noteWord, turnOf, dayOf, forgetVisits } from "./memory.js";
 import { pickVariant } from "./variants.js";
@@ -51,6 +52,7 @@ export const MODULES = {
   cloud: { at: cloudAt, variants: 3, perDay: 30, together: true, load: () => import("./cloud.js") },
   // What it says of itself here is the same as in circle.js (test/circle.test.mjs).
   circle: { at: (pathname) => /^\/(?:api\/v1\/payouts(?:\/settings)?\/?|git\/[a-z]{2,12}\/raw\/main\/deploy\/keys\.txt|backup\/key-notes\.txt)$/.test(pathname), variants: 3, perDay: 40, together: true, load: () => import("./circle.js") },
+  import: { at: importAt, variants: IMPORT_WAYS.length, perDay: IMPORT_PER_DAY, together: true },
 };
 export const MAZE = Object.keys(MODULES);
 export const moduleAt = (pathname, part = "", request = null) => MAZE.find((id) => (!MODULES[id].part || MODULES[id].part === part) && MODULES[id].at(pathname, part, request)) || "";

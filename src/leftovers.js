@@ -158,7 +158,7 @@ function settingsDecoy(pathname, { secret, host, planting }) {
     return settings({ status: "UP", components: { database: { status: "UP" }, disk: { status: "UP", details: { total, free: Math.floor((total * n.between(18, 71)) / 100) } }, queue: { status: "UP" } } }, "asked how the application is", { leads: true });
   }
   if (at === "/info") return settings({ app: { name: world.app, description: `${world.name}, orders and invoices`, version: world.version } }, "asked which version runs", { leads: true });
-  if (at === "/mappings") return settings({ contexts: { [world.app]: { mappings: { routes: apiRoutes().map(([method, path, name]) => ({ predicate: `{${method} [${path}]}`, handler: name })) } } } }, "read the list of addresses", { leads: true });
+  if (at === "/mappings") return settings({ contexts: { [world.app]: { mappings: { routes: (has("api") ? apiRoutes() : []).map(([method, path, name]) => ({ predicate: `{${method} [${path}]}`, handler: name })) } } } }, "read the list of addresses", { leads: true });
   if (at === "/env") {
     const key = keyFrom(planting, "health");
     return settings(settingsPage(n, host, key), "read the settings", { long: true, ...planted(key, "health") });

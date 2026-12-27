@@ -98,7 +98,7 @@ export async function dropOldPayloads(env, { now = Date.now() } = {}) {
 // ---- reading ----------------------------------------------------------------
 
 const num = (v) => Number(v) || 0;
-const ROLES = new Set(["load", "call", "test", "inside", "address"]);
+const ROLES = new Set(["load", "call", "test", "inside", "cloud", "address"]);
 // A row is read as carefully as it was written: it is what strangers sent.
 function readRow(row) {
   let meta;
@@ -155,7 +155,7 @@ export async function readSources(env, { limit = 300 } = {}) {
   if (!env.LABYRINTH_DB) return [];
   const { results = [] } = await env.LABYRINTH_DB.prepare(
     "SELECT json_extract(f.value, '$.host') AS host, json_extract(f.value, '$.port') AS port, json_extract(f.value, '$.path') AS path, min(r.first) AS first, max(r.last) AS last, group_concat(DISTINCT r.id) AS ids " +
-      "FROM (SELECT id, first, last, meta FROM requests WHERE endless = 0 ORDER BY last DESC LIMIT 5000) r, json_each(r.meta, '$.fetches') f WHERE json_extract(f.value, '$.role') = 'load' GROUP BY 1, 2, 3 ORDER BY last DESC LIMIT ?"
+      "FROM (SELECT id, first, last, kind, meta FROM requests WHERE endless = 0 ORDER BY last DESC LIMIT 5000) r, json_each(r.meta, '$.fetches') f WHERE json_extract(f.value, '$.role') = 'load' OR (r.kind = 'fetch' AND json_extract(f.value, '$.role') = 'call') GROUP BY 1, 2, 3 ORDER BY last DESC LIMIT ?"
   ).bind(limit).all().catch(() => ({}));
   return results.map((r) => ({ host: String(r.host), port: num(r.port), path: String(r.path || ""), first: num(r.first), last: num(r.last), ids: String(r.ids || "").split(",").map(num) }));
 }
@@ -217,7 +217,7 @@ export function shownSafely(text) {
     .replace(/((?::\/\/|%3a%2f%2f)(?:[a-z0-9-]{1,63}\.){0,6}[a-z0-9-]{1,63})\.([a-z][a-z0-9-]{1,23})(?=[:/\s"'<>)}?&%;]|$)/gi, "$1[.]$2");
 }
 export const hostShown = (host) => host.replace(/\.(?=[^.]*$)/, "[.]");
-const DOES = { load: "to download a program", call: "to be called back", test: "a service for testing, to see whether the attack worked", inside: "inside the server's own network", address: "named in the payload" };
+const DOES = { load: "to download a program", call: "to be called back", test: "a service for testing, to see whether the attack worked", inside: "inside the server's own network", cloud: "where a cloud hands a server its keys", address: "named in the payload" };
 const pathOf = (text) => (/^\w+ ([^\s?]{1,200})/.exec(text) || ["", ""])[1];
 
 const COPY = `<button type="button" class="btn copy">Copy, made safe</button>`;
@@ -332,9 +332,9 @@ export function drawSources(sources, senders) {
     ];
   });
   return `<div class="grid">${card(
-    "Malware sources",
-    table("sources", "malware-sources", [{ name: "Downloads from", wide: true }, { name: "Times", num: true }, { name: "Bots", num: true }, { name: "First seen", key: "First seen (UTC)", x: "t", desc: true }, { name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true, sorted: true }], rows) +
-      note("Where the attacks above would have made a machine download its malware. Often that is another machine that was broken into. The addresses are written so that nobody opens one by mistake, in the files too. Labyrinth never opens them."),
+    "Servers behind the attacks",
+    table("sources", "malware-sources", [{ name: "Address", wide: true }, { name: "Times", num: true }, { name: "Bots", num: true }, { name: "First seen", key: "First seen (UTC)", x: "t", desc: true }, { name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true, sorted: true }], rows) +
+      note("Where the attacks above would have made a machine download its malware, or a server that a made-up company was asked to fetch from. Often it is another machine that was broken into. The addresses are written so that nobody opens one by mistake, in the files too. Labyrinth never opens them."),
     "full"
   )}</div>`;
 }

@@ -38,7 +38,7 @@ const env = {
 // What was sent, as the database keeps it.
 const sent = (id) => ({
   id, skeleton: id, first: now - 50, last: now, kind: "script", head: `${EVIL} http://evil.test/${EVIL}`, got: 500, body: id === 5 ? [...Buffer.from(EVIL)] : null, host: EVIL, port: 1, path: EVIL, ids: "5,7", ip, n: 3, at: now,
-  meta: JSON.stringify({ start: EVIL, length: 900, odd: [EVIL], pair: [EVIL, EVIL], inner: { text: EVIL, how: [EVIL], more: true }, fetches: ["load", "call", "test", "inside", "address"].map((role) => ({ host: EVIL, port: 0, path: EVIL, role })) }),
+  meta: JSON.stringify({ start: EVIL, length: 900, odd: [EVIL], pair: [EVIL, EVIL], inner: { text: EVIL, how: [EVIL], more: true }, fetches: ["load", "call", "test", "inside", "cloud", "address"].map((role) => ({ host: EVIL, port: 0, path: EVIL, role })) }),
 });
 // Of the team's own tables only what the two pages about it show is hostile here.
 const team = (text) => (/FROM signins/.test(text) ? [{ at: now, email: EVIL, ip: EVIL, country: EVIL, browser: EVIL, refused: EVIL }] : /FROM changes/.test(text) ? [{ at: now, who: EVIL, what: EVIL }] : /FROM people ORDER/.test(text) ? [{ email: EVIL, role: "viewer", added: 1, by: EVIL, seen: now * 1000, name: EVIL }] : /email, name FROM people/.test(text) ? [{ email: EVIL, name: EVIL }] : /FROM (people|ended)/.test(text) ? [] : null);
