@@ -15,7 +15,7 @@ import { FEED, FORMATS } from "./feed.js";
 import { setMine, mineCount } from "./mine.js";
 import { activity } from "./sites.js";
 import { countryName } from "./bot.js";
-import { ROLES, PEOPLE, REFUSED, closedFor, mayBe, readChanges, readPeople, readSignIns, setOwn, setPerson } from "./people.js";
+import { ROLES, PEOPLE, REFUSED, closedFor, mayBe, readChanges, readNames, readPeople, readSignIns, setOwn, setPerson } from "./people.js";
 import { setupState, noteKey } from "./setup.js";
 import { DASHBOARD_VERSION, TRAP_VERSION } from "./version.js";
 import { HOW } from "./update.js";
@@ -121,7 +121,7 @@ export async function settings(request, env, ctx) {
 
   // Only what the section shows is read.
   const on = (sections, read, none = null) => (sections.includes(show) ? read() : none);
-  const [optionsDoc, switches, alertsDoc, feedDoc, sharesDoc, asked, active, bots, names, spend, people, changes, signins] = await Promise.all([
+  const [optionsDoc, switches, alertsDoc, feedDoc, sharesDoc, asked, active, bots, names, spend, people, changes, signins, called] = await Promise.all([
     readDoc(env, KEYS.settings),
     on(["lookups", "claude", "sharing", "about"], () => readDoc(env, KEYS.outside)),
     on(["alerts"], () => readDoc(env, KEYS.alerts)),
@@ -135,9 +135,10 @@ export async function settings(request, env, ctx) {
     on(["users"], () => (closedFor(env) ? null : readPeople(env).catch(() => null))),
     on(["changes"], () => readChanges(env).catch(() => null)),
     on(["signin", "signins"], () => readSignIns(env, show === "signin" ? ctx.session.email : "").catch(() => null)),
+    on(["changes", "signins"], () => readNames(env).catch(() => new Map())),
   ]);
-  const state = active && setupState(env, { email: ctx.session.email, host: ctx.url.host, active, switches });
-  const view = { show, email: ctx.session.email, spend, limits: limitsOf(optionsDoc, env), mine: { on: !env.LABYRINTH_MINE || env.LABYRINTH_MINE.on, count: mineCount(env, { email: ctx.session.email, all }) }, options: { ...normalizeOptions(optionsDoc), ...(ctx.session.theme ? { theme: ctx.session.theme } : {}), ...(ctx.session.font ? { font: ctx.session.font } : {}) }, role, people, changes, signins, on: switchesOf(switches, env), alerts: normalizeAlerts(alertsDoc), read: Number(feedDoc && feedDoc.at) || 0, asked, state, bots, names, shares: normalizeShares(sharesDoc), sharing: sharingOn(switches, normalizeShares(sharesDoc)), origin: ctx.url.origin };
+  const state = active && setupState(env, { email: ctx.session.name || ctx.session.email, host: ctx.url.host, active, switches });
+  const view = { show, email: ctx.session.email, spend, limits: limitsOf(optionsDoc, env), mine: { on: !env.LABYRINTH_MINE || env.LABYRINTH_MINE.on, count: mineCount(env, { email: ctx.session.email, all }) }, options: { ...normalizeOptions(optionsDoc), ...(ctx.session.theme ? { theme: ctx.session.theme } : {}), ...(ctx.session.font ? { font: ctx.session.font } : {}) }, role, people, changes, signins, called, name: ctx.session.name, on: switchesOf(switches, env), alerts: normalizeAlerts(alertsDoc), read: Number(feedDoc && feedDoc.at) || 0, asked, state, bots, names, shares: normalizeShares(sharesDoc), sharing: sharingOn(switches, normalizeShares(sharesDoc)), origin: ctx.url.origin };
   const body = heading({ ...ctx.session, font: view.options.font, theme: view.options.theme }, ctx.base, "settings") + flashOf(failure, ctx.url.searchParams.get("done")) + drawSettings(env, view, { here, token: ctx.token, pages: ctx.pages, newer: ctx.session.newer });
   const nonce = freshNonce();
   return htmlResponse(page("Labyrinth: settings", body, { css: REPORT_CSS + SETTINGS_CSS, script: (show === "changes" || show === "signins" ? REPORT_JS : TIME_JS) + LOOK_JS + COPY_JS + COLUMNS_JS, nonce }), failure ? 400 : 200, [secure(nonce, true)]);
@@ -187,6 +188,8 @@ const whoWaits = (bots, names) => {
 };
 
 const signInWords = (s) => esc([s.browser, s.ip, countryName(s.country)].filter(Boolean).join(", "));
+// Under the username, so that two people are never mixed up.
+const mail = (p) => (p.name ? `${esc(p.email)}. ` : "");
 const seen = ({ seen: at }) => (at ? `Signed in last ${when(Math.floor(at / 1000))}.` : "Never signed in.");
 
 // A card with a word at the right of its title: On, All done.
@@ -199,7 +202,7 @@ function ago(at, now = Math.floor(Date.now() / 1000)) {
   return minutes < 2880 ? `${Math.round(minutes / 60)} hours ago` : `${Math.round(minutes / 1440)} days ago`;
 }
 
-export function drawSettings(env, { show = SECTIONS[0], email = "", mine = { on: true, count: 1 }, options, on, alerts, read, asked, state, bots = 0, names = { waiting: 0 }, spend = null, limits = limitsOf(null, env), shares = [], sharing = false, origin = "", role = "owner", people = null, changes = [], signins = [] }, { here, token, pages, newer = "" }) {
+export function drawSettings(env, { show = SECTIONS[0], email = "", mine = { on: true, count: 1 }, options, on, alerts, read, asked, state, bots = 0, names = { waiting: 0 }, spend = null, limits = limitsOf(null, env), shares = [], sharing = false, origin = "", role = "owner", people = null, changes = [], signins = [], called = null, name = "" }, { here, token, pages, newer = "" }) {
   const hidden = (fields) => Object.entries({ token, ...fields }).map(([k, v]) => `<input type="hidden" name="${k}" value="${esc(v)}">`).join("");
   // Two buttons, of which one is pressed.
   const pick = (fields, name, choices, now, label) =>
@@ -225,6 +228,8 @@ export function drawSettings(env, { show = SECTIONS[0], email = "", mine = { on:
   // The two that LABYRINTH_LISTS_OFF switches off as well.
   const list = (name, what, about) => row(name, env.LABYRINTH_LISTS_OFF ? `${about} Off through <code>LABYRINTH_LISTS_OFF</code>.` : about, env.LABYRINTH_LISTS_OFF ? "" : onOff({ do: "outside", what }, on[what], name));
 
+  // The username, with the address behind it for whoever points at it.
+  const whoCell = (address) => (called && called.has(address) ? { ...cell(called.get(address)), title: esc(address) } : cell(address));
   // What Claude looks up, what that cost, and how much it may cost.
   const key = "Needs your own key, in the secret <code>LABYRINTH_CLAUDE_KEY</code>.";
   const asks = (name, what, about) => row(name, claude ? about : `${about} ${key}`, claude ? onOff({ do: "outside", what }, on[what], name) : out(workerPage(env), "Open the Worker's settings"));
@@ -254,7 +259,7 @@ export function drawSettings(env, { show = SECTIONS[0], email = "", mine = { on:
     ),
     signin: () => card(
       "Sign-in",
-      row("Signed in as", `${esc(email)}. ${ROLES[role][0]}: ${ROLES[role][1].charAt(0).toLowerCase()}${ROLES[role][1].slice(1)}`, `<a class="btn" href="${pages.logout}">Sign out</a>`) +
+      row("Signed in as", `${name ? `${esc(name)}, ${esc(email)}` : esc(email)}. ${ROLES[role][0]}: ${ROLES[role][1].charAt(0).toLowerCase()}${ROLES[role][1].slice(1)}`, `<a class="btn" href="${pages.logout}">Sign out</a>`) +
         row(
           "Your own visits",
           mine.on
@@ -274,7 +279,7 @@ export function drawSettings(env, { show = SECTIONS[0], email = "", mine = { on:
           : signins.length
             ? `<p class="lead">Who signed in to this dashboard, for ${PEOPLE.days} days. Marked ones got past your login and were refused here: that person is not listed, or came with another login account than before.</p>` +
               table("signins", "sign-ins", [{ name: "When", key: "When (UTC)", x: "t", desc: true, sorted: true }, { name: "Who" }, { name: "Address" }, { name: "Country" }, { name: "Browser" }, { name: "Result" }],
-                signins.map((s) => [{ html: when(s.at), sort: s.at }, cell(s.email), cell(s.ip), cell(countryName(s.country)), cell(s.browser), s.refused ? { html: `<span class="wait">${REFUSED[s.refused] || "Refused"}</span>` } : cell("Signed in")]))
+                signins.map((s) => [{ html: when(s.at), sort: s.at }, s.refused ? cell(s.email) : whoCell(s.email), cell(s.ip), cell(countryName(s.country)), cell(s.browser), s.refused ? { html: `<span class="wait">${REFUSED[s.refused] || "Refused"}</span>` } : cell("Signed in")]))
             : "<p>None yet. They are written down from the next sign-in on.</p>"
     ),
     users: () => card(
@@ -285,11 +290,11 @@ export function drawSettings(env, { show = SECTIONS[0], email = "", mine = { on:
           ? row("Users", "There is nowhere to keep them: no <code>LABYRINTH_DB</code> database is bound.", out(workerPage(env), "Open the Worker's settings"))
           : !people
             ? row("Users", "They could not be read just now. Try again in a moment.", "")
-            : people.owners.map((p) => row(esc(p.email), `Owner, set in the Worker's settings. ${seen(p)}`, "")).join("") +
+            : people.owners.map((p) => row(esc(p.name || p.email), `${mail(p)}Owner, set in the Worker's settings. ${seen(p)}`, "")).join("") +
               people.people.map((p) =>
                 row(
-                  esc(p.email),
-                  `${ROLES[p.role][1]} ${seen(p)}`,
+                  esc(p.name || p.email),
+                  `${mail(p)}${ROLES[p.role][1]} ${seen(p)}`,
                   p.email === email.toLowerCase()
                     ? ROLES[p.role][0]
                     : pick({ do: "role", email: p.email }, "role", Object.entries(ROLES).map(([value, [text]]) => [value, text]), p.role, `Role of ${esc(p.email)}`) +
@@ -311,7 +316,7 @@ export function drawSettings(env, { show = SECTIONS[0], email = "", mine = { on:
         : !changes
           ? "<p>It could not be read just now. Try again in a moment.</p>"
           : changes.length
-            ? `<p class="lead">Who changed what, the newest ${PEOPLE.log}. No keys, passwords or IP addresses are in here.</p>` + table("changes", "changes", [{ name: "When", key: "When (UTC)", x: "t", desc: true, sorted: true }, { name: "Who" }, { name: "What" }], changes.map((c) => [{ html: when(c.at), sort: c.at }, cell(c.who), cell(c.what)]))
+            ? `<p class="lead">Who changed what, the newest ${PEOPLE.log}. No keys, passwords or IP addresses are in here.</p>` + table("changes", "changes", [{ name: "When", key: "When (UTC)", x: "t", desc: true, sorted: true }, { name: "Who" }, { name: "What" }], changes.map((c) => [{ html: when(c.at), sort: c.at }, whoCell(c.who), cell(c.what)]))
             : "<p>Nothing was changed yet.</p>"
     ),
     about: () => {
@@ -371,7 +376,7 @@ export function drawSettings(env, { show = SECTIONS[0], email = "", mine = { on:
 
 export async function setup(request, env, ctx) {
   const [switches, active] = await Promise.all([readDoc(env, KEYS.outside), activity(env)]);
-  const state = setupState(env, { email: ctx.session.email, host: ctx.url.host, active, switches });
+  const state = setupState(env, { email: ctx.session.name || ctx.session.email, host: ctx.url.host, active, switches });
   const session = { ...ctx.session, setup: state.left, bare: !canQuery(env) };
   // What was just seen goes for the other pages too.
   if (env.LABYRINTH_KV) {

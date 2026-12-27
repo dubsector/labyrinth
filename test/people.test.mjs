@@ -7,7 +7,7 @@ import { createHmac } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { dashboard } from "../src/dashboard.js";
 import { dashboardPages, KEYS } from "../src/store.js";
-import { letIn, mayOpen, mayPress, noteChange, browserOf, noteSignIn, readChanges, readSignIns, saidOf, setPerson, PEOPLE } from "../src/people.js";
+import { letIn, mayOpen, mayPress, noteChange, browserOf, noteSignIn, readNames, readPeople, usernameOf, readChanges, readSignIns, saidOf, setPerson, PEOPLE } from "../src/people.js";
 
 const SECRET = "k".repeat(40);
 const OWNER = "owner@site.test";
@@ -46,10 +46,10 @@ const jwk = { ...(await crypto.subtle.exportKey("jwk", pair.publicKey)), kid: "k
 const b64url = (v) => Buffer.from(v).toString("base64url");
 let idToken = "";
 const FIREFOX = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:146.0) Gecko/20100101 Firefox/146.0";
-async function signIn(env, email, sub, { ip = "203.0.113.20", ua = FIREFOX, country = "DE" } = {}) {
+async function signIn(env, email, sub, { username, ip = "203.0.113.20", ua = FIREFOX, country = "DE" } = {}) {
   const start = await dashboard(new Request("https://lab.test/"), env);
   const to = new URL(start.headers.get("location")).searchParams;
-  const text = `${b64url(JSON.stringify({ alg: "RS256", kid: "k1" }))}.${b64url(JSON.stringify({ iss: "https://id.test", aud: "c", exp: EXP, nonce: to.get("nonce"), email, sub }))}`;
+  const text = `${b64url(JSON.stringify({ alg: "RS256", kid: "k1" }))}.${b64url(JSON.stringify({ iss: "https://id.test", aud: "c", exp: EXP, nonce: to.get("nonce"), email, sub, preferred_username: username }))}`;
   idToken = `${text}.${b64url(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", pair.privateKey, Buffer.from(text)))}`;
   const request = new Request(`https://lab.test/callback?code=x&state=${to.get("state")}`, { headers: { cookie: start.headers.get("set-cookie").split(";")[0], "cf-connecting-ip": ip, "user-agent": ua } });
   Object.defineProperty(request, "cf", { value: { country } });
@@ -348,4 +348,31 @@ test("the login history stays short and does not last, and refused ones push not
   assert.equal(all.filter((s) => s.refused).length, PEOPLE.refused);
   assert.deepEqual(all.filter((s) => !s.refused).map((s) => s.email), [ANA]);
   for (const [ua, is] of [["Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Mobile/15E148 Safari/604.1", "Safari on iPhone"], ["Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0", "Edge on Windows"], ["Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36", "Chrome on Android"], ["", "Unknown"], [null, "Unknown"]]) assert.equal(browserOf(ua), is);
+});
+
+test("a username is shown in place of the address, and opens nothing", async () => {
+  const { env, owner } = await team();
+  // A table from before there were usernames, as it is on dashboards now.
+  env.LABYRINTH_DB.db.exec("ALTER TABLE people DROP COLUMN name");
+  assert.equal((await open(env, owner, "/")).status, 200);
+  const ana = await signIn(env, ANA, "account-1", { username: "ana" });
+  const boss = await signIn(env, OWNER, "account-2", { username: "dedalo" });
+  await press(env, { ...owner, cookie: owner.cookie }, "/settings", { do: "role", email: VIC, role: "analyst" });
+  assert.match(await (await open(env, ana, "/")).text(), />Signed in as <\/span>ana<\/span>/);
+  const page = async (show) => (await open(env, boss, `/settings?show=${show}`)).text();
+  assert.match(await page("users"), new RegExp(`>dedalo<[\\s\\S]*${OWNER}[\\s\\S]*>ana<[\\s\\S]*${ANA}`));
+  assert.match(await page("signins"), new RegExp(`<td title="${ANA}">ana</td>`));
+  assert.match(await page("changes"), new RegExp(`<td title="${OWNER}">dedalo</td>`));
+  // Refused: whose name it is, is just what is in doubt.
+  await signIn(env, ANA, "account-9", { username: "ana" });
+  assert.match(await page("signins"), new RegExp(`<td>${ANA}</td>[\\s\\S]*Other login`));
+  // A name of somebody else's lets nobody in, and two of one name are not told apart by it.
+  assert.equal((await signIn(env, "x@site.test", "account-3", { username: "dedalo" })).cookie, "");
+  assert.ok((await signIn(env, VIC, "account-4", { username: "Dedalo" })).cookie);
+  assert.deepEqual([...(await readNames(env))], [[ANA, "ana"]]);
+  assert.equal((await readPeople(env)).owners[0].name, "");
+  // One that looks like an address or hides what it is, is no username.
+  for (const no of [OWNER, "", undefined, "a b", "<b>x</b>", "d\u0435dalo", "x".repeat(41), ".x", 7.5e30, { a: 1 }]) assert.equal(usernameOf(no), "", String(no));
+  assert.ok((await signIn(env, ANA, "account-1", { username: OWNER })).cookie);
+  assert.match(await page("signins"), new RegExp(`<td>${ANA}</td>`));
 });

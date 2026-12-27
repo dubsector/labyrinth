@@ -72,15 +72,22 @@ export const emailOf = (value) => {
   return s.length <= 120 && EMAIL.test(s) ? s : "";
 };
 
+// What the login calls somebody, if that is a plain username. It is only shown,
+// and opens nothing: that is up to the address and the account. One that looks
+// like an address, or has letters that pass for others, is not used.
+export const usernameOf = (value) => (/^[a-z0-9][a-z0-9._-]{0,39}$/i.test(String(value || "")) ? String(value) : "");
+
 // role is empty for an owner of the Worker's list: their row only remembers
 // what they chose, and lets nobody in once they are off that list. added and at
 // are in milliseconds, ends in seconds.
 const TABLES = [
-  "CREATE TABLE IF NOT EXISTS people (email TEXT PRIMARY KEY, role TEXT NOT NULL, added INTEGER NOT NULL, by TEXT NOT NULL, seen INTEGER NOT NULL, account TEXT NOT NULL, theme TEXT NOT NULL, font TEXT NOT NULL) STRICT, WITHOUT ROWID",
+  "CREATE TABLE IF NOT EXISTS people (email TEXT PRIMARY KEY, role TEXT NOT NULL, added INTEGER NOT NULL, by TEXT NOT NULL, seen INTEGER NOT NULL, account TEXT NOT NULL, theme TEXT NOT NULL, font TEXT NOT NULL, name TEXT NOT NULL DEFAULT '') STRICT, WITHOUT ROWID",
   "CREATE TABLE IF NOT EXISTS ended (session TEXT PRIMARY KEY, ends INTEGER NOT NULL) STRICT, WITHOUT ROWID",
   "CREATE TABLE IF NOT EXISTS changes (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, who TEXT NOT NULL, what TEXT NOT NULL) STRICT",
   "CREATE TABLE IF NOT EXISTS signins (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, email TEXT NOT NULL, ip TEXT NOT NULL, country TEXT NOT NULL, browser TEXT NOT NULL, refused TEXT NOT NULL) STRICT",
 ];
+// New since 0.52.0.
+const NAME = "ALTER TABLE people ADD COLUMN name TEXT NOT NULL DEFAULT ''";
 // Runs these together, making the tables the first time.
 async function ask(env, list) {
   const db = env.LABYRINTH_DB;
@@ -88,28 +95,31 @@ async function ask(env, list) {
   try {
     return (await run()).map((r) => (r && r.results) || []);
   } catch (err) {
-    if (!/no such table/i.test(String(err && err.message))) throw err;
-    await db.batch(TABLES.map((text) => db.prepare(text)));
+    const why = String(err && err.message);
+    if (/no such table/i.test(why)) await db.batch(TABLES.map((text) => db.prepare(text)));
+    // Two at once: the second finds it done already.
+    else if (/no such column: name|no column named name/i.test(why)) await db.batch([db.prepare(NAME)]).catch(() => {});
+    else throw err;
     return (await run()).map((r) => (r && r.results) || []);
   }
 }
-const GET = "SELECT email, role, added, by, seen, account, theme, font FROM people WHERE email = ?";
+const GET = "SELECT email, role, added, by, seen, account, theme, font, name FROM people WHERE email = ?";
 // A row for somebody who has none yet, that lets nobody in.
 const ROW = "INSERT OR IGNORE INTO people (email, role, added, by, seen, account, theme, font) VALUES (?, '', ?, '', 0, '', '', '')";
 
-// { role, theme, font } for a session, or null for one that is not good any more:
+// { role, theme, font, name } for a session, or null for one that is not good any more:
 // signed out, removed, or removed and added again since. Throws only where the
 // database has to be read to know, and cannot be.
 export async function whoIs(env, { email, at = 0 }, session) {
   const who = String(email || "").toLowerCase();
   const owners = ownersOf(env);
   const always = !owners.length || owners.includes(who);
-  const plain = { role: "owner", theme: "", font: "" };
+  const plain = { role: "owner", theme: "", font: "", name: "" };
   if (!env.LABYRINTH_DB) return always ? plain : null;
   try {
     const [[row], over] = await ask(env, [[GET, who], ["SELECT session FROM ended WHERE session = ?", session]]);
     if (over.length) return null;
-    const own = { theme: String((row && row.theme) || ""), font: String((row && row.font) || "") };
+    const own = { theme: String((row && row.theme) || ""), font: String((row && row.font) || ""), name: usernameOf(row && row.name) };
     if (always) return { ...plain, ...own };
     return row && Object.hasOwn(RANK, row.role) && Number(at) >= Number(row.added) ? { role: row.role, ...own } : null;
   } catch (err) {
@@ -125,7 +135,7 @@ export async function whoIs(env, { email, at = 0 }, session) {
 // or given to somebody else, and the account cannot. mark is the part of the seal
 // that names the login itself: with another login server, or another secret, the
 // next sign-in is remembered anew.
-export async function letIn(env, email, { account = "", now = Date.now() } = {}) {
+export async function letIn(env, email, { account = "", name = "", now = Date.now() } = {}) {
   const who = String(email || "").toLowerCase();
   const owners = ownersOf(env);
   const always = !owners.length || owners.includes(who);
@@ -138,7 +148,7 @@ export async function letIn(env, email, { account = "", now = Date.now() } = {})
     if (account && had && had !== account && had.split(".")[0] === mark) return { ok: false, other: true, always };
     await ask(env, [
       [ROW, who, now],
-      ["UPDATE people SET seen = ?, account = CASE WHEN ? = '' THEN account ELSE ? END WHERE email = ?", now, account, account, who],
+      ["UPDATE people SET seen = ?, account = CASE WHEN ? = '' THEN account ELSE ? END, name = ? WHERE email = ?", now, account, account, usernameOf(name), who],
     ]);
     return { ok: true };
   } catch (err) {
@@ -166,13 +176,25 @@ export async function setOwn(env, email, what, value, now = Date.now()) {
 export const closedFor = (env) =>
   !ownersOf(env).length ? "list" : !env.LABYRINTH_DB ? "database" : "";
 
-// { owners: [{ email, seen }], people: [{ email, role, added, by, seen }] }
+// What to call people: { email: username }, without a name that two of them have.
+function calling(rows) {
+  const names = new Map();
+  for (const r of rows) {
+    const name = usernameOf(r.name);
+    if (name && !rows.some((other) => other !== r && usernameOf(other.name).toLowerCase() === name.toLowerCase())) names.set(String(r.email), name);
+  }
+  return names;
+}
+export const readNames = async (env) => (env.LABYRINTH_DB ? calling((await ask(env, [["SELECT email, name FROM people WHERE name != ''"]]))[0]) : new Map());
+
+// { owners: [{ email, name, seen }], people: [{ email, name, role, added, by, seen }] }
 export async function readPeople(env) {
-  const [rows] = await ask(env, [["SELECT email, role, added, by, seen FROM people ORDER BY added"]]);
+  const [rows] = await ask(env, [["SELECT email, role, added, by, seen, name FROM people ORDER BY added"]]);
+  const names = calling(rows);
   const owners = ownersOf(env);
   return {
-    owners: [...new Set(owners)].map((email) => ({ email, seen: Number((rows.find((r) => r.email === email) || {}).seen) || 0 })),
-    people: rows.filter((r) => Object.hasOwn(RANK, r.role) && !owners.includes(r.email)).map((r) => ({ email: String(r.email), role: r.role, by: String(r.by), added: Number(r.added), seen: Number(r.seen) })),
+    owners: [...new Set(owners)].map((email) => ({ email, name: names.get(email) || "", seen: Number((rows.find((r) => r.email === email) || {}).seen) || 0 })),
+    people: rows.filter((r) => Object.hasOwn(RANK, r.role) && !owners.includes(r.email)).map((r) => ({ email: String(r.email), name: names.get(String(r.email)) || "", role: r.role, by: String(r.by), added: Number(r.added), seen: Number(r.seen) })),
   };
 }
 

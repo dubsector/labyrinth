@@ -343,8 +343,8 @@ const sitesPage = await (await sites(new Request("https://lab.example.com/sites"
 // A made-up team, who signed in, and what they changed.
 const teamEnv = { ...whole, LABYRINTH_ALLOWED_EMAILS: session.email };
 const team = {
-  owners: [{ email: session.email, seen: nowMs - 2 * HOUR }],
-  people: [{ email: "maya@example.com", role: "analyst", by: session.email, added: 1, seen: nowMs - 26 * HOUR }, { email: "sam@example.com", role: "viewer", by: session.email, added: 2, seen: 0 }],
+  owners: [{ email: session.email, name: "daedalus", seen: nowMs - 2 * HOUR }],
+  people: [{ email: "maya@example.com", name: "maya", role: "analyst", by: session.email, added: 1, seen: nowMs - 26 * HOUR }, { email: "sam@example.com", role: "viewer", by: session.email, added: 2, seen: 0 }],
 };
 const FF = "Firefox on Windows";
 const cameIn = [
@@ -355,7 +355,7 @@ const changed = [
   [2, session.email, "turned the fake API on for example.com"], [3, session.email, "set Claude's limits to $20 a month and $2 a day"], [25, "maya@example.com", "shared a bot's page"], [26, "maya@example.com", "downloaded every probe"],
   [30, session.email, "added sam@example.com as Viewer"], [31, session.email, "added maya@example.com as Analyst"], [50, session.email, "turned Shodan on"],
 ].map(([h, who, what]) => ({ at: now - h * 3600, who, what }));
-const settingsPage = (show, role = "owner") => page("Labyrinth: settings", heading({ ...session, role, email: role === "owner" ? session.email : "maya@example.com" }, "/lab", "settings") + drawSettings(teamEnv, { ...seen, show, role, people: team, changes: changed, signins: show === "signin" ? cameIn.filter((s) => s.email === (role === "owner" ? session.email : "maya@example.com")) : cameIn, email: role === "owner" ? session.email : "maya@example.com", options: { ...seen.options, theme: session.theme || "system", font: session.font || "follow" } }, { here: pages.settings, token: "preview", pages }), { css: REPORT_CSS + SETTINGS_CSS, script: REPORT_JS, nonce: "preview" });
+const settingsPage = (show, role = "owner") => page("Labyrinth: settings", heading({ ...session, role, email: role === "owner" ? session.email : "maya@example.com", name: role === "owner" ? "daedalus" : "maya" }, "/lab", "settings") + drawSettings(teamEnv, { ...seen, show, role, people: team, changes: changed, called: new Map([[session.email, "daedalus"], ["maya@example.com", "maya"]]), name: role === "owner" ? "daedalus" : "maya", signins: show === "signin" ? cameIn.filter((s) => s.email === (role === "owner" ? session.email : "maya@example.com")) : cameIn, email: role === "owner" ? session.email : "maya@example.com", options: { ...seen.options, theme: session.theme || "system", font: session.font || "follow" } }, { here: pages.settings, token: "preview", pages }), { css: REPORT_CSS + SETTINGS_CSS, script: REPORT_JS, nonce: "preview" });
 // History: thirty days of it, busier each week.
 const { draw: drawHistory } = await import("../src/history.js");
 const dayAt = (i) => new Date((now - (i + 1) * 86400) * 1000).toISOString().slice(0, 10);

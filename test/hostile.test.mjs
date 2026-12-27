@@ -41,7 +41,7 @@ const sent = (id) => ({
   meta: JSON.stringify({ start: EVIL, length: 900, odd: [EVIL], pair: [EVIL, EVIL], inner: { text: EVIL, how: [EVIL], more: true }, fetches: ["load", "call", "test", "inside", "address"].map((role) => ({ host: EVIL, port: 0, path: EVIL, role })) }),
 });
 // Of the team's own tables only what the two pages about it show is hostile here.
-const team = (text) => (/FROM signins/.test(text) ? [{ at: now, email: EVIL, ip: EVIL, country: EVIL, browser: EVIL, refused: EVIL }] : /FROM changes/.test(text) ? [{ at: now, who: EVIL, what: EVIL }] : /FROM people ORDER/.test(text) ? [{ email: EVIL, role: "viewer", added: 1, by: EVIL, seen: now * 1000 }] : /FROM (people|ended)/.test(text) ? [] : null);
+const team = (text) => (/FROM signins/.test(text) ? [{ at: now, email: EVIL, ip: EVIL, country: EVIL, browser: EVIL, refused: EVIL }] : /FROM changes/.test(text) ? [{ at: now, who: EVIL, what: EVIL }] : /FROM people ORDER/.test(text) ? [{ email: EVIL, role: "viewer", added: 1, by: EVIL, seen: now * 1000, name: EVIL }] : /email, name FROM people/.test(text) ? [{ email: EVIL, name: EVIL }] : /FROM (people|ended)/.test(text) ? [] : null);
 const asked = (id = 5) => ({ bind: (first) => asked(first), all: async () => ({ results: [sent(5), sent(7)] }), first: async () => sent(id), run: async () => ({ meta: {} }) });
 env.LABYRINTH_DB = { prepare: (text) => ({ ...asked(), text, bind: (id) => ({ ...asked(id), text }) }), batch: async (all) => all.map(({ text }) => ({ results: team(text) || [sent(5)] })) };
 const NUMBERS = /^(n|ms|t|first|last|probes|ips|requests|stayed|timed|longest|lure|flags|people|hour|day|heldMs|plannedMs)$/;
