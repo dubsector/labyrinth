@@ -484,8 +484,8 @@ export function modelReply(sent, ctx) {
 // the same one, seems to be right, and so does a marked password; what follows
 // is a second step whose code has always just expired, and then a lock.
 //
-// Names and passwords are looked at here and forgotten. The record says which
-// step it was, and nothing about what was sent.
+// Names and passwords are only looked at here. The record says which step it
+// was; the request itself is kept by payloads.js.
 export const LOGIN_PATHS = /^\/(wp-login\.php|administrator\/index\.php|phpmyadmin\/index\.php|pma\/index\.php|cgi-bin\/luci\/?|boaform\/admin\/formlogin|login\.cgi|login\/verify\/[0-2][0-9a-f]{8})$/;
 const ONE_IN = 50;
 const EAGER_ONE_IN = 10;

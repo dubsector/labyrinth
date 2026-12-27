@@ -7,9 +7,9 @@
 // in two other decoys, and the codes in a third, so whoever gets in has read
 // what it took and put it together. They are the same for every visitor.
 //
-// Names, passwords and codes are compared in memory with the planted ones and
-// dropped. The record says which step it was and what sort of thing was tried,
-// never what. A failure reads the same whatever was wrong. The page asks nobody
+// Names, passwords and codes are only compared here with the planted ones. The
+// record says which step it was and what sort of thing was tried; the request
+// itself is kept by payloads.js. A failure reads the same whatever was wrong. The page asks nobody
 // to sign up or to enter anything of their own, it is no copy of any product's,
 // and nothing leads to it but robots.txt and the other decoys.
 import { hmac } from "./hmac.js";

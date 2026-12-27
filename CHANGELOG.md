@@ -7,6 +7,17 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Maze 0.25.2 (trap-v0.25.2)
+
+- The `security.txt` of a made-up company said that nothing typed there is kept. Since requests are kept
+  whole that is not true, so it now says that whatever is typed or sent may be kept.
+
+Only a domain in Daedalus mode shows this. Other sites need to do nothing.
+
+## Dashboard 0.48.1 (dashboard-v0.48.1)
+
+- Daedalus mode: the page says what the sign-ins keep, and the list under "Change modules" has its whole width once the company is on.
+
 ## Maze 0.25.1 (trap-v0.25.1)
 
 - Looking up a new bot as it comes in could be cut short halfway, and then nobody asked again. Now it is

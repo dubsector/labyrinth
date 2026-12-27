@@ -470,7 +470,7 @@ export function createLures({ key, oldKey, mode, stageOf = () => 1 } = {}) {
 
     // Is one of our marked passwords in what a client sent? Gives what read()
     // gives for a lure's address, or null. Everything else in the text is
-    // looked at here and forgotten.
+    // only looked at here.
     marked(sent, { host, ip, now } = {}) {
       const name = live ? hostOf(host) : null;
       if (name === null) return null;
