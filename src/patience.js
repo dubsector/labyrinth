@@ -107,7 +107,16 @@ export function probeFor(state, maxMs) {
   return Math.min(maxMs, Math.round(state.limit * PATIENCE.probe));
 }
 
-// One answer is over: planned for `plannedMs`, held for `heldMs`, read to the
+// How much longer or shorter than `ms` an answer may take, for the installation's own way
+// with it (manner.js): never past what this bot is known to sit through, but well past
+// its limit where that is what is being tried.
+export function roomFor(state, ms, { door = false, longest = Infinity } = {}) {
+  const limit = state && state.limit;
+  if (limit && ms > limit) return { least: Math.min(longest, Math.round(limit * 1.12)), most: longest };
+  return { most: Math.min(longest, limit ? Math.max(ms, Math.round(underLimit(limit))) : longest, door ? Math.round(ms * 1.1) : Infinity) };
+}
+
+// One answer is over: planned for `plannedMs`, where `meantMs` was meant (manner.js), held for `heldMs`, read to the
 // end or not, and `lead` for a page that leads on. Returns whether anything
 // worth keeping changed.
 export function noteAnswer(state, answer, maxMs, now = Date.now()) {
@@ -118,8 +127,9 @@ export function noteAnswer(state, answer, maxMs, now = Date.now()) {
   return true;
 }
 
-function take(state, { plannedMs, heldMs, completed, lead = false }, maxMs) {
+function take(state, { plannedMs, meantMs, heldMs, completed, lead = false }, maxMs) {
   const planned = num(plannedMs);
+  const meant = num(meantMs) || planned;
   if (completed) {
     state.quick = 0;
     state.sat = Math.max(state.sat, planned);
@@ -131,8 +141,8 @@ function take(state, { plannedMs, heldMs, completed, lead = false }, maxMs) {
     const most = state.limit ? Math.min(maxMs, underLimit(state.limit)) : maxMs;
     // Many come at once, all held for the same: only the first of them says
     // something new, since the rest took less than the level is by then.
-    if (lead && planned >= state.door) {
-      let next = Math.min(maxMs, planned * PATIENCE.climb1);
+    if (lead && meant >= state.door) {
+      let next = Math.min(maxMs, meant * PATIENCE.climb1);
       if (state.limit && next > most) {
         if (state.rest > 0) {
           state.rest--;
@@ -141,7 +151,7 @@ function take(state, { plannedMs, heldMs, completed, lead = false }, maxMs) {
       }
       state.door = Math.round(next);
     }
-    if (planned >= state.level) state.level = Math.round(Math.min(most, planned * PATIENCE.climb));
+    if (meant >= state.level) state.level = Math.round(Math.min(most, meant * PATIENCE.climb));
     return;
   }
   const at = num(heldMs);

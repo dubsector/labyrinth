@@ -125,8 +125,8 @@ test("the keys are the visitor's own, and lead on", async () => {
   const listed = await ask("/", { host: "backup.firm.test", headers: { authorization: `AWS4-HMAC-SHA256 Credential=${/key_id = (\S+)/.exec(cloud.text)[1]}/20261229/us-east-1/s3/aws4_request, SignedHeaders=host, Signature=0` } });
   assert.match(listed.text, /floor-files/, "it opens the storage");
   const login = await ask("/@fs/home/dev/.claude/.credentials.json");
-  assert.match(JSON.parse(login.text).claudeAiOauth.accessToken, /EXAMPLE/);
-  assert.match((await ask("/@fs/Users/x/.codex/auth.json")).text, /EXAMPLE/);
+  assert.ok(JSON.parse(login.text).claudeAiOauth.accessToken.length < 60, "far too short to be one");
+  assert.ok(JSON.parse((await ask("/@fs/Users/x/.codex/auth.json")).text).tokens.access_token.length < 60);
 });
 
 test("the older tricks work without the lock", async () => {

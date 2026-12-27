@@ -93,11 +93,15 @@ export function faults(decoy, lures = null, site = PLAIN) {
   if (/\bon[a-z]+\s*=|javascript:|data:text|http-equiv=["']?refresh/i.test(text)) say("something that runs or redirects");
   if (decoy.status >= 300 && decoy.status < 400) say("a redirect");
   for (const name of ["location", "refresh", "content-encoding", "set-cookie", "www-authenticate", "link"]) if (decoy.headers.get(name) !== null) say(`a ${name} header`);
-  if (decoy.headers.get("cache-control") !== "no-store, no-transform") say("cache-control");
-  if (decoy.headers.get("x-content-type-options") !== "nosniff") say("nosniff");
-  if (decoy.headers.get("x-robots-tag") !== "noindex, nofollow") say("x-robots-tag");
   const html = /^text\/html/.test(decoy.type);
-  if (html !== (decoy.headers.get("content-security-policy") === "default-src 'none'; sandbox")) say("content-security-policy");
+  const policy = decoy.headers.get("content-security-policy");
+  // Either the plain ones, or those of one installation (manner.js): nothing in between
+  // may keep an answer, and a page still cannot run or load a thing or be searched for.
+  const plain = decoy.headers.get("cache-control") === "no-store, no-transform";
+  if (!plain && !/no-store|no-cache|private|must-revalidate/.test(decoy.headers.get("cache-control"))) say("cache-control");
+  if ((plain || html) && decoy.headers.get("x-content-type-options") !== "nosniff") say("nosniff");
+  if (plain ? decoy.headers.get("x-robots-tag") !== "noindex, nofollow" : html && !/noindex|none/.test(decoy.headers.get("x-robots-tag"))) say("x-robots-tag");
+  if (html !== (plain ? policy === "default-src 'none'; sandbox" : /^default-src 'none'; (?:[a-z-]+ 'none'; )*sandbox$/.test(policy || ""))) say("content-security-policy");
   if (html) for (const m of text.matchAll(/<\/?([a-z0-9!]+)/gi)) if (!["html", "head", "title", "body", "h1", "hr", "pre", "a", "center", "meta", "div", "!doctype"].concat(kind === "company" ? ["p", "h2", "b", "br", "table", "tr", "th", "td"] : []).includes(m[1].toLowerCase())) say(`tag ${m[1]}`);
   if (!archive && html !== /<\/?[a-z!][a-z0-9]*[\s>/]/i.test(text)) say("markup outside a page");
 

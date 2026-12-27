@@ -755,3 +755,9 @@ test("settings get settings and logins get logins, by name", async () => {
   for (const path of ["/credentials/credentials.json", "/service-account.json", "/users.json", "/.composer/auth.json", "/.docker/config.json", "/token_settings.json", "/package.json"]) assert.equal(fileDecoy(path).kind, "json", path);
   assert.match(JSON.parse(fileDecoy("/appsettings.json").body).ConnectionStrings.Default, /Pwd=changeme$/);
 });
+
+test("a cloud's key file has the layout of one", async () => {
+  const text = async (path) => (await labyrinth(new Request(`https://site.test${path}`), { delayMs: 5 })).text();
+  assert.match(await text("/.aws/credentials"), /^# .+\n\[default\]\naws_access_key_id = \S+\naws_secret_access_key = \S+\n$/);
+  assert.match(await text("/.aws/config"), /^# .+\n\[default\]\nregion = us-east-1\noutput = json\n$/);
+});

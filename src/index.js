@@ -52,7 +52,7 @@
 // dashboard and the daily job are imported when they are first asked for, so a
 // scanner's request, or a visitor's, never pays for code it does not use.
 import { labyrinth, serve, isBait, markedTool, toolFor } from "./trap.js";
-import { pace, voiceFor, normalizePolicy, defaultPolicy, DEFAULTS } from "./pacing.js";
+import { pace, voiceFor, normalizePolicy, defaultPolicy, DEFAULTS, READER_FILE_MS } from "./pacing.js";
 import { normalizeRules, emptyRules, learnedBait, neverBait } from "./rules.js";
 import { withDecisions } from "./decide.js";
 import { clientFor, firmTool, isCrawler } from "./classify.js";
@@ -68,7 +68,7 @@ import { isPart } from "./reading.js";
 import { spotTest, isTest } from "./selftest.js";
 import { stagesOf, limitsOf, groupsOf } from "./returning.js";
 import { pointed } from "./unseen.js";
-import { createPatience, isHeldOut, waitFor, capFor, probeFor } from "./patience.js";
+import { createPatience, isHeldOut, waitFor, capFor, probeFor, roomFor } from "./patience.js";
 import { isSignin, forgetSignins } from "./signin.js";
 import { forgetJobs } from "./jobs.js";
 import { isInside, forgetInside } from "./inside.js";
@@ -79,6 +79,7 @@ import { leftAt } from "./old.js";
 import { shellAt } from "./command-line.js";
 import { mapAt } from "./portal-map.js";
 import { askAt } from "./ask.js";
+import { mannerOf } from "./manner.js";
 import { isViteHost, viteAt } from "./vite.js";
 import { cloudAt, moduleAt, openMaze, forgetMaze } from "./maze.js";
 import { companyAt, answerFor, hidden, forgetCompanies } from "./daedalus.js";
@@ -269,6 +270,8 @@ function mailOf(env, hostname) {
 }
 const siteOf = (env, hostname) => worldOf(env.LABYRINTH_SEED, homeOf(hostname.toLowerCase()), { story: env[STORY] || null, hosts: env.LABYRINTH_COMPANY_HOSTS, wild: isWild(hostname) });
 
+// Those that another web server passes on.
+const passedOn = new WeakSet();
 // A request handed over by a site that is not on Cloudflare (relay.js): the
 // same trap, for the request its visitor made. Null when there is no good
 // key, and the address is then one like any other.
@@ -277,6 +280,7 @@ async function relay(request, env, url, ctx) {
   const visit = await relayed(request, env, url);
   if (!visit) return null;
   const at = new URL(visit.url);
+  passedOn.add(visit);
   try {
     // The site has already said that it has nothing there.
     if (isCheck(at.pathname)) {
@@ -403,6 +407,9 @@ function hooks(request, env, ctx, rules, policy, said, sent = null) {
     part: partOf(new URL(request.url).hostname),
     mail: mailOf(env, new URL(request.url).hostname),
     names: namesOf(env, new URL(request.url).hostname),
+    // How this installation differs from any other (manner.js).
+    manner: mannerOf((usableSeed(env.LABYRINTH_SEED) && env.LABYRINTH_SEED) || env.LABYRINTH_KEY || "", new URL(request.url).hostname),
+    relayed: passedOn.has(request),
     delayMs: bounds(env).baseMs,
     maxMs: longest,
     // Asked only once a decoy is about to go out, so a request that is not
@@ -440,12 +447,13 @@ function hooks(request, env, ctx, rules, policy, said, sent = null) {
           // A page that leads on without a number of its own (counted in patience.js).
           if (steps === true) steps = 1;
           const chosen = { ...pace(policy || defaultPolicy(bounds(env)), { type, ip, kind, steps, long, reader, patient: patience }), type };
+          Object.assign(chosen, reader ? { most: READER_FILE_MS } : roomFor(known && patience ? known.state : null, chosen.delayMs, { door: kind === "door", longest }));
           // An answer to what was sent goes by how it sounded (voiceFor), not
           // by its pace: nobody expects a job on a server to be quick, so a
           // slow one takes twice as long as the pacing picked.
           if (said !== undefined) chosen.tag = reader || !said ? "" : `${said}:${known ? "a" : "b"}`;
           // Not for one whose limit is known: twice as long is past it.
-          return slow && !(known && (known.state.limit || known.state.low)) ? { ...chosen, delayMs: Math.min(chosen.delayMs * 2, longest) } : chosen;
+          return slow && !(known && (known.state.limit || known.state.low)) ? { ...chosen, delayMs: Math.min(chosen.delayMs * 2, longest), most: longest } : chosen;
         },
     onHit: (hit, stay) => {
       // The owner's own address stays out of the log as well.
@@ -466,7 +474,7 @@ function hooks(request, env, ctx, rules, policy, said, sent = null) {
         Promise.all([stay, payload]).then(([how, id]) => {
           // An answer that was not paced says nothing about patience.
           if (known && !head && hit.pace.tag && !hit.pace.tag.startsWith("maze:")) {
-            const kept = patienceOf().note(known, { plannedMs: hit.delayMs, ...how, lead: hit.pace.tag.startsWith("lead:") }, longest);
+            const kept = patienceOf().note(known, { plannedMs: hit.delayMs, meantMs: hit.meantMs, ...how, lead: hit.pace.tag.startsWith("lead:") }, longest);
             if (kept) ctx.waitUntil(kept);
           }
           return recordHit(env, { ...hit, ...how, readMs, payload: id }, request, c);
