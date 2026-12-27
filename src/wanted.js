@@ -39,7 +39,7 @@ export const unwanted = (rules) =>
 
 // What each thing counts at most. The page shows this table.
 export const POINTS = [
-  ["keys", "Used a planted key", 30],
+  ["keys", "Used a planted key or password", 30],
   ["tried", "Sent a break-in attempt", 20],
   ["typed", "Typed commands, or an address of its own into the import box", 15],
   ["deep", "How deep it got into the maze", 15],
@@ -58,7 +58,7 @@ export function danger(did, now) {
   const lines = [];
   const add = (points, last, text) => points > 0 && lines.push({ points: points * fading(last, now), text });
   const { keys, tried, typed, box, deep } = did;
-  if (keys.n) add(Math.min(30, 15 + 5 * (keys.n - 1 + (keys.other ? 1 : 0))), keys.last, `Used ${keys.n === 1 ? "a planted key" : `${fmt(keys.n)} planted keys`}${keys.other ? (keys.n === 1 ? " that another address was shown" : ", one of them shown to another address") : ""}`);
+  if (keys.n) add(Math.min(30, 15 + 5 * (keys.n - 1 + (keys.other ? 1 : 0))), keys.last, `Used ${keys.n === 1 ? (keys.password ? "a planted password" : "a planted key") : `${fmt(keys.n)} planted keys`}${keys.other ? (keys.n === 1 ? " that another address was shown" : ", one of them shown to another address") : ""}`);
   if (tried.kinds.length) add(Math.min(20, 12 + 4 * (tried.kinds.length - 1)), tried.last, tried.kinds.length === 1 ? `Sent a break-in attempt: ${tried.kinds[0]}` : `Sent ${fmt(tried.kinds.length)} kinds of break-in attempts, such as ${tried.kinds[0]}`);
   const both = typed.n + box.n;
   if (both) add(Math.min(15, 7 + both), Math.max(typed.last, box.last), [typed.n ? `Typed ${times(typed.n, "command", "commands")} on the old server` : "", box.n ? `${typed.n ? "put" : "Put"} ${times(box.n, "address", "addresses")} of its own into the import box` : ""].filter(Boolean).join(", and "));
@@ -102,6 +102,7 @@ export function rank({ acts = [], rows = [], gangs = [], skip = () => false }, n
     }
     if (count(r.lure) === 20) {
       keyed.add("a marked password");
+      did.keys.password = true;
       did.keys.last = Math.max(did.keys.last, last);
     }
     if (r.kind === "exploit") {

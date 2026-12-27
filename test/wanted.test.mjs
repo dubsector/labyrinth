@@ -22,6 +22,7 @@ test("one used key counts more than ten thousand requests", () => {
   assert.deepEqual(list.map((e) => e.ip), [A], "and being loud does not put anybody on the list");
   assert.equal(list[0].reasons[0], "Used a planted key");
   assert.deepEqual(list[0].from, ["Example Net", "US"]);
+  assert.equal(rank({ acts: [act(A, { lure: 20 })], rows: [row(A)] }, NOW)[0].reasons[0], "Used a planted password");
 });
 
 test("a campaign of ten addresses is one entry", () => {

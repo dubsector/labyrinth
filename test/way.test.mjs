@@ -45,10 +45,10 @@ test("went on and left here add up to the visitors, and a campaign is one of the
   const gangs = [{ id: 7, name: "The Test Crew", ips: [A, B] }];
   const rows = [row(A, "website", 50), row(A, "files", 40), row(B, "api", 30, { shown: 5 }), row(C, "files", 20), row(C, "code", 19), row(C, "api", 18, { sent: "GET|api|asked for a key, twice|x" })];
   const parts = [{ room: "website", v: 1, ms: 1000 }, { room: "files", v: 5, ms: 5000 }, { room: "api", v: 2, ms: 2000 }, { room: "code", v: 1, ms: 1000 }];
-  const d = addUp({ parts, all: 6, shown: 2, back: 1, used: [{ ip: B, place: 5 }, { ip: A, place: 2 }], rows, gangs, on: { files: true, line: true }, since: NOW - 60 * HOUR }, NOW);
+  const d = addUp({ parts, all: 6, shown: 2, back: 1, used: [{ ip: B, place: 5 }, { ip: A, place: 2 }, { ip: C, place: 0 }], rows, gangs, on: { files: true, line: true }, since: NOW - 60 * HOUR }, NOW);
   assert.equal(d.seen, 5, "two addresses of one campaign");
   assert.deepEqual(d.depth, [2, 1, 0]);
-  assert.equal(d.used, 1);
+  assert.equal(d.used, 2, "a marked password counts too, for no module");
   const by = Object.fromEntries(d.parts.map((p) => [p.id, p]));
   assert.deepEqual([by.files.v, by.files.on], [5, 2]);
   assert.deepEqual([by.api.v, by.api.on, by.api.keys, by.files.keys], [2, 0, 1, 1]);
