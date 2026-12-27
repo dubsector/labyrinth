@@ -51,7 +51,7 @@ export const BY_TRAP = {
   rest: "API details", graphql: "API details", api: "API details", queue: "API details",
   stream: "AI tools and models", call: "AI tools and models", model: "AI tools and models",
   sql: "Backups and database dumps", gz: "Backups and database dumps", big: "Backups and database dumps", zip: "Backups and database dumps",
-  store: "Backups and database dumps", builds: "Source code", map: "Source code", registry: "Source code", health: "Config files", folder: "Config files", old: "Config files", shell: "Planted backdoors",
+  store: "Backups and database dumps", ask: "Backups and database dumps", builds: "Source code", map: "Source code", registry: "Source code", health: "Config files", folder: "Config files", old: "Config files", shell: "Planted backdoors",
   yml: "Config files", toml: "Config files", php: "Config files", settings: "Config files", key: "Passwords and keys",
   env: null, json: null, index: null, note: null,
 };
