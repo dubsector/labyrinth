@@ -355,7 +355,7 @@ test("the builds keep their numbers, with the newest commit built on top of them
     wholeFirm(secret);
     const headers = { cookie: `staff_session=${pass(secret, host, "session", seconds + 900, 0, 0)}` };
     const ci = (path) => storeDecoy(new Request(`https://ci.${host}${path}`, { headers }), path, { part: "ci", names: {}, secret, host, now: TUESDAY, tag: 1 });
-    const rows = [...ci("/").body.matchAll(/<a href="\/builds\/(\d+)">\d+<\/a>.*?(passed|failed)/g)].map(([, no, result]) => [Number(no), result]);
+    const rows = ci("/").body.split("<tr>").filter((row) => row.includes('href="/builds/')).map((row) => [Number(row.match(/builds\/(\d{1,6})"/)[1]), row.includes("failed") ? "failed" : "passed"]);
     const more = waitOf("ready") === 10 ? 0 : 1;
     assert.equal(rows.length, 20);
     assert.deepEqual([rows[0], rows.at(-1)[0]], [[newest + more, "passed"], oldest + more]);
