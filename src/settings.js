@@ -15,14 +15,14 @@ import { FEED, FORMATS } from "./feed.js";
 import { setMine, mineCount } from "./mine.js";
 import { activity } from "./sites.js";
 import { countryName } from "./bot.js";
-import { ROLES, PEOPLE, REFUSED, closedFor, mayBe, readChanges, readNames, readPeople, readSignIns, setOwn, setPerson } from "./people.js";
+import { ROLES, PEOPLE, REFUSED, closedFor, emailOf, mayBe, mayPress, readChanges, readNames, readPeople, readSignIns, setOwn, setPerson } from "./people.js";
 import { setupState, noteKey } from "./setup.js";
 import { DASHBOARD_VERSION, TRAP_VERSION } from "./version.js";
 import { HOW } from "./update.js";
 import { lookUpNames, namesWaiting } from "./names.js";
 import { dollars, eachOf, limitsOf, PAID, readSpend, totalsOf } from "./spend.js";
 import { DEFAULT_MODEL } from "./research.js";
-import { normalizeShares, sharingOn, stopSharing, linkOf, copyButton, COPY_JS } from "./share.js";
+import { normalizeShares, sharingOn, stopSharing, stopTheirs, linkOf, copyButton, COPY_JS } from "./share.js";
 
 const WIKI = "https://github.com/dubsector/labyrinth/wiki";
 const NEWS = "https://github.com/dubsector/labyrinth/releases";
@@ -74,7 +74,12 @@ export async function settings(request, env, ctx) {
       if (!env.LABYRINTH_KV) failure = "There is nowhere to save this: no LABYRINTH_KV namespace is bound.";
       else if (act === "outside") failure = await setSwitch(env, ctx.form.get("what"), on);
       else if (act === "font" || act === "theme") failure = await setLook(env, ctx.session.email, act, ctx.form.get(act));
-      else if (act === "add" || act === "role" || act === "remove") failure = await setPerson(env, act, { email: ctx.form.get("email"), role: ctx.form.get("role") }, ctx.session.email);
+      else if (act === "add" || act === "role" || act === "remove") {
+        const [email, role] = [ctx.form.get("email"), ctx.form.get("role")];
+        failure = await setPerson(env, act, { email, role }, ctx.session.email);
+        // The links that somebody made go with the right to make them.
+        if (!failure && (act === "remove" || (act === "role" && !mayPress(role, "bot", "share")))) await stopTheirs(env, emailOf(email));
+      }
       else if (act === "feed" || act === "ntfy") failure = await setOption(env, act, on);
       else if (act === "server") failure = await setOption(env, "server", { server: ctx.form.get("server"), topic: ctx.form.get("topic") });
       else if (act === "claude") failure = await setOption(env, "claude", { month: ctx.form.get("month"), day: ctx.form.get("day") });
@@ -260,13 +265,13 @@ export function drawSettings(env, { show = SECTIONS[0], email = "", mine = { on:
     signin: () => card(
       "Sign-in",
       row("Signed in as", `${name ? `${esc(name)}, ${esc(email)}` : esc(email)}. ${ROLES[role][0]}: ${ROLES[role][1].charAt(0).toLowerCase()}${ROLES[role][1].slice(1)}`, `<a class="btn" href="${pages.logout}">Sign out</a>`) +
-        row(
+        (mayBe(role, "owner") ? row(
           "Your own visits",
           mine.on
             ? `Leaves out ${mine.count === 1 ? "the address" : `${mine.count} addresses`} you signed in from, for 30 days after your last visit.`
             : "Your own hits are counted like a bot's, as leaving them out is switched off.",
           mine.on && mine.count > 1 ? `<form method="post" action="${here}">${hidden({ do: "others" })}<button type="submit" title="Keeps only the address you are on now">Remove the others</button></form>` : ""
-        ) +
+        ) : "") +
         // Only what the last ones were: a list to sort is the owner's.
         (!env.LABYRINTH_DB ? "" : !signins ? row("Your last sign-ins", "They could not be read just now. Try again in a moment.", "") : signins.length ? `<h2 class="own">Your last sign-ins</h2><p class="lead">One you do not know? Sign out, change your password at your login, and tell an owner.</p>` + signins.map((s) => row(when(s.at), signInWords(s), s.refused ? `<span class="wait">${REFUSED[s.refused] || "Refused"}</span>` : "")).join("") : row("Your last sign-ins", "None yet. They are written down from your next sign-in on.", ""))
     ),
@@ -307,7 +312,7 @@ export function drawSettings(env, { show = SECTIONS[0], email = "", mine = { on:
                 "",
                 `<form method="post" action="${here}" class="where">${hidden({ do: "add" })}<label>E-mail <input type="email" name="email" placeholder="maya@example.com" maxlength="120" required></label><label>Role <select name="role">${Object.entries(ROLES).map(([value, [text]]) => `<option value="${value}">${text}</option>`).join("")}</select></label><button type="submit">Add</button></form>`
               )) +
-        row("The team's own visits", "Leaves out the addresses everybody here signs in from, for 30 days after their last visit.", onOff({ do: "mine" }, mine.on, "The team's own visits"))
+        row("The team's own visits", "Leaves out the addresses the owners sign in from, for 30 days after their last visit.", onOff({ do: "mine" }, mine.on, "The team's own visits"))
     ),
     changes: () => card(
       "Change log",

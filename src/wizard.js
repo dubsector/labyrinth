@@ -427,6 +427,7 @@ const FEATURES = [
   ["folders", "Folder index", "A forgotten file that names folders"],
   ["line", "Waiting line", "An export of all invoices that never gets ready"],
   ["circle", "Circle of keys", "Doors that each send a key on to the next one"],
+  ["renew", "Key that runs out", "The API's long lists: a key is good for minutes, and renewing it is slow"],
   ["import", "Import box", "Takes the address of a file with orders, and never opens it"],
   ["assist", "Support assistant", "A chat in the customer portal that can be talked into showing its instructions"],
   ["map", "Source map", "What the portal's script was made from, with a key in it"],

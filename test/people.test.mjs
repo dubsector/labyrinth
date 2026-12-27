@@ -7,6 +7,7 @@ import { createHmac } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { dashboard } from "../src/dashboard.js";
 import { dashboardPages, KEYS } from "../src/store.js";
+import { normalizeShares, shareBot } from "../src/share.js";
 import { letIn, mayOpen, mayPress, noteChange, browserOf, noteSignIn, readNames, readPeople, usernameOf, readChanges, readSignIns, saidOf, setPerson, PEOPLE } from "../src/people.js";
 
 const SECRET = "k".repeat(40);
@@ -213,13 +214,55 @@ test("without the Worker's list nobody can be added, and all are owners as befor
   assert.equal((await open(bare, signedIn(ANA), "/")).status, 302);
 });
 
-test("a database that is down shuts out everybody but the Worker's own owners", async () => {
+test("while the database is down only the Worker's own owners who are signed in stay, and nobody signs in", async () => {
   const { env, owner, ana } = await team();
   const down = { ...env, LABYRINTH_DB: { prepare: () => ({ bind: () => ({}) }), batch: async () => { throw new Error("D1 is down"); } } };
   assert.equal((await open(down, owner, "/history")).status, 200);
   assert.equal((await open(down, ana, "/history")).status, 503);
   assert.deepEqual(await letIn(down, ANA), { ok: false, down: true });
-  assert.equal((await letIn(down, OWNER)).ok, true);
+  assert.deepEqual(await letIn(down, OWNER), { ok: false, down: true }, "nobody can tell now whose account this is");
+  // A copy of a cookie that was signed out is no way in, and neither is one that cannot be looked up.
+  const gone = signedIn(OWNER);
+  await dashboard(new Request("https://lab.test/logout", { headers: { cookie: gone.cookie } }), env);
+  assert.equal((await open(env, gone, "/history")).status, 302);
+  assert.equal((await open(down, gone, "/history")).status, 503);
+  assert.equal((await open(down, owner, "/history")).status, 200);
+  const late = signedIn(OWNER);
+  await dashboard(new Request("https://lab.test/logout", { headers: { cookie: late.cookie } }), down);
+  assert.equal((await open(down, late, "/history")).status, 503, "signed out while it was down");
+  const get = async () => { throw new Error("KV is down"); };
+  assert.equal((await open({ ...down, LABYRINTH_KV: { ...env.LABYRINTH_KV, get } }, owner, "/history")).status, 503);
+  // The way back in for good is to take the database out: then the Worker's list decides alone.
+  assert.deepEqual([await letIn({ ...env, LABYRINTH_DB: undefined }, OWNER), await letIn({ ...env, LABYRINTH_DB: undefined }, ANA)], [{ ok: true }, { ok: false }]);
+  // One that fails once is asked again.
+  let failed = 0;
+  const flaky = { ...env, LABYRINTH_DB: { ...env.LABYRINTH_DB, batch: async (list) => { if (!failed++) throw new Error("once"); return env.LABYRINTH_DB.batch(list); } } };
+  assert.equal((await letIn(flaky, OWNER)).ok, true);
+});
+
+test("only an owner's own address is left out", async () => {
+  const { env, owner, ana, vic } = await team();
+  const kept = () => JSON.parse(env.LABYRINTH_KV.kv.get(KEYS.mine) || "null");
+  const from = (who, ip) => dashboard(new Request("https://lab.test/history", { headers: { cookie: who.cookie, "cf-connecting-ip": ip } }), { ...env, LABYRINTH_MINE: undefined });
+  env.LABYRINTH_KV.kv.delete(KEYS.mine);
+  for (const [who, ip] of [[vic, "198.51.100.7"], [ana, "198.51.100.8"]]) assert.equal((await from(who, ip)).status, 200);
+  assert.equal(kept(), null);
+  await from(owner, "198.51.100.9");
+  assert.deepEqual(Object.keys(kept().nets), ["198.51.100.9"]);
+  assert.doesNotMatch(await (await open(env, vic, "/settings?show=signin")).text(), /Your own visits/);
+  assert.match(await (await open(env, owner, "/settings?show=signin")).text(), /Your own visits/);
+});
+
+test("the links somebody shared end with their right to share", async () => {
+  for (const [form, left] of [[{ do: "remove" }, 1], [{ do: "role", role: "viewer" }, 1], [{ do: "role", role: "owner" }, 2]]) {
+    const { env, owner } = await team();
+    for (const email of [ANA, OWNER]) assert.equal(await shareBot(env, { ip: "192.0.2.1" }, 7, { email }), "");
+    const before = normalizeShares(JSON.parse(env.LABYRINTH_KV.kv.get(KEYS.shares)));
+    assert.equal((await press(env, owner, "/settings", { ...form, email: ` ${ANA.toUpperCase()}` })).status, 303);
+    const links = normalizeShares(JSON.parse(env.LABYRINTH_KV.kv.get(KEYS.shares)));
+    assert.equal(links.length, left, JSON.stringify(form));
+    for (const gone of before.filter((l) => !links.some((one) => one.key === l.key))) assert.equal(env.LABYRINTH_KV.kv.get(`${KEYS.shares}/${gone.key}`), "null");
+  }
 });
 
 test("another account with the same address is not let in", async () => {

@@ -12,6 +12,7 @@
 // longest, and switches itself off on a domain that is on a list of dangerous
 // sites (maze-day.js).
 import { IMPORT_PER_DAY, IMPORT_WAYS, importAt } from "./fetch-box.js";
+import { showsKey } from "./api.js";
 import { KEYS } from "./store.js";
 import { MEMORY, whoIs, visitsOf, noteVisit, noteWord, turnOf, dayOf, forgetVisits } from "./memory.js";
 import { pickVariant } from "./variants.js";
@@ -52,6 +53,8 @@ export const MODULES = {
   cloud: { at: cloudAt, variants: 3, perDay: 30, together: true, load: () => import("./cloud.js") },
   // What it says of itself here is the same as in circle.js (test/circle.test.mjs).
   circle: { at: (pathname) => /^\/(?:api\/v1\/payouts(?:\/settings)?\/?|git\/[a-z]{2,12}\/raw\/main\/deploy\/keys\.txt|backup\/key-notes\.txt)$/.test(pathname), variants: 3, perDay: 40, together: true, load: () => import("./circle.js") },
+  // The lists only for whoever shows a key, right or wrong: all others get the API's own answer.
+  renew: { at: (pathname, part, request) => /^\/api\/v1\/(?:orders|invoices|keys\/renew)\/?$/.test(pathname) && (/renew/.test(pathname) || (request !== null && showsKey(request))), variants: 3, perDay: 100, together: true, load: () => import("./renew.js") },
   import: { at: importAt, variants: IMPORT_WAYS.length, perDay: IMPORT_PER_DAY, together: true },
   assist: { at: (pathname) => /^\/portal\/(?:assist|tickets(?:\/[1-9]\d{0,7})?)\/?$/.test(pathname), variants: 3, perDay: 50, together: true, load: () => import("./assist.js") },
 };

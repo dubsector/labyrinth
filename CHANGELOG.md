@@ -7,6 +7,24 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Maze 0.41.0 (trap-v0.41.0)
+
+- New in a made-up company: a key that runs out. A planted key opens the long lists of the API, 25 records a page, and is good for a few minutes only. The answer then says where to renew it. A renewal is slow, and the first one also loses the place in the list. After three renewals, or 60 pages, the key is locked for 24 hours.
+- Whether a program renews a key by itself tells a real client from a plain script. Each step is on the Activity page.
+- One record, an export and everything without a key stay as they were.
+
+Only a domain in Daedalus mode has it, with a switch among its features. Other sites need to do nothing.
+
+## Dashboard 0.70.0 (dashboard-v0.70.0)
+
+- Column widths that a browser kept from before a table got more to show no longer push its last columns out of sight. Where the table fits without them, they are left out.
+- Only an owner's own address is left out of the numbers. Until now a viewer's was too, so somebody who was only invited could hide an address.
+- While the database cannot be read nobody can sign in, and a session that was signed out stays out. Owners who are signed in stay so. If the database is gone for good, take `LABYRINTH_DB` out of the Worker's settings: the owners named there can then sign in.
+- A sign-in is refused if the login server does not say which account it is, or if the address has letters that are not plain ones.
+- The links that somebody shared are turned off when they are removed, or may no longer share.
+
+Sites need to do nothing.
+
 ## Dashboard 0.69.0 (dashboard-v0.69.0)
 
 - The Campaigns page says at a glance who is active, how far each got, and whether it is getting busier: five numbers on top, and the new columns "Now", "Got to", "Kit" and "Last day". An opened row starts with one sentence that sums it up.

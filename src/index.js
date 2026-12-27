@@ -236,7 +236,7 @@ const STORY = Symbol("story");
 const keyless = new WeakMap();
 function storyFor(env, story) {
   if (String(env.LABYRINTH_LURES || "").trim().toLowerCase() !== "off" && String(env.LABYRINTH_KEY || "").length >= 32) return story;
-  if (!keyless.has(story)) keyless.set(story, { ...story, off: [...(Array.isArray(story.off) ? story.off : []), "cloud", "circle"] });
+  if (!keyless.has(story)) keyless.set(story, { ...story, off: [...(Array.isArray(story.off) ? story.off : []), "cloud", "circle", "renew"] });
   return keyless.get(story);
 }
 // A name the owner has taken back (sites-list.js) is no site's.

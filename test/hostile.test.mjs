@@ -150,7 +150,7 @@ test("signing in: only a fresh token, made for this sign-in by the right login, 
     const start = await dashboard(new Request("https://lab.test/lab/campaigns"), settings);
     const to = new URL(start.headers.get("location"));
     const stash = start.headers.get("set-cookie").split(";")[0];
-    idToken = raw || (await token({ iss: "https://id.test", aud: "c", exp: now + 300, nonce: to.searchParams.get("nonce"), email: "owner@site.test", ...bend }, key, header));
+    idToken = raw || (await token({ iss: "https://id.test", aud: "c", exp: now + 300, nonce: to.searchParams.get("nonce"), email: "owner@site.test", sub: "one", ...bend }, key, header));
     const back = await dashboard(new Request(`https://lab.test/lab/callback?code=x&state=${state || to.searchParams.get("state")}`, { headers: { cookie: stash } }), settings);
     const session = (back.headers.getSetCookie() || []).some((c) => /^labyrinth_session=[^;]{20}/.test(c));
     if (session) assert.equal(back.headers.get("location"), "/lab/campaigns");
@@ -159,6 +159,9 @@ test("signing in: only a fresh token, made for this sign-in by the right login, 
   try {
     assert.equal(await attempt(), true);
     const refused = {
+      "no account": { bend: { sub: undefined } },
+      "an account that is no text": { bend: { sub: 7 } },
+      "a letter that passes for a k": { bend: { email: "mar\u212a@site.test" } },
       "run out": { bend: { exp: now - 5 } },
       "no end": { bend: { exp: undefined } },
       "another sign-in's": { bend: { nonce: "x" } },

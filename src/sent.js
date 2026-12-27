@@ -54,10 +54,10 @@ function boxReply(sent, ctx) {
   return portalImport(sent, ctx, () => attackReply(sent, ctx));
 }
 // Something for the storage that the cloud key opens (cloud.js), which only gives, or for a
-// door in the circle of keys (circle.js).
+// door in the circle of keys (circle.js), or for a key that ran out (renew.js).
 function moduleReply(sent, ctx) {
   const { visit } = ctx;
-  const made = visit && ["cloud", "circle"].includes(visit.part) && visit.code && visit.code.answer(ctx.request, ctx.url, visit, { secret: ctx.secret, host: ctx.host.toLowerCase().replace(/^www\./, ""), names: ctx.names, part: partOf(ctx.url.hostname.toLowerCase()), planting: ctx.planting });
+  const made = visit && ["cloud", "circle", "renew"].includes(visit.part) && visit.code && visit.code.answer(ctx.request, ctx.url, visit, { secret: ctx.secret, host: ctx.host.toLowerCase().replace(/^www\./, ""), names: ctx.names, part: partOf(ctx.url.hostname.toLowerCase()), planting: ctx.planting });
   return made ? made.decoy : null;
 }
 export const FAMILIES = [

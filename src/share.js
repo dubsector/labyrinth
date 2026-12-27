@@ -98,6 +98,15 @@ export async function shareBot(env, bot, days, { at = now(), email = "" } = {}) 
   await save(env, [{ key, at, until: at + long * DAY, by: makerOf(email), bot: { ip: bot.ip } }, ...links], at);
   return "";
 }
+// All links of somebody who is no longer here, or may not share any more.
+export async function stopTheirs(env, email, at = now()) {
+  const links = normalizeShares(await readDocForChange(env, KEYS.shares), at);
+  const theirs = links.filter((l) => l.by && l.by === makerOf(email));
+  if (!theirs.length) return "";
+  await save(env, links.filter((l) => !theirs.includes(l)), at);
+  for (const l of theirs) await writeDoc(env, copyOf(l.key), null, { expirationTtl: 60 });
+  return "";
+}
 export async function stopSharing(env, key, at = now()) {
   const links = normalizeShares(await readDocForChange(env, KEYS.shares), at);
   const left = links.filter((l) => l.key !== key);

@@ -52,7 +52,7 @@ import { withDecisions } from "./decide.js";
 import { newerVersion } from "./update.js";
 import { b64urlToBytes, b64urlJson, signedBy } from "./jwt.js";
 import { accessOf, accessEmail, accessLogout, cameFromAccess } from "./access.js";
-import { ownersOf, whoIs, letIn, endSession, noteSignIn, mayBe, mayOpen, mayPress, forRole, saidOf, noteChange } from "./people.js";
+import { ownersOf, loginName, whoIs, letIn, endSession, noteSignIn, mayBe, mayOpen, mayPress, forRole, saidOf, noteChange } from "./people.js";
 
 
 const SESSION_TTL = 8 * 3600; // seconds
@@ -167,7 +167,7 @@ const nameOf = (value) => String(value || "").split(".").pop().slice(0, 22);
 // Why somebody who proved who they are is not let in all the same.
 const notIn = (email, { other, always, down }) =>
   down
-    ? "The list of who may sign in could not be read just now. Try again in a minute."
+    ? "The list of who may sign in could not be read just now. Try again in a minute. If this stays, take the database LABYRINTH_DB out of the Worker's settings: without it the owners named there can sign in."
     : other
       ? `Signed in as ${email}, but with another account than before. ${always ? "If that is right, give the Worker a new LABYRINTH_COOKIE_SECRET. That signs everybody out, and the next sign-in counts." : "If that is right, an owner can remove you on the Settings page and add you again."}`
       : `Signed in as ${email}, but that account is not allowed here.`;
@@ -292,7 +292,10 @@ export async function dashboard(request, env) {
       if (!tok.ok) throw new Error(`token ${tok.status}`);
       const claims = await verifyIdToken((await tok.json()).id_token, doc, cfg.clientId, stash.nonce);
       if (!claims) throw new Error("id_token did not verify");
-      const email = String(claims.email || claims.preferred_username || claims.sub || "").toLowerCase();
+      // Without it nobody can say whose account this is (people.js).
+      if (!claims.sub || typeof claims.sub !== "string") throw new Error("the login did not say which account this is");
+      const email = loginName(claims.email || claims.preferred_username || claims.sub);
+      if (!email) throw new Error("the address has letters that are not plain ones");
       // Only the login's own e-mail field counts for the list: a user name is
       // chosen by whoever has it, and could be somebody else's address.
       // (email_verified is not asked for. Pocket ID says false unless told
@@ -300,7 +303,7 @@ export async function dashboard(request, env) {
       // So the account behind an address is remembered instead, and another
       // one that turns up with the same address is not let in (people.js).
       const mark = (await hmac(cfg.cookieSecret, `login|${cfg.issuer}|${cfg.clientId}`)).slice(0, 12);
-      const account = claims.sub ? `${mark}.${await hmac(cfg.cookieSecret, `account|${claims.sub}`)}` : "";
+      const account = `${mark}.${await hmac(cfg.cookieSecret, `account|${claims.sub}`)}`;
       const admitted = ownersOf(env).length && !claims.email ? { ok: false } : await letIn(env, email, { account, name: claims.preferred_username });
       await noteThem(email, admitted);
       if (!admitted.ok) {
@@ -371,9 +374,10 @@ export async function dashboard(request, env) {
   const refused = (what) => htmlResponse(plain(`${what} `, `<a href="${HOME}">Back to Activity</a>.`), 403);
   if (!mayOpen(role, name)) return refused("That page is not for your role.");
 
-  // Whoever is signed in is one of the team: their address is left out (mine.js).
+  // An owner's own address is left out (mine.js). Not anybody else's: whoever is only
+  // invited could hide an address that way, and everything that came from it.
   try {
-    await noteOwner(env, request.headers.get("cf-connecting-ip") || "", { email: session.email });
+    if (mayBe(role, "owner")) await noteOwner(env, request.headers.get("cf-connecting-ip") || "", { email: session.email });
   } catch {
     console.log("labyrinth", "the owner's address could not be noted");
   }

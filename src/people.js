@@ -10,6 +10,8 @@
 // What each role may do is in the two lists below and nowhere else. dashboard.js
 // asks them before a page's own code runs.
 
+import { KEYS, readDocForChange, writeDoc } from "./store.js";
+
 // The higher number may do all the lower one may.
 const RANK = { viewer: 1, analyst: 2, owner: 3 };
 export const ROLES = {
@@ -72,6 +74,11 @@ export const emailOf = (value) => {
   return s.length <= 120 && EMAIL.test(s) ? s : "";
 };
 
+// The address a login hands over, as it is looked up here, or "". Some letters that are
+// not plain ones turn into plain ones when they are made small, and would then stand
+// for somebody else's address.
+export const loginName = (value) => (/^[\x21-\x7e]{1,200}$/.test(String(value || "")) ? String(value).toLowerCase() : "");
+
 // What the login calls somebody, if that is a plain username. It is only shown,
 // and opens nothing: that is up to the address and the account. One that looks
 // like an address, or has letters that pass for others, is not used.
@@ -123,14 +130,17 @@ export async function whoIs(env, { email, at = 0 }, session) {
     if (always) return { ...plain, ...own };
     return row && Object.hasOwn(RANK, row.role) && Number(at) >= Number(row.added) ? { role: row.role, ...own } : null;
   } catch (err) {
-    // An owner of the Worker's list is not locked out by a database that is down.
-    if (!always) throw err;
+    // An owner of the Worker's list who is signed in stays so while the database is down,
+    // unless this session was signed out.
+    if (!always || (env.LABYRINTH_KV && (await readEnded(env, at)).sessions[session])) throw err;
     console.log("labyrinth", "who is signed in could not be read:", String(err && err.message));
     return plain;
   }
 }
 
-// Whether somebody who just proved an address may come in, and why not. account
+// Whether somebody who just proved an address may come in, and why not. While the
+// database is there and cannot be read nobody may, as it knows which account is whose.
+// (Without one the Worker's list decides alone, so taking it out is the way back in.) account
 // is what the login server calls them, sealed: an address can be changed there,
 // or given to somebody else, and the account cannot. mark is the part of the seal
 // that names the login itself: with another login server, or another secret, the
@@ -141,7 +151,8 @@ export async function letIn(env, email, { account = "", name = "", now = Date.no
   const always = !owners.length || owners.includes(who);
   if (!env.LABYRINTH_DB) return { ok: always };
   try {
-    const [[row]] = await ask(env, [[GET, who]]);
+    const get = () => ask(env, [[GET, who]]);
+    const [[row]] = await get().catch(get);
     if (!always && !(row && Object.hasOwn(RANK, row.role))) return { ok: false };
     const [mark] = account.split(".");
     const had = String((row && row.account) || "");
@@ -153,13 +164,29 @@ export async function letIn(env, email, { account = "", name = "", now = Date.no
     return { ok: true };
   } catch (err) {
     console.log("labyrinth", "a sign-in could not be looked up:", String(err && err.message));
-    return { ok: always, down: !always };
+    return { ok: false, down: true };
   }
 }
 
+async function readEnded(env, now) {
+  const doc = await readDocForChange(env, KEYS.ended);
+  const all = doc && doc.sessions && typeof doc.sessions === "object" ? Object.entries(doc.sessions) : [];
+  return { v: 1, sessions: Object.fromEntries(all.filter(([, ends]) => Number(ends) * 1000 > now).slice(-200)) };
+}
 // Signing out ends the session itself, not only the cookie of this browser.
 export async function endSession(env, session, ends, now = Date.now()) {
-  if (!env.LABYRINTH_DB || !session) return;
+  if (!session) return;
+  // Once more in KV, for the time the database cannot be asked.
+  if (env.LABYRINTH_KV) {
+    try {
+      const doc = await readEnded(env, now);
+      doc.sessions[session] = Math.floor(ends);
+      await writeDoc(env, KEYS.ended, doc);
+    } catch (err) {
+      console.log("labyrinth", "a session that ended could not be noted:", String(err && err.message));
+    }
+  }
+  if (!env.LABYRINTH_DB) return;
   await ask(env, [["DELETE FROM ended WHERE ends < ?", Math.floor(now / 1000)], ["INSERT OR IGNORE INTO ended (session, ends) VALUES (?, ?)", session, Math.floor(ends)]]);
 }
 
