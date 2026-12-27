@@ -7,6 +7,20 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Maze 0.27.0 (trap-v0.27.0)
+
+- New in a made-up company: the waiting line. The API and the customer portal offer an export of all invoices, and whoever asks for it is told its place in a line and to look again in 30 seconds. The place gets better, a restart puts it far back, and after 20 looks the exports are down until tomorrow. Whoever comes back after that hears what became of its export and may queue again.
+- It is the first of a set of modules that share a memory: one small row for each visitor in `LABYRINTH_DB`, found by a hash, with nothing in it that a visitor sent. Rows go after 30 days, and there are 5,000 at most. Without that database each copy of the Worker remembers by itself.
+- A visitor gets 150 answers a day from all of these modules together. Once 60% of the day's free requests are gone, they take no new visitors.
+- Each module comes in a few variants. Which one holds a kind of bot longest is learned once 30 of them have seen each, within fixed limits. Members of one campaign get different ones.
+
+Only a domain in Daedalus mode uses this. Other sites need to do nothing.
+
+## Dashboard 0.53.0 (dashboard-v0.53.0)
+
+- A company has a 16th feature, "Waiting line", with a switch like the others. It is on.
+- When a company's domain turns up on a list of dangerous sites, its waiting line is switched off by itself. Only the owner switches it on again.
+
 ## Dashboard 0.52.1 (dashboard-v0.52.1)
 
 - The threat score of a campaign counts a login only when a password was sent, as the score of a single bot already did. Opening a login page no longer raises it.

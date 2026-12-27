@@ -11,12 +11,15 @@ import { dayOf, escapeHtml } from "./decoys.js";
 import { placeNumber, plant, dig } from "./planted.js";
 import { busiest } from "./api.js";
 import { FRAME_MARK, has, numbers, world } from "./world.js";
+import { inLine, lineDecoy } from "./line.js";
 import { HTML_ANSWER, LOCKED, MOST_WRONG, fieldsOf, pass, readPass, sortOf, staffPage, wasWrong, wrongs } from "./signin.js";
 
 const DOOR = /^\/portal\/?$/;
 const ROOM = /^\/portal\/(home|orders|invoices|tickets|keys)(?:\/([1-9]\d{0,7}))?\/?$/;
+// All invoices at once, for which there is a line (line.js).
+const LINE = /^\/portal\/export(?:\/([1-9]\d{3}))?\/?$/;
 export const PORTAL_SENDS = DOOR;
-export const isPortal = (pathname) => DOOR.test(pathname) || ROOM.test(pathname);
+export const isPortal = (pathname) => DOOR.test(pathname) || ROOM.test(pathname) || LINE.test(pathname);
 
 const HOUR = 3600;
 const COOKIE = "portal_session";
@@ -78,14 +81,26 @@ function shelves(book) {
 const NAV = `<p class="rooms"><a href="/portal/home">Start</a> <a href="/portal/orders">Orders</a> <a href="/portal/invoices">Invoices</a> <a href="/portal/tickets">Tickets</a> <a href="/portal/keys">API keys</a></p>\n`;
 const inside = (title, body, action, more = {}) => answer(drawn(title, `${NAV}${body}`), { leads: true, action, ...more });
 
+// Where the export of all invoices is in the line.
+function exportPage(id, url, { secret, visit }) {
+  const said = inLine(visit, { secret, id, again: url.searchParams.get("again") === "1" });
+  if (!said) return null;
+  const at = `/portal/export/${said.id}`;
+  const then = !said.holdMs ? "" : said.asks ? `<p>${said.asks} <a href="/portal/export?again=1">Yes, queue it again</a></p>` : `<p><a href="${at}">Check again</a> in ${said.wait} seconds.</p>`;
+  const headers = { ...(said.state === "none" ? {} : { "retry-after": String(said.wait) }), ...(then && !said.asks ? { refresh: `${said.wait}; url=${at}` } : {}) };
+  return answer(drawn("Export", `${NAV}<h1>${!said.holdMs ? "Export" : `Export ${said.id}`}</h1>\n<p>${said.say}</p>\n${then}`), { ...lineDecoy(visit, said), headers });
+}
+
 // The answer to a GET, or null where there is nothing.
-export function portalDecoy(request, url, { secret, host, now, planting }) {
+export function portalDecoy(request, url, { secret, host, now, planting, visit }) {
   if (!has("portal")) return null;
   if (DOOR.test(url.pathname)) return answer(door(), { form: true, leads: 0, action: "opened the customer sign-in" });
+  const line = LINE.exec(url.pathname);
   const [, room, id] = ROOM.exec(url.pathname) || [];
-  if (!room) return null;
+  if (line ? !has("line") : !room) return null;
   const cookie = (new RegExp(`(?:^|;\\s*)${COOKIE}=([^;\\s]{1,80})`).exec(request.headers.get("cookie") || "") || [])[1];
   if (!readPass(secret, host, "portal", cookie, Math.floor(now / 1000))) return goTo(302, "/portal", "the customer portal without signing in");
+  if (line) return exportPage(Number(line[1] || 0), url, { secret, visit });
   const book = busiest(now);
   if (room === "home" || room === "keys") {
     if (id) return null;
@@ -102,7 +117,7 @@ export function portalDecoy(request, url, { secret, host, now, planting }) {
     const one = shelf.rows().find((r) => r.id === Number(id));
     return one ? inside(shelf.title, one.page, `read one of the customer's ${room}`, { long: true }) : null;
   }
-  return inside(shelf.title, `<h1>${shelf.title}</h1>\n${table(shelf.head, shelf.rows().map((r) => [`<a href="/portal/${room}/${r.id}">${r.cells[0]}</a>`, ...r.cells.slice(1)]))}`, `opened the customer's ${room}`);
+  return inside(shelf.title, `<h1>${shelf.title}</h1>\n${table(shelf.head, shelf.rows().map((r) => [`<a href="/portal/${room}/${r.id}">${r.cells[0]}</a>`, ...r.cells.slice(1)]))}${room === "invoices" && has("line") ? `\n<p><a href="/portal/export">Export all invoices</a></p>` : ""}`, `opened the customer's ${room}`);
 }
 
 // The answer to something that was sent, for sent.js.
