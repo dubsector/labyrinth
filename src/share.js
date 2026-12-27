@@ -223,7 +223,7 @@ for (const button of document.querySelectorAll("button[data-copy]")) {
   const label = button.textContent;
   button.addEventListener("click", async () => {
     try { await navigator.clipboard.writeText(button.dataset.copy); button.textContent = "Copied"; }
-    catch { prompt("Copy this link:", button.dataset.copy); }
+    catch { prompt("Copy this:", button.dataset.copy); }
     setTimeout(() => { button.textContent = label; }, 2000);
   });
 }

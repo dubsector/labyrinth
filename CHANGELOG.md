@@ -9,6 +9,17 @@ added at the end, never moved or reused. The one exception is `double1` of a
 probe, which was always 1 before Maze 0.43.0. Count probes with
 `sum(_sample_interval)`.
 
+## Dashboard 0.84.0 (dashboard-v0.84.0)
+
+- New: Reports, next to Most wanted. It lists bots at six big hosting companies (Google Cloud, AWS, Microsoft Azure, DigitalOcean, OVHcloud and Hetzner) that asked one of your sites for files with passwords or settings at least ten times in three days, with a text ready to send to that company.
+- Labyrinth sends nothing by itself. You read the text, copy it, and send it on the company's own page. Mark it as sent, and the page shows whether the bot was seen again.
+- Hosting companies may show such a text to their customer. So it holds only the bot's address, the times, a number and files that scanners ask every website for. It does not name your site or say what it answered. Bots that were ever at a fake company of yours are not listed.
+- Owners and analysts see the page, viewers do not.
+- Health watches the alerts too, and says "Waits for its turn" for a job that had none yet.
+- Fixed: on the Health page, a failure stayed after later runs that worked but found nothing new.
+
+Sites need to do nothing.
+
 ## Dashboard 0.83.0 (dashboard-v0.83.0)
 
 - New: on the Live page, every bot leaves a faint line and a dot on the globe for 10 minutes, one for each kind of thing it was after. They are there as soon as you open the page, and get fainter with time. A click on a faint dot leads to the bot's page.

@@ -337,6 +337,19 @@ const wantedPage = (() => {
     { css: REPORT_CSS + GANGS_CSS + VIEWS_CSS + WANTED_CSS, script: `let made = 97; window.fetch = async () => new Response('<svg class="ring"><text class="n">' + (made -= 6) + "</text></svg>");` + WANTED_JS, nonce: "preview" }
   );
 })();
+// Reports for hosting companies, with the first one open.
+const reportsPage = await (async () => {
+  const { drawReports, REPORTS_CSS, REPORTS_SCRIPT } = await import("../src/reports.js");
+  const ago = (hours) => Math.round(now - hours * 3600);
+  const env = ["/.env", "/.env.local", "/.env.production", "/.env.backup", "/backend/.env", "/.git/config", "/.aws/credentials", "/config.json", "/phpinfo.php"];
+  const bot = (ip, host, n, hours, paths) => ({ ip, host, n, first: ago(hours) - 540, last: ago(hours), paths });
+  const found = {
+    companies: 1,
+    bots: [bot("192.0.2.14", "Google Cloud", 50, 2, env), bot("198.51.100.23", "Microsoft Azure", 77, 7, ["/.git/config", "/wp-config.php", "/backup.sql"]), bot("203.0.113.90", "DigitalOcean", 36, 11, env.slice(0, 5)), bot("192.0.2.201", "Google Cloud", 19, 20, env.slice(5)), bot("203.0.113.8", "AWS", 14, 31, ["/.aws/credentials", "/actuator/env"])],
+    sent: [{ ip: "198.51.100.77", host: "Google Cloud", at: ago(50), last: ago(4) }, { ip: "192.0.2.150", host: "AWS", at: ago(75), last: ago(80) }],
+  };
+  return page("Labyrinth: reports", heading(session, "/lab", "gangs", { learn: waitingCount }) + views("/lab", "reports") + drawReports(found, { here: "/lab/campaigns/reports", token: "preview", bot: "/lab/bot" }), { css: REPORT_CSS + GANGS_CSS + VIEWS_CSS + REPORTS_CSS, script: REPORTS_SCRIPT, nonce: "preview" });
+})();
 // The Live page asks for its bots by itself. Here the answer is written into it.
 const livePage = await (async () => {
   const at = [["US", "Ashburn", 39, -77, "IAD"], ["DE", "Frankfurt", 50, 9, "FRA"], ["SG", "Singapore", 1, 104, "SIN"], ["BR", "Sao Paulo", -23, -47, "GRU"], ["NL", "Amsterdam", 52, 5, "AMS"], ["IN", "Mumbai", 19, 73, "BOM"]];
@@ -503,6 +516,7 @@ const files = {
   "campaigns.html": gangsPage,
   "maze.html": mazePage,
   "wanted.html": wantedPage,
+  "reports.html": reportsPage,
   "live.html": livePage,
   "activity.html": activity,
   "learning.html": learning,

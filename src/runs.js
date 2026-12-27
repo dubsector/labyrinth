@@ -31,6 +31,7 @@ export const CHECKS = {
   "new patterns": ["New paths", "Looks for new paths worth a trap", 1],
   "unknown attacks": ["Unknown attacks", "Asks Claude about attacks nothing here explains", 1],
   "unknown paths": ["Unknown paths", "Asks Claude about paths left to you", 1],
+  alerts: ["Alerts", "Sends the messages to your phone", 1],
   "newer version": ["Newer version", "Whether there is a newer Labyrinth", 1, true],
 };
 const TABLE =
@@ -55,7 +56,8 @@ export function judge(said) {
   if (/^ok - \w+: /.test(text) && /switched off|skipped/i.test(text) && !/failed/i.test(text)) return "quiet";
   if (/switched off|skipped\.?$|is paused|^off$|^no company$/i.test(text)) return "off";
   if (/^(failed|blocked|not done|refused|no answer)\b|(^|[;:] )failed: |did not answer\b/i.test(text)) return "bad";
-  if (/^(not due|not now|nothing new|nothing kept yet|none yet|no new names|once a day)|run is finished\.?$|enough by now$/i.test(text)) return "quiet";
+  // One that looked and found nothing did work, so "nothing new" is good.
+  if (/^(not due|not now|once a day)|run is finished\.?$|enough by now$/i.test(text)) return "quiet";
   return "good";
 }
 

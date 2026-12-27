@@ -246,17 +246,18 @@ const NAV = [
 // Pages that share a tab: a switch on top of each says which one is open.
 const VIEWS = [
   [["learn", "Learning"], ["way", "Maze"]],
-  [["gangs", "Campaigns"], ["wanted", "Most wanted"]],
+  [["gangs", "Campaigns"], ["wanted", "Most wanted"], ["reports", "Reports"]],
 ];
 export const SEG_CSS =
   `.seg{display:flex;flex-wrap:wrap;gap:2px;padding:2px;background:var(--panel);border:1px solid var(--line);border-radius:6px;max-width:100%}` +
   `.seg a{display:flex;align-items:center;min-height:40px;padding:0 .9rem;border-radius:4px;color:var(--dim);text-decoration:none;white-space:nowrap}` +
   `.seg .n{margin-left:.6em;color:var(--dim);font-size:.9em}.seg a:hover{color:var(--text)}.watch{align-self:center}.seg a[aria-current]{background:var(--lit,var(--raised));color:var(--green);font-weight:var(--on,inherit);box-shadow:var(--ring,none)}`;
 export const VIEWS_CSS = ".views{width:max-content;margin:0 0 1.25rem}";
-export function views(base, current) {
+// Without those that are not for this role.
+export function views(base, current, role = "owner") {
   const pages = dashboardPages(base);
   const pair = VIEWS.find((names) => names.some(([name]) => name === current)) || [];
-  return `<nav class="seg views" aria-label="View">${pair.map(([name, label]) => `<a href="${pages[name]}"${name === current ? ` aria-current="page"` : ""}>${label}</a>`).join("")}</nav>`;
+  return `<nav class="seg views" aria-label="View">${pair.filter(([name]) => mayOpen(role || "owner", name)).map(([name, label]) => `<a href="${pages[name]}"${name === current ? ` aria-current="page"` : ""}>${label}</a>`).join("")}</nav>`;
 }
 
 // The way to the Settings page.

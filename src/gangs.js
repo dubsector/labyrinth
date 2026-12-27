@@ -934,7 +934,7 @@ export async function gangs(request, env, ctx) {
   }
   const role = ctx.session.role || "owner";
   const [doc, badges, rulesDoc, decisions] = await Promise.all([readDoc(env, KEYS.gangs), readBadges(env), readDoc(env, KEYS.rules), readDoc(env, KEYS.decisions)]);
-  const body = heading(ctx.session, ctx.base, "gangs") + views(ctx.base, "gangs") + (failure ? `<p class="flash">${esc(failure)}</p>` : "") + drawGangs(doc, { here, token: ctx.token, bot: `${ctx.base}/bot`, base: ctx.base, marks: marksOf(badges), naming: mayPress(role, "gangs", ""), rules: withDecisions(normalizeRules(rulesDoc), decisions), may: { payloads: mayOpen(role, "payloads"), feed: mayOpen(role, "feed") } }) + `<div id="tip" hidden></div>`;
+  const body = heading(ctx.session, ctx.base, "gangs") + views(ctx.base, "gangs", ctx.session.role) + (failure ? `<p class="flash">${esc(failure)}</p>` : "") + drawGangs(doc, { here, token: ctx.token, bot: `${ctx.base}/bot`, base: ctx.base, marks: marksOf(badges), naming: mayPress(role, "gangs", ""), rules: withDecisions(normalizeRules(rulesDoc), decisions), may: { payloads: mayOpen(role, "payloads"), feed: mayOpen(role, "feed") } }) + `<div id="tip" hidden></div>`;
   const nonce = freshNonce();
   return htmlResponse(page("Labyrinth: campaigns", body, { app: ctx.base, css: REPORT_CSS + GANGS_CSS + VIEWS_CSS, script: REPORT_JS + RENAME_JS, nonce }), failure ? 400 : 200, [secure(nonce)]);
 }

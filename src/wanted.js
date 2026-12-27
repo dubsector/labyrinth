@@ -366,7 +366,7 @@ export async function wanted(request, env, ctx) {
   const off = new Set(normalizeRules(rulesDoc).dismissed);
   const nonce = freshNonce();
   const body =
-    heading(ctx.session, ctx.base, "gangs") + views(ctx.base, "wanted") + (failure ? `<p class="flash">${esc(failure)}</p>` : "") +
+    heading(ctx.session, ctx.base, "gangs") + views(ctx.base, "wanted", ctx.session.role) + (failure ? `<p class="flash">${esc(failure)}</p>` : "") +
     drawWanted(doc, { here, token: ctx.token, bot: pages.bot, base: ctx.base, off, gangs, may: { feed: mayOpen(role, "feed"), unwant: mayPress(role, "wanted", "unwant") } }) + `<div id="tip" hidden></div>`;
   return htmlResponse(page("Labyrinth: most wanted", body, { app: ctx.base, css: REPORT_CSS + GANGS_CSS + VIEWS_CSS + WANTED_CSS, script: WANTED_JS, nonce }), failure ? 400 : 200, [secure(nonce, true)]);
 }

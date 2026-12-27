@@ -47,7 +47,7 @@ test("what a piece says about itself is good, bad, off, or not its hour", () => 
     ["15 bots, 102 addresses checked", "good"], ["ok - bait: 12 paths worth trapping", "good"], ["saved 2026-12-26: 4579 probes", "good"], ["works", "good"], ["0 of 3 sorted", "good"],
     ["not done - What is stored could not be read", "bad"], ["failed: list 503", "bad"], ["refused", "bad"], ["Cloudflare did not answer", "bad"], ["failed: asked about 3, about $0.10", "bad"], ["ok - research: failed: asked about 3", "bad"], ["no answer", "bad"],
     ["switched off", "off"], ["skipped", "off"], ["no Claude key set, skipped", "off"], ["no company", "off"], ["The limit is reached. Skipped", "off"],
-    ["not due", "quiet"], ["not now", "quiet"], ["ok - Today's run is finished.", "quiet"], ["once a day is enough by now", "quiet"], ["ok - pacing: pacing is switched off", "quiet"], ["nothing new", "quiet"],
+    ["not due", "quiet"], ["not now", "quiet"], ["ok - Today's run is finished.", "quiet"], ["once a day is enough by now", "quiet"], ["ok - pacing: pacing is switched off", "quiet"], ["nothing new", "good"], ["no new names", "good"],
   ]) assert.equal(judge(said), state, said);
 });
 
@@ -61,8 +61,12 @@ test("a run is written down, and the piece goes on without a database or with a 
   assert.deepEqual([row.good, row.bad, row.state, row.note, row.error], [T, 1, "bad", "15 bots", fail.message], "an hour that is not its own mends nothing");
   await run(env, "known bots", "16 bots", T + 3 * H);
   assert.deepEqual([(await readRuns(env)).get("known bots").bad, (await readRuns(env)).get("known bots").error], [0, ""]);
+  // Two failures weeks apart are not two in a row.
+  await run(env, "maze", fail, T);
+  await run(env, "maze", "nothing new", T + H);
+  assert.equal((await readRuns(env)).get("maze").bad, 0);
   await run(env, "somebody else's", "x", T);
-  assert.equal((await readRuns(env)).size, 1);
+  assert.equal((await readRuns(env)).size, 2);
   const broken = { LABYRINTH_DB: { prepare: () => { throw new Error("D1 is down"); } } };
   assert.equal((await quietly(() => run(broken, "known bots", "15 bots", T))).got, "15 bots");
   assert.equal(await run({}, "known bots", "15 bots", T), "15 bots");
