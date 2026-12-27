@@ -234,7 +234,7 @@ function browser({ still = false, answer }) {
   const timers = new Map();
   let id = 0, frame = null;
   const asks = [], heard = {}, canvasCalls = { text: [], lands: [], all: [], strokes: [], bright: [] };
-  let broken = "";
+  let broken = "", rect = false, inner = false;
   const listen = (list) => (name, fn) => (list[name] = [...(list[name] || []), fn]);
   class El {
     constructor(tag) { Object.assign(this, { tagName: tag.toUpperCase(), children: [], own: "", className: "", style: {}, said: {}, dataset: {}, title: "", hidden: false, heard: {}, parent: null, clientWidth: 640, width: 1280, height: 1280 }); this.classList = { add: (c) => (this.className += ` ${c}`) }; this.addEventListener = listen(this.heard); }
@@ -253,6 +253,10 @@ function browser({ still = false, answer }) {
     get isConnected() { return this.top || Boolean(this.parent && this.parent.isConnected); }
     querySelector(tag) { return this.children.find((c) => c.tagName === tag.toUpperCase()) || null; }
     getContext() { return new Proxy({}, { get: (t, k) => (k in t ? t[k] : k === "measureText" ? (s) => ({ width: s.length * 14 }) : (...a) => {
+      // What the globe hides is drawn again, fainter, inside of its circle. That is no line of its own.
+      if (k === "beginPath" || k === "rect") rect = k === "rect";
+      if (k === "clip" || k === "restore") inner = k === "clip" && !rect;
+      if (inner && k !== "clip") return;
       // The names of the countries are the thin ones.
       if (k === "fillText" && /^400/.test(t.font)) canvasCalls.lands.push(a);
       else if (k === "fillText") { canvasCalls.text.push(a); canvasCalls.bright.push(t.globalAlpha); }
@@ -470,8 +474,9 @@ test("those that came and went while nobody looked are lines, and do not fly in"
   assert.equal(page.named["n-now"].textContent, "0");
 });
 
-test("whoever was there in the last ten minutes leaves a faint line and a dot, which leads to its page", async () => {
-  const start = 1798300000, faint = (page) => page.canvasCalls.all.filter(([k, , , r]) => k === "arc" && r === 6);
+test("whoever was there in the last ten minutes leaves a line and a dot that fade away, and lead to its page", async () => {
+  const start = 1798300000, faint = (page) => page.canvasCalls.all.filter(([k, , , r]) => k === "arc" && r >= 3 && r < 8);
+  const sizes = [];
   const page = browser({ still: true, answer: answers(() => [row({ t: start - 90 - 60 }), row({ t: start - 90 - 62 }), row({ ip: "192.0.2.2", t: start - 90 - LIVE.trail - 5 })]) });
   await page.settle();
   await page.pass(3);
@@ -483,10 +488,32 @@ test("whoever was there in the last ten minutes leaves a faint line and a dot, w
   assert.equal(page.location.href, "/bot?ip=192.0.2.1");
   // Held, so that it does not turn away.
   hand(page)("pointerdown", finger(300, 300));
-  await page.pass(LIVE.trail - 70);
+  for (let i = 0; i < 5; i++) { sizes.push(faint(page)[0][3]); await page.pass((LIVE.trail - 70) / 5); }
   assert.equal(faint(page).length, 1);
+  sizes.push(faint(page)[0][3]);
+  assert.ok(sizes.every((r, i) => !i || r < sizes[i - 1] - 0.3), `it shrinks all the time: ${sizes}`);
+  assert.ok(sizes[0] < 7.5 && sizes.at(-1) < 3.2, String(sizes));
   await page.pass(20);
   assert.equal(faint(page).length, 0, "after ten minutes it is gone");
+  assert.equal(page.broken(), "");
+});
+
+test("a line comes round the edge of the globe bit by bit, whichever way it is turned", async () => {
+  const start = 1798300000;
+  const page = browser({ still: true, answer: answers(() => [row({ t: start + 200, ms: 400000 }), row({ ip: "192.0.2.7", t: start - 100, path: "/.git/config", kind: "git" })]) }), on = hand(page);
+  await page.settle();
+  await page.pass(3);
+  let hidden = 0, whole = 0;
+  on("pointerdown", finger(600, 300));
+  for (let i = 1; i <= 220; i++) {
+    on("pointermove", finger(600 - i * 8, 300));
+    await page.pass(0.04, 0.04);
+    const all = page.canvasCalls.all, clips = all.filter(([k]) => k === "clip").length;
+    // The line is drawn in every position, never not at all.
+    assert.equal(page.canvasCalls.strokes.filter(([, w]) => w === 6.5).length, 1, `position ${i}`);
+    clips ? hidden++ : whole++;
+  }
+  assert.ok(hidden > 40 && whole > 40, hidden + " " + whole);
   assert.equal(page.broken(), "");
 });
 
@@ -495,7 +522,7 @@ test("a burst leaves no more trails than the globe can bear, and none of it is l
   const page = browser({ still: true, answer: answers(() => rows) });
   await page.settle();
   await page.pass(6);
-  assert.ok(page.canvasCalls.all.filter(([k, , , r]) => k === "arc" && r === 6).length <= LIVE.trails);
+  assert.ok(page.canvasCalls.all.filter(([k, , , r]) => k === "arc" && r >= 3 && r < 8).length <= LIVE.trails);
   assert.ok(LIVE.rows >= 200);
   assert.match(page.asks.at(-1).url, /^\/live\/new/);
   await page.pass(15);

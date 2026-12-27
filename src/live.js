@@ -160,7 +160,7 @@ export function drawLive() {
     `</div><div class="live"><section class="card"><h2>Where they come from</h2>` +
     `<div class="round"><canvas id="globe" width="1280" height="1280" tabindex="0" role="application" aria-label="A globe. Colored arcs lead from where each bot's address is registered, through the gate that caught it, to the Labyrinth mark above. The list next to it says the same in words. The arrow keys turn it, plus and minus zoom, and 0 brings it back."></canvas>` +
     `<div class="zoom"><button type="button" class="btn" id="closer" aria-label="Zoom in" title="Zoom in">+</button><button type="button" class="btn" id="farther" aria-label="Zoom out" title="Zoom out" aria-disabled="true">&minus;</button><button type="button" class="btn" id="back" hidden>Reset</button></div></div>` +
-    `<p class="note">Drag the globe to turn it, and zoom with the buttons. After a click on it, the mouse wheel zooms too. A bot has one line for each kind of thing it asks for at once. The more of them wait for an answer, the thicker the line. The faint lines are the bots of the last ${LIVE.trail / 60} minutes.</p>` +
+    `<p class="note">Drag the globe to turn it, and zoom with the buttons. After a click on it, the mouse wheel zooms too. A bot has one line for each kind of thing it asks for at once. The more of them wait for an answer, the thicker the line. A bot that has left leaves a faint line, which fades away over ${LIVE.trail / 60} minutes.</p>` +
     `<ul class="key" id="key" aria-label="What the colors say">${KINDS.map(([name], i) => `<li><i class="spot k${i}"></i>${name}<b></b></li>`).join("")}<li><i class="spot gate"></i>Gate</li></ul></section>` +
     `<section class="card"><h2>Latest visits</h2><div class="asks"><span id="state" role="status">Asking for the newest bots</span><button type="button" class="btn" id="pause">Pause</button></div>` +
     `<ol class="come" id="come"></ol><p class="empty" id="none" hidden>No bot in the last hour.</p></section></div>`
@@ -306,6 +306,7 @@ function fly(b, now, fresh) {
 }
 // Whoever was there leaves a faint line and a dot, one for each kind of thing, for a while
 // after the last request. So there is something to see also for who just opened the page.
+// It gets thinner and fainter all the time, until nothing is left.
 const trails = new Map();
 function leave(b, now) {
   if (!(b.at || b.gate) || b.to < now - HAS.trail * 1000) return;
@@ -320,14 +321,14 @@ function leave(b, now) {
   trails.delete(id);
   trails.set(id, t);
 }
-// Its strength goes down with the minutes, and comes up only once the arc itself has been drawn.
+// Its strength is the time that is left, and it comes up only once the arc itself has been drawn.
 function fadeTrails(now, past) {
   const extra = trails.size - HAS.trails;
   let i = 0;
   for (const [id, t] of trails) {
     const arc = [...arcs.values()].find((a) => a.key === t.key && a.kind === t.kind), left = 1 - (now - t.last) / (HAS.trail * 1000);
     if (arc && arc.beside !== null) t.beside = arc.beside;
-    const to = i++ < extra ? 0 : left > 0 ? Math.min(1, 0.35 + 0.65 * left) : 0;
+    const to = i++ < extra ? 0 : within(left);
     if (!(arc && now - arc.from < 1500)) t.glow += Math.max(-past / 2000, Math.min(past / 1000, to - t.glow));
     if (t.glow <= 0 && !to) trails.delete(id);
   }
@@ -467,6 +468,59 @@ function wayFrom(at, beside, r) {
   const cx = CX + at[0] * r * out * 1.15 + aside[0], cy = Math.min(CY - at[1] * r * out, MARK[1] + 190) - 120 + aside[1];
   return (t) => { const u = 1 - t; return [u * u * px + 2 * u * t * cx + t * t * MARK[0], u * u * py + 2 * u * t * cy + t * t * (MARK[1] + 50)]; };
 }
+// Draws what goes up from a place on the globe. Where that place is behind the globe, the
+// globe hides the part of the line that crosses it, and only that: so a line comes round the
+// edge bit by bit and does not turn up at once.
+const depth = (z) => within((z + 0.2) / 0.2);
+function around(z, r, line) {
+  const d = depth(z);
+  if (d >= 1) return line(1);
+  for (const outside of [true, false]) {
+    if (!outside && !d) break;
+    g.save(); g.beginPath();
+    if (outside) g.rect(0, 0, W, W);
+    g.arc(CX, CY, r, 0, 7); g.clip("evenodd");
+    line(outside ? 1 : d);
+    g.restore();
+  }
+}
+const reachOf = ([x, y], r) => Math.hypot(x - CX, y - CY) / r;
+// How far up such a line it comes out from behind the globe, 0 for one that is all in front.
+function comesOut(point, z, r) {
+  const d = depth(z);
+  if (d >= 1) return 0;
+  let had = reachOf(point(1), r);
+  if (had < 1) return 1 - d;
+  for (let k = 23; k >= 0; k--) {
+    const far = reachOf(point(k / 24), r);
+    if (far < 1) return ((k + (1 - far) / (had - far)) / 24) * (1 - d);
+    had = far;
+  }
+  return 0;
+}
+// The way on the ground from a bot to its gate, as points on the globe.
+function roadOf(p, gate) {
+  if (!p || !gate) return null;
+  const q = gates.get(gate).p, angle = Math.acos(Math.max(-1, Math.min(1, p[0] * q[0] + p[1] * q[1] + p[2] * q[2]))), whole = Math.sin(angle);
+  if (whole < 0.001) return null;
+  return Array.from({ length: 25 }, (_, k) => { const a = Math.sin(angle * (1 - k / 24)) / whole, b = Math.sin((angle * k) / 24) / whole; return [0, 1, 2].map((i) => a * p[i] + b * q[i]); });
+}
+// The part of it that is in front, up to the very edge, a little aside for each one of a bot.
+function walk(road, aside, r) {
+  let had = null;
+  g.beginPath();
+  const seen = road.map(turn), [x1, y1] = seen[0], [x2, y2] = seen[24], long = Math.hypot(x2 - x1, y2 - y1) * r || 1, bow = (aside * Math.min(1, long / 260) * r) / long;
+  const put = ([x, y], k) => { const b = Math.sin((Math.PI * k) / 24) * bow; return [CX + x * r + (y2 - y1) * b, CY - y * r + (x2 - x1) * b]; };
+  seen.forEach((p, k) => {
+    if (had && had[2] > 0 !== p[2] > 0) {
+      const t = had[2] / (had[2] - p[2]), at = put([had[0] + (p[0] - had[0]) * t, had[1] + (p[1] - had[1]) * t], k - 1 + t);
+      p[2] > 0 ? g.moveTo(...at) : g.lineTo(...at);
+    }
+    if (p[2] > 0) had ? g.lineTo(...put(p, k)) : g.moveTo(...put(p, k));
+    had = p;
+  });
+  g.stroke();
+}
 const diamond = (x, y, s) => { g.moveTo(x, y - s); g.lineTo(x + s, y); g.lineTo(x, y + s); g.lineTo(x - s, y); g.closePath(); };
 const within = (v) => Math.max(0, Math.min(1, v));
 // From 0 behind the globe to 1 in front of it, so that nothing pops up at its edge.
@@ -480,7 +534,7 @@ function draw(now, past = within((now - drawn) / 1000) * 1000) {
   g.clearRect(0, 0, W, W);
   g.beginPath(); g.arc(CX, CY, r, 0, 7); g.fillStyle = colors.sea; g.fill(); g.lineWidth = 3; g.strokeStyle = colors.rim; g.stroke();
   g.fillStyle = colors.land;
-  for (const d of dots) { const [x, y, z] = turn(d); if (z > 0.02) { const s = (3.2 + 3.2 * z) * (0.7 + 0.3 * zoom); g.fillRect(CX + x * r - s / 2, CY - y * r - s / 2, s, s); } }
+  for (const d of dots) { const [x, y, z] = turn(d); if (z > 0) { const s = (3.2 + 3.2 * z) * (0.7 + 0.3 * zoom) * within(z * 10); g.fillRect(CX + x * r - s / 2, CY - y * r - s / 2, s, s); } }
   g.lineJoin = "round"; g.strokeStyle = colors.border;
   g.lineWidth = 2.4; trace(coasts, r);
   g.lineWidth = 1.6; trace(borders, r);
@@ -498,23 +552,27 @@ function draw(now, past = within((now - drawn) / 1000) * 1000) {
     if (a.gate) busy.set(a.gate, Math.max(a.glow, busy.get(a.gate) || 0));
   }
   g.beginPath();
-  for (const [code, gate] of gates) { const [x, y, z] = turn(gate.p); if (z > 0.05 && !busy.has(code)) diamond(CX + x * r, CY - y * r, 5); }
+  for (const [code, gate] of gates) { const [x, y, z] = turn(gate.p); if (z > 0 && !busy.has(code)) diamond(CX + x * r, CY - y * r, 5 * within(z * 8)); }
   g.globalAlpha = 0.5; g.fillStyle = colors.green; g.fill(); g.globalAlpha = 1;
   const flying = [], names = [], sets = arrange(shown, now, past), under = [];
-  // The trails lie under all that is there now. Behind the globe there is nothing of them.
+  // The trails lie under all that is there now.
   fadeTrails(now, past);
   for (const t of trails.values()) {
-    const own = t.p && turn(t.p), at = t.gate ? turn(gates.get(t.gate).p) : own, front = side(at[2]) * t.glow, mine = own ? side(own[2]) * t.glow : 0;
+    const own = t.p && turn(t.p), at = t.gate ? turn(gates.get(t.gate).p) : own, mine = own ? side(own[2]) * t.glow : 0;
+    // At its best still thinner than the line of a bot that is there.
     g.strokeStyle = g.fillStyle = colors.k[t.kind]; g.lineCap = "round";
-    if (front > 0) {
-      const point = wayFrom(at, t.beside, r);
+    const bright = 0.6 * t.glow ** 0.7, point = wayFrom(at, t.beside, r);
+    g.lineWidth = 1 + 3.4 * t.glow;
+    around(at[2], r, (there) => {
       g.beginPath(); g.moveTo(...point(0));
       for (let k = 1; k <= 24; k++) g.lineTo(...point(k / 24));
-      g.globalAlpha = 0.34 * front; g.lineWidth = 3; g.stroke();
-    }
+      g.globalAlpha = bright * there; g.stroke();
+    });
+    if (t.road === undefined) t.road = roadOf(t.p, t.gate);
+    if (t.road) { g.globalAlpha = bright; g.lineWidth = 1 + 2.4 * t.glow; walk(t.road, t.beside, r); }
     if (mine > 0) {
       const x = CX + own[0] * r, y = CY - own[1] * r;
-      g.globalAlpha = 0.6 * mine; g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill();
+      g.globalAlpha = 0.85 * mine; g.beginPath(); g.arc(x, y, 3 + 4.5 * t.glow, 0, 7); g.fill();
       if (isAddress(t.ip)) spots.push([x, y, t]);
     }
   }
@@ -522,26 +580,27 @@ function draw(now, past = within((now - drawn) / 1000) * 1000) {
   for (const a of shown) {
     const age = now - a.from, color = colors.k[a.kind];
     const own = a.p && turn(a.p), at = a.gate ? turn(gates.get(a.gate).p) : own;
-    const front = side(at[2]), px = CX + at[0] * r, py = CY - at[1] * r;
     const reach = still.matches ? 1 : within(age / 1300);
     const point = wayFrom(at, a.beside, r);
     g.lineCap = "round"; g.lineJoin = "round"; g.strokeStyle = color;
-    const begin = 0.18 * (1 - front);
-    if (reach > begin) {
-      g.beginPath(); g.moveTo(...point(begin));
-      for (let k = 1; k <= 25; k++) g.lineTo(...point(begin + ((reach - begin) * k) / 25));
-      for (const [width, alpha] of [[22, 0.1], [12, 0.16], [6.5, 0.95]]) { g.globalAlpha = alpha * a.glow * (0.45 / zoom + (1 - 0.45 / zoom) * front); g.lineWidth = width * a.wide; g.stroke(); }
-    }
+    if (reach > 0) around(at[2], r, (there) => {
+      g.beginPath(); g.moveTo(...point(0));
+      for (let k = 1; k <= 25; k++) g.lineTo(...point((reach * k) / 25));
+      for (const [width, alpha] of [[22, 0.1], [12, 0.16], [6.5, 0.95]]) { g.globalAlpha = alpha * a.glow * there; g.lineWidth = width * a.wide; g.stroke(); }
+    });
+    const out = comesOut(point, at[2], r), clear = 1 - within((out - 0.8) / 0.15);
     // The dot draws the arc, and then runs along it again and again. It comes and goes softly at both ends.
     const run = (Math.max(0, age) % 1900) / 1300;
-    if (!still.matches && run >= begin && run < 1) flying.push([...point(run), color, a.glow * within(Math.min(reach < 1 ? 1 : (run - begin) * 8, (1 - run) * 8)) * (0.45 + 0.55 * front), Math.max(10, 4 + 3.25 * a.wide)]);
-    names.push([a, (more) => point(0.45 + Math.max(-0.22, Math.min(0.22, (a.beside / LANE) * 0.1)) + more)]);
-    const mine = own ? side(own[2]) : 0;
-    if (mine > 0) {
-      const x = CX + own[0] * r, y = CY - own[1] * r;
-      if (a.gate && front > 0) { g.globalAlpha = 0.9 * a.glow * Math.min(front, mine); g.lineWidth = 5 * a.wide; g.beginPath(); g.moveTo(x, y); const [vx, vy] = [px - x, py - y], long = Math.hypot(vx, vy) || 1, bow = a.beside * 2 * Math.min(1, long / 260); g.quadraticCurveTo((x + px) / 2 - (vy / long) * bow, (y + py) / 2 + (vx / long) * bow, px, py); g.stroke(); }
-      under.push([a, x, y, mine, color]);
+    if (!still.matches && run < 1) {
+      const p = point(run), there = Math.max(depth(at[2]), within((reachOf(p, r) - 0.98) / 0.04));
+      if (there > 0) flying.push([...p, color, a.glow * within(Math.min(reach < 1 ? 1 : run * 8, (1 - run) * 8)) * there, Math.max(10, 4 + 3.25 * a.wide)]);
     }
+    // The name stands on the part that is to be seen.
+    names.push([a, (more) => point(out + (1 - out) * (0.45 + Math.max(-0.22, Math.min(0.22, (a.beside / LANE) * 0.1)) + more)), clear]);
+    const mine = own ? side(own[2]) : 0;
+    if (a.road === undefined) a.road = roadOf(a.p, a.gate);
+    if (a.road) { g.globalAlpha = 0.9 * a.glow; g.lineWidth = 5 * a.wide; walk(a.road, a.beside, r); }
+    if (mine > 0) under.push([a, CX + own[0] * r, CY - own[1] * r, mine, color]);
     g.globalAlpha = 1;
   }
   // One dot for each bot, in the color of its first arc: the others lie under it.
@@ -568,28 +627,28 @@ function draw(now, past = within((now - drawn) / 1000) * 1000) {
   for (const [x, y, color, bright, size] of flying) { g.globalAlpha = bright; g.fillStyle = color; g.beginPath(); g.arc(x, y, size, 0, 7); g.fill(); g.fillStyle = colors.text; g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); }
   g.globalAlpha = 1;
   const said = [];
-  for (const [a, at] of names) {
+  for (const [a, at, clear] of names) {
     const [x, y] = at(0);
     // Not one with a number, as that would then seem to be of all of them.
     const shared = a.n < 2 && said.some(([what, sx, sy]) => what === a.what && Math.hypot(sx - x, sy - y) < 220);
     a.named = within(a.named + ((shared ? -1 : 1) * (past || 500)) / 500);
     // On the left of the other arcs of its bot it is written on the left too.
     if (a.left ? a.beside > -2 : a.beside < -10) { a.left = !a.left; a.named = 0; a.seen = false; sides.delete(a.id); }
-    if (!a.named) continue;
+    if (!a.named || !clear) continue;
     // Where there is no room for it, a little further up or down the arc. There it stays.
-    const more = (a.seen ? [a.more] : [0, -0.14, 0.14]).find((more) => name(a.what, ...at(more), colors.text, taken, a.named * a.glow, a.id, false, { many: a.many, room: a.room, first: a.left ? 1 : 0, dot: colors.k[a.kind] }));
+    const more = (a.seen ? [a.more] : [0, -0.14, 0.14]).find((more) => name(a.what, ...at(more), colors.text, taken, a.named * a.glow * clear, a.id, false, { many: a.many, room: a.room, first: a.left ? 1 : 0, dot: colors.k[a.kind] }));
     [a.seen, a.more] = [more !== undefined, more];
     if (!a.seen) a.named = 0;
     else if (!shared && a.n < 2) said.push([a.what, x, y]);
   }
-  for (const [city, x, y, z, glow] of near) if (z > 0.2) name(city, x, y, colors.green, taken, within((z - 0.2) * 10) * glow, city, true);
+  for (const [city, x, y, z, glow] of near) if (z > 0.08) name(city, x, y, colors.green, taken, within((z - 0.08) * 6) * glow, city, true);
   // The countries take the room that is left, the large ones first, and more of them from near.
   // One that loses its place fades there, before it looks for another. The bots' names go over it.
   const small = Math.round(big * 0.86), level = 2.6 + 1.5 * Math.log2(zoom);
   g.font = "400 " + small + "px " + face; g.textBaseline = "middle"; g.fillStyle = colors.country; g.strokeStyle = colors.sea; g.lineWidth = small / 4;
   for (const c of countries) {
     const [x1, y1, z] = turn(c.p), x = CX + x1 * r, y = CY - y1 * r;
-    let there = c.from <= level && z > 0.3 && x > 0 && x < W && y > 0 && y < W;
+    let there = c.from <= level && z > 0.14 && x > 0 && x < W && y > 0 && y < W;
     if (there) {
       c.wide ||= g.measureText(c.said).width;
       // On its place, or next to it where that is taken.
@@ -605,7 +664,7 @@ function draw(now, past = within((now - drawn) / 1000) * 1000) {
     }
     c.named = within(c.named + ((there ? 1 : -1) * (past || 500)) / 500);
     if (!c.named) continue;
-    g.globalAlpha = c.named * within((z - 0.3) * 6);
+    g.globalAlpha = c.named * within((z - 0.14) * 4);
     g.strokeText(c.said, x + c.left, y + c.middle); g.fillText(c.said, x + c.left, y + c.middle);
   }
   g.globalAlpha = 1; g.textBaseline = "alphabetic";
