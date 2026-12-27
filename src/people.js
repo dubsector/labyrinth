@@ -291,7 +291,7 @@ const SAYS = {
   bot: { "": () => "", share: () => "shared a bot's page", unshare: () => "turned off a shared link" },
   gangs: { "": (f) => (f.get("name") ? `named a campaign ${tidy(f.get("name"), 40)}` : "took a campaign's name back") },
   wanted: { unwant: () => "took one off the Most wanted list" },
-  reports: { sent: (f) => `reported ${tidy(f.get("ip"), 45)} to its hosting company`, unsent: (f) => `took back that ${tidy(f.get("ip"), 45)} was reported` },
+  reports: { sent: () => "reported a bot to its hosting company", unsent: () => "took back that a bot was reported" },
   payloads: { "": (f) => `marked a guess about an attack as ${f.get("word") === "right" ? "right" : "wrong"}` },
 };
 // What a press did, in words, or "" for one that is not worth a line. One that

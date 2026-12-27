@@ -34,15 +34,15 @@ export const HOSTS = [
 const hostOf = (asn) => HOSTS.find(([, list]) => list.includes(Number(asn)));
 
 // The only paths a report may name, and the only ones that count for it: what scanners
-// ask every website for. Any other could be one that only a trap mentions.
+// ask every website for, and what the text says of them is true for each. Any other could
+// be one that only a trap mentions.
 const PLAIN = [
   "/.env", "/.env.local", "/.env.production", "/.env.backup", "/.env.old", "/.env.staging", "/.env.dev", "/.env.test", "/.env.bak", "/.env.example", "/.env.save", "/.env.live", "/.env.prod", "/.env.development",
   "/api/.env", "/backend/.env", "/app/.env", "/admin/.env", "/laravel/.env", "/public/.env", "/core/.env", "/web/.env", "/src/.env", "/config/.env",
   "/.git/config", "/.git/HEAD", "/.git/index", "/.git/logs/HEAD", "/.git/packed-refs", "/api/.git/config",
   "/.aws/credentials", "/.aws/config", "/.ssh/id_rsa", "/.npmrc", "/.htpasswd", "/.vscode/sftp.json", "/.DS_Store",
-  "/config.json", "/config.js", "/config.php", "/config.yml", "/config.yaml", "/appsettings.json", "/settings.py", "/docker-compose.yml", "/credentials.json", "/secrets.json", "/composer.json", "/package.json",
-  "/phpinfo.php", "/info.php", "/test.php", "/server-status", "/actuator/env", "/actuator/health", "/wp-login.php", "/wp-config.php", "/wp-config.php.bak", "/xmlrpc.php", "/backup.sql", "/dump.sql", "/database.sql", "/backup.zip",
-  "/swagger.json", "/openapi.json", "/api/swagger.json", "/swagger-ui.html", "/graphql", "/vendor/phpunit/phpunit/src/Util/PHP/eval-stdin.php",
+  "/config.json", "/config.js", "/config.php", "/config.yml", "/config.yaml", "/appsettings.json", "/settings.py", "/docker-compose.yml", "/credentials.json", "/secrets.json",
+  "/phpinfo.php", "/info.php", "/actuator/env", "/wp-config.php", "/wp-config.php.bak", "/backup.sql", "/dump.sql", "/database.sql", "/backup.zip",
 ];
 const RANK = new Map(PLAIN.map((path, i) => [path, i]));
 
@@ -147,7 +147,7 @@ export function drawReports(found, { here, token, bot, may = true }) {
     ];
     cells.more =
       `<div><pre class="sent">${esc(text)}</pre><p class="note">${esc(about)}</p><div class="line">` +
-      `<button type="button" class="btn" data-copy="${esc(text)}">Copy the text</button><a class="btn" href="${url}" target="_blank" rel="noopener noreferrer">Open ${esc(b.host)}'s form</a><a class="btn" href="${bot}?ip=${encodeURIComponent(b.ip)}">Open its page</a>${form("sent", b.ip, "I sent it")}</div></div>`;
+      `<button type="button" class="btn" data-copy="${esc(text)}">Copy the text</button><a class="btn" href="${url}" target="_blank" rel="noopener noreferrer">Open ${esc(b.host)}'s form</a><a class="btn" href="${bot}?ip=${encodeURIComponent(b.ip)}">See what it did</a>${form("sent", b.ip, "I sent it")}</div></div>`;
     return cells;
   };
   return (
@@ -156,7 +156,7 @@ export function drawReports(found, { here, token, bot, may = true }) {
     card(
       "Ready to send",
       (found.bots.length
-        ? table("reports", "reports", [{ name: "Address" }, { name: "Hosted at" }, { name: "Requests", num: true }, { name: "Asked for", wide: "line" }, { name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true, sorted: true }], found.bots.map(row))
+        ? table("reports", "reports", [{ name: "Address" }, { name: "Hosted at" }, { name: "Requests", num: true }, { name: "Asked for", wide: true }, { name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true, sorted: true }], found.bots.map(row))
         : `<p>Nobody right now. A bot is listed once it asked for such files ${REPORTS.least} times.</p>`) +
         note(
           `The company may show the text to its customer, who may be the one behind the bot. So it leaves out your site's name, what your site answered and how the bot was noticed. Whoever runs the bot could still compare the address and the times with their own records. If the company asks you for more, do not mention traps.` +
@@ -176,7 +176,7 @@ export function drawReports(found, { here, token, bot, may = true }) {
   );
 }
 
-export const REPORTS_CSS = `.sent{margin:0;padding:.6rem .8rem;border:1px solid var(--edge);border-radius:4px;background:var(--bg);font:inherit;font-size:14.5px;white-space:pre-wrap;overflow-wrap:anywhere}#reports td .line{flex-wrap:wrap}#reports td .line form,#reported td form{margin:0}.grid>.card+.card{margin-top:1.25rem}`;
+export const REPORTS_CSS = `.sent{margin:0;padding:.6rem .8rem;border:1px solid var(--edge);border-radius:4px;background:var(--bg);font:inherit;font-size:14.5px;white-space:pre-wrap;overflow-wrap:anywhere}#reports td .line{flex-wrap:wrap}#reports td .line form,#reported td form{margin:0}`;
 export const REPORTS_SCRIPT = REPORT_JS + COPY_JS;
 
 export async function reports(request, env, ctx) {
