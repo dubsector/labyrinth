@@ -149,7 +149,7 @@ const BASE_CSS =
   // A big screen shows more of a list: as many rows as fit under the bar and the
   // filter, and more of what is cut to one line.
   `@media (min-width:1100px){.scroll{max-height:max(600px,100vh - 11rem)}}@media (min-width:1700px){td.line{max-width:27vw}}` +
-  `@media (max-width:640px){.edge{display:none}.tools{position:relative}.tools .columns{position:static}.columns>div{right:auto;left:0;top:auto;margin-top:.4rem;max-width:100%}.columns label{min-height:40px}body{padding-top:.5rem}.top{margin-bottom:1.25rem}.tabs{order:3;flex-basis:100%}.who{flex:1 1 100%;flex-wrap:nowrap;justify-content:flex-start;font-size:14px;margin:0}.who .me{flex:1 1 auto;min-width:0}.who .pre{display:none}.who span{flex:none}.card{padding:1rem}th,td{padding:.5rem .7rem}th button{padding:0 .7rem}}` +
+  `@media (max-width:640px){.edge{display:none}.tools{position:relative}.tools .columns{position:static}.columns>div{right:auto;left:0;top:auto;margin-top:.4rem}.tools .columns>div{max-width:100%}.columns label{min-height:40px}body{padding-top:.5rem}.top{margin-bottom:1.25rem}.tabs{order:3;flex-basis:100%}.who{flex:1 1 100%;flex-wrap:nowrap;justify-content:flex-start;font-size:14px;margin:0}.who .me{flex:1 1 auto;min-width:0}.who .pre{display:none}.who span{flex:none}.card{padding:1rem}th,td{padding:.5rem .7rem}th button{padding:0 .7rem}}` +
   `@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}`;
 
 // The typeface of daylight, and of an owner who picked it on the Settings page: Inter

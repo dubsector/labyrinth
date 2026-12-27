@@ -69,3 +69,9 @@ test("what was sorted once is remembered, within bounds", () => {
   assert.equal(targetFor(undefined), "Other");
   assert.notEqual(targetFor("/x", "login"), targetFor("/x"), "the trap counts too");
 });
+
+test("a table says which columns may go first when it is too wide", async () => {
+  const { table, cell } = await import("../src/report.js");
+  const html = table("t", "t", [{ name: "IP" }, { name: "Network", spare: 1 }, { name: "City", spare: 2 }], [[cell("a"), cell("b"), cell("c")]]);
+  assert.deepEqual([...html.matchAll(/data-spare="(\d)"/g)].map((m) => m[1]), ["1", "2"]);
+});

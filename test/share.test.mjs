@@ -145,7 +145,8 @@ test("a link opens no other page, and takes no form", async () => {
     for (const [name, path] of Object.entries(dashboardPages(""))) {
       if (["share", "logout", "callback"].includes(name)) continue;
       const res = await visit(env, `${path}?key=${key}`, { headers: { cookie: `labyrinth_session=${key}`, referer: `https://lab.secretshop.test/share/${key}` } });
-      assert.ok([302, 403].includes(res.status), `${name} ${res.status}`);
+      // The icons of the phone app are for anybody: they only show the mark.
+      assert.ok((["icon192", "icon512", "maskable"].includes(name) ? [200] : [302, 403]).includes(res.status), `${name} ${res.status}`);
       assert.ok(!(await res.text()).includes(IP), name);
     }
   } finally {

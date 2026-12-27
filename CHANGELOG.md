@@ -9,6 +9,14 @@ added at the end, never moved or reused. The one exception is `double1` of a
 probe, which was always 1 before Maze 0.43.0. Count probes with
 `sum(_sample_interval)`.
 
+## Dashboard 0.74.0 (dashboard-v0.74.0)
+
+- New: the dashboard can be installed as an app on a phone. Open it in Chrome, sign in, and pick "Install app" or "Add to Home screen" in the menu. It has the minotaur as its icon and opens without the browser's bar. Nothing of the dashboard is stored on the phone, and you sign in as before.
+- On a phone the bar with the pages starts at the page that is open, and the Columns menu stays on the screen.
+- The three wide tables on the Activity page fit a big screen: long texts are cut and shown in full when pointed at, and a badge stands under its address. When a table is still too wide, the columns that say the least are left out first. The Columns menu brings them back, and a saved copy always has all of them.
+
+Sites need to do nothing.
+
 ## Dashboard 0.73.2 (dashboard-v0.73.2)
 
 - On the Live page, a dot runs along the arc of a bot again and again for as long as the bot is there. The arc and the name stay as they are. With reduced motion there is no dot.
