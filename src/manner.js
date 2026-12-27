@@ -26,6 +26,10 @@ const ROBOTS = ["noindex", "noindex, nofollow", "none", "noindex, nofollow, noar
 const REQUEST_ID = ["x-request-id", "x-correlation-id", "x-trace-id", "request-id", ""];
 // What a file says of itself, as the usual web servers do it.
 const STAMP = ["nginx", "apache", "date", "plain"];
+// How a program lays out its JSON.
+const INDENT = [0, 0, 2, 4, "\t"];
+// What the decoys are written with, and nothing else is.
+const OURS = /^[[{]\n [^ ]/;
 // Things a page of ours has no use for anyway, named one by one.
 const POLICY = ["base-uri 'none'", "img-src 'none'", "object-src 'none'", "frame-ancestors 'none'", "connect-src 'none'", "font-src 'none'"];
 
@@ -34,21 +38,22 @@ const known = new Map();
 let knownFor = "";
 
 // `secret` is the installation's own, and "" where it has none: then only the name counts.
-export function mannerOf(secret, hostname) {
+// `home` is the site the name belongs to: one program writes the JSON on all of its names.
+export function mannerOf(secret, hostname, home = hostname) {
   const host = String(hostname).toLowerCase();
   if (knownFor !== secret || known.size > MOST) {
     known.clear();
     knownFor = secret;
   }
-  if (!known.has(host)) known.set(host, made(secret, host));
+  if (!known.has(host)) known.set(host, made(secret, host, String(home).toLowerCase()));
   return known.get(host);
 }
 
-function made(secret, host) {
-  const draw = (about) => hmac(secret || "labyrinth", utf8(`manner|${host}|${about}`));
+function made(secret, host, home) {
+  const draw = (about, name = host) => hmac(secret || "labyrinth", utf8(`manner|${name}|${about}`));
   // Numbers from 0 up to 1 that go with a word, always the same ones.
-  const units = (about) => {
-    const b = draw(about);
+  const units = (about, name) => {
+    const b = draw(about, name);
     return Array.from({ length: 8 }, (_, i) => ((b[4 * i] << 24) | (b[4 * i + 1] << 16) | (b[4 * i + 2] << 8) | b[4 * i + 3]) >>> 0).map((n) => n / 2 ** 32);
   };
   const [a, b, c, d, e, f] = units("headers");
@@ -62,8 +67,11 @@ function made(secret, host) {
   const idName = pick(REQUEST_ID, f);
   const sniff = order[6] < 0.5;
   const varies = order[7] < 0.5;
+  const indent = pick(INDENT, units("layout", home)[0]);
 
   return {
+    // What it says to search engines, on every answer of a made-up company.
+    robots,
     // How long an answer takes that should take `ms`: at least `least` and at most `most`.
     time(ms, path, { least = 0, most = Infinity, random = Math.random } = {}) {
       const top = Math.max(Math.min(ms * (1 + SPREAD), most), least);
@@ -71,11 +79,13 @@ function made(secret, host) {
       return Math.round(low + (top - low) * (0.75 * units(`time|${path}`)[0] + 0.25 * random()));
     },
     head: (path, random = Math.random) => Math.round(HEAD_MS[0] + (HEAD_MS[1] - HEAD_MS[0]) * (0.6 * units(`time|${path}`)[1] + 0.4 * random())),
+    // The JSON of an answer the way this installation writes it. Files that a tool wrote keep its way.
+    layout: (body) => (OURS.test(body) ? `${JSON.stringify(JSON.parse(body), null, indent)}${body.endsWith("\n") && indent !== 0 ? "\n" : ""}` : body),
     // What the trap sets for all of its answers, made this installation's own. What a decoy
     // sets by itself (`own`, in small letters) stays as it is.
-    //   is: "page", "file" or "api"; part: the name's first word (parts.js); body: its bytes.
+    //   is: "page", "file" or "api"; php: the version that an old server names, or ""; body: its bytes.
     //   relayed: where another web server passes it on, which may hold a slow answer back to compress it.
-    dress(headers, { is, own = {}, part = "", path, body, now = Date.now(), relayed = false }) {
+    dress(headers, { is, own = {}, php = "", path, body, now = Date.now(), relayed = false }) {
       const set = (name, value) => {
         if (Object.hasOwn(own, name)) return;
         if (value) headers[name] = value;
@@ -91,7 +101,7 @@ function made(secret, host) {
         const at = had.lastIndexOf("sandbox");
         headers["content-security-policy"] = `${had.slice(0, at)}${more.map((text) => `${text}; `).join("")}${had.slice(at)}`;
       }
-      if (part === "old") set("x-powered-by", "PHP/7.4");
+      if (php) set("x-powered-by", `PHP/${php}`);
       if (is === "api") {
         if (idName) set(idName, hexed(draw(`id|${now}|${Math.random()}`), idName === "x-trace-id" ? 16 : 8));
         if (varies) set("vary", "Origin");

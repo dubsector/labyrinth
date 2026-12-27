@@ -194,6 +194,9 @@ test("six steps make a company, and only its own domain changes", async () => {
   assert.match(await at("/", "staging").text(), /<p><b>Staging\./);
   assert.deepEqual([at("/", "main").status, at("/", "docs").status, at("/", "").status, at("/.well-known/security.txt", "docs").status], [200, 404, 404, 200]);
   assert.equal(JSON.parse((await visit(env, `https://api.${HOST}/`)).text).name, "Example Co API");
+  const nothing = await visit(env, `https://api.${HOST}/nothing-here`);
+  assert.deepEqual([nothing.status, JSON.parse(nothing.text), nothing.headers.get("content-type")], [404, { error: "not found" }, "application/json; charset=utf-8"]);
+  assert.match((await visit(env, `https://docs.${HOST}/nothing-here`)).headers.get("content-type"), /^text\/html/);
   assert.ok(!(await visit(env, `https://git.${HOST}/.env`)).text.includes("Example Co"));
   // One that was taken back is off, for the trap as well.
   const before = kv.kept.get(KEYS.sites);

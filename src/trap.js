@@ -405,6 +405,15 @@ function trickle(bytes, plan, stay, breaks = false) {
   });
 }
 
+const FLOWS = /event-stream|ndjson/;
+const markOf = (text) => text.trim().replace(/^W\//, "");
+function hasIt(request, headers) {
+  const named = request.headers.get("if-none-match");
+  if (named) return Boolean(headers.etag) && named.length <= 2000 && named.split(",").some((one) => one.trim() === "*" || markOf(one) === markOf(headers.etag));
+  const since = Date.parse(request.headers.get("if-modified-since") || "");
+  return since > 0 && Date.parse(headers["last-modified"] || "") <= since;
+}
+
 async function comesLate(response, ms, stay) {
   for (let left = ms; left > 0; left -= GAP_MS) {
     const part = Math.min(left, GAP_MS);
@@ -729,10 +738,10 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
   const waiting = method !== "HEAD" && options.ready ? options.ready() : null;
   if (waiting) return waiting.then(() => serve(request, url, allowed, { ...options, allow: null, deep: null, ready: null }, { steps, via, planting, unknown }));
   // And a page that leads on may name what it has not seen (unseen.js).
-  const { decoy, ways } = method !== "HEAD" && options.point && typeof options.api === "string" && options.api ? options.point(allowed) : { decoy: allowed, ways: 0 };
+  let { decoy, ways } = method !== "HEAD" && options.point && typeof options.api === "string" && options.api ? options.point(allowed) : { decoy: allowed, ways: 0 };
 
   const big = decoy.big ? bigPart(request, { when: decoy.when, mostMs: options.maxMs }) : null;
-  const status = big ? big.status : decoy.status || 200;
+  let status = big ? big.status : decoy.status || 200;
   const headers = {
     "content-type": decoy.type,
     // no-transform: anything in between that compressed or rewrote the body
@@ -753,9 +762,18 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
   else if (decoy.type === HTML) headers["content-security-policy"] = `default-src 'none'; ${decoy.styled ? "style-src 'unsafe-inline'; " : ""}sandbox`;
   // The two parts that such a page names (reading.js), and nothing else.
   if (decoy.parts && headers["content-security-policy"]) headers["content-security-policy"] = `${headers["content-security-policy"].replace(/style-src 'unsafe-inline'; /, "").replace("default-src 'none'; ", `default-src 'none'; style-src 'unsafe-inline' 'self'; img-src 'self'; `)}`;
-  const bytes = big ? big.bytes : typeof decoy.body === "string" ? ENCODER.encode(decoy.body) : decoy.body;
+  const isJson = !big && typeof decoy.body === "string" && /^application\/json/.test(decoy.type || "");
+  let bytes = big ? big.bytes : typeof decoy.body === "string" ? ENCODER.encode(manner && isJson ? manner.layout(decoy.body) : decoy.body) : decoy.body;
   // And all of it in the way of this one installation (manner.js).
-  if (manner && !decoy.plain) manner.dress(headers, { is: kind === "trail" || (decoy.type && /html/.test(decoy.type)) ? "page" : decoy.family === "api" || kind === "rest" || kind === "stream" ? "api" : "file", own: decoy.headers, part: options.part, path: pathname, body: big || status !== 200 ? null : bytes, now: options.now || Date.now(), relayed: Boolean(options.relayed) });
+  if (manner && !decoy.plain) manner.dress(headers, { is: kind === "trail" || (decoy.type && /html/.test(decoy.type)) ? "page" : decoy.family === "api" || kind === "rest" || kind === "stream" || options.part === "api" || pathname.startsWith("/api/") ? "api" : "file", own: decoy.headers, php: options.part === "old" ? world.php : "", path: pathname, body: big || status !== 200 ? null : bytes, now: options.now || Date.now(), relayed: Boolean(options.relayed) });
+  // Whoever names the mark of what it has already is told that nothing changed, as by any
+  // server that sends such marks.
+  if (!big && status === 200 && hasIt(request, headers)) {
+    status = 304;
+    bytes = new Uint8Array(0);
+    delete headers["content-type"];
+    decoy = { ...decoy, quick: true, late: true, holdMs: 0, lure: null };
+  }
   // Ways to sign in are offered in a line each.
   const sent = () => {
     const all = new Headers(headers);
@@ -768,7 +786,8 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
   // reported; the GET that follows is the probe. For an installation with a manner of its
   // own it takes the moment that looking a file up takes.
   if (method === "HEAD") {
-    headers["content-length"] = String(big ? big.promised : bytes.length);
+    // No length for what has none on a GET either.
+    if (status !== 304 && !FLOWS.test(decoy.type || "")) headers["content-length"] = String(big ? big.promised : bytes.length);
     const answer = new Response(null, { status, headers: sent() });
     return manner ? sleep(manner.head(pathname)).then(() => answer) : answer;
   }
@@ -856,7 +875,7 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
   if (!big) {
     // Programs that take files want to know how long one is before they read it. And where a
     // HEAD says it, the answer itself has to say the same.
-    if ((decoy.family !== "cloud" && !manner) || /event-stream|ndjson/.test(decoy.type || "")) return new Response(trickle(bytes, plan, stay), { status, headers: sent() });
+    if ((decoy.family !== "cloud" && !manner) || FLOWS.test(decoy.type || "")) return new Response(trickle(bytes, plan, stay), { status, headers: sent() });
     headers["content-length"] = String(bytes.length);
     if (typeof FixedLengthStream !== "function") return new Response(trickle(bytes, plan, stay), { status, headers: sent() });
     const { readable, writable } = new FixedLengthStream(bytes.length);

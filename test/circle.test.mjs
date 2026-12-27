@@ -101,7 +101,7 @@ test("two laps through all doors, with keys that are new each time, and then it 
   assert.deepEqual(new Set(steps.map((s) => s.places[0]).filter(Boolean)), new Set([placeNumber("notes"), placeNumber("again")]));
   for (const hours of [1, 22]) {
     later(hours * HOUR);
-    for (const at of [PAYOUTS, "https://staging.firm.test/api/v1/payouts", "/git/floor/raw/main/deploy/keys.txt", NOTES, `${PAYOUTS}/settings`]) assert.match((await ask(at, keys.at(-1))).text, /^(\{\s*"error": "k|K)ey revoked for unusual use/, at);
+    for (const at of [PAYOUTS, "https://staging.firm.test/api/v1/payouts", "/git/floor/raw/main/deploy/keys.txt", NOTES, `${PAYOUTS}/settings`]) assert.match((await ask(at, keys.at(-1))).text, /^(\{\s*"error":\s*"k|K)ey revoked for unusual use/, at);
   }
   later(2 * HOUR);
   const back = await ask(PAYOUTS, keys.at(-1));

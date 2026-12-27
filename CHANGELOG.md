@@ -7,6 +7,22 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Maze 0.42.0 (trap-v0.42.0)
+
+- A file that says when it was changed keeps to it: whoever asks again with its mark, or with that date, is told that nothing changed.
+- Every installation lays out its JSON in its own way, on all names of a site.
+- In a made-up company, the API's name answers in one way throughout, and in JSON when something is not there. The old server names a full PHP release, the same on its page and in its headers. The development server marks each file by what is in it, and has a host name of its own.
+- What an answer says to search engines on a made-up company's domain differs by installation as well.
+- For developers: `test/alike.test.mjs` compares made-up installations at each run, and fails when they answer more alike than before.
+
+Sites need to do nothing.
+
+## Dashboard 0.71.0 (dashboard-v0.71.0)
+
+- The traps in front of your sites answer as described for Maze 0.42.0.
+
+Sites need to do nothing.
+
 ## Maze 0.41.0 (trap-v0.41.0)
 
 - New in a made-up company: a key that runs out. A planted key opens the long lists of the API, 25 records a page, and is good for a few minutes only. The answer then says where to renew it. A renewal is slow, and the first one also loses the place in the list. After three renewals, or 60 pages, the key is locked for 24 hours.

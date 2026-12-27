@@ -55,7 +55,7 @@ test("four files on its own name, small, the same all day, and each says where t
     // Every address in it is the company's own.
     for (const m of text.matchAll(/https?:\/\/([^/\s"<]+)/g)) assert.match(m[1], /^(backup\.|ci\.)?firm\.test$/, path);
   }
-  assert.ok(got["/info.php"].includes("floor-db-1.internal") && !/PHP Version \d+\.\d+\.\d/.test(got["/info.php"]), "no version to look up");
+  assert.ok(got["/info.php"].includes("floor-db-1.internal") && /<h1>PHP Version 7\.4\.(?:28|29|30|32|33)<\/h1>/.test(got["/info.php"]), "a release that there was");
   const lines = got["/.bash_history"].trim().split("\n");
   assert.ok(lines.length >= 30 && lines.length <= 46, String(lines.length));
   assert.ok(got["/logs/error.log"].includes(".internal"));

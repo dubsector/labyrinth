@@ -63,8 +63,12 @@ const PLAIN_REMARKS = [
   "The entry was moved when {s} was rebuilt. {p} did the move.",
 ];
 
+// The last releases of an old PHP, for a server nobody looks after any more.
+const PHPS = ["7.4.28", "7.4.29", "7.4.30", "7.4.32", "7.4.33"];
+
 export const PLAIN = {
   salt: 0,
+  php: "7.4.33",
   name: "Example",
   app: "app",
   word: "changeme",
@@ -255,6 +259,7 @@ function make(seed, host, story) {
   const word = n.one(WORDS);
   return {
     salt: wordAt(salts, 0) || 1,
+    php: PHPS[wordAt(from("php"), 0) % PHPS.length],
     name: story ? story.name : "Example",
     app,
     word,
