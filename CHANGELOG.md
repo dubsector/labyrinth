@@ -11,6 +11,17 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
+## Dashboard 0.93.0 (dashboard-v0.93.0)
+
+- The Payloads page says in one plain line what a bot tried, such as "Tried to read .env, where a site keeps its passwords".
+- The worst is on top. Attacks have a badge; tests, password guesses and bots that only look around come after them.
+- The same thing sent to many addresses is one row, with the list of where it went.
+- Messages from AI programs that look for tools (MCP) are explained, step by step and in order. Using a tool counts as an attack.
+- New column: whether the bots came back later.
+- Fixed: program code that only shows that it ran, such as `phpinfo()`, was called a back door. It is a test.
+
+Sites need to do nothing.
+
 ## Dashboard 0.92.0 (dashboard-v0.92.0)
 
 - Campaigns: addresses beside each other on one network can be one campaign now. It takes ten different files from each of them, and a first visit within two minutes of each other, or within the hour with the same program. Before, a crew that rented all its addresses in one place was never one, and could take several places on the Most wanted list.
