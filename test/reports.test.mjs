@@ -35,7 +35,7 @@ test("a report is about one site, never about several added up", () => {
 
 test("the text gives nothing away", () => {
   const text = reportText({ ip: "192.0.2.1", n: 12, first: T, last: T + 600, paths: ["/.env", "/.env.local", "/.git/config"] });
-  assert.match(text, /Source address: 192\.0\.2\.1\nSeen from: 2026-12-26 \d\d:\d\d UTC\n/);
+  assert.match(text, /IP address of that machine: 192\.0\.2\.1\nSeen from: 2026-12-26 \d\d:\d\d UTC\n/);
   assert.match(text, /at least 12/);
   const all = [text, ...HOSTS.map((h) => h[3])].join(" ");
   assert.doesNotMatch(all, /labyrinth|trap|decoy|bait|honey|fake|planted|lure|maze|caught|\b(200|404)\b|found|example\b/i);

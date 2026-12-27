@@ -90,7 +90,7 @@ export function reportText({ ip, n, first, last, paths }) {
     "",
     "A machine in your network keeps asking my website for files that usually hold passwords and settings. It looks like an automated search for secrets. I did not allow it.",
     "",
-    `Source address: ${ip}`,
+    `IP address of that machine: ${ip}`,
     `Seen from: ${clock(first)}`,
     `Seen until: ${clock(last)}`,
     `Number of requests in that time: at least ${n}`,
@@ -166,7 +166,7 @@ export async function readReports(env, now = Math.floor(Date.now() / 1000)) {
 // ---- the page -------------------------------------------------------------------
 
 export function drawReports(found, { here, token, bot, may = true }) {
-  const lead = `<p class="lead">Bots at big hosting companies that searched your sites for secrets in the last ${REPORTS.days} days. Read a report, then send it yourself on the company's own page. Labyrinth sends nothing.</p>`;
+  const lead = `<p class="lead">Bots at big hosting companies that searched your sites for secrets in the last ${REPORTS.days} days. Read a report, then send it yourself on the company's own page. The address in it is always the bot's, never yours. Labyrinth sends nothing.</p>`;
   if (!found) return lead + `<div class="grid">${card("Reports", "<p>They could not be read just now. Try again in a moment.</p>", "full")}</div>`;
   const form = (act, ip, label, host = "") => (may ? `<form method="post" action="${here}"><input type="hidden" name="token" value="${esc(token)}"><input type="hidden" name="do" value="${act}"><input type="hidden" name="ip" value="${esc(ip)}"><input type="hidden" name="host" value="${esc(host)}"><button type="submit">${label}</button></form>` : "");
   const link = (ip) => `<a href="${bot}?ip=${encodeURIComponent(ip)}">${esc(ip)}</a>`;
@@ -191,7 +191,7 @@ export function drawReports(found, { here, token, bot, may = true }) {
     card(
       "Ready to send",
       (found.bots.length
-        ? table("reports", "reports", [{ name: "Address" }, { name: "Hosted at" }, { name: "Requests", num: true }, { name: "Asked for", wide: true }, { name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true, sorted: true }], found.bots.map(row))
+        ? table("reports", "reports", [{ name: "Bot's address" }, { name: "Hosted at" }, { name: "Requests", num: true }, { name: "Asked for", wide: true }, { name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true, sorted: true }], found.bots.map(row))
         : `<p>Nobody right now. A bot is listed once it asked for such files ${REPORTS.least} times.</p>`) +
         note(
           `The company may show the text to its customer, who may be the one behind the bot. So it leaves out your site's name, what your site answered and how the bot was noticed. Whoever runs the bot could still compare the address and the times with their own records. If the company asks you for more, do not mention traps.` +
@@ -202,7 +202,7 @@ export function drawReports(found, { here, token, bot, may = true }) {
     (found.sent.length
       ? card(
           "Sent",
-          table("reported", "reported", [{ name: "Address" }, { name: "Hosted at" }, { name: "Sent", key: "Sent (UTC)", x: "t", desc: true, sorted: true }, { name: "Since then" }, { name: "" }],
+          table("reported", "reported", [{ name: "Bot's address" }, { name: "Hosted at" }, { name: "Sent", key: "Sent (UTC)", x: "t", desc: true, sorted: true }, { name: "Since then" }, { name: "" }],
             found.sent.map((s) => [{ html: link(s.ip), sort: s.ip }, cell(s.host), { html: when(s.at), sort: s.at }, s.last > s.at + 3600 ? { html: `Seen again ${when(s.last)}`, sort: s.last } : cell("Not seen again"), { html: form("unsent", s.ip, "Not sent") }])),
           "full"
         )
