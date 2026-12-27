@@ -56,7 +56,7 @@ class Cutter {
       .replace(/(?<![\w.])(\+\d[\d ()-]{8,17}\d|\(?\d{3}\)?[ -]\d{3}[ -]\d{4})(?![\w.])/g, (m) => this.away("phone number", m));
     // Whose site it was sent to is nobody's business but the owner's.
     if (this.host) {
-      const domain = this.host.split(".").slice(-2).join(".").replace(/[^a-z0-9.-]/gi, "").replace(/\./g, "\\.");
+      const domain = this.host.split(".").slice(-2).join(".").replace(/[^a-z0-9.-]/gi, "").replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
       if (domain.length > 3) out = out.replace(new RegExp(`([a-z0-9-]{1,63}\\.){0,3}${domain}`, "gi"), "[this site]");
     }
     return out;

@@ -283,7 +283,7 @@ test("hostile text is shown as text, spelled out, and leads nowhere", async () =
   assert.match(safe, /\\u202egnp\.exe\\x07/);
   const row = { id: 5, skeleton: 6, first: 1, last: 2, kind: "script", text: nasty, inner: { text: "<b>", how: ["<i>"], more: false }, fetches: [{ host: "evil.test", port: 0, path: "/<x>", role: "load" }], cut: [["password", 1]] };
   const html = drawPayloads(groupPayloads([row, { ...row, id: 7 }], [{ id: 5, ip: "203.0.113.9", n: 3, ms: 9000, last: 5 }, { id: 7, ip: "203.0.113.8", n: 1, ms: 0, last: 9 }]), { bot: "/bot" });
-  assert.doesNotMatch(html, /<script>|<b>|<i>|<x>|http:\/\/evil|evil\.test|\u202e/);
+  assert.doesNotMatch(html, /<script\b|<b>|<i>|<x>|http:\/\/evil|evil\.test|\u202e/i);
   assert.match(html, /<dd>2 that differ only/);
   assert.match(html, /1 password/);
   assert.match(html, /bot\?ip=203\.0\.113\.9/);

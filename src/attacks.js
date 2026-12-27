@@ -50,7 +50,7 @@ const SHAPES = [
   ["database", /\bunion\b[^\n]{1,40}\bselect\b|\b(sleep|benchmark|pg_sleep|extractvalue|updatexml)\(|\bwaitfor delay\b|'\s{0,5}(or|and)\s{1,5}['\d(]|\binformation_schema\b/],
   ["folder", /((\.\.|%2e%2e|%%32%65%%32%65|%c0%ae%c0%ae)([/\\]|%2f|%5c)){2}|\/etc\/(passwd|shadow|hosts)\b|\bwin\.ini\b|\/proc\/self\//],
   ["fetch", /\b(gopher|dict|file):\/\/|[=:"'\s](https?:)?\/\/(127\.|localhost\b|169\.254\.|metadata\.|0\.0\.0\.0|\[::1?\])/],
-  ["script", /<script\b|\bonerror\s?=|<svg[^>\n]{0,60}\bonload|javascript:[^\s"']{0,20}\(/],
+  ["script", /<script\b|\bonerror\s?=|<svg[^>\n]{0,60}\bonload|javascript:[^\s"']{0,20}\(/i],
 ];
 const MOST = 12000;
 
