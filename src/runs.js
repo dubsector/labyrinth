@@ -56,7 +56,8 @@ export function judge(said) {
   if (/^ok - \w+: /.test(text) && /switched off|skipped/i.test(text) && !/failed/i.test(text)) return "quiet";
   if (/switched off|skipped\.?$|is paused|^off$|^no company$/i.test(text)) return "off";
   if (/^(failed|blocked|not done|refused|no answer)\b|(^|[;:] )failed: |did not answer\b/i.test(text)) return "bad";
-  if (/^(not due|not now|nothing new|nothing kept yet|none yet|no new names|once a day)|run is finished\.?$|enough by now$/i.test(text)) return "quiet";
+  // One that looked and found nothing did work, so "nothing new" is good.
+  if (/^(not due|not now|once a day)|run is finished\.?$|enough by now$/i.test(text)) return "quiet";
   return "good";
 }
 
