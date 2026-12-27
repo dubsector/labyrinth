@@ -1,6 +1,7 @@
 // The makers of search engines, AI crawlers and the like: what their bots call
 // themselves, and how each can be told from one that only says so (known.js). A
 // probe gets its name from here when it arrives (classify.js).
+import { keptFor } from "./kept.js";
 const SEARCH = "Search engine";
 const AI = "AI crawler";
 const LINKS = "Link previews";
@@ -72,14 +73,15 @@ export const BOTS = [
 
 // Which of them a user agent says it is, with the name it gives. Not by the
 // address it gives: a bot of example.org/claudebot is not Anthropic's.
-export function makerIn(userAgent) {
-  const said = userAgent.replace(/https?:\/\/\S+/gi, " ").replace(/\S{0,100}@\S+/g, " ");
+export const makerIn = keptFor(function (userAgent) {
+  let said = userAgent.replace(/https?:\/\/\S+/gi, " ");
+  if (said.includes("@")) said = said.replace(/\S{0,100}@\S+/g, " ");
   for (const b of BOTS) {
     const hit = b.re.exec(said);
     if (hit) return { ...b, given: b.names ? b.names.find((name) => name.toLowerCase() === hit[0].toLowerCase()) : hit[0] };
   }
   return null;
-}
+});
 // Whose site a link leads to, if it is one of theirs.
 export const makerAt = (host) => (BOTS.find((b) => b.maker && b.at.some((d) => host === d || host.endsWith(`.${d}`))) || { maker: "" }).maker;
 // Whose own network this is. More than its crawlers may come from there: what
