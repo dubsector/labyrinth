@@ -4,7 +4,7 @@
 // comes back next week is told what became of the last time.
 //
 // A visitor is an address together with how its program asks, kept as a hash. What
-// changes once it is signed in or shows a key is left out of that. A row holds numbers and short words of our own, never
+// changes from one request to the next, or once it is signed in, is left out of that. A row holds numbers and short words of our own, never
 // anything a visitor sent. It is found by its key: one read a request, and at
 // most one write. Rows go after 30 days, and there are 5,000 at most.
 //
@@ -22,7 +22,7 @@ const TABLES = [
 const text = new TextEncoder();
 export const dayOf = (seconds) => Math.floor(seconds / DAY);
 
-const PASSING = /^(cookie|authorization|x-api-key|api-key|x-auth-token|referer|origin|content-type|content-length|if-.*|range|x-labyrinth-test)$/;
+const PASSING = /^(accept|cache-control|pragma|cookie|authorization|x-api-key|api-key|x-auth-token|referer|origin|content-type|content-length|if-.*|range|x-labyrinth-test)$/;
 // client: { headerNames, transport }, as recorded (record.js)
 export function whoIs(secret, host, ip, { headerNames = "", transport = "" } = {}) {
   const names = headerNames.split(",").filter((name) => !PASSING.test(name)).join();

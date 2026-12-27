@@ -18,6 +18,7 @@ import { LINE_WAYS } from "./line.js";
 import { OLD_PER_DAY, OLD_WAYS, leftAt } from "./old.js";
 import { SHELL_COMMANDS, SHELL_WAYS, shellAt } from "./command-line.js";
 import { MAP_PER_DAY, MAP_WAYS, mapAt } from "./portal-map.js";
+import { ASK_PER_DAY, ASK_WAYS, askAt } from "./ask.js";
 import { FULL_AT, shareToday } from "./usage.js";
 
 const DAY = 86400;
@@ -30,6 +31,7 @@ export const MODULES = {
   old: { part: "old", at: leftAt, variants: OLD_WAYS.length, perDay: OLD_PER_DAY },
   shell: { part: "old", at: shellAt, variants: SHELL_WAYS.length, perDay: 2 * SHELL_COMMANDS },
   map: { at: mapAt, variants: MAP_WAYS.length, perDay: MAP_PER_DAY },
+  ask: { at: askAt, variants: ASK_WAYS.length, perDay: ASK_PER_DAY },
 };
 export const MAZE = Object.keys(MODULES);
 export const moduleAt = (pathname, part = "") => MAZE.find((id) => (!MODULES[id].part || MODULES[id].part === part) && MODULES[id].at(pathname)) || "";

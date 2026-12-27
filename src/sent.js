@@ -19,6 +19,7 @@ import { graphqlReply, GRAPHQL_PATHS } from "./graphql.js";
 import { apiReply, API_SENDS } from "./api.js";
 import { portalReply, PORTAL_SENDS } from "./portal.js";
 import { signinReply, SIGNIN_SENDS } from "./signin.js";
+import { askReply, ASK_SENDS } from "./ask.js";
 import { shellAt, shellDecoy } from "./command-line.js";
 import { mcpReply, modelReply, loginReply, MODEL_PATHS, LOGIN_PATHS } from "./replies.js";
 
@@ -62,6 +63,8 @@ export const FAMILIES = [
   { name: "signin", path: SIGNIN_SENDS, api: true, company: true, answer: signinReply },
   // And the one for its customers (portal.js).
   { name: "portal", path: PORTAL_SENDS, api: true, company: true, answer: portalReply },
+  // And the colleague who approves an export (ask.js).
+  { name: "ask", path: ASK_SENDS, api: true, company: true, answer: askReply },
   // The made-up company's mail server (exchange.js). `company`: only on a host
   // that is all made up. No page there is anybody's own, so its form may be sent
   // with a browser too.
