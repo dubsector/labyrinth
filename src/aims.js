@@ -143,15 +143,17 @@ const OPEN = new Set([BROWSER, "Unknown", "No user agent", "Other self-named bot
 
 // ---- how far it got ----------------------------------------------------------
 
-// The furthest last. The second is what MITRE ATT&CK calls it, where that fits.
+// The furthest last, in the words the Campaigns page has for it (GOT in gangs.js): what
+// it is called, what MITRE ATT&CK calls it, and what counts for it.
 export const STEPS = [
-  ["Looked", "Active Scanning (T1595)"],
-  ["Searched", "Wordlist Scanning (T1595.003)"],
-  ["Found something", "Credentials in Files (T1552.001)"],
-  ["Took the data", "Data from Information Repositories (T1213)"],
-  ["Used what it found", "Valid Accounts (T1078)"],
-  ["Tried to get in", "Exploit Public-Facing Application (T1190) or Brute Force (T1110)"],
+  ["Asked for one file", "Active Scanning (T1595)", "One address on the site, and nothing else"],
+  ["Asked for several", "Wordlist Scanning (T1595.003)", "Two or more different addresses, but it waited for no fake secret"],
+  ["Read a fake secret", "Credentials in Files (T1552.001)", "Stayed until a file with fake passwords, keys or settings had arrived"],
+  ["Took fake data", "Data from Information Repositories (T1213)", "Went through five or more pages of the fake company or its API"],
+  ["Used planted bait", "Valid Accounts (T1078)", "Signed in with a planted password, or opened an address that was planted for it"],
 ];
+// No step of its own: many start with it, and most of those who do it read secrets too.
+export const BREAK_IN = ["Tried to break in", "Sent a known attack, or tried a password of its own"];
 export const TOOK_PAGES = 5;
 // What holds a secret, a key, a dump or a repository, and where there is data to take.
 export const SECRETS = ["env", "json", "git", "sql", "settings", "yml", "toml", "php", "key"];
@@ -164,7 +166,7 @@ export const REACH_SQL =
 export const TOOK_SQL = `count(DISTINCT blob1) AS pages`;
 export const TOOK_WHERE = `blob2 IN (${inList(DATA)})`;
 
-export const stepOf = ({ paths, found, pages, used, tried }) => STEPS[num(tried) ? 5 : num(used) ? 4 : num(pages) >= TOOK_PAGES ? 3 : num(found) ? 2 : num(paths) > 1 ? 1 : 0][0];
+export const stepOf = ({ paths, found, pages, used }) => STEPS[num(used) ? 4 : num(pages) >= TOOK_PAGES ? 3 : num(found) ? 2 : num(paths) > 1 ? 1 : 0][0];
 
 // Whether it sent a name and a password. Opening a login page is no more than
 // following a link, which every search engine does.
@@ -179,16 +181,18 @@ export function reachOf({ did, steps }) {
   const used = steps.find((s) => num(s.lure));
   const logins = steps.filter((s) => num(s.lure) !== 20 && isLogin(s)).length;
   const attack = did.find((r) => r.kind === "exploit");
-  const step = stepOf({ paths: paths.size, found: read ? 1 : 0, pages: pages.size, used: used ? 1 : 0, tried: logins || attack ? 1 : 0 });
+  const step = stepOf({ paths: paths.size, found: read ? 1 : 0, pages: pages.size, used: used ? 1 : 0 });
   const named = attack && /break-in ([^,|]{1,40})/.exec(text((steps.find((s) => s.kind === "exploit") || {}).sent));
   const why = {
-    Looked: { say: "asked for one address only" },
-    Searched: { say: `went through a list of ${paths.size} addresses` },
-    "Found something": read && { say: "read", path: read.path, ms: num(read.longest) },
-    "Took the data": { say: `went through ${pages.size} different pages of the fake company` },
-    "Used what it found": used && { say: num(used.lure) === 20 ? "signed in with a planted password" : "opened an address that was planted for it" },
-    "Tried to get in": { say: attack ? `sent a break-in attempt${named ? ` (${named[1]})` : ""}` : `tried ${logins === 1 ? "a password" : `${logins} passwords`}` },
+    "Asked for one file": { say: "nothing else so far" },
+    "Asked for several": { say: `${paths.size} different ones` },
+    "Read a fake secret": read && { say: "waited for all of", path: read.path, ms: num(read.longest) },
+    "Took fake data": { say: `went through ${pages.size} different pages of the fake company` },
+    "Used planted bait": used && { say: num(used.lure) === 20 ? "signed in with a planted password" : "opened an address that was planted for it" },
   }[step];
   const [, attck] = STEPS.find(([name]) => name === step);
-  return { step, attck: step === "Tried to get in" ? (attack ? "Exploit Public-Facing Application (T1190)" : "Brute Force (T1110)") : attck, why, pages: pages.size };
+  const tried = attack
+    ? { say: `sent a known attack${named ? ` (${named[1]})` : ""}`, attck: "Exploit Public-Facing Application (T1190)" }
+    : logins ? { say: `tried ${logins === 1 ? "a password" : `${logins} passwords`}`, attck: "Brute Force (T1110)" } : null;
+  return { step, attck, why, tried, pages: pages.size };
 }
