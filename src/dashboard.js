@@ -301,7 +301,7 @@ export async function dashboard(request, env) {
       // one that turns up with the same address is not let in (people.js).
       const mark = (await hmac(cfg.cookieSecret, `login|${cfg.issuer}|${cfg.clientId}`)).slice(0, 12);
       const account = claims.sub ? `${mark}.${await hmac(cfg.cookieSecret, `account|${claims.sub}`)}` : "";
-      const admitted = ownersOf(env).length && !claims.email ? { ok: false } : await letIn(env, email, { account });
+      const admitted = ownersOf(env).length && !claims.email ? { ok: false } : await letIn(env, email, { account, name: claims.preferred_username });
       await noteThem(email, admitted);
       if (!admitted.ok) {
         return htmlResponse(
@@ -411,7 +411,7 @@ export async function dashboard(request, env) {
     // Nothing to show yet, so the way to get there instead.
     if (name === "home" && own.bare) return new Response(null, { status: 302, headers: { location: pages.setup, "cache-control": "no-store", "x-robots-tag": "noindex" } });
   }
-  const answer = await entry.show(request, env, { url, session: { ...session, role, newer, danger, low, ...own }, token, base: BASE, home: HOME, pages, form });
+  const answer = await entry.show(request, env, { url, session: { ...session, role, name: who.name, newer, danger, low, ...own }, token, base: BASE, home: HOME, pages, form });
   // A press that worked ends in a way back to the page, and a download in a file.
   if (form && answer.status === 303) await noteChange(env, session.email, saidOf(name, form));
   if (entry.logs && request.method === "GET" && answer.status === 200) await noteChange(env, session.email, entry.logs(url.searchParams));

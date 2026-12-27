@@ -16,10 +16,17 @@ added at the end, never moved or reused.
 
 Only a domain in Daedalus mode uses this. Other sites need to do nothing.
 
-## Dashboard 0.53.0 (dashboard-v0.53.0)
+## Dashboard 0.54.0 (dashboard-v0.54.0)
 
 - A company has a 16th feature, "Waiting line", with a switch like the others. It is on.
 - When a company's domain turns up on a list of dangerous sites, its waiting line is switched off by itself. Only the owner switches it on again.
+
+## Dashboard 0.53.0 (dashboard-v0.53.0)
+
+- Your username is shown in place of your e-mail address: at the top, in the sign-in history and in the change log. The list of users has the address in small print. The name comes from your login server at the next sign-in, and is only shown: who may sign in goes by the address and the account, as before. Cloudflare Access sends no username, so the address stays there.
+- What the setup says about the `LABYRINTH_DB` database is right again: besides the daily totals it holds what bots sent, and the users with their sign-in history.
+
+Sites need to do nothing.
 
 ## Dashboard 0.52.1 (dashboard-v0.52.1)
 
