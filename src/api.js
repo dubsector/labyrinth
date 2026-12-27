@@ -22,6 +22,7 @@ import { startJob, jobAt, COME_BACK } from "./jobs.js";
 import { accounts } from "./signin.js";
 import { adminKey } from "./repository.js";
 import { placeNumber } from "./planted.js";
+import { inLine, lineDecoy, LOOK_AGAIN } from "./line.js";
 
 const JSON_TYPE = "application/json; charset=utf-8";
 const PER_PAGE = 20;
@@ -68,11 +69,13 @@ const CALLS = [
   { path: "/invoices", what: "invoices", title: "List the invoices", many: "Invoice", shut: true },
   { path: "/invoices/{id}", what: "invoices", title: "Get an invoice", one: "Invoice", shut: true },
   { path: "/export/customers.csv", what: "export", title: "Export the customers, prepared as a job", shut: true, job: true },
+  { path: "/export/invoices.csv", what: "line", title: "Export all invoices", part: "line", line: true },
+  { path: "/queue/{id}", what: "line", title: "Where an export is in the line", part: "line" },
   { path: "/admin/keys", what: "keys", title: "List the API keys", many: "Key", shut: true },
   { path: "/admin/accounts", what: "accounts", title: "List the service accounts", many: "Account", shut: true, company: true },
 ];
 // Some are only there where the whole company is (signin.js).
-const calls = () => CALLS.filter((c) => !c.company || world.story);
+const calls = () => CALLS.filter((c) => (!c.company || world.story) && (!c.part || has(c.part)));
 const SENDS = [
   { path: "/auth/login", method: "post", title: "Sign in and get a token" },
   { path: "/orders", method: "post", title: "Create an order", shut: true },
@@ -84,6 +87,8 @@ const BASE = "/api/v1";
 // The same calls as a list, for whoever else names them (leftovers.js).
 export const apiRoutes = () => [...calls().map((c) => ["GET", c]), ...SENDS.map((c) => [c.method.toUpperCase(), c])].map(([method, c]) => [method, `${BASE}${c.path}`, c.title]);
 const ROUTE = /^\/api\/v1\/(?:(users|customers|orders|invoices)(?:\/([1-9]\d{0,7}))?|(customers)\/([1-9]\d{0,7})\/orders|(export\/customers\.csv)|(admin\/keys)|(admin\/accounts)|export\/([0-9a-f]{20})(\/customers\.csv)?|(admin\/export)(?:\/([0-9a-f]{20})(\/accounts\.csv)?)?)\/?$/;
+// The export of all invoices, which never gets ready (line.js).
+const LINE = /^\/api\/v1\/(?:export\/invoices\.csv|queue\/([1-9]\d{3}))\/?$/;
 export const LOGIN = `${BASE}/auth/login`;
 // What a request may send something to (sent.js).
 export const API_SENDS = /^\/api\/v1\/(?:auth\/login|orders|export|admin\/export|customers\/[1-9]\d{0,7})\/?$/;
@@ -316,6 +321,18 @@ function exportAt(route, url, { secret, host, now }, look) {
   return { kind: "rest", type: "text/csv; charset=utf-8", body: `${rows.join("\n")}\n`, family: "api", long: true, action: "took its export", headers: { "content-disposition": 'attachment; filename="customers.csv"' } };
 }
 
+// The other export: no key is asked for, and it never gets ready.
+function lineAnswer(id, url, { secret, visit }) {
+  const said = has("line") && has("api") ? inLine(visit, { secret, id, again: url.searchParams.get("again") === "1" }) : null;
+  if (!said) return null;
+  const its = lineDecoy(visit, said);
+  const at = `${BASE}/queue/${said.id}`;
+  const more = { ...its, headers: { ...(said.state === "none" ? {} : { "retry-after": String(said.wait) }), ...(id || !said.holdMs ? {} : { location: at }) } };
+  if (!said.holdMs) return { decoy: say(its.status, { error: said.say }, more), via: null };
+  if (said.asks) return { decoy: say(200, { id: said.id, state: said.state, position: said.place, message: said.say, question: said.asks, again_url: `${BASE}/export/invoices.csv?again=1` }, more), via: null };
+  return { decoy: say(id ? 200 : 202, { id: said.id, state: said.state, ...(said.progress ? { progress: said.progress } : { position: said.place }), message: said.say, status_url: at, retry_after: said.wait }, more), via: null };
+}
+
 // Everybody who works there and a job for each server. Nothing in it leads anywhere.
 const accountRows = () => [...world.staff, ...world.servers.map(([name]) => [`job-${name}`, "service"])].map(([name, role], i) => `${i + 1},${name},${role},${dayOf(world.cloned - (mix(i, 71) % 90) * 86400)}`);
 
@@ -337,6 +354,8 @@ function answered(request, url, ctx) {
     const tried = ["url", "configUrl", "urls.primaryName"].some((name) => url.searchParams.has(name));
     return { decoy: { kind: "rest", type: HTML, styled: true, body: described().page, leads: 0, ...(tried ? { family: "api", action: "tried to load a file into the page" } : {}) }, via: null };
   }
+  const line = LINE.exec(pathname);
+  if (line) return lineAnswer(Number(line[1] || 0), url, ctx);
   const route = routeOf(pathname);
   if (!route) return null;
   const { now } = ctx;
@@ -422,8 +441,9 @@ const fields = () => (world.story ? { ...FIELDS, Account: ACCOUNT } : FIELDS);
 const JOB = "Answers with the address of a job. The file is ready after about ten minutes. One export for each key at a time.";
 // Where a key is said to be. That is where one is: decoys of that name hold it.
 const KEY_IS = "Until each client has a key of its own, this is the value of APP_ADMIN_PASSWORD in the .env file of the app.";
+const LINED = "Puts the export in the line and answers with its place and where to look. No key is asked for yet.";
 const FORGOTTEN = "No key is asked for yet. To be closed with the next release.";
-const firstId = (path) => (path.startsWith("/users") ? 1 : path.startsWith("/customers") ? FIRST_CUSTOMER : path.startsWith("/orders") ? world.order : world.invoice);
+const firstId = (path) => (path.startsWith("/users") ? 1 : path.startsWith("/queue") ? 1000 + (world.salt % 9000) : path.startsWith("/customers") ? FIRST_CUSTOMER : path.startsWith("/orders") ? world.order : world.invoice);
 const titleOf = () => `${world.name} API`;
 
 function spec(three) {
@@ -436,13 +456,14 @@ function spec(three) {
     const responses = {};
     if (call.many) responses[200] = answer("One page of the list", { type: "object", properties: { data: { type: "array", items: ref(call.many) }, page: { type: "integer" }, per_page: { type: "integer" }, pages: { type: "integer" }, total: { type: "integer" } } });
     else if (call.one) responses[200] = answer("OK", ref(call.one));
+    else if (call.line) responses[202] = answer("In the line", { type: "object", properties: { id: { type: "integer" }, state: { type: "string" }, position: { type: "integer" }, message: { type: "string" }, status_url: { type: "string" }, retry_after: { type: "integer" } } });
     else if (call.job) responses[202] = answer("Being prepared", { type: "object", properties: { id: { type: "string" }, state: { type: "string" }, status_url: { type: "string" }, retry_after: { type: "integer" } } });
     else responses[200] = answer("OK", { type: "object" });
     if (call.shut) Object.assign(responses, { 401: answer("No key was sent"), 403: answer("The key is not valid, or may not do this") });
     const inputs = [];
     if (call.path.includes("{id}")) inputs.push(input("id", "path", "integer", firstId(call.path)));
     if (call.many && call.what !== "keys" && call.what !== "accounts") inputs.push(input("page", "query", "integer", 1));
-    const op = { summary: call.title, ...(call.job ? { description: JOB } : method === "get" && !call.shut ? { description: FORGOTTEN } : {}), operationId: `${method}_${call.path.replace(".csv", "").replace(/[^a-z]+/g, "_").replace(/^_|_$/g, "")}` };
+    const op = { summary: call.title, ...(call.job ? { description: JOB } : call.what === "line" ? { description: call.line ? LINED : `Look again after ${LOOK_AGAIN} seconds.` } : method === "get" && !call.shut ? { description: FORGOTTEN } : {}), operationId: `${method}_${call.path.replace(".csv", "").replace(/[^a-z]+/g, "_").replace(/^_|_$/g, "")}` };
     if (inputs.length) op.parameters = inputs;
     if ((method === "post" || method === "put") && !call.job) {
       const schema = call.path === "/auth/login" ? { type: "object", properties: { username: { type: "string" }, password: { type: "string" } } } : ref(call.path === "/orders" ? "Order" : "Customer");

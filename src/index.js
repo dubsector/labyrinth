@@ -75,6 +75,7 @@ import { isInside, forgetInside } from "./inside.js";
 import { isLeftover } from "./leftovers.js";
 import { isPortal } from "./portal.js";
 import { isStore } from "./stores.js";
+import { moduleAt, openMaze, forgetMaze } from "./maze.js";
 import { companyAt, answerFor, hidden, forgetCompanies } from "./daedalus.js";
 import { wildSites, apiSites, oneSite, homeOf, partOf, PARTS } from "./sites-list.js";
 import { worldOf, usableSeed, isCompanyHost } from "./world.js";
@@ -154,6 +155,7 @@ export function forget() {
   held = { at: 0, kv: null, rules: null, policy: null, stages: new Map(), wild: new Set(), api: new Set() };
   forgetCompanies();
   forgetJobs();
+  forgetMaze();
   deep = createBudget();
   copies = createBudget();
   forgetInside();
@@ -285,6 +287,19 @@ function settledBait(rules, pathname, host) {
   return !madeUpPath(pathname, host) || Boolean(learnedBait({ bait: rules.bait.filter((b) => !b.prefix) }, pathname));
 }
 
+// Who asks a module of the maze (maze.js), and what it did there before. Looked up here,
+// as nothing is waited for once an answer is made. null for any other address.
+async function visitAt(request, env, url, rules) {
+  const part = moduleAt(url.pathname);
+  const secret = part && apiOf(env, url.hostname);
+  if (!secret || !env[STORY] || offIn(env, part) || !isWild(url.hostname) || !isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname)) return null;
+  const c = clientOf(request);
+  const ip = request.headers.get("cf-connecting-ip") || "";
+  // The owner's own tests are remembered, and nothing is learned from them.
+  const bot = isOwn(env, request, ip) ? "" : clientFor(firmTool(toolFor(request, url.pathname)), c.userAgent, rules, c.sig, c.stack);
+  return openMaze(env, { part, secret, host: homeOf(url.hostname.toLowerCase()).replace(/^www\./, ""), ip, client: c, bot, look: request.method === "HEAD" });
+}
+
 // The trap alone: a decoy for a scanner's probe, null for anything else.
 async function trap(request, env, url, ctx) {
   await spotTest(request, env, url.hostname);
@@ -306,11 +321,14 @@ async function trap(request, env, url, ctx) {
   if (!builtIn && !front && !door && !mail && neverBait(url.pathname) && !markedTool(request) && !exploitOf(request, url)) return null;
 
   const { rules, policy } = await learned(env, { ctx });
+  const maze = await visitAt(request, env, url, rules);
   const answer = labyrinth(request, {
     ...hooks(request, env, ctx, rules, policy),
+    maze,
     isBait: (pathname) => settledBait(rules, pathname, url.hostname),
     lures: luresOf(env),
   });
+  if (answer && maze && !head) ctx.waitUntil(maze.save());
   // A HEAD answered here used to reach the site's 404 and be noted as a miss.
   // It still is, with its method, so the data loses nothing: the probe row
   // belongs to the GET that follows.
@@ -419,7 +437,7 @@ function hooks(request, env, ctx, rules, policy, said, sent = null) {
       console.log("labyrinth", JSON.stringify({ path: tokenless(hit.path), kind: hit.kind, tool: hit.tool, ip: own ? "(own)" : hit.ip, site: hit.site, delayMs: hit.delayMs }));
       const c = who();
       // Without pacing the kind of bot is still worth recording.
-      if (!hit.pace) hit.pace = { type: clientFor(firmTool(hit.tool), c.userAgent, rules, c.sig, c.stack), tag: "" };
+      if (!hit.pace || !hit.pace.type) hit.pace = { tag: "", ...hit.pace, type: clientFor(firmTool(hit.tool), c.userAgent, rules, c.sig, c.stack) };
       // The owner testing the trap is not a scanner: trapped, but not counted.
       if (own) return;
       // Who else knows this one, if the owner has that switched on. Not only the
@@ -431,7 +449,7 @@ function hooks(request, env, ctx, rules, policy, said, sent = null) {
       ctx.waitUntil(
         Promise.all([stay, payload]).then(([how, id]) => {
           // An answer that was not paced says nothing about patience.
-          if (known && !head && hit.pace.tag) {
+          if (known && !head && hit.pace.tag && !hit.pace.tag.startsWith("maze:")) {
             const kept = patienceOf().note(known, { plannedMs: hit.delayMs, ...how, lead: hit.pace.tag.startsWith("lead:") }, longest);
             if (kept) ctx.waitUntil(kept);
           }
@@ -583,6 +601,12 @@ export async function labyrinthScheduled(controller, rawEnv, ctx) {
     } catch (err) {
       console.log("labyrinth", "new this week failed:", String(err && err.message));
     }
+  }
+  try {
+    const { noteMaze } = await import("./maze-day.js");
+    console.log("labyrinth", "maze:", await noteMaze(env, { now }));
+  } catch (err) {
+    console.log("labyrinth", "maze failed:", String(err && err.message));
   }
   try {
     const { noteAlerts } = await import("./alerts.js");

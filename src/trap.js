@@ -568,7 +568,8 @@ export function labyrinth(request, options = {}) {
   const secret = options.wild === true && typeof options.api === "string" ? options.api : "";
   if (!via && secret) {
     const tag = networkTag(request, planting, secret);
-    const made = apiDecoy(request, url, { secret, now: options.now || Date.now(), planting, host: options.home, tag });
+    const visit = options.maze || null;
+    const made = apiDecoy(request, url, { secret, now: options.now || Date.now(), planting, host: options.home, tag, visit });
     if (made) return serve(request, url, made.decoy, options, { via: made.via, planting });
     const its = { secret, host: (options.home || url.hostname).toLowerCase().replace(/^www\./, ""), path: pathname };
     if (isPart(pathname)) {
@@ -586,7 +587,7 @@ export function labyrinth(request, options = {}) {
       if (door) return serve(request, url, withTests(door, { ...its, leads: pathname === "/sso/home" }), options, { planting });
     }
     if (has("portal") && isPortal(pathname)) {
-      const made = portalDecoy(request, url, { secret, host: home, now: options.now || Date.now(), planting });
+      const made = portalDecoy(request, url, { secret, host: home, now: options.now || Date.now(), planting, visit });
       return made && serve(request, url, made, options, { planting });
     }
     if (world.story && isInside(pathname)) {
@@ -659,7 +660,7 @@ export function labyrinth(request, options = {}) {
 // take its time.
 // Past what one network may see of a made-up company in a day (budget.js).
 const FULL = { status: 429, type: "text/plain; charset=utf-8", body: "Too many requests\n", quick: true, action: "past its limit for the day", headers: { "retry-after": "3600" } };
-const isDeep = (decoy) => decoy.kind === "rest" || decoy.kind === "trail" || decoy.family === "signin" || decoy.family === "portal" || decoy.family === "exchange" || decoy.family === "inside" || decoy.family === "registry" || decoy.family === "builds";
+const isDeep = (decoy) => decoy.kind === "rest" || decoy.kind === "trail" || decoy.family === "signin" || decoy.family === "portal" || decoy.family === "exchange" || decoy.family === "inside" || decoy.family === "registry" || decoy.family === "builds" || decoy.family === "line";
 export function serve(request, url, made, options = {}, { steps = 0, via = null, planting = null, unknown = false } = {}) {
   const { onHit, pace, allow } = options;
   const { method } = request;
@@ -728,7 +729,11 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
   const tool = toolFor(request, pathname);
   let delayMs = Number(options.delayMs) > 0 ? Number(options.delayMs) : DEFAULTS.delayMs;
   let paced = null;
-  if (typeof pace === "function") {
+  // How long a module of the maze holds an answer is its own to say, and is learned there (maze.js).
+  if (decoy.holdMs) {
+    delayMs = Math.min(decoy.holdMs, Number(options.maxMs) || decoy.holdMs);
+    paced = { delayMs, tag: decoy.tag || "" };
+  } else if (typeof pace === "function") {
     try {
       // A page that leads on to others says how far in it is (a number), or
       // that it counts from what this bot has been given (true).

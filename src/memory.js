@@ -1,0 +1,144 @@
+// What the modules of the maze remember of a visitor (maze.js): one small row for
+// each visitor and module, in the database that LABYRINTH_DB names. With it a
+// waiting line goes on where it stood, an end holds until tomorrow, and whoever
+// comes back next week is told what became of the last time.
+//
+// A visitor is an address together with how its program asks, kept as a hash. What
+// changes once it is signed in or shows a key is left out of that. A row holds numbers and short words of our own, never
+// anything a visitor sent. It is found by its key: one read a request, and at
+// most one write. Rows go after 30 days, and there are 5,000 at most.
+//
+// Without a database, or while it does not answer, this copy of the Worker
+// remembers by itself for as long as it runs. No answer ever fails over this.
+import { hmac } from "./hmac.js";
+
+const DAY = 86400;
+export const MEMORY = { perDay: 150, rows: 5000, keepDays: 30, waitMs: 2000, gap: 600, local: 500 };
+const TABLES = [
+  "CREATE TABLE IF NOT EXISTS maze_visits (who TEXT NOT NULL, part TEXT NOT NULL, bot TEXT NOT NULL, variant INTEGER NOT NULL, at INTEGER NOT NULL, n INTEGER NOT NULL, ms INTEGER NOT NULL, day INTEGER NOT NULL, today INTEGER NOT NULL, state TEXT NOT NULL, PRIMARY KEY (who, part)) STRICT, WITHOUT ROWID",
+  "CREATE TABLE IF NOT EXISTS maze_groups (grp INTEGER NOT NULL, part TEXT NOT NULL, n INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (grp, part)) STRICT, WITHOUT ROWID",
+];
+const text = new TextEncoder();
+export const dayOf = (seconds) => Math.floor(seconds / DAY);
+
+const PASSING = /^(cookie|authorization|x-api-key|api-key|x-auth-token|referer|origin|content-type|content-length|if-.*|range|x-labyrinth-test)$/;
+// client: { headerNames, transport }, as recorded (record.js)
+export function whoIs(secret, host, ip, { headerNames = "", transport = "" } = {}) {
+  const names = headerNames.split(",").filter((name) => !PASSING.test(name)).join();
+  return Array.from(hmac(secret, text.encode(`maze|${host}|${ip}|${names}|${transport}`)).subarray(0, 8), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+// The database's answer, or an error once that takes too long. A table that is not
+// there yet is made, once.
+async function soon(work) {
+  let timer;
+  try {
+    return await Promise.race([work, new Promise((_, no) => (timer = setTimeout(() => no(new Error("the database took too long")), MEMORY.waitMs)))]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function asked(db, work) {
+  try {
+    return await soon(work());
+  } catch (err) {
+    if (!/no such table/i.test(String(err && err.message))) throw err;
+    await soon(db.batch(TABLES.map((one) => db.prepare(one))));
+    return soon(work());
+  }
+}
+const failed = (what, err) => console.log("labyrinth", `the maze ${what}:`, String(err && err.message).slice(0, 120));
+
+// What this copy of the Worker knows by itself.
+let local = new Map(); // who: Map of module to row
+export const forgetVisits = () => void (local = new Map());
+function putLocal(who, part, row) {
+  const rows = local.get(who) || new Map();
+  rows.set(part, row);
+  local.delete(who);
+  local.set(who, rows);
+  if (local.size > MEMORY.local) local.delete(local.keys().next().value);
+}
+
+const count = (value) => Math.max(0, Math.floor(Number(value) || 0));
+function readRow(r) {
+  let state = null;
+  try {
+    state = JSON.parse(r.state);
+  } catch {
+    // Then it is as if there were none.
+  }
+  return { variant: count(r.variant), at: count(r.at), n: count(r.n), day: count(r.day), today: count(r.today), state: state && typeof state === "object" ? state : {} };
+}
+
+// All rows of one visitor, by module.
+export async function visitsOf(env, who) {
+  const db = env.LABYRINTH_DB;
+  if (db) {
+    try {
+      const { results = [] } = await asked(db, () => db.prepare("SELECT part, variant, at, n, day, today, state FROM maze_visits WHERE who = ?1").bind(who).all());
+      return new Map(results.map((r) => [String(r.part), readRow(r)]));
+    } catch (err) {
+      failed("could not read who this is", err);
+    }
+  }
+  return new Map(local.get(who) || []);
+}
+
+// One more request. The counts are added up by the database, so that two requests at
+// once both count. Time between two of them counts as held, up to ten minutes.
+export async function noteVisit(env, { who, part, bot = "", variant, state, now, had = null }) {
+  const day = dayOf(now);
+  const db = env.LABYRINTH_DB;
+  if (db) {
+    try {
+      await asked(db, () =>
+        db
+          .prepare(
+            "INSERT INTO maze_visits (who, part, bot, variant, at, n, ms, day, today, state) VALUES (?1, ?2, ?3, ?4, ?5, 1, 0, ?6, 1, ?7) ON CONFLICT (who, part) DO UPDATE SET " +
+              "n = n + 1, ms = ms + 1000 * min(max(excluded.at - at, 0), ?8), today = CASE WHEN day = excluded.day THEN today + 1 ELSE 1 END, day = excluded.day, at = max(at, excluded.at), state = excluded.state"
+          )
+          .bind(who, part, String(bot).slice(0, 80), variant, now, day, JSON.stringify(state), MEMORY.gap)
+          .run()
+      );
+      return "saved";
+    } catch (err) {
+      failed("could not note a visit", err);
+    }
+  }
+  const row = (local.get(who) && local.get(who).get(part)) || had;
+  putLocal(who, part, { variant, at: now, n: row ? row.n + 1 : 1, day, today: row && row.day === day ? row.today + 1 : 1, state });
+  return "remembered here";
+}
+
+// Which one of a campaign this is, counted for each module: 0 for the first, and so on.
+// null when that cannot be told.
+export async function turnOf(env, group, part, now) {
+  const db = env.LABYRINTH_DB;
+  if (!db) return null;
+  try {
+    const row = await asked(db, () => db.prepare("INSERT INTO maze_groups (grp, part, n, at) VALUES (?1, ?2, 1, ?3) ON CONFLICT (grp, part) DO UPDATE SET n = n + 1, at = excluded.at RETURNING n").bind(group, part, now).first());
+    return row ? count(row.n) - 1 : null;
+  } catch (err) {
+    failed("could not tell a campaign apart", err);
+    return null;
+  }
+}
+
+// For the daily job: how each variant did with each kind of bot, and old rows gone.
+export async function sumsOf(env, now) {
+  const db = env.LABYRINTH_DB;
+  const { results = [] } = await asked(db, () => db.prepare("SELECT part, bot, variant, count(*) AS visitors, sum(ms) AS ms, sum(n) AS n FROM maze_visits WHERE bot != '' AND at > ?1 GROUP BY part, bot, variant").bind(now - MEMORY.keepDays * DAY).all());
+  return results.map((r) => ({ part: String(r.part), bot: String(r.bot), variant: count(r.variant), visitors: count(r.visitors), ms: count(r.ms), n: count(r.n) }));
+}
+export async function clearOld(env, now) {
+  const db = env.LABYRINTH_DB;
+  const before = now - MEMORY.keepDays * DAY;
+  await asked(db, () =>
+    db.batch([
+      db.prepare("DELETE FROM maze_visits WHERE at < ?1").bind(before),
+      db.prepare("DELETE FROM maze_visits WHERE at < (SELECT at FROM maze_visits ORDER BY at DESC LIMIT 1 OFFSET ?1)").bind(MEMORY.rows - 1),
+      db.prepare("DELETE FROM maze_groups WHERE at < ?1").bind(before),
+    ])
+  );
+}

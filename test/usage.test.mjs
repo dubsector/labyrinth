@@ -1,7 +1,7 @@
 // How much of the day's free requests is gone?
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { allowance, usedToday, runningLow, noteUsage } from "../src/usage.js";
+import { allowance, usedToday, runningLow, shareToday, noteUsage } from "../src/usage.js";
 import { heading } from "../src/shell.js";
 import { KEYS } from "../src/store.js";
 
@@ -41,7 +41,12 @@ test("written down only when it runs low, and gone the next day", async () => {
     const { out } = await answering(rows([["a", n]]), () => noteUsage(env, { now: NOW }));
     return { out, saved };
   };
-  assert.deepEqual(await run(79000), { out: "79000 of 100000 requests today", saved: null });
+  assert.deepEqual(await run(59000), { out: "59000 of 100000 requests today", saved: null });
+  // From 60 in 100 on the maze closes, and the pages say nothing yet.
+  const { saved: closing } = await run(61000);
+  assert.deepEqual([shareToday(closing, NOW), shareToday(closing, NOW + 86400000), runningLow(closing, NOW)], [0.61, 0, 0]);
+  assert.equal((await run(70000, closing)).saved, null);
+  assert.equal(runningLow((await run(81000, closing)).saved, NOW), 0.81);
   const { saved } = await run(85000);
   assert.equal(runningLow(saved, NOW), 0.85);
   assert.equal(runningLow(saved, NOW + 86400000), 0);

@@ -1,0 +1,78 @@
+// The maze behind a made-up company: modules that keep a bot busy for as long as it
+// goes on asking. Each has a switch in the feature list (features.js) and an entry
+// in MODULES below, and all of them hold to the same limits:
+//
+//   - 150 requests a day for one visitor, over all modules together
+//   - no new visitors once 60 in 100 of the day's free requests are gone (usage.js)
+//   - every way ends in a plain message, and that holds for a day
+//   - what is waited for is between 3 and 30 seconds
+//
+// This file looks up who asks before an answer is made (openMaze), since making
+// one never waits for anything. Once a day it learns which variants hold bots
+// longest, and switches itself off on a domain that is on a list of dangerous
+// sites (maze-day.js).
+import { KEYS } from "./store.js";
+import { MEMORY, whoIs, visitsOf, noteVisit, turnOf, dayOf, forgetVisits } from "./memory.js";
+import { pickVariant } from "./variants.js";
+import { LINE_WAYS } from "./line.js";
+import { FULL_AT, shareToday } from "./usage.js";
+
+const DAY = 86400;
+const FRESH_MS = 5 * 60 * 1000;
+// By the name of its switch: which addresses it has, and how many variants.
+export const MODULES = {
+  line: { at: /^\/(?:portal\/export|api\/v1\/(?:export\/invoices\.csv|queue))(?:\/[1-9]\d{3})?\/?$/, variants: LINE_WAYS.length },
+};
+export const MAZE = Object.keys(MODULES);
+export const moduleAt = (pathname) => MAZE.find((id) => MODULES[id].at.test(pathname)) || "";
+
+// ---- what is known for all visitors --------------------------------------------------
+
+// { day, shares: { module: { bot: [share, ...] } }, groups: { address: campaign }, flagged: { host: at } }
+export function normalizeMaze(doc) {
+  const its = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : {});
+  const d = its(doc);
+  const numbers = (from) => Object.fromEntries(Object.entries(its(from)).filter(([k, v]) => k !== "__proto__" && Number.isInteger(v) && v > 0));
+  return { v: 1, day: Number.isInteger(d.day) ? d.day : 0, shares: Object.fromEntries(Object.entries(its(d.shares)).filter(([id]) => MAZE.includes(id)).map(([id, kinds]) => [id, its(kinds)])), groups: numbers(d.groups), flagged: numbers(d.flagged) };
+}
+
+let held = { kv: null, at: 0, doc: normalizeMaze(null), usage: null };
+export function forgetMaze() {
+  held = { kv: null, at: 0, doc: normalizeMaze(null), usage: null };
+  forgetVisits();
+}
+async function known(env) {
+  const kv = env.LABYRINTH_KV;
+  if (kv && (held.kv !== kv || Date.now() - held.at > FRESH_MS)) {
+    try {
+      const [doc, usage] = await Promise.all([KEYS.maze, KEYS.usage].map((key) => kv.get(key, { type: "json", cacheTtl: 300 })));
+      held = { kv, at: Date.now(), doc: normalizeMaze(doc), usage };
+    } catch (err) {
+      console.log("labyrinth", "could not read what the maze learned:", String(err && err.message));
+      held = { ...held, kv, at: Date.now() };
+    }
+  }
+  return held;
+}
+
+// ---- one visitor ---------------------------------------------------------------------
+
+// Who asks a module and what it did before:
+//   { part, who, now, variant, row, over, closed, next, save() }
+// row is null for one that is new. A module puts what is to be remembered in
+// `next`, and save() writes it down.
+export async function openMaze(env, { part, secret, host, ip, client, bot = "", look = false, now = Date.now() }) {
+  const seconds = Math.floor(now / 1000);
+  const who = whoIs(secret, host, ip, client);
+  const [{ doc, usage }, rows] = await Promise.all([known(env), visitsOf(env, who)]);
+  const row = rows.get(part) || null;
+  const today = [...rows.values()].reduce((sum, r) => sum + (r.day === dayOf(seconds) ? r.today : 0), 0);
+  const here = [...rows.values()].some((r) => r.at > seconds - DAY);
+  const visit = { part, who, now: seconds, row, variant: 0, over: today >= MEMORY.perDay, closed: !here && shareToday(usage, now) >= FULL_AT, next: null, save: async () => "nothing to save" };
+  if (visit.closed) return visit;
+  const count = MODULES[part].variants;
+  const group = doc.groups[ip] || 0;
+  visit.variant = row && row.variant < count ? row.variant : pickVariant({ part, count, who, bot, shares: doc.shares, group, turn: group && !look ? await turnOf(env, group, part, seconds) : null });
+  visit.save = () => (visit.next ? noteVisit(env, { who, part, bot, variant: visit.variant, state: visit.next, now: seconds, had: row }) : "nothing to save");
+  return visit;
+}
