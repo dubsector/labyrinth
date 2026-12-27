@@ -128,3 +128,20 @@ test("the campaign job finds the signs, and does not take everybody with OpenHac
   assert.equal(stored.gangs.length, 0);
   assert.deepEqual(Object.values(stored.signs).map((s) => s.tool), ["openhack", "openhack", "openhack"]);
 });
+
+test("so is one that looks like many programs and used what it found", () => {
+  const as = (t, i, more) => step(t, { ua: CHROME, sig: `print${i}`, ...more });
+  const key = as(1000, 1, { lure: 20, flags: 9 });
+  const four = [key, as(1100, 2), as(1200, 3), as(1300, 4, { flags: 8 })];
+  const found = agentIn(four);
+  assert.deepEqual(found, { act: "password", programs: [], prints: 4 }, "also in what looks like a browser");
+  assert.equal(agentIn(four.slice(0, 3)), null, "three are too few");
+  assert.equal(agentIn([key, as(1100, 2), as(3000, 3), as(5000, 4)]), null, "not within an hour");
+  assert.equal(agentIn(four.map((r) => ({ ...r, lure: 0 }))), null, "acted on nothing");
+  assert.equal(agentIn(four.map((r) => ({ ...r, lure: r.lure ? 3 : 0, flags: 2 }))), null, "a note alone is not enough here");
+  assert.equal(agentIn(four.map((r, i) => ({ ...r, lure: 0, used: i === 2 ? 5 : 0 }))).prints, 4, "a planted key counts like a password");
+  assert.equal(agentIn([...four, as(1400, 5, { ua: "Mozilla/5.0 (compatible; GPTBot/1.2; +https://openai.com/gptbot)" })]), null, "a crawler that says so is left alone");
+  const { signs } = normalizeGangs({ signs: { [IP]: { tool: "agent-like", why: ["agent"], ...found } } });
+  assert.equal(signs[IP].prints, 4);
+  assert.equal(knownBy([], signs[IP]), "AI pentest agent: within an hour it looked like 4 different programs, and it signed in with a password or key it had found here. A person with a professional testing tool can look the same.");
+});

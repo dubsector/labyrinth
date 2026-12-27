@@ -60,6 +60,7 @@ export const CVES = {
   "CVE-2024-4577": [9.8, "2024-06-12"],
   "CVE-2025-53770": [9.8, "2025-07-20"],
   "CVE-2025-55182": [10, "2025-12-05"],
+  "CVE-2026-140097": [9.1, "2026-12-11"],
 };
 
 // What it would have done: only ever one of these.
@@ -76,10 +77,11 @@ export const WOULD = {
   visitors: "Run the attacker's script in the browser of whoever opens the page next.",
   tool: "Used a tool of the server in the owner's name.",
   model: "Used up AI time that the owner pays for.",
+  look: "Shown what there is to ask for. What an attacker does with it comes later.",
   guess: "Let the attacker in, had the password been right.",
   other: "Not clear from what was sent.",
 };
-const OF_KIND = { log4j: "command", object: "command", xml: "read", upload: "door", code: "command", command: "command", template: "command", database: "database", folder: "read", fetch: "inside", script: "visitors", tool: "tool", model: "model", pair: "admin", guess: "guess", other: "other", hole: "command", test: "test" };
+const OF_KIND = { log4j: "command", object: "command", xml: "read", upload: "door", code: "command", command: "command", template: "command", database: "database", folder: "read", fetch: "inside", script: "visitors", tool: "tool", model: "model", pair: "admin", guess: "guess", look: "look", other: "other", hole: "command", test: "test" };
 
 // [product, what the weakness is, its CVE numbers, how the payload looks, what it would have done].
 // The look is matched against the whole payload in lower case, opened and as it came.
@@ -88,6 +90,9 @@ const RULES = [
   ["Apache Log4j 2, built into many Java programs", "Log4Shell. A Java program that writes this text to its log with an old Log4j looks up the address in it and loads code from there.", ["CVE-2021-44228"], /\$\{(jndi:|::-j|lower:j|upper:j|env:[^}]{0,40}:-j)/, "command"],
   ["React and Next.js servers", "React2Shell. A packed message for the server's own functions that makes it run what is inside.", ["CVE-2025-55182"], /__proto__[\s\S]{0,300}then|_response[\s\S]{0,200}_prefix/, "command"],
   ["React and Next.js servers", "A look for React2Shell, without an attack in it. A server with that hole answers this request in its own way.", ["CVE-2025-55182"], /\nnext-action: /, "test"],
+  ["Vite, a server for building websites, left open to the internet", "Program code in the name of a module. The server runs it while it looks the module up, with everything the developer may do on that machine.", ["CVE-2026-140097"], /\/@id\/__vite-(browser|optional-peer-dep)[^\n]{0,400}?(`|%60|%0a)/, "command"],
+  ["Vite, a server for building websites, left open to the internet", "A look for the helper that an earlier attack leaves behind. If it is there, it runs whatever it is sent.", [], /^\w+ [^\n ]{0,200}\/_sw_rpc\b/, "command"],
+  ["GraphQL servers, which answer questions about their data", "The standard question for everything such a server offers: its lists, their fields, and what can be changed. A survey, not an attack. Some scanners send it to every site.", [], /\b__schema\b|\b__type\s{0,3}\(/, "look"],
   ["PHPUnit, a testing tool left on a live site", "A test file that runs whatever program code it is sent.", ["CVE-2017-9841"], /\/eval-stdin\.php/, "command"],
   ["Laravel, with its error page Ignition left on", "The error page offers to fix the site by itself, and can be told to change any file.", ["CVE-2021-3129"], /\/_ignition\/(execute-solution|update-config)/, "command"],
   ["Spring Cloud Gateway", "Anybody may add a route, and what is written in a route is run.", ["CVE-2022-22947"], /\/actuator\/gateway\/routes/, "command"],
