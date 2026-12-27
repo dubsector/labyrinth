@@ -51,6 +51,30 @@ export function readFar(number) {
   return { ms: (n % STEP) - 1, km: way ? (way - 1) * 50 : null };
 }
 
+// ---- where on the globe -----------------------------------------------------------------
+
+// Where the address is registered, to a whole degree, which is about 100 km and as much as
+// such a place is good for, and the three letters of the data center: one number for the
+// Live page. 1: neither is known.
+const WIDE = 65536;
+export function spotOf(cf) {
+  const [lat, lon] = [given(cf && cf.latitude), given(cf && cf.longitude)];
+  const place = Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? 1 + Math.round(lat + 90) * 361 + Math.round(lon + 180) : 0;
+  const code = String((cf && cf.colo) || "");
+  const gate = /^[A-Z]{3}$/.test(code) ? 1 + [...code].reduce((n, c) => n * 26 + c.charCodeAt(0) - 65, 0) : 0;
+  return 1 + place + gate * WIDE;
+}
+// { at: [latitude, longitude] or null, gate: "FRA" or "" }, or null for a record from before.
+export function readSpot(number) {
+  const n = Math.floor(Number(number) || 0) - 1;
+  if (n <= 0 || n >= (26 ** 3 + 1) * WIDE) return null;
+  const [place, gate] = [(n % WIDE) - 1, Math.floor(n / WIDE) - 1];
+  return {
+    at: place >= 0 && place < 181 * 361 ? [Math.floor(place / 361) - 90, (place % 361) - 180] : null,
+    gate: gate >= 0 ? String.fromCharCode(...[676, 26, 1].map((unit) => 65 + (Math.floor(gate / unit) % 26))) : "",
+  };
+}
+
 // ---- what it says about an address ----------------------------------------------------
 
 // The place of an address is a guess, at times only the middle of a country, so that

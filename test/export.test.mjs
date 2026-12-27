@@ -206,7 +206,7 @@ test("the export page sends one fixed query and hands the answer straight on", a
     "SELECT timestamp AS time, index1 AS ip, blob9 AS site, blob1 AS path, blob2 AS decoy, blob3 AS tool, blob4 AS user_agent, blob5 AS asn, " +
       "blob6 AS as_organization, blob7 AS country, blob8 AS city, blob10 AS bot_kind, blob11 AS pacing, blob12 AS client_signature, " +
       "blob13 AS stack_signature, blob14 AS header_names, blob15 AS transport, blob16 AS trap_version, blob17 AS lures_shown, blob18 AS note_token, blob19 AS came_through_token, blob20 AS sent, double2 AS held_ms, double3 AS stayed, " +
-      "double4 AS planned_ms, double5 AS doors_passed, double6 AS came_through_lure, double7 AS lure_flags, double8 AS lure_depth, double9 AS lure_weeks_old, double10 AS unknown_name, double11 AS header_values, double12 AS key_shown, double13 AS network_number, double14 AS key_used, double15 AS key_shown_to, double16 AS page_tests, double17 AS lookup_ms, double18 AS parts_named, double19 AS distance, double20 AS payload, _sample_interval AS sample_interval FROM labyrinth " +
+      "double4 AS planned_ms, double5 AS doors_passed, double6 AS came_through_lure, double7 AS lure_flags, double8 AS lure_depth, double9 AS lure_weeks_old, double10 AS unknown_name, double11 AS header_values, double12 AS key_shown, double13 AS network_number, double14 AS key_used, double15 AS key_shown_to, double16 AS page_tests, double17 AS lookup_ms, double18 AS parts_named, double19 AS distance, double20 AS payload, double1 AS spot, _sample_interval AS sample_interval FROM labyrinth " +
       "WHERE timestamp > NOW() - INTERVAL '30' DAY AND index1 NOT IN ('192.0.2.9', '2001:db8::1', 'labyrinth-check') AND blob9 IN ('shop.example', 'www.shop.example') ORDER BY time FORMAT JSONEachRow"
   );
 
@@ -332,7 +332,7 @@ test("report() is collect() then render(), and a failed question only breaks its
 test("the navigation is built in one place, for both layouts", () => {
   const session = { email: 'owner@site.test"><i>' };
   const inSite = heading(session, "/lab", "learn", { learn: 3 });
-  assert.match(inSite, /<a href="\/lab">Activity<\/a><a href="\/lab\/learn" aria-current="page">Learning<span class="count">3<\/span><\/a>/);
+  assert.match(inSite, /<a href="\/lab">Activity<\/a><a href="\/lab\/live">Live<\/a><a href="\/lab\/learn" aria-current="page">Learning<span class="count">3<\/span><\/a>/);
   assert.match(inSite, /<a href="\/lab\/logout">Sign out<\/a>/);
   assert.match(inSite, /<a href="\/lab\/settings" class="gear" aria-label="Settings"/);
   assert.ok(!inSite.includes("/lab/setup"));
@@ -342,7 +342,7 @@ test("the navigation is built in one place, for both layouts", () => {
   assert.match(heading({ ...session, refused: 5 }, "/lab", "home"), /The key stopped working\./);
   assert.ok(inSite.includes("owner@site.test&quot;&gt;&lt;i&gt;") && !inSite.includes("<i>"));
   const ownHost = heading(session, "", "home");
-  assert.match(ownHost, /<a href="\/" aria-current="page">Activity<\/a><a href="\/learn">Learning<\/a>/);
+  assert.match(ownHost, /<a href="\/" aria-current="page">Activity<\/a><a href="\/live">Live<\/a><a href="\/learn">Learning<\/a>/);
   assert.match(ownHost, /<a href="\/logout">Sign out<\/a>/);
   assert.ok(!ownHost.includes(`class="count"`));
 });

@@ -10,6 +10,8 @@
 //   plain-error.html        and a failed sign-in
 //
 // tools/screenshots.mjs turns them into pictures.
+import { live, drawnFrom } from "../src/live.js";
+import { spotOf } from "../src/distance.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import { page, plain, heading } from "../src/shell.js";
 import { render, RANGES, REPORT_CSS, REPORT_JS } from "../src/report.js";
@@ -276,6 +278,18 @@ const gangsPage = page(
     ),
   { css: REPORT_CSS + GANGS_CSS, script: REPORT_JS + RENAME_JS, nonce: "preview" }
 );
+// The Live page asks for its bots by itself. Here the answer is written into it.
+const livePage = await (async () => {
+  const at = [["US", "Ashburn", 39, -77, "IAD"], ["DE", "Frankfurt", 50, 9, "FRA"], ["SG", "Singapore", 1, 104, "SIN"], ["BR", "Sao Paulo", -23, -47, "GRU"], ["NL", "Amsterdam", 52, 5, "AMS"], ["IN", "Mumbai", 19, 73, "BOM"]];
+  const asked = [["env", "/.env"], ["git", "/.git/config"], ["sql", "/backup/db.sql"], ["login", "/admin/login"], ["html", "/wp-login.php"]];
+  const rows = Array.from({ length: 24 }, (_, i) => {
+    const [country, city, latitude, longitude, colo] = at[(i * 5) % at.length];
+    return { t: Math.floor(Date.now() / 1000) - 20 - i * 4, ip: `192.0.2.${10 + i}`, path: asked[i % 5][1], kind: asked[i % 5][0], asn: 64500 + i, country, city, spot: spotOf({ latitude, longitude, colo }), ms: [70000, 25000, 400, 48000][i % 4], stayed: i % 2 };
+  });
+  const html = await (await live(null, {}, { session, base: "/lab", pages: { liveNew: "/lab/live/new", bot: "/lab/bot", live: "/lab/live" } })).text();
+  const said = JSON.stringify({ bots: drawnFrom(rows), hour: { n: 1214, ms: 6720000 } });
+  return html.replace("const HAS =", () => `window.fetch = async () => ({ ok: true, status: 200, json: async () => ({ now: Date.now(), ...${said} }) });const HAS =`);
+})();
 const knownPage = page(
   "Labyrinth: known bots",
   heading(session, "/lab", "known", { learn: waitingCount }) +
@@ -418,6 +432,7 @@ const files = {
   "shared.html": sharedPage,
   "known.html": knownPage,
   "campaigns.html": gangsPage,
+  "live.html": livePage,
   "activity.html": activity,
   "learning.html": learning,
   "plain-signed-out.html": plain("Signed out. ", `<a href="/lab">Sign in again</a>.`),

@@ -674,7 +674,7 @@ function newsPart(news) {
 // page's own address, exportBase the export page's (leave it out and the raw
 // data card is left out), rules the owner's learned names (optional), and now
 // the time the page is drawn for, in unix seconds.
-export function render({ key, range, site, results }, { base, botPage = "", marks = null, verdicts = null, exportBase, rules, names = new Map(), listed = null, hiding, kits = null, news = null, signs = {}, now = Math.floor(Date.now() / 1000), piece = "" }) {
+export function render({ key, range, site, results }, { base, botPage = "", livePage = "", marks = null, verdicts = null, exportBase, rules, names = new Map(), listed = null, hiding, kits = null, news = null, signs = {}, now = Math.floor(Date.now() / 1000), piece = "" }) {
   const file = `${key}${site ? `-${site}` : ""}`;
   // Whether this answer draws what belongs to that piece.
   const draws = (name) => !piece || piece === name;
@@ -787,7 +787,7 @@ export function render({ key, range, site, results }, { base, botPage = "", mark
     ? `<div class="meter" role="img" aria-label="${stayed}% of timed probes stayed to the end"><span style="width:${stayed}%"></span></div>`
     : "";
   return (
-    `<div class="filters">${siteNav}<nav class="seg" aria-label="Time range">${nav}</nav>${knownNav}</div>` +
+    `<div class="filters">${siteNav}<nav class="seg" aria-label="Time range">${nav}</nav>${knownNav}${livePage ? `<a class="btn watch" href="${livePage}">Watch live</a>` : ""}</div>` +
     `<div class="tiles">` +
     tile(
       "Bot time wasted",
@@ -860,7 +860,7 @@ export const REPORT_CSS =
   `.filters{display:flex;flex-wrap:wrap;gap:.75rem 1.5rem;margin:0 0 1.25rem}` +
   `.seg{display:flex;flex-wrap:wrap;gap:2px;padding:2px;background:var(--panel);border:1px solid var(--line);border-radius:6px;max-width:100%}` +
   `.seg a{display:flex;align-items:center;min-height:40px;padding:0 .9rem;border-radius:4px;color:var(--dim);text-decoration:none;white-space:nowrap}` +
-  `.seg .n{margin-left:.6em;color:var(--dim);font-size:.9em}.seg a:hover{color:var(--text)}.seg a[aria-current]{background:var(--lit,var(--raised));color:var(--green);font-weight:var(--on,inherit);box-shadow:var(--ring,none)}` +
+  `.seg .n{margin-left:.6em;color:var(--dim);font-size:.9em}.seg a:hover{color:var(--text)}.watch{align-self:center}.seg a[aria-current]{background:var(--lit,var(--raised));color:var(--green);font-weight:var(--on,inherit);box-shadow:var(--ring,none)}` +
   // The headline numbers. Time wasted is the one the page is for, so it is
   // the largest thing on it and takes two places.
   `.tiles{display:grid;gap:1.25rem;grid-template-columns:minmax(0,2fr) repeat(4,minmax(0,1fr));margin:0 0 1.25rem}` +
