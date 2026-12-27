@@ -9,6 +9,17 @@ added at the end, never moved or reused. The one exception is `double1` of a
 probe, which was always 1 before Maze 0.43.0. Count probes with
 `sum(_sample_interval)`.
 
+## Dashboard 0.82.0 (dashboard-v0.82.0)
+
+- New: Health, in the Settings. Everything the dashboard does by itself is listed there with whether it worked, when it last did and what it said. A job that fails, is stopped partway or does not run at all is noticed within hours.
+- The numbers are looked at too. When campaigns, known bots or Most wanted suddenly drop to nothing, when campaigns show 0 probes, or when a site that was visited every day traps nobody for a day, that counts as wrong even though nothing failed.
+- While something is wrong, a line on every page says so. With alerts switched on, you get one message about it, and another when all works again. The messages never contain an error text or an address.
+- How much of today's free Cloudflare requests is used is shown there as well.
+- Fixed: while "New this week" stayed empty, the Maze page never got its turn.
+- It needs the `LABYRINTH_DB` database, which the setup check asks for.
+
+Sites need to do nothing.
+
 ## Maze 0.45.0 (trap-v0.45.0)
 
 - New for a made-up company: **Redirects**. Many bots ask for the same names on every site, such as /admin, /backups or /api/v2. On each address of the company two or three of these names now send the bot on to another module, such as the staff sign-in or the backups. Most bots follow without reading anything. It is one step and no more. It is off until you switch it on, in the list of modules of the company.

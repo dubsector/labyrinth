@@ -1,0 +1,63 @@
+// The Health section of the Settings page: what health.js and runs.js wrote down, for the
+// owner to read. It only shows.
+import { esc } from "./shell.js";
+import { readDoc, KEYS } from "./store.js";
+import { card, cell, fmt, longCell, note, numCell, table, when } from "./report.js";
+import { CHECKS } from "./runs.js";
+import { normalizeHealth, readRuns, sickRuns, stateOf } from "./health.js";
+import { allowance } from "./usage.js";
+
+const SAYS = { good: "Works", quiet: "Works", off: "Off", new: "Not yet", once: "Failed once", bad: "Fails", late: "Did not run" };
+const FIRST = ["bad", "late", "once", "good", "off", "new"];
+
+export async function healthNow(env, now = Math.floor(Date.now() / 1000)) {
+  if (!env.LABYRINTH_DB) return null;
+  const [doc, runs] = await Promise.all([readDoc(env, KEYS.health), readRuns(env)]);
+  return { doc: normalizeHealth(doc), runs, now };
+}
+
+// health: what healthNow() gave, or null when it could not be read. phone: whether the alerts
+// are on. row and titled are those of the Settings page.
+export function drawHealth(env, health, { row, titled, phone = false, alerts = "" }) {
+  if (!env.LABYRINTH_DB) return card("Health", "<p>Nothing is written down: no <code>LABYRINTH_DB</code> database is bound.</p>");
+  if (!health) return card("Health", "<p>It could not be read just now. Try again in a moment.</p>");
+  const { doc, runs, now } = health;
+  if (!runs.size) return card("Health", "<p>Nothing yet. It fills within the hour.</p>");
+  // The runs as they are now, and of the numbers what the last look found.
+  const wrong = [...sickRuns(runs, now), ...doc.open.filter((p) => !/^(run:|all$)/.test(p.id))];
+  const list = Object.keys(CHECKS).filter((name) => runs.has(name)).map((name) => ({ name, run: runs.get(name), state: stateOf(name, runs.get(name), now) })).sort((a, b) => FIRST.indexOf(a.state) - FIRST.indexOf(b.state));
+  const used = /^(\d+) of \d+ requests today$/.exec((runs.get("allowance") || {}).note || "");
+  const limit = allowance(env);
+  const share = used && limit ? Number(used[1]) / limit : 0;
+  const levels = [["campaigns", "campaigns"], ["known", "known bots"], ["wanted", "on Most wanted"]].filter(([name]) => doc.levels[name]).map(([name, label]) => `${fmt(doc.levels[name][0])} ${label}`);
+  return (
+    titled(
+      "Health",
+      wrong.length ? `${wrong.length} ${wrong.length === 1 ? "thing is" : "things are"} wrong` : "All well",
+      `<p class="lead">What Labyrinth does by itself, and whether it still works. Looked at every hour.</p>` +
+        wrong.map((p) => row(`<span class="wait">${esc(p.title)}</span>`, `${p.about ? `${esc(p.about.replace(/\.$/, ""))}. ` : ""}Since ${when(p.since)}.`, "")).join("") +
+        row("Message to your phone", phone ? "When something stops working, and when it works again." : "Off, so you only see it here and at the top of every page.", phone ? "" : `<a class="btn" href="${alerts}">Set up alerts</a>`) +
+        (levels.length ? row("Counted now", `${levels.join(", ")}.`, "") : "") +
+        (used && limit ? row("Free Cloudflare requests", `${fmt(Number(used[1]))} of ${fmt(limit)} used today, ${Math.round(share * 100)}%.`, "") : ""),
+      "",
+      wrong.length ? "wait" : "good"
+    ) +
+    (doc.sites.length
+      ? card(
+          "Trapped on your sites",
+          table("health-sites", "trapped", [{ name: "Site" }, { name: "Last day", num: true, desc: true, sorted: true }, { name: "A day, the week before", num: true }],
+            doc.sites.map((s) => [!s.day && doc.open.some((p) => p.id === `site:${s.host}`) ? { html: `<span class="wait">${esc(s.host)}</span>` } : cell(s.host), numCell(s.day), numCell(Math.round(s.week / 7))]))
+        )
+      : "") +
+    card(
+      "Every job",
+      table("health", "health", [{ name: "What" }, { name: "Result" }, { name: "Last worked", key: "Last worked (UTC)", x: "t" }, { name: "What it said", wide: "line" }],
+        list.map(({ name, run, state }) => [
+          { ...cell(CHECKS[name][0]), title: esc(CHECKS[name][1]) },
+          { html: `<span class="${state === "bad" || state === "late" ? "wait" : state === "good" ? "good" : "off"}">${SAYS[state]}</span>` },
+          run.good ? { html: when(run.good), sort: run.good } : cell("–"),
+          longCell(state === "bad" || state === "once" ? run.error : run.note.replace(/^ok - /, "")),
+        ])) + note("One that fails once is tried again by itself. After two in a row it counts as wrong, or after one where three hours lie between them.")
+    )
+  );
+}
