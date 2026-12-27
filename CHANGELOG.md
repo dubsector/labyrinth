@@ -9,9 +9,9 @@ added at the end, never moved or reused.
 
 ## Dashboard 0.44.1 (dashboard-v0.44.1)
 
-- A bot that says who it is has just that name as its headline, with a badge next to it: "Verified",
-  "Not verified" or "Fake". Pointing at the badge says how that is known. This is on a bot's page, on
-  shared pages and in the preview over an address.
+- Opening a fake login page no longer counts as trying to log in. A search engine that followed a link
+  there was scored as an attacker, although it is who it says it is. Sending a name and a password
+  counts as before.
 
 Sites do not need to do anything.
 
