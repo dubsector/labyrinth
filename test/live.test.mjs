@@ -529,6 +529,57 @@ test("a bot that asks one thing after the other is one arc that is drawn once, i
   assert.equal(page.named["n-now"].textContent, "0");
 });
 
+// The arcs in the last picture, each with the width of its middle line, and where they are half way.
+const arcsOf = (page) => {
+  const out = [], all = page.canvasCalls.all;
+  let at = 0;
+  all.forEach(([k, x, y], i) => { if (k === "moveTo") at = i; if (k === "lineTo" && i === at + 13 && all.slice(at + 1, i).every(([k]) => k === "lineTo")) out.push([x, y]); });
+  const wide = page.canvasCalls.strokes.filter((_, i, list) => i >= 2 && Math.abs(list[i - 2][1] / list[i][1] - 22 / 6.5) < 0.01 && Math.abs(list[i - 1][1] / list[i][1] - 12 / 6.5) < 0.01).map(([color, width]) => [color, width]);
+  return { wide, ways: out };
+};
+const atOnce = (start, list) => answers(() => list.flatMap(([kind, path, count, ms, begin = 0]) => Array.from({ length: count }, (_, i) => row({ kind, path: `${path}${i}`, t: start + begin + ms / 1000, ms }))).sort((a, b) => b.t - a.t));
+
+test("a bot that is after several things at once has an arc for each kind, thicker for more of them, with their number", async () => {
+  const start = 1798300000 - 85;
+  const page = browser({ answer: atOnce(start, [["env", "/.env.", 6, 40000], ["git", "/.git/", 3, 40000], ["sql", "/dump.sql", 1, 40000]]) });
+  await page.settle();
+  let before = null, most = 0;
+  for (let i = 0; i < 300; i++) {
+    await page.pass(0.1, 0.1);
+    const { wide } = arcsOf(page), by = new Map(wide);
+    assert.equal(by.size, wide.length, "no two of one kind");
+    // It grows little by little.
+    if (before) for (const [color, width] of by) if (before.has(color)) assert.ok(Math.abs(width - before.get(color)) < 1.4, width + " after " + before.get(color));
+    before = by;
+    most = Math.max(most, wide.length);
+  }
+  assert.equal(most, 3);
+  const { wide } = arcsOf(page), [env, git, sql] = [...before.values()].sort((a, b) => b - a);
+  assert.equal(wide.length, 3);
+  assert.ok(env > git && git > sql && sql === 6.5, [env, git, sql].join());
+  const said = page.canvasCalls.text.map(([one]) => one);
+  for (const one of ["Passwords and keys", "Source code", "Backups and database dumps", " ×6", " ×3"]) assert.ok(said.includes(one), one + " in " + said.join());
+  assert.ok(!said.includes(" ×1"));
+  // One bot, and one dot.
+  assert.equal(page.named["n-now"].textContent, "1");
+  assert.deepEqual(page.named.key.children.slice(0, 4).map((li) => li.children[0].textContent), ["1", "1", "", "1"]);
+  await page.pass(60);
+  assert.deepEqual(arcsOf(page).wide, []);
+  assert.equal(page.broken(), "");
+});
+
+test("what overlaps by a second is still one after the other, and one more at the same time moves to its own arc", async () => {
+  const start = 1798300000 - 85;
+  // A password file for 20 seconds, then source code for 30, and in the middle of that passwords again.
+  const page = browser({ answer: atOnce(start, [["env", "/.env", 1, 20000], ["git", "/.git/config", 1, 30000, 19], ["env", "/.env.old", 1, 15000, 30]]) });
+  await page.settle();
+  const seen = [];
+  for (let i = 0; i < 50; i++) { await page.pass(1); seen.push(arcsOf(page).wide.length); }
+  assert.equal(Math.max(...seen.slice(0, 32)), 1, seen.join());
+  assert.equal(seen[40], 2, seen.join());
+  assert.ok(seen.every((n, i) => !i || Math.abs(n - seen[i - 1]) <= 1), seen.join());
+});
+
 test("names on the globe never cover each other, and no more than forty arcs are drawn", async () => {
   const near = ["FRA", "AMS", "BRU", "CDG", "LHR", "DUS", "LUX", "ZRH"];
   const kinds = [["env", "/.env"], ["git", "/.git/config"], ["sql", "/backup.sql"], ["login", "/admin"]];

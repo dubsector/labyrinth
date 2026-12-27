@@ -156,7 +156,7 @@ export function drawLive() {
     `</div><div class="live"><section class="card"><h2>Where they come from</h2>` +
     `<div class="round"><canvas id="globe" width="1280" height="1280" tabindex="0" role="application" aria-label="A globe. Colored arcs lead from where each bot's address is registered, through the gate that caught it, to the Labyrinth mark above. The list next to it says the same in words. The arrow keys turn it, plus and minus zoom, and 0 brings it back."></canvas>` +
     `<div class="zoom"><button type="button" class="btn" id="closer" aria-label="Zoom in" title="Zoom in">+</button><button type="button" class="btn" id="farther" aria-label="Zoom out" title="Zoom out" aria-disabled="true">&minus;</button><button type="button" class="btn" id="back" hidden>Reset</button></div></div>` +
-    `<p class="note">Drag the globe to turn it, and zoom with the buttons. After a click on it, the mouse wheel zooms too.</p>` +
+    `<p class="note">Drag the globe to turn it, and zoom with the buttons. After a click on it, the mouse wheel zooms too. A bot has one line for each kind of thing it asks for at once. The more of them wait for an answer, the thicker the line.</p>` +
     `<ul class="key" id="key" aria-label="What the colors say">${KINDS.map(([name], i) => `<li><i class="spot k${i}"></i>${name}<b></b></li>`).join("")}<li><i class="spot gate"></i>Gate</li></ul></section>` +
     `<section class="card"><h2>Latest visits</h2><div class="asks"><span id="state" role="status">Asking for the newest bots</span><button type="button" class="btn" id="pause">Pause</button></div>` +
     `<ol class="come" id="come"></ol><p class="empty" id="none" hidden>No bot in the last hour.</p></section></div>`
@@ -242,7 +242,7 @@ function step(now, fresh) {
     settle(b, now);
     if (!b.over) (stuck.add(b.ip), b.gate && busy.add(b.gate));
   }
-  for (const [key, a] of arcs) if (now - a.until > FADE) arcs.delete(key);
+  for (const [id, a] of arcs) if (now - a.until > FADE) arcs.delete(id);
   for (const a of onGlobe()) n[a.kind]++;
   // Nothing is known before the first answer.
   say("n-now", first ? "-" : String(stuck.size));
@@ -252,21 +252,78 @@ function step(now, fresh) {
 const say = (id, said) => { if ($(id).textContent !== said) $(id).textContent = said; };
 
 // ---- the arcs ----
-// A bot is one arc, however many requests it sends: the arc flies up once, stays with its name
-// for as long as the bot is there, and fades once. A dot runs along it all the while. One that asks again within STAY is still there.
+// A bot is one arc for each kind of thing it is after at the same time, side by side. An arc
+// flies up once, stays with its name for as long as the bot is there, and fades once. A dot runs
+// along it all the while. One that asks again within STAY is still there. The more requests of
+// its kind are stuck, the thicker it is, and from two on their number stands next to its name.
 const arcs = new Map();
-const LEAST = 2500, STAY = 4000, FADE = 5000;
+// The records are to the second, so what overlaps by less than BOTH may be one after the other.
+const LEAST = 2500, STAY = 4000, FADE = 5000, BOTH = 1500;
+let made = 0;
 function fly(b, now, fresh) {
   const from = Math.max(b.from, fresh ? now : 0), until = Math.max(b.to, from + LEAST) + STAY, key = b.ip + " " + b.gate;
   if (until <= now || !(b.at || b.gate)) return;
-  let a = arcs.get(key);
-  if (!a) arcs.set(key, (a = { ip: b.ip, gate: b.gate, p: b.at && xyz(b.at[0], b.at[1]), from, until, held: b.to, what: b.what, kind: b.kind, asked: new Map(), glow: 1, pulse: 0, named: 0 }));
-  a.until = Math.max(a.until, until);
-  a.held = Math.max(a.held, b.to);
-  // It has the color and the name of what it asks for the most, and does not change them for a single request.
+  const mine = [...arcs.values()].filter((a) => a.key === key), ask = { from, to: b.to, until, what: b.what, kind: b.kind };
+  const arcOf = ({ what, kind }) => {
+    let a = mine.find((a) => a.kind === kind);
+    if (!a) {
+      a = { id: ++made, key, ip: b.ip, gate: b.gate, p: b.at && xyz(b.at[0], b.at[1]), from, until: 0, held: 0, what, kind, asks: [], asked: new Map(), glow: 1, pulse: 0, named: 0, n: 1, since: now, many: 0, room: 0, wide: 1, beside: null, left: false, seen: false, more: 0 };
+      arcs.set(a.id, a);
+      mine.push(a);
+    }
+    return a;
+  };
+  const others = mine.filter((a) => a.asks.some((r) => r.to > from + BOTH));
+  let a = null;
+  if (others.length) {
+    // Several at once: each of them belongs to the arc of its kind.
+    for (const other of others) for (const r of other.asks.filter((r) => r.kind !== other.kind && r.to > from + BOTH)) {
+      other.asks.splice(other.asks.indexOf(r), 1);
+      arcOf(r).asks.push(r);
+    }
+    a = arcOf(ask);
+  } else {
+    // One after the other: one arc. It has the color and the name of what the bot asks for the
+    // most, and does not change them for a single request.
+    a = mine.find((a) => a.kind === b.kind) || mine.sort((a, b) => b.until - a.until)[0] || arcOf(ask);
+  }
+  a.asks.push(ask);
   const n = (a.asked.get(b.what) || 0) + 1;
   a.asked.set(b.what, n);
-  if (n > a.asked.get(a.what) + 2) [a.what, a.kind] = [b.what, b.kind];
+  if (n > (a.asked.get(a.what) || 0) + 2 && !mine.some((other) => other.kind === b.kind)) [a.what, a.kind] = [b.what, b.kind];
+  for (const one of mine) {
+    if (!one.asks.length) continue;
+    one.until = Math.max(...one.asks.map((r) => r.until));
+    one.held = Math.max(...one.asks.map((r) => r.to));
+    // The last one stays, as the arc fades by it.
+    one.asks = one.asks.filter((r) => r.until > now || r.until === one.until);
+  }
+}
+// How an arc is now, and how it lies next to the others of the same bot. All of it changes
+// little by little, and a number only when it has been another one for a while.
+const LANE = 36;
+function arrange(shown, now, past) {
+  const bots = new Map();
+  for (const a of shown) {
+    const n = Math.max(1, a.asks.filter((r) => r.from <= now && r.to > now).length);
+    if (n === a.n) a.since = now;
+    else if (Math.abs(now - a.since) >= BOTH) [a.n, a.since] = [n, now];
+    if (a.n > 1) a.many = a.n;
+    const step = past / 600, wide = Math.min(3.2, 1 + 0.55 * Math.log2(a.n));
+    a.wide += Math.max(-step, Math.min(step, wide - a.wide));
+    a.room = within(a.room + (a.n > 1 ? step : -step));
+    bots.has(a.key) ? bots.get(a.key).push(a) : bots.set(a.key, [a]);
+  }
+  for (const lanes of bots.values()) {
+    const takes = (a) => LANE * (0.6 + 0.4 * a.wide);
+    let at = -lanes.reduce((sum, a) => sum + takes(a), 0) / 2;
+    for (const a of lanes) {
+      const to = at + takes(a) / 2;
+      at += takes(a);
+      a.beside = a.beside === null ? to : a.beside + (to - a.beside) * within(past / 350);
+    }
+  }
+  return bots;
 }
 const onGlobe = () => [...arcs.values()].slice(-HAS.arcs);
 
@@ -344,13 +401,18 @@ const sides = new Map();
 let written = [];
 function write() {
   g.font = "600 " + big + "px " + face; g.lineJoin = "round"; g.lineWidth = big / 4; g.strokeStyle = colors.sea;
-  for (const [said, x, y, color, bright] of written) { g.globalAlpha = bright; g.strokeText(said, x, y); g.fillStyle = color; g.fillText(said, x, y); }
+  for (const [said, x, y, color, bright, dot] of written) {
+    if (dot) { g.globalAlpha = bright; for (const [fill, size] of [[colors.sea, 0.34], [dot, 0.24]]) { g.fillStyle = fill; g.beginPath(); g.arc(x - big * 0.5, y - big * 0.34, big * size, 0, 7); g.fill(); } }
+    g.globalAlpha = bright; g.strokeText(said, x, y); g.fillStyle = color; g.fillText(said, x, y);
+  }
   g.globalAlpha = 1;
   written = [];
 }
-function name(said, x, y, color, taken, bright, key, close) {
+// With { many, room } a number comes after it, which has so much of its room as yet, and with
+// { dot } one in the color of its arc before it.
+function name(said, x, y, color, taken, bright, key, close, { many = 0, room = 0, first = 0, dot = "" } = {}) {
   g.font = "600 " + big + "px " + face;
-  const w = g.measureText(said).width, off = big * 0.8, had = sides.get(key) || 0;
+  const before = dot ? big : 0, wide = before + g.measureText(said).width, count = " \u00d7" + many, w = wide + (room > 0 ? room * g.measureText(count).width : 0), off = big * 0.8, had = sides.get(key) ?? first;
   const places = [[x + off, y - off * 1.4], [x - off - w, y - off * 1.4], [x + off, y + off * 0.4], [x - off - w, y + off * 0.4], ...[1.2, 3, 5].map((far) => [x - w / 2, y + off * far])];
   for (const side of [had, 0, 1, 2, 3, 4, 5, 6].slice(0, close ? 6 : 8)) {
     const [left, top] = places[side], box = [left - 4, top - 2, left + w + 4, top + big + 2];
@@ -358,7 +420,8 @@ function name(said, x, y, color, taken, bright, key, close) {
     taken.push(box);
     if (sides.size > 200) sides.clear();
     sides.set(key, side);
-    written.push([said, left, top + big * 0.8, color, bright]);
+    written.push([said, left + before, top + big * 0.8, color, bright, dot]);
+    if (room > 0) written.push([count, left + wide, top + big * 0.8, color, bright * room]);
     return true;
   }
   return false;
@@ -396,12 +459,15 @@ function draw(now, past = within((now - drawn) / 1000) * 1000) {
   g.beginPath();
   for (const [code, gate] of gates) { const [x, y, z] = turn(gate.p); if (z > 0.05 && !busy.has(code)) diamond(CX + x * r, CY - y * r, 5); }
   g.globalAlpha = 0.5; g.fillStyle = colors.green; g.fill(); g.globalAlpha = 1;
-  const flying = [], names = [];
+  const flying = [], names = [], sets = arrange(shown, now, past), under = [];
   for (const a of shown) {
     const age = now - a.from, color = colors.k[a.kind];
     const own = a.p && turn(a.p), at = a.gate ? turn(gates.get(a.gate).p) : own;
     const front = side(at[2]), px = CX + at[0] * r, py = CY - at[1] * r;
-    const out = 1.25 + 0.25 * Math.max(0, at[1]), cx = CX + at[0] * r * out * 1.15, cy = Math.min(CY - at[1] * r * out, MARK[1] + 190) - 120;
+    const out = 1.25 + 0.25 * Math.max(0, at[1]);
+    // Those of one bot part from each other on the way and meet again at both ends.
+    const [ux, uy] = [MARK[0] - px, MARK[1] + 50 - py], far = Math.hypot(ux, uy) || 1, aside = [(-uy / far) * a.beside * 2, (ux / far) * a.beside * 2];
+    const cx = CX + at[0] * r * out * 1.15 + aside[0], cy = Math.min(CY - at[1] * r * out, MARK[1] + 190) - 120 + aside[1];
     const reach = still.matches ? 1 : within(age / 1300);
     const point = (t) => { const u = 1 - t; return [u * u * px + 2 * u * t * cx + t * t * MARK[0], u * u * py + 2 * u * t * cy + t * t * (MARK[1] + 50)]; };
     g.lineCap = "round"; g.lineJoin = "round"; g.strokeStyle = color;
@@ -409,23 +475,30 @@ function draw(now, past = within((now - drawn) / 1000) * 1000) {
     if (reach > begin) {
       g.beginPath(); g.moveTo(...point(begin));
       for (let k = 1; k <= 25; k++) g.lineTo(...point(begin + ((reach - begin) * k) / 25));
-      for (const [width, alpha] of [[22, 0.1], [12, 0.16], [6.5, 0.95]]) { g.globalAlpha = alpha * a.glow * (0.45 / zoom + (1 - 0.45 / zoom) * front); g.lineWidth = width; g.stroke(); }
+      for (const [width, alpha] of [[22, 0.1], [12, 0.16], [6.5, 0.95]]) { g.globalAlpha = alpha * a.glow * (0.45 / zoom + (1 - 0.45 / zoom) * front); g.lineWidth = width * a.wide; g.stroke(); }
     }
     // The dot draws the arc, and then runs along it again and again. It comes and goes softly at both ends.
     const run = (Math.max(0, age) % 1900) / 1300;
-    if (!still.matches && run >= begin && run < 1) flying.push([...point(run), color, a.glow * within(Math.min(reach < 1 ? 1 : (run - begin) * 8, (1 - run) * 8)) * (0.45 + 0.55 * front)]);
-    names.push([a, ...point(0.45)]);
+    if (!still.matches && run >= begin && run < 1) flying.push([...point(run), color, a.glow * within(Math.min(reach < 1 ? 1 : (run - begin) * 8, (1 - run) * 8)) * (0.45 + 0.55 * front), Math.max(10, 4 + 3.25 * a.wide)]);
+    names.push([a, (more) => point(0.45 + Math.max(-0.22, Math.min(0.22, (a.beside / LANE) * 0.1)) + more)]);
     const mine = own ? side(own[2]) : 0;
     if (mine > 0) {
       const x = CX + own[0] * r, y = CY - own[1] * r;
-      if (a.gate && front > 0) { g.globalAlpha = 0.9 * a.glow * Math.min(front, mine); g.lineWidth = 5; g.beginPath(); g.moveTo(x, y); g.lineTo(px, py); g.stroke(); }
-      g.globalAlpha = a.glow * mine; g.fillStyle = color; g.beginPath(); g.arc(x, y, 9, 0, 7); g.fill();
-      if (isAddress(a.ip)) spots.push([x, y, a]);
-      // A ring that comes and goes softly, for as long as the bot is stuck.
-      if (!still.matches && a.pulse > 0) { const ring = (Math.max(0, age) % 2400) / 2400; g.globalAlpha = Math.sin(ring * Math.PI) * 0.6 * a.pulse * mine; g.lineWidth = 3; g.beginPath(); g.arc(x, y, 9 + ring * 34, 0, 7); g.stroke(); }
+      if (a.gate && front > 0) { g.globalAlpha = 0.9 * a.glow * Math.min(front, mine); g.lineWidth = 5 * a.wide; g.beginPath(); g.moveTo(x, y); const [vx, vy] = [px - x, py - y], long = Math.hypot(vx, vy) || 1, bow = a.beside * 2 * Math.min(1, long / 260); g.quadraticCurveTo((x + px) / 2 - (vy / long) * bow, (y + py) / 2 + (vx / long) * bow, px, py); g.stroke(); }
+      under.push([a, x, y, mine, color]);
     }
     g.globalAlpha = 1;
   }
+  // One dot for each bot, in the color of its first arc: the others lie under it.
+  for (const [a, x, y, mine, color] of under.reverse()) {
+    const all = sets.get(a.key), pulse = Math.max(...all.map((one) => one.pulse));
+    g.globalAlpha = a.glow * mine; g.fillStyle = color; g.beginPath(); g.arc(x, y, 9, 0, 7); g.fill();
+    if (all[0] !== a) continue;
+    if (isAddress(a.ip)) spots.push([x, y, a]);
+    // A ring that comes and goes softly, for as long as the bot is stuck.
+    if (!still.matches && pulse > 0) { const ring = (now % 2400) / 2400; g.globalAlpha = Math.sin(ring * Math.PI) * 0.6 * pulse * mine; g.strokeStyle = color; g.lineWidth = 3; g.beginPath(); g.arc(x, y, 9 + ring * 34, 0, 7); g.stroke(); }
+  }
+  g.globalAlpha = 1;
   // The names last, over everything. What the bots are after comes first: a color alone does
   // not say it. Bots that are after the same, next to each other, share the name.
   const taken = [[MARK[0] - 46, MARK[1] - 46, MARK[0] + 46, MARK[1] + 46], beside];
@@ -437,14 +510,22 @@ function draw(now, past = within((now - drawn) / 1000) * 1000) {
     taken.push([x - 12, y - 12, x + 12, y + 12]);
   }
   g.globalAlpha = 1;
-  for (const [x, y, color, bright] of flying) { g.globalAlpha = bright; g.fillStyle = color; g.beginPath(); g.arc(x, y, 10, 0, 7); g.fill(); g.fillStyle = colors.text; g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); }
+  for (const [x, y, color, bright, size] of flying) { g.globalAlpha = bright; g.fillStyle = color; g.beginPath(); g.arc(x, y, size, 0, 7); g.fill(); g.fillStyle = colors.text; g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); }
   g.globalAlpha = 1;
   const said = [];
-  for (const [a, x, y] of names) {
-    if (said.some(([what, sx, sy]) => what === a.what && Math.hypot(sx - x, sy - y) < 220)) { a.named = 0; continue; }
-    a.named = within(a.named + (past || 500) / 500);
-    if (name(a.what, x, y, colors.text, taken, a.named * a.glow, a.ip + " " + a.gate)) said.push([a.what, x, y]);
-    else a.named = 0;
+  for (const [a, at] of names) {
+    const [x, y] = at(0);
+    // Not one with a number, as that would then seem to be of all of them.
+    const shared = a.n < 2 && said.some(([what, sx, sy]) => what === a.what && Math.hypot(sx - x, sy - y) < 220);
+    a.named = within(a.named + ((shared ? -1 : 1) * (past || 500)) / 500);
+    // On the left of the other arcs of its bot it is written on the left too.
+    if (a.left ? a.beside > -2 : a.beside < -10) { a.left = !a.left; a.named = 0; a.seen = false; sides.delete(a.id); }
+    if (!a.named) continue;
+    // Where there is no room for it, a little further up or down the arc. There it stays.
+    const more = (a.seen ? [a.more] : [0, -0.14, 0.14]).find((more) => name(a.what, ...at(more), colors.text, taken, a.named * a.glow, a.id, false, { many: a.many, room: a.room, first: a.left ? 1 : 0, dot: colors.k[a.kind] }));
+    [a.seen, a.more] = [more !== undefined, more];
+    if (!a.seen) a.named = 0;
+    else if (!shared && a.n < 2) said.push([a.what, x, y]);
   }
   for (const [city, x, y, z, glow] of near) if (z > 0.2) name(city, x, y, colors.green, taken, within((z - 0.2) * 10) * glow, city, true);
   // The countries take the room that is left, the large ones first, and more of them from near.
