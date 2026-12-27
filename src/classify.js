@@ -8,25 +8,40 @@ import { makerIn } from "./makers.js";
 
 // First match wins, so the more telling patterns come first.
 const TARGETS = [
-  [/(^|\/)\.(git|svn|hg|vscode|idea)(\/|$)|\.(js|css|ts)\.map$/, "Source code"],
+  // Known holes, by the address each is reached through.
+  [/;\/(web|meta)-inf\/|\/eval-stdin\.php$|\/_ignition\/execute-solution|\/_layouts\/(\d+\/)?toolpane\.aspx|\/@id\/__vite-browser|\/@fs\/|\/telerik\.web\.ui|\/proc\/self\//, "Break-in attempts"],
+  // Programs other attackers leave behind on a site they got into, by the names those are known for.
+  [/(^|\/)(spinstall\d*|spinstaller|alfa(-rex)?|alfacgiapi|wso\d*|c99|r57|b374k|0byt3m1n1|mah|ioxi-o|lufix|goods|radio|lock360|gecko|gel|epinyins|randkeyword|hehe|ok|mini|tiny|simple|shell|cmd|up|upload(er)?|bs\d*|sx|st|xx)\.(php\d?|phtml|aspx?|jspx?)$/, "Planted backdoors"],
+  [/(^|\/)\.(git|svn|hg|bzr|github\/workflows|gitlab|circleci|vite|vscode|idea)(\/|$)|(^|\/)\.(gitmodules|gitconfig|gitignore|gitattributes|gitlab-ci\.yml|dockerignore|travis\.yml)$|(^|\/)[a-z0-9_.-]*\.git(\.bak)?(\/|$)|(^|\/)(cvs\/(root|entries|repository)$|_darcs\/)|\.(js|css|ts)\.map$/, "Source code"],
   [/(^|\/)(wp-|xmlrpc\.php)/, "WordPress"],
   [/^\/(owa|ecp|ews|mapi|oab|autodiscover|microsoft-server-activesync)(\/|$)/, "Mail server"],
   [
-    /(^|\/)(\.env(\.[a-z]+)?$|\.(aws|ssh|docker|composer)(\/|$)|\.(htpasswd|htaccess|netrc|npmrc|pgpass|git-credentials)$|id_(rsa|dsa|ecdsa|ed25519)|([a-z0-9]+[-_.])*(credentials|secrets?|passwords?|service[-_]?account([-_]?key)?|firebase-adminsdk[a-z0-9-]*)(\.[a-z0-9]+)?$)|\.(pem|key|p12|pfx|jks|tfstate)$/,
+    /(^|\/)(([a-z0-9_-]+)?\.env\d*([._-][a-z0-9.]+)?~?$|\.envs\/|_environment$|\.(dev\.vars|envrc|flaskenv|firebaserc|ftpconfig|my\.cnf|dockercfg|composer-auth\.json|s3cfg|boto|pypirc|e?smtprc|msmtprc|vault-token)$|\.(aws|ssh|docker|composer|terraform|dbeaver|kube|azure)(\/|$)|\.[a-z]*_history$|(boto\.cfg|robomongo\.json|sftp-config\.json|credentials\.yml\.enc|(client[-_]?secrets?|credentials|secrets?|tokens?|passwords?|api[-_]?keys?)\.(json|txt|js|ya?ml)[-_~a-z0-9]*|[a-z0-9_-]*(key|keyfile|(^|_)sa)\.json|(ssh|logins|vps|servers|dedi)\.txt|(wp2shell_)?opt_woocommerce_stripe\w*)$|(^|\/)((auth|keys?|tokens?|account|[a-z0-9_-]*api[-_]?keys?)\.(json|ya?ml|txt|php))$|((aws|s3|gcp|sendgrid|mailgun|twilio|stripe|smtp|ses)[a-z0-9_-]*)\.(json|ya?ml|config|ini|txt)$|(aws|s3)\/|\.(htpasswd|htaccess|netrc|npmrc|pgpass|git-credentials)$|id_(rsa|dsa|ecdsa|ed25519)|([a-z0-9]+[-_.])*(credentials|secrets?|passwords?|service[-_]?account([-_]?key)?|firebase-adminsdk[a-z0-9-]*)(\.[a-z0-9]+)?$)|\.(pem|key|p12|pfx|jks|tfstate)$/,
     "Passwords and keys",
   ],
   [/\.(zip|tar|tgz|gz|rar|7z|sql|bak|old|orig|save|swp|dump)$/, "Backups and database dumps"],
   [/(^|\/)(mcp|sse|\.?mcp\.json|\.(cursor|claude|codex|continue|aider)[^/]*)(\/|$)|(^|\/)(v\d+(beta)?\/(models?|chat|completions|messages|embeddings|responses)|api\/(tags|generate|chat))([/:]|$)/, "AI tools and models"],
-  [/(^|\/)((agents|claude|gemini|copilot-instructions)\.md|\.cursorrules|llms(-full)?\.txt)$/, "AI tools and models"],
+  [/(^|\/)((agents|claude|gemini|copilot-instructions)\.md|\.cursorrules|llms(-full)?\.txt|(claude|opencode|mcp(_config)?|vertex|gemini|openai|anthropic|azure-openai|google-ai|(aws-)?bedrock)\.(json|ya?ml|toml|config))$/, "AI tools and models"],
   [/(^|\/)(graphi?ql|swagger[^/]*|openapi[^/]*|api-docs?|redoc|postman[^/]*|wsdl|_catalog)(\/|\.[a-z]+$|$)/, "API details"],
-  [/(^|\/)(phpinfo|php_info|info|test|i|pi|status|server-status|server-info|nginx_status)(\.php\d?)$|(^|\/)(server-status|server-info|nginx_status|\.ds_store|actuator|debug|telescope|_profiler|trace\.axd|elmah\.axd|@vite|metrics)(\/|$)/, "Server details"],
+  [/(^|\/)([a-z0-9]*[-_]?php_?info[-_]?\d*|phpversion|debug|info|test|i|pi|status|server-status|server-info|nginx_status)(\.php\d?)$|(^|\/)phpinfo$|\.log$|(^|\/)_ignition(\/|$)|(^|\/)(error_log|_debugbar|sugar_version\.json|sitecore\.version\.xml|license\.txt)$|^\/(solr|zabbix|cgi-bin|jolokia|httptrace|trace)(\/|$)|^\/(manage|mgmt|management)\/(health|env|info|metrics)$|actuator;|;actuator|gateway\/routes$|(^|\/)(server-status|server-info|nginx_status|\.ds_store|actuator|debug|telescope|_profiler|trace\.axd|elmah\.axd|@vite|metrics)(\/|$)/, "Server details"],
   [/(^|\/)(web|app|application|config|configuration|settings|database|db|parameters)\.config$|(^|\/)(app-?settings|appconfig|(runtime|app|site|web)[-_.]?(config|settings)|config|configuration|settings|database|db|env|environment|parameters)([._-](dev|development|prod|production|local|staging|test|backup|default))?(\.(php|m?js|ts|ya?ml|toml|json|ini|xml|properties|conf|cfg))?$/, "Config files"],
   [/(^|\/)(docker-)?compose([._-][a-z0-9]+)*\.ya?ml$/, "Config files"],
-  [/(^|\/)(administrator|admin|phpmyadmin|pma|adminer|dbadmin|mysql|console|login|signin|sso)(\/|$)|(^|\/)(login|signin)\.[a-z]+$|(^|\/)___proxy_subdomain_(cpanel|whm|webmail)/, "Admin logins"],
-  [/(^|\/)(readme|changelog)(\.[a-z]+)?$|^\/(vendor|node_modules)\/$/, "Source code"],
+  [/(^|\/)(web-inf\/|app\/etc\/|config\/[^/]+\.(js|json|ya?ml|toml|php|ini|xml)$|(firebase|firebase-config|google-services|vercel|wrangler|netlify|fly|railway|render|aws-exports|amplifyconfiguration|launchsettings|conf|deploy|azure|(local\.)?settings|init)\.(json|toml|ya?ml|js|xml)$|(nuget|web)\.config(\.[a-z]+)?$|ansible\.cfg$|(ansible|helm)\/|(serverless|sam-template|amplify|samconfig|cdk|strapi-config)\.(json|toml|ya?ml)$|redis\.conf$|\.htaccess|(__|runtime-?|app-?)?env(-config)?\.js$|env-config\.js$|(config|configuration|settings)\.(php|ya?ml|json|js)\.[a-z]+$|[a-z]+[.-]config\.(js|ts|mjs|cjs)(\.[a-z]+)?$)/, "Config files"],
+  [/(^|\/)(administrator|admin|phpmyadmin|pma|adminer|dbadmin|mysql|console|login|signin|sso)(\/|$)|(^|\/)(admin|adminer)\.php$|(^|\/)(login|signin|showlogin|login_up|authlogin|install|setup)\.[a-z]+$|(^|\/)(realms\/[^/]+\/|openid-connect(\/|$)|\.auth\/me$|webinterface(\/|$)|saml\d?\/|shibboleth\.sso\/|aspera\/|identity$)|(^|\/)___proxy_subdomain_(cpanel|whm|webmail)/, "Admin logins"],
+  [/(^|\/)(readme|changelog)(\.[a-z]+)?$|^\/vendor\/$|(^|\/)node_modules(\/|$)|(^|\/)((package|package-lock|composer|tsconfig)\.json|(composer|yarn|poetry|gemfile|cargo)\.lock|gemfile|requirements\.txt|pom\.xml|build\.gradle|dockerfile|makefile|jenkinsfile|bitbucket-pipelines\.yml|\.?azure-pipelines\.yml|pipfile\.lock|bun\.lock|pnpm-lock\.yaml|(mix|asset|webpack|build)-manifest\.json)$/, "Source code"],
+  // The site under another name, or a copy somebody put aside.
+  [/^\/(wordpress|wp)\/?$/, "WordPress"],
+  [/^\/(old|bak|bk|bac|bc|backups?|old-?site|site-?old|www-?old)\/?$/, "Backups and database dumps"],
   // Last, as an address under /api/ often says more about what it is after.
   [/^\/(rest-?)?api([-_.]?v?\d+(beta|alpha)?)?(\/|$)|(^|\/)(rest|api)\/(v?\d+|latest)(\/|$)|^\/v\d+(beta|alpha)?\/./, "API details"],
 ];
+// A program nobody knows by name, on a site that has none: looked for in case another
+// attacker left it there. It says less than the trap that answered, where that is sure.
+const PROGRAM = /\.(php\d?|phtml|phar)$/;
+const ORDINARY = /^\/([a-z-]+\/)?(index|home|default|contact|about-us|search|news|blog|page|pages|product|products|category|cart|checkout|register|account|profile|download|gallery|events?|faq|sitemap|feed|rss)\.php$/;
+// A folder that holds pictures, styles or a feed has no program of its own.
+const NO_PLACE = /(^|\/)(images?|img|css|js|fonts?|assets|uploads?|files|media|feed|templates?|tmp|temp|cache|\.well-known)\/(.*\/)?[^/]+\.(php\d?|phtml|phar)$/;
+const SURE_TRAP = new Set(["company", "trail", "front", "locked", "part", "mail", "exploit", "login"]);
 // Where the address says nothing, the trap that answered may: each one that only
 // answers to one kind of question has it here. The rest, null, answer to any name.
 export const EXPLORING = "Fake company";
@@ -45,10 +60,24 @@ export const UNSAID = new Set(["Other", EXPLORING]);
 // As it stands in a sentence, "mostly after ...", and "" for those that say nothing.
 export const wantedAs = (what) => (UNSAID.has(what) ? "" : /^(A[IP]|Word)/.test(what) ? what : what.toLowerCase());
 
+// Letters written as %2e are read as what they stand for, and a copy an editor
+// left (config.php~) as the file itself.
+function plain(path) {
+  const p = String(path || "").toLowerCase().replace(/~$/, "");
+  try {
+    return p.includes("%") ? decodeURIComponent(p).toLowerCase() : p;
+  } catch {
+    return p;
+  }
+}
+
 export function targetFor(path, kind = "") {
-  const p = String(path || "").toLowerCase();
+  const p = plain(path);
   const hit = TARGETS.find(([re]) => re.test(p));
-  return hit ? hit[1] : (Object.hasOwn(BY_TRAP, kind) && BY_TRAP[kind]) || "Other";
+  if (hit) return hit[1];
+  const trap = Object.hasOwn(BY_TRAP, kind) ? BY_TRAP[kind] : "";
+  if (!SURE_TRAP.has(kind) && (NO_PLACE.test(p) || (PROGRAM.test(p) && !ORDINARY.test(p)))) return "Planted backdoors";
+  return trap || "Other";
 }
 // The same with what the owner said and what Labyrinth sorted by itself (sort.js), for
 // an address that says nothing.
