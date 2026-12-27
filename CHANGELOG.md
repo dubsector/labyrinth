@@ -9,6 +9,16 @@ added at the end, never moved or reused. The one exception is `double1` of a
 probe, which was always 1 before Maze 0.43.0. Count probes with
 `sum(_sample_interval)`.
 
+## Dashboard 0.89.0 (dashboard-v0.89.0)
+
+- "How far they got" on the Activity page says what the bots did: asked for one file, asked for several, read a fake secret, took fake data, used planted bait. The same words are in the list of busiest IPs and on a bot's own page.
+- Trying to break in is no longer the last of those steps, because it can happen at any of them. It is counted apart, and those bots also count at the step they reached.
+- The numbers on top say how they changed from the same length of time before. Nothing is said while that time is not all on record.
+- "A typical bot lost" is the time the middle one lost. One big catch does not move it, as it does the total.
+- New chart: time wasted, by the hour or by the day, with a mark where a new version of the maze went live.
+
+Sites need to do nothing.
+
 ## Dashboard 0.88.0 (dashboard-v0.88.0)
 
 - Known bots shows the real threat score, the same number as on the bot's own page, instead of "Capped at 15". It is the highest among the bot's addresses. Open a bot to see the score of each one, the highest first.
