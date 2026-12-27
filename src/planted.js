@@ -22,6 +22,7 @@ export const PLACES = {
   portal: [18, "the customer portal"],
   info: [19, "the old server's settings page"], errors: [20, "the old server's error log"], shell: [21, "the old server's command history"],
   map: [23, "the portal's source map"],
+  vite: [30, "a file read through the development server"],
   prompt: [22, "a file read on the old server's command line"],
 };
 const NAMES = new Map(Object.values(PLACES));

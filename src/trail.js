@@ -56,7 +56,7 @@ function facts() {
 // What a colleague may ask about (ask.js), as the documents have it.
 export function settledInNotes() {
   const f = facts();
-  return { branches: f.branch, teams: [["the API", f.who(1)], ["the worker", f.who(2)], ["the reports", f.who(3)]], restored: f.day(20) };
+  return { branches: f.branch, teams: [["the API", f.who(1)], ["the worker", f.who(2)], ["the reports", f.who(3)]], restored: f.day(20), staging: f.staging[0] };
 }
 
 // ---- the documents ----------------------------------------------------------------

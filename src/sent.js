@@ -20,6 +20,7 @@ import { apiReply, API_SENDS } from "./api.js";
 import { portalReply, PORTAL_SENDS } from "./portal.js";
 import { signinReply, SIGNIN_SENDS } from "./signin.js";
 import { askReply, ASK_SENDS } from "./ask.js";
+import { isViteHost, viteReply, VITE_SENDS } from "./vite.js";
 import { shellAt, shellDecoy } from "./command-line.js";
 import { mcpReply, modelReply, loginReply, MODEL_PATHS, LOGIN_PATHS } from "./replies.js";
 
@@ -50,6 +51,8 @@ export const FAMILIES = [
   { name: "graphql", path: GRAPHQL_PATHS, answer: graphqlReply },
   // By the name alone, as the list of sites may not be read yet when a copy is made.
   { name: "shell", path: /\.php$/, company: true, only: (url) => /^old\./i.test(url.hostname) && shellAt(url.pathname) !== "", answer: shellReply },
+  // The back door that an attack on the development server leaves behind (vite.js).
+  { name: "vite", path: VITE_SENDS, company: true, blind: true, only: (url) => isViteHost(url.hostname), answer: viteReply },
   // Known attacks, whatever they are aimed at (exploits.js). `blind`: the answer
   // does not depend on what was sent. It is only read to be kept (payloads.js).
   { name: "exploit", path: /^\//, only: (url, request) => exploitOf(request, url) !== "", blind: true, answer: (sent, ctx) => exploitDecoy(ctx.attack) },
