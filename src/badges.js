@@ -10,6 +10,7 @@
 //   https://www.spamhaus.org/drop/  (c) The Spamhaus Project SLU
 import { sql, canQuery, readDoc, readDocForChange, writeDoc, withoutIgnored, isIgnored, datasetOf, KEYS } from "./store.js";
 import { numberOf } from "./known.js";
+import { nearOne } from "./near.js";
 import { switchesOf } from "./outside.js";
 
 const DAY = 86400;
@@ -164,7 +165,7 @@ function marksFrom({ tor, drop }) {
 export async function keptLists(env, on, now = Date.now()) {
   const held = {};
   for (const [what] of LISTS.filter(([name]) => on[name])) {
-    held[what] = await env.LABYRINTH_KV.get(keptAt(what), { type: "json", cacheTtl: HOUR });
+    held[what] = await nearOne(env, keptAt(what), { slow: true });
     if (!held[what] || now / 1000 - count(held[what].at) > 4 * DAY) return null;
   }
   return marksFrom(held);

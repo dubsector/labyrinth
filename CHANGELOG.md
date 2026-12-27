@@ -9,6 +9,17 @@ added at the end, never moved or reused. The one exception is `double1` of a
 probe, which was always 1 before Maze 0.43.0. Count probes with
 `sum(_sample_interval)`.
 
+## Maze 0.46.0 (trap-v0.46.0)
+
+- Reads far less from the store (Workers KV). Every new copy of the Worker used to read all that was learned by itself, about ten reads each. Now the copies in one data center share what the first of them read, in Cloudflare's own cache, which is free. Nothing is older than it was before.
+- On a day that the free reads are used up, the traps go on with the last copy.
+
+Sites that use the Maze as a package should update.
+
+## Dashboard 0.87.0 (dashboard-v0.87.0)
+
+- The same for the sites that the dashboard's Worker takes care of.
+
 ## Dashboard 0.86.0 (dashboard-v0.86.0)
 
 - New on the Health page: Free storage. It shows how many of the free plan's daily reads and writes of the store (Workers KV) are gone, today and on the three days before, by Cloudflare's own numbers. From 80% on it warns, and so do the alerts.

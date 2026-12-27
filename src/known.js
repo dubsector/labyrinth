@@ -13,6 +13,7 @@
 // An address that fails both is only called a fake where the operator says that all
 // of its own would pass (`strict`). Otherwise it is shown as one that cannot be checked.
 import { esc, page, htmlResponse, secure, heading, freshNonce } from "./shell.js";
+import { nearOne } from "./near.js";
 import { sql, canQuery, readDoc, writeDoc, withoutIgnored, datasetOf, KEYS } from "./store.js";
 import { addressCell, card, note, table, cell, numCell, when, fmt, duration, REPORT_CSS, REPORT_JS } from "./report.js";
 import { serviceFor } from "./classify.js";
@@ -205,7 +206,7 @@ export const forgetMakers = () => void (makers = { doc: null, at: 0 });
 // operator here. One that would be a fake, but for a list that is not kept, waits
 // for the hourly run.
 export async function checkClaim(env, bot, ip, org, now = Date.now()) {
-  if (!makers.doc || now - makers.at > 3600000) makers = { doc: normalizeMakers(await env.LABYRINTH_KV.get(KEYS.makers, { type: "json", cacheTtl: 3600 }), now), at: now };
+  if (!makers.doc || now - makers.at > 3600000) makers = { doc: normalizeMakers(await nearOne(env, KEYS.makers, { slow: true }), now), at: now };
   let missing = false;
   const listOf = (url) => {
     const one = makers.doc.lists[url];

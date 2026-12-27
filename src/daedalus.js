@@ -8,6 +8,7 @@
 // this file does anything. If the list of sites cannot be read, no host is a
 // company's.
 import { KEYS } from "./store.js";
+import { nearOne } from "./near.js";
 import { normalizeSites, oneSite } from "./sites-list.js";
 import { isOffIn, readStory } from "./world.js";
 import { showsPages, linked, marked } from "./parts.js";
@@ -37,8 +38,8 @@ const none = () => ({ kv: null, at: 0, on: new Map(), docs: new Map() });
 let held = none();
 export const forgetCompanies = () => void (held = none());
 
-async function refresh(kv) {
-  const { sites } = normalizeSites(await kv.get(KEYS.sites, { type: "json", cacheTtl: 300 }));
+async function refresh(env, kv, ctx) {
+  const { sites } = normalizeSites(await nearOne(env, KEYS.sites, { ctx }));
   held = { kv, at: Date.now(), on: new Map(sites.filter((s) => s.daedalus).map((s) => [s.host, Boolean(s.minotaur)])), docs: new Map() };
 }
 
@@ -51,7 +52,7 @@ export async function companyAt(env, hostname, ctx) {
   const kv = env && env.LABYRINTH_KV;
   if (!kv) return null;
   if (held.kv !== kv || Date.now() - held.at > FRESH_MS) {
-    const again = (reading ||= refresh(kv)
+    const again = (reading ||= refresh(env, kv, ctx)
       .catch((err) => {
         console.log("labyrinth", "could not read which sites are companies:", String(err && err.message));
         held = held.kv === kv ? { ...held, at: Date.now() } : { ...none(), kv, at: Date.now() };
@@ -72,7 +73,7 @@ export async function companyAt(env, hostname, ctx) {
     const { docs } = held;
     let company = null;
     try {
-      company = readCompany(await kv.get(companyKey(host), { type: "json", cacheTtl: 300 }), host);
+      company = readCompany(await nearOne(env, companyKey(host), { ctx }), host);
     } catch (err) {
       console.log("labyrinth", "could not read a company:", String(err && err.message));
       return { off: true };

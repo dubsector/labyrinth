@@ -18,6 +18,7 @@
 // so they are checked here and escaped where they are shown.
 import { sql, canQuery, readDoc, readDocForChange, writeDoc, withoutIgnored, isIgnored, datasetOf, KEYS } from "./store.js";
 import { numberOf } from "./known.js";
+import { nearOne } from "./near.js";
 
 const DAY = 86400;
 // days: how long an answer is kept, for the score of a bot that stays away.
@@ -187,7 +188,7 @@ export const lookups = {
   async fetch(request, env) {
     const ip = (await request.text()).toLowerCase();
     if (request.method !== "POST" || !hasKey(env) || !mayAsk(env, ip)) return new Response(null, { status: 400 });
-    const on = switchesOf(await env.LABYRINTH_KV.get(KEYS.outside, { type: "json", cacheTtl: 300 }), env);
+    const on = switchesOf(await nearOne(env, KEYS.outside), env);
     if (!on.abuse) return new Response(null, { status: 400 });
     try {
       return Response.json(await askAbuse(ip, Math.floor(Date.now() / 1000), String(env.ABUSEIPDB_API_KEY).trim()));
