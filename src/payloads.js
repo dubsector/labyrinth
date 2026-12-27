@@ -126,13 +126,13 @@ function readRow(row) {
   const head = String(row.head);
   // A server action says so in a header, which is short and was not among the odd ones.
   const action = /\nnext-action: [^\n]*/i.exec(head);
-  const talk = mcpIn(start);
+  const talk = mcpIn(start, pathOf(head));
   // A greeting with an attack in it is that attack.
   const said = talk && (!talk.looks || row.kind === "other") ? talk : null;
   const kind =
     action && row.kind === "object" && !kindIn(start) ? actionKind(start)
     : said && said.looks ? "look"
-    : said && row.kind === "other" && ["resources/read", "prompts/get"].includes(said.method) ? "tool"
+    : said && row.kind === "other" && ["tools/call", "resources/read", "prompts/get"].includes(said.method) ? "tool"
     : row.kind === "other" && isLook(`${head.split("\n")[0]}\n${start}`) ? "look"
     // Sent to a page that runs it at once: a file would have a name, or be put in a place.
     : row.kind === "upload" && /^post /i.test(head) && !/filename=/i.test(start) && !file ? "code"
@@ -142,6 +142,8 @@ function readRow(row) {
     text: head + (file ? `\n\n[${file.is}, ${length.toLocaleString("en-US")} bytes]` : plain ? `\n\n${plain}${more}` : ""),
     core: coreOf({ line: head.split("\n")[0], odd: [...(action ? [action[0].slice(1, 200)] : []), ...(Array.isArray(meta.odd) ? meta.odd : []).map(String)], body: start }),
     inner, fetches, pair, file, bytes, got, length, said,
+    // Whether what is shown here is all of it.
+    whole: !file && length <= BEGIN && got >= length,
     host: (/\nhost: ([^\n]{1,253})/i.exec(head) || ["", ""])[1], agent: (/\nuser-agent: ([^\n]{1,200})/i.exec(head) || ["", ""])[1],
   };
 }
@@ -189,7 +191,7 @@ export async function mostSince(env, after) {
 
 // Who sent which, how often and at what cost.
 export const sendersQuery = (env, limit = PAYLOADS.senders) =>
-  `SELECT double20 AS id, index1 AS ip, sum(_sample_interval) AS n, sum(double2 * _sample_interval) AS ms, max(toUnixTimestamp(timestamp)) AS last ` +
+  `SELECT double20 AS id, index1 AS ip, sum(_sample_interval) AS n, sum(double2 * _sample_interval) AS ms, min(toUnixTimestamp(timestamp)) AS first, max(toUnixTimestamp(timestamp)) AS last ` +
   `FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${PAYLOADS.days}' DAY AND double20 > 0${withoutIgnored(env)} GROUP BY id, ip ORDER BY last DESC LIMIT ${limit}`;
 
 // Those with the same skeleton as one, the newest of them standing for all.
@@ -213,7 +215,8 @@ export function groupPayloads(rows, senders) {
       g.ms += num(s.ms);
       g.last = Math.max(g.last, num(s.last));
       g.ips.set(String(s.ip), (g.ips.get(String(s.ip)) || 0) + num(s.n));
-      g.sentAt.set(String(s.ip), Math.max(g.sentAt.get(String(s.ip)) || 0, num(s.last)));
+      const at = num(s.first) || num(s.last);
+      g.sentAt.set(String(s.ip), Math.min(g.sentAt.get(String(s.ip)) || at, at));
     }
   }
   return [...groups.values()].sort((a, b) => b.last - a.last);
@@ -226,7 +229,7 @@ export function groupPayloads(rows, senders) {
 export function shownSafely(text) {
   return String(text)
     .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, (c) => `\\x${c.charCodeAt(0).toString(16).padStart(2, "0")}`)
-    .replace(/[\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff0-\ufffb]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`)
+    .replace(/[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2028-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb]|\udb40[\udc00-\udfff]/g, (c) => [...c].map((one) => `\\u${one.codePointAt(0).toString(16).padStart(4, "0")}`).join(""))
     .replace(/\bhttp(s?)(:\/\/|%3a%2f%2f)/gi, "hxxp$1$2")
     .replace(/\b(\d{1,3}\.\d{1,3}\.\d{1,3})\.(\d{1,3})\b/g, "$1[.]$2")
     .replace(/((?::\/\/|%3a%2f%2f)(?:[a-z0-9-]{1,63}\.){0,6}[a-z0-9-]{1,63})\.([a-z][a-z0-9-]{1,23})(?=[:/\s"'<>)}?&%;]|$)/gi, "$1[.]$2");
@@ -274,7 +277,11 @@ const WORDS = { Attack: "Would have done harm where it works.", "Not clear": "No
 export function drawPayloads(groups, { here = "", token = "", unknown = {}, bot = "", marks = null, gangs = [], asking = false, whyOpen = () => "", dates = null, seen = null, now = Date.now() } = {}) {
   const intro = `<p class="lead">What bots sent, the worst first. The same thing sent to many addresses is one row. It is kept as it came, with the passwords they tried, and nothing was run. Press a row to read it.</p>`;
   const where = new Map(gangs.flatMap((g) => Object.keys(g.members).map((ip) => [ip, g])));
-  const known = groups.map((g) => ({ ...g, it: explain({ kind: g.kind, text: g.core, inner: g.inner ? g.inner.text : "", fetches: g.fetches, said: g.said }, dates) }));
+  const known = groups.map((g) => {
+    const it = explain({ kind: g.kind, text: g.core, inner: g.inner ? g.inner.text : "", fetches: g.fetches, said: g.said, whole: g.whole !== false }, dates);
+    // A greeting sent to a hole is that attack, and no greeting.
+    return { ...g, it, said: g.said && g.said.looks && (it.goes || it.outcome !== "look") ? null : g.said };
+  });
   const place = (g) => `<code>${esc(shownSafely(`${g.host || ""}${pathOf(g.text)}`))}</code>`;
   const row = (g) => {
     const kind = KINDS[g.kind];
@@ -283,19 +290,21 @@ export function drawPayloads(groups, { here = "", token = "", unknown = {}, bot 
     const what = shownSafely(sentence({ kind: g.kind, outcome: it.outcome, goes: it.goes, title: it.title, text: g.core, said: g.said, pairs: g.pairs.size }));
     const ips = [...g.ips].sort((a, b) => b[1] - a[1]).map(([ip]) => ip);
     const from = [...new Set(ips.map((ip) => where.get(ip)).filter(Boolean))];
+    // Those nobody could say anything about are not counted as gone.
+    const looked = seen ? ips.filter((ip) => seen.has(ip)) : [];
     const again = seen ? ips.filter((ip) => (seen.get(ip) || 0) - (g.sentAt.get(ip) || g.last) > LATER) : [];
     const waiting = now / 1000 - g.last < LATER;
-    const back = !seen || !ips.length ? "–" : again.length ? (ips.length > 1 ? `${fmt(again.length)} of ${fmt(ips.length)}` : "Yes") : waiting ? "Not yet" : "No";
+    const back = !looked.length && !(seen && waiting && ips.length) ? "–" : again.length ? (ips.length > 1 ? `${fmt(again.length)} of ${fmt(looked.length)}` : "Yes") : waiting ? "Not yet" : "No";
     const guess = g.all.find((one) => unknown[one.skeleton]) || g.all[0];
     const inOrder = [...g.all].sort((a, b) => a.first - b.first);
     const clients = [...new Set(g.all.map((one) => one.said && one.said.client).filter(Boolean))];
     const lines = [
       ["What it is", esc(it.is)],
-      ...(it.goes || g.said ? [] : guessLines(unknown[guess.skeleton], { here, token, id: guess.skeleton, why: whyOpen(guess, unknown[guess.skeleton], asking) })),
+      ...(it.goes || (g.said && g.said.looks) ? [] : guessLines(unknown[guess.skeleton], { here, token, id: guess.skeleton, why: whyOpen(guess, unknown[guess.skeleton], asking) })),
       ["Would have done", esc(it.did)],
       ["Calls itself", clients.slice(0, 5).map((name) => `<code>${esc(shownSafely(name))}</code>`).join(" ")],
       ["What it said, in order", g.said ? inOrder.slice(0, 20).map((one) => `${when(one.first)} ${esc(shownSafely(`${one.said.did}${one.said.name ? ` ${one.said.name}` : ""}`))}, at ${place(one)}`).join("<br>") + (inOrder.length > 20 ? `<br><span class="faint">and ${fmt(inOrder.length - 20)} more</span>` : "") : ""],
-      ["Came back", !seen || !ips.length ? "" : again.length ? `${ips.length > 1 ? `${fmt(again.length)} of ${fmt(ips.length)} were` : "Yes, it was"} at a trap again more than half an hour later, last ${when(Math.max(...again.map((ip) => seen.get(ip))))}` : waiting ? "Not yet. It was here in the last half hour" : `No, ${ips.length > 1 ? "none of them was" : "it was not"} seen again`],
+      ["Came back", !looked.length && !(seen && waiting && ips.length) ? "" : again.length ? `${ips.length > 1 ? `${fmt(again.length)} of ${fmt(looked.length)}${looked.length < ips.length ? " that were looked up" : ""} were` : "Yes, it was"} at a trap again more than half an hour later, last ${when(Math.max(...again.map((ip) => seen.get(ip))))}` : waiting ? "Not yet. It was here in the last half hour" : `No, ${looked.length < ips.length ? `none of the ${fmt(looked.length)} that were looked up was` : ips.length > 1 ? "none of them was" : "it was not"} seen again`],
       ["Goes after", it.goes ? esc(it.goes) : g.said ? "Servers that lend their tools to AI programs, by a standard called MCP" : "Nothing in particular. The kind of attack fits many products."],
       ["CVE", it.cves.length ? `${it.cves.length > 1 ? "One of " : ""}${it.cves.map((id) => `<code>${id}</code>`).join(" ")}` : level === "Attack" ? "None matched. No number is shown without a match." : ""],
       ["How serious", it.serious ? esc(it.serious) : level === "Attack" ? "Not rated" : ""],
@@ -316,7 +325,7 @@ export function drawPayloads(groups, { here = "", token = "", unknown = {}, bot 
     const paths = new Set(g.all.map((one) => pathOf(one.text)));
     const aim = shownSafely(paths.size > 1 ? `${pathOf(g.text)} and ${fmt(paths.size - 1)} more` : pathOf(g.text));
     const cells = [
-      { html: `<details><summary>${esc(what)}</summary></details>`, sort: esc(what) },
+      { html: `<details><summary>${esc(what)}</summary></details>`, sort: what },
       { html: level === "Attack" ? `<span class="ip"><span class="badge">${level}</span></span>` : level, sort: rankOf({ kind: g.kind, outcome: it.outcome }), title: WORDS[level] },
       cell(it.cves.length > 1 ? "several" : it.cves[0] || "–"),
       { html: esc(aim.length > 60 ? `${aim.slice(0, 60)}…` : aim), title: esc(aim) },
