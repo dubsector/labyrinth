@@ -112,7 +112,7 @@ const PROBE = {
   lures_shown: "Links to other decoys that were in the answer, by their ids.",
   note_token: "Token in the answer, made for this client.",
   came_through_token: "Token the client used, which it can only have from an earlier answer.",
-  sent: "For a request that sent something or carried a known attack: method|family|what it asked for|kind of client. Empty for the rest. What was sent is never kept.",
+  sent: "For a request that sent something or carried a known attack: method|family|what it asked for|kind of client. Empty for the rest. What was sent is on the Payloads page.",
   held_ms: "How long the client stayed, in milliseconds.",
   stayed: "1 if it stayed until the whole answer had arrived, 0 if it hung up.",
   planned_ms: "How long the whole answer was going to take, in milliseconds.",

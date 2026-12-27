@@ -15,7 +15,7 @@ in front of your sites, and the **Dashboard**. It runs on Cloudflare Workers and
 - **A trap, not a weapon.** Everything it sends is inert: placeholders, made-up people, files that lead nowhere.
 - **It learns.** It works out what holds each kind of bot the longest, and every decision can be undone.
 - **It tells bots apart.** Campaigns puts addresses that look like the same people together, Known bots tells the real Google from a fake one, and every bot gets a score from 0 to 100.
-- **It shows what bots send.** Payloads keeps a copy of every attack that lands in a trap and explains it. Passwords, prompts and personal details are cut out before anything is saved.
+- **It shows what bots send.** Payloads keeps everything a bot sends to a trap, with the passwords it tried and the files it left, and explains it.
 - **It works with your other tools.** A block list for your firewall, a feed for Wazuh, alerts to your phone through ntfy, and lookups at Shodan and AbuseIPDB. All off until you switch them on.
 
 ## Quick start

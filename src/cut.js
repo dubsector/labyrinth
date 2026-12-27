@@ -1,4 +1,6 @@
-// A copy of what a bot sent that is safe to keep. Attacks are kept as they came.
+// What a bot sent, taken apart: wholeOf() is all of it, as the owner sees it on the
+// Payloads page. payloadOf() is a cleaned copy, for whatever leaves the account:
+// attacks stay as they came.
 // Passwords, keys, cookies, prompts, mail addresses and the like are cut out here,
 // in memory, before anything is stored, and only their kind and length stay. What
 // cannot be cut for sure is not kept at all.
@@ -302,3 +304,70 @@ export async function payloadOf(request, url, { sent = null, family = "", attack
   const own = host.split(".").slice(-2).join(".");
   return { kind, text, cut: cutter.cut, fetches: chat ? [] : fetchesIn(`${text}\n${inner ? inner.text : ""}`, own), inner, id: await numberFor(text), skeleton: await numberFor(bones(`${kind}\n${text}`)) };
 }
+
+// Put there by Cloudflare on the way, not by whoever sent it.
+const ADDED = /^(cf-|cdn-loop$|x-real-ip$|x-forwarded-proto$)/;
+const MOST_HEAD = 16000;
+const FACTORY = "pair";
+
+// The same request with nothing cut out, or null when it carried nothing: a plain visit
+// is in the log already. { kind, head, body, meta, id, skeleton }: head is the request
+// line and the headers, body the bytes that came after (as many as were read), and meta
+// { start, odd, pair, file, fetches, inner, length }, what was found in them.
+export async function wholeOf(request, url, { sent = null, family = "", attack = "" } = {}) {
+  const host = url.hostname.toLowerCase();
+  const bytes = (sent && sent.bytes) || new Uint8Array(0);
+  const start = new TextDecoder().decode(bytes.subarray(0, 12000));
+  const line = `${url.pathname}${url.search}`;
+  const signIn = request.headers.get("authorization") || "";
+  const special = [...request.headers].filter(([name, value]) => value.length > 5 && !ADDED.test(name) && PASSED.test(value.slice(0, 2000))).slice(0, 4);
+  const plainPath = !url.search && !/[%$\\;`]/.test(url.pathname);
+  if (!bytes.length && !special.length && plainPath && !attack && !signIn) return null;
+
+  const odd = (start.match(/[\ufffd\x00-\x08\x0e-\x1f]/g) || []).length;
+  const is = odd > 2 && odd > start.length / 50 ? beginsAs(bytes) : "";
+  const json = sent ? sent.json : undefined;
+  const chat = family === "models" || isChat(json);
+  const call = family === "mcp" && json && typeof json === "object" ? [].concat(json).find((one) => one && one.method === "tools/call") : null;
+  const pair = pairIn(json, start, signIn);
+
+  let kind = special.map(([, v]) => kindIn(v)).find(Boolean) || kindIn(line) || (chat ? "" : kindIn(start));
+  if (!kind && request.headers.has("next-action")) kind = "object";
+  if (!kind && /packed Java|program/.test(is)) kind = /Java object/.test(is) ? "object" : "upload";
+  if (!kind && call) kind = "tool";
+  if (!kind && chat && bytes.length) kind = "model";
+  if (!kind && attack) kind = "hole";
+  if (!kind && pair) kind = isFactoryPair(...pair) ? FACTORY : "guess";
+  if (!kind) kind = bytes.length || signIn ? "other" : "";
+  if (!kind) return null;
+
+  const heads = [];
+  for (const [name, value] of request.headers) {
+    if (ADDED.test(name)) continue;
+    // Cloudflare adds the sender's own address at the end of this one.
+    const said = name === "x-forwarded-for" ? value.split(",").slice(0, -1).join(",").trim() : value;
+    if (said) heads.push(`${name}: ${said.slice(0, 4000)}`);
+  }
+  const head = [`${request.method} ${line.slice(0, 6000)}`, ...heads].join("\n").slice(0, MOST_HEAD);
+  const marks = [...special.map(([n, v]) => `${n}: ${v.slice(0, 1000)}`), ...(bytes.length && request.headers.has("content-type") ? [`content-type: ${request.headers.get("content-type").slice(0, 120)}`] : [])];
+  const print = bytes.length ? hex(await sha256(bytes)) : "";
+  const core = coreOf({ line: `${request.method} ${line.slice(0, 2000)}`, odd: marks, body: is ? "" : start.slice(0, MOST_TEXT) });
+  const found = chat || is ? null : await unwrapped(opened(core));
+  const inner = found && found.worth ? { text: found.text.slice(0, 2000), how: found.how, more: found.more } : null;
+  const own = host.split(".").slice(-2).join(".");
+  // Two with the same number are the same: whatever says who sent it stays out of it.
+  const same = `${request.method} ${tokenless(url.pathname)}${tokenless(url.search)}\n${marks.join("\n")}\n${signIn}\n${print}`;
+  // Guesses at one login are one trick, whatever is tried.
+  const trick = kind === "guess" || kind === FACTORY ? `${kind}\n${request.method} ${tokenless(url.pathname)}` : bones(`${kind}\n${tokenless(core)}${is ? print : ""}`);
+  return {
+    kind,
+    head,
+    body: bytes,
+    meta: { start: is ? "" : new TextDecoder().decode(bytes.subarray(0, MOST_TEXT)), odd: marks, pair: pair ? pair.map((p) => p.slice(0, 200)) : null, file: is ? { is, print } : null, fetches: chat ? [] : fetchesIn(`${core}\n${inner ? inner.text : ""}`, own), inner, length: Math.max(bytes.length, sent ? sent.length : 0) },
+    id: await numberFor(same),
+    skeleton: await numberFor(trick),
+  };
+}
+// What there is to explain: without the headers that every request has.
+export const coreOf = ({ line, odd, body }) => [line, ...odd, ...(body ? ["", body] : [])].join("\n");
+

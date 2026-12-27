@@ -39,12 +39,11 @@ export const FAMILIES = [
   // belongs behind it.
   { name: "login", path: LOGIN_PATHS, wild: true, answer: loginReply },
   { name: "graphql", path: GRAPHQL_PATHS, answer: graphqlReply },
-  // Known attacks, whatever they are aimed at (exploits.js). `blind`: what was
-  // sent is not even read. `open`: but it is, for the
-  // cleaned copy that payloads.js keeps. The answer never depends on it.
-  { name: "exploit", path: /^\//, only: (url, request) => exploitOf(request, url) !== "", blind: true, open: true, answer: (sent, ctx) => exploitDecoy(ctx.attack) },
+  // Known attacks, whatever they are aimed at (exploits.js). `blind`: the answer
+  // does not depend on what was sent. It is only read to be kept (payloads.js).
+  { name: "exploit", path: /^\//, only: (url, request) => exploitOf(request, url) !== "", blind: true, answer: (sent, ctx) => exploitDecoy(ctx.attack) },
   // The made-up company's API (api.js). `api`: only on a site where the owner
-  // switched it on. What is sent is read for a sign-in and for nothing else.
+  // switched it on. Only a sign-in's answer depends on what is sent.
   { name: "api", path: /^\/api\/v1\/auth\/login\/?$/, api: true, answer: apiReply },
   { name: "api", path: API_SENDS, api: true, blind: true, answer: apiReply },
   // The made-up company's sign-in (signin.js). `company`: only on a host that
@@ -55,7 +54,7 @@ export const FAMILIES = [
   { name: "portal", path: PORTAL_SENDS, api: true, company: true, answer: portalReply },
   // The made-up company's mail server (exchange.js). `company`: only on a host
   // that is all made up. No page there is anybody's own, so its form may be sent
-  // with a browser too. What is typed is not read.
+  // with a browser too.
   { name: "exchange", path: EXCHANGE_SENDS, api: true, company: true, blind: true, answer: exchangeReply },
   // Anything else that is sent to such a host, where what was sent is an attack.
   // Without one the site's own 404 stands.
@@ -70,7 +69,11 @@ export const FAMILIES = [
   },
 ];
 
+// The most that an answer may depend on, that is kept of a request, and that is
+// copied at all: a copy waits in memory until the site has answered.
 export const MOST_BYTES = 8192;
+export const MOST_KEPT = 65536;
+const MOST_COPIED = 1 << 20;
 const SENDS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 // Services that call a site back sign what they send. One that was given a
@@ -136,8 +139,7 @@ export function takeCopy(request, url, env = {}) {
   if (!family || (family.company ? switchedOff(env, url) || isSigned(request) : neverSent(request, url, env))) return null;
   const said = request.headers.get("content-length");
   const length = said !== null && /^\d{1,15}$/.test(said) ? Number(said) : -1;
-  const closed = family.blind && !family.open;
-  const readable = !closed && length > 0 && length <= MOST_BYTES && request.body && !request.bodyUsed;
+  const readable = length > 0 && length <= MOST_COPIED && request.body && !request.bodyUsed;
   return { family, copy: readable ? request.clone() : null, length };
 }
 
@@ -146,14 +148,36 @@ export function dropCopy(taken) {
   if (taken && taken.copy && taken.copy.body) taken.copy.body.cancel().catch(() => {});
 }
 
-// What was sent, as plain data. Never throws. `json` is what the body parsed
+async function firstOf(body, most) {
+  const reader = body.getReader();
+  const parts = [];
+  let size = 0;
+  while (size < most) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value.subarray(0, most - size));
+    size += value.length;
+  }
+  if (size >= most) reader.cancel().catch(() => {});
+  const out = new Uint8Array(Math.min(size, most));
+  let at = 0;
+  for (const part of parts) {
+    out.set(part, at);
+    at += part.length;
+  }
+  return out;
+}
+
+// What was sent, as plain data. Never throws. Of something long only `bytes` is
+// there, the first of it, and the answer goes by the path and the headers. `json` is what the body parsed
 // as, or undefined. All of it is hostile text: a family may choose an answer
 // by it and never repeat it.
 export async function readSent(taken, method) {
   const out = { method, read: false, length: taken.length, text: "", bytes: null, json: undefined };
   if (!taken.copy) return out;
   try {
-    out.bytes = new Uint8Array(await taken.copy.arrayBuffer());
+    out.bytes = await firstOf(taken.copy.body, MOST_KEPT);
+    if (taken.length > MOST_BYTES) return out;
     out.text = new TextDecoder().decode(out.bytes);
     out.read = true;
   } catch {
@@ -199,7 +223,7 @@ export async function sentDecoy(taken, request, url, { bait, lures = null, voice
   const session = request.headers.get("mcp-session-id") || "";
   const planting = lures && { lures, who: { host: home || url.hostname, ip: request.headers.get("cf-connecting-ip") || "", now } };
   const via = planting && lures.marked(`${presented(request)}\n${sent.text}`, planting.who);
-  const made = family.answer(sent, {
+  const made = family.answer(family.blind ? { ...sent, read: false, text: "", json: undefined } : sent, {
     who: `${url.hostname}|${request.headers.get("cf-connecting-ip") || ""}`,
     seconds: Math.floor(now / 1000),
     session: SESSION.test(session) ? session : "",
