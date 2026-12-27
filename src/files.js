@@ -104,8 +104,8 @@ export const frontPage = (its, host) =>
   framed(its.name, `<h1>${its.name}</h1>\n<p>This server was replaced on ${dayOf(its.replaced)}. The new one is at <a href="https://${host}/">${host}</a>.</p>\n<p>To be switched off once the last jobs have moved. Until then:</p>\n<ul>\n<li><a href="${PAGES.status}">What it is doing</a></li>\n<li><a href="${PAGES.info}">Settings</a></li>\n<li><a href="${PAGES.errors}">Errors</a></li>\n</ul>`);
 
 // What there is of the system itself: folders, and files by name alone.
-const FLAT = ["/", "/boot", "/dev", "/dev/pts", "/dev/shm", "/etc/cron.hourly", "/home", "/media", "/mnt", "/opt", "/proc", "/proc/self", "/run", "/run/lock", "/sys", "/sys/class", "/sys/kernel", "/tmp", "/usr", "/usr/lib", "/usr/lib/ssl", "/usr/lib/x86_64-linux-gnu", "/usr/sbin", "/usr/share", "/usr/share/doc", "/usr/share/man", "/usr/share/zoneinfo", "/var", "/var/cache", "/var/lib", "/var/www"];
-const SYSTEM = [["/boot/vmlinuz-5.10.0", "-rw-------"], ["/boot/initrd.img-5.10.0", "-rw-------"], ["/usr/sbin/cron", "-rwxr-xr-x"], ["/usr/sbin/sshd", "-rwxr-xr-x"], ["/usr/sbin/nologin", "-rwxr-xr-x"], ["/usr/sbin/php-fpm", "-rwxr-xr-x"], ["/etc/cron.hourly/clean", "-rwxr-x---"]];
+const FLAT = ["/", "/boot", "/dev", "/dev/pts", "/dev/shm", "/etc/cron.hourly", "/home", "/media", "/mnt", "/opt", "/opt/sites", "/proc", "/proc/self", "/run", "/run/lock", "/sys", "/sys/class", "/sys/kernel", "/tmp", "/usr", "/usr/lib", "/usr/lib/ssl", "/usr/lib/x86_64-linux-gnu", "/usr/sbin", "/usr/share", "/usr/share/doc", "/usr/share/man", "/usr/share/zoneinfo", "/var", "/var/cache", "/var/lib", "/var/www"];
+const SYSTEM = [["/boot/vmlinuz-5.10.0", "-rw-------"], ["/boot/initrd.img-5.10.0", "-rw-------"], ["/usr/sbin/cron", "-rwxr-xr-x"], ["/usr/sbin/sshd", "-rwxr-xr-x"], ["/usr/sbin/init", "-rwxr-xr-x"], ["/usr/sbin/nologin", "-rwxr-xr-x"], ["/usr/sbin/php-fpm", "-rwxr-xr-x"], ["/etc/cron.hourly/clean", "-rwxr-x---"]];
 const DEVICES = [["null", "crw-rw-rw-"], ["zero", "crw-rw-rw-"], ["full", "crw-rw-rw-"], ["random", "crw-rw-rw-"], ["urandom", "crw-rw-rw-"], ["tty", "crw-rw-rw-"], ["sda", "brw-rw----"], ["sda1", "brw-rw----"], ["sdb", "brw-rw----"], ["sdb1", "brw-rw----"]];
 const SETUID = ["chsh", "mount", "newgrp", "passwd", "su", "sudo", "umount"];
 export const MOUNTS = [["/dev/sda1", "/", "ext4", "rw,relatime"], ["proc", "/proc", "proc", "rw,nosuid,nodev,noexec,relatime"], ["tmpfs", "/run", "tmpfs", "rw,nosuid,noexec,relatime"], ["/dev/sdb1", "/srv", "ext4", "rw,relatime"], ["/dev/sda1", "/var/www/html", "ext4", "ro,relatime"]];
@@ -145,7 +145,7 @@ export function diskOf(secret, host, now, { pages = [], programs = [], made = []
   put("/etc/os-release", 'PRETTY_NAME="GNU/Linux 11"\nNAME="GNU/Linux"\nVERSION_ID="11"\nID=linux\n');
   put("/etc/issue", "GNU/Linux 11 \\n \\l\n\n");
   put("/etc/resolv.conf", "search internal\nnameserver 10.20.0.2\n");
-  put("/etc/fstab", "/dev/sda1 / ext4 errors=remount-ro 0 1\n/dev/sdb1 /srv ext4 defaults 0 2\n/srv/www /var/www/html none bind,ro 0 0\n");
+  put("/etc/fstab", "/dev/sda1 / ext4 errors=remount-ro 0 1\n/dev/sdb1 /srv ext4 defaults 0 2\n/opt/sites/old /var/www/html none bind,ro 0 0\n");
   put("/etc/php/php.ini", "display_errors = On\nerror_log = /var/log/web/error.log\nmemory_limit = 256M\nupload_max_filesize = 32M\n");
   put("/etc/crontab", `# m h dom mon dow user what\n17 * * * * root run-parts /etc/cron.hourly\n${of("cron").between(5, 55)} 2 * * * ${its.who} /srv/${app}/bin/nightly\n`);
   if (to.backup) put("/etc/backup.conf", `# where the nightly copies go\ntarget = ${to.backup}\nkeep = ${of("keep").between(7, 30)}\n`);
@@ -155,7 +155,8 @@ export function diskOf(secret, host, now, { pages = [], programs = [], made = []
   put("/proc/meminfo", "MemTotal:        4030464 kB\nMemFree:          411648 kB\nMemAvailable:     960512 kB\nSwapTotal:       1047552 kB\nSwapFree:         650240 kB\n", live);
   const up = Math.max(DAY, now - its.boot);
   put("/proc/uptime", `${up}.42 ${Math.floor(up * 1.83)}.17\n`, live);
-  put("/proc/loadavg", "0.21 0.18 0.12 1/143 6512\n", live);
+  // The newest process is the one that reads this, as ps shows it.
+  put("/proc/loadavg", `0.21 0.18 0.12 1/143 ${Math.max(...workersAt(host, now)) + 41}\n`, live);
   put("/proc/mounts", `${MOUNTS.map(([what, at, type, how]) => `${what} ${at} ${type} ${how} 0 0`).join("\n")}\n`, live);
   put("/proc/partitions", "major minor  #blocks  name\n\n   8        0   20971520 sda\n   8        1   20970496 sda1\n   8       16  104857600 sdb\n   8       17  104856576 sdb1\n", live);
   put("/proc/self/status", "Name:\tcat\nState:\tR (running)\nUid:\t33\t33\t33\t33\nGid:\t33\t33\t33\t33\nThreads:\t1\nSeccomp:\t0\n", live);
@@ -186,8 +187,9 @@ export function diskOf(secret, host, now, { pages = [], programs = [], made = []
   const folder = (path, more = {}) => folders.set(path, { folder: true, mode: "drwxr-xr-x", who: "root", group: "root", size: 4096, at: its.replaced - of(path).between(400, 900) * DAY, ...more });
   for (const path of FLAT) folder(path);
   for (const path of files.keys()) for (let end = path.lastIndexOf("/"); end > 0; end = path.lastIndexOf("/", end - 1)) if (!folders.has(path.slice(0, end))) folder(path.slice(0, end));
-  for (const path of ["/root", "/srv/backups"]) folder(path, { mode: "drwx------" });
-  for (const path of ["/tmp", "/var/tmp", "/dev/shm"]) folder(path, { mode: "drwxrwxrwt", at: now - (now % 900) });
+  for (const path of ["/root", "/srv/backups", "/opt/sites"]) folder(path, { mode: "drwx------" });
+  // The only one that anybody may write to.
+  folder("/tmp", { mode: "drwxrwxrwt", at: now - (now % 900) });
   folder("/var/www/html", { who: "www-data", group: "www-data" });
   for (const name of people) folder(`/home/${name}`, { who: name, group: name, mode: name === its.who ? "drwxr-xr-x" : "drwx------" });
   for (const m of made) if (m.dir) folder(`/tmp/${m.name}`, { who: "www-data", group: "www-data", at: m.at });
@@ -197,5 +199,5 @@ export function diskOf(secret, host, now, { pages = [], programs = [], made = []
     if (above && above.at < at && !/^\/(?:proc|dev|var\/log)\//.test(path)) above.at = at;
   }
   for (const [name, target] of [["bin", "usr/bin"], ["lib", "usr/lib"], ["sbin", "usr/sbin"]]) files.set(`/${name}`, { mode: "lrwxrwxrwx", who: "root", group: "root", at: folders.get("/usr").at, size: target.length, body: null, to: target });
-  return { files, folders, barred: ["/root", "/srv/backups", ...people.filter((name) => name !== its.who).map((name) => `/home/${name}`)] };
+  return { files, folders, barred: ["/root", "/srv/backups", "/opt/sites", ...people.filter((name) => name !== its.who).map((name) => `/home/${name}`)] };
 }

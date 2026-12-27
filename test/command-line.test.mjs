@@ -323,7 +323,19 @@ test("conditions, words in front of a command, and files named after it are heed
     ["head -c 4 /etc/passwd; tail -n +8 /etc/passwd | cut -d: -f1", "rooteve\n"], ["cut -d: -f1 /etc/passwd | head -1; sed -n 2p /etc/passwd | tr ':' ' ' | awk '{print $1}'; cat < /etc/hostname", "root\ndaemon\nfloor-old-1\n"],
     ["ps aux | grep -v grep | awk '{if($3>30.0) print $2}' | xargs kill -9", ""], ["grep -E '^(root|ann):' /etc/passwd | cut -d: -f1; grep -c 'ann.*bash' /etc/passwd", "root\nann\n1\n"],
     ["id ann; id #x", "uid=1000(ann) gid=1000(ann) groups=1000(ann),4(adm),27(sudo)\nuid=33(www-data) gid=33(www-data) groups=33(www-data)\n"], ["echo x > /tmp/t; /tmp/t; chmod +x /tmp/t; /tmp/t; ls -l /tmp/t | cut -d' ' -f1; find /tmp -name t -delete; ls /tmp/t", "sh: Permission denied\n-rwxr-xr-x\nls: No such file or directory\n"],
-    ["touch /var/tmp/a; touch /nope/a", "touch: No space left on device\ntouch: No such file or directory\n"],
+    ["touch /var/tmp/a; touch /nope/a", "touch: Permission denied\ntouch: No such file or directory\n"],
+    // Branches, loops and "!".
+    ["if false; then whoami; else pwd; fi", "/var/www/html\n"], ["if [ -x /usr/bin/python3 ]; then whoami; elif [ -x /usr/bin/curl ]; then pwd; else uname; fi && id -u", "/var/www/html\n33\n"],
+    ["if true; then if false; then whoami; else pwd; fi; else uname; fi", "/var/www/html\n"], ["while [ -d /nope ]; do whoami; done; until [ -d /tmp ]; do whoami; done; for i in 1 2 3; do id -u; done; pwd", "33\n33\n33\n/var/www/html\n"],
+    ["! test -f /nope && id -u; ! true && whoami; if ! id -u; then pwd; fi", "33\n33\n"], ["if; then; else; fi; fi; done; do; id -u", "33\n"],
+    // What a command reads, and where its errors go.
+    ["wc -l <<EOF\na\nb\nEOF\nid -u", "2\n33\n"], ["cat > /tmp/x.sh <<'EOF'\nid\nEOF\nls /tmp", "floor-files.tar.gz\nx.sh\n"], ["bash <<EOF\nid -u\nEOF\npwd", "33\n/var/www/html\n"], ["wc -c <<< zebra; cat <<< zebra", "6\n"],
+    ["wc -l < /nope && whoami", "sh: No such file or directory\n"], ["cat /nope | wc -l; cat /nope 2>&1 | wc -l; cat /nope > /dev/null; cat /nope &> /dev/null", "cat: No such file or directory\n0\n1\ncat: No such file or directory\n"],
+    ['echo "a\\"b"; id -u; cat /etc/passwd |& head -1 | cut -d: -f1; id -u 2>&-; id \\\n -u', "33\nroot\n33\n33\n"], ["sh -c 'cat /nope' 2>/dev/null; id -u > /dev/stdout", "33\n"],
+    // Devices, and folders that may be seen but not opened.
+    ["[ -f /dev/null ] && whoami; [ -c /dev/null ] && id -u; find /dev -type f; find /dev -type b | head -1; file /dev/null", "33\n/dev/sda\n/dev/null: character special\n"],
+    ["[ -d /srv/backups ] && id -u; ls /srv/backups; find /srv -name backups; cd /root; ls /root/*", "33\nls: Permission denied\n/srv/backups\ncd: Permission denied\nls: Permission denied\n"],
+    ["echo x > /dev/shm/a && whoami; test -w /var/tmp && whoami; find / -writable", "sh: Permission denied\n/tmp\n"],
   ];
   for (const [cmd, wanted] of expected) assert.equal(await out(type, cmd), wanted, cmd);
   const setuid = await out(type, "find / -perm -4000 -type f | xargs ls -l");

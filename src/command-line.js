@@ -72,20 +72,24 @@ export function typedIn(url, text = "") {
 // ---- taking it apart -----------------------------------------------------------------------------
 
 // A list of { op, pipe }: op is what stands in front of it ("&&", "||" or ""), and pipe
-// its commands, each { words, out, quiet }: where its output goes, and whether its
-// errors are thrown away. One walk over the text, quotes and all.
+// its commands, each { words, out, quiet, both, from, here }: where its output goes, whether
+// its errors are thrown away or go the same way, and what it reads from: a file, or a text
+// that was typed with it. One walk over the text, quotes and all.
 export function linesIn(text) {
   const lines = [{ op: "", pipe: [] }];
   let [word, quote, into, cmd] = [null, "", "", null];
   const fresh = () => lines.at(-1).pipe.push((cmd = { words: [], out: "", quiet: false }));
   fresh();
   let was = false;
+  const below = [];
   const end = () => {
     if (word === null) return;
     if (into === "out" || into === "all") {
       if (word === "/dev/null") Object.assign(cmd, { hush: true, ...(into === "all" && { quiet: true }) });
       else cmd.out ||= word;
-    } else if (into === "err") cmd.quiet = true;
+    } else if (into === "here") cmd.here = `${word}\n`;
+    else if (into === "below") below.push({ cmd, until: word.replace(/^-/, "") });
+    else if (into === "err") cmd.quiet = true;
     else if (into === "in") cmd.from ||= word;
     else if (!into && cmd.words.length < 40) cmd.words.push(word);
     into = "";
@@ -105,14 +109,28 @@ export function linesIn(text) {
     }
     if (quote) {
       if (c === quote) quote = "";
+      else if (c === "\\" && quote === '"' && /["\\$`]/.test(text[i + 1] || "")) word += text[++i];
       else word += c;
     } else if (c === "#" && word === null) was = true;
     else if ((c === "(" || c === ")") && !/\$$/.test(word || "") && !/\$\(/.test(word || "")) end();
     else if (c === '"' || c === "'") {
       quote = c;
       word ??= "";
-    } else if (c === "\\") word = (word ?? "") + (text[++i] ?? "");
-    else if (c === ";" || c === "\n") line("");
+    } else if (c === "\\") {
+      if (text[++i] !== "\n") word = (word ?? "") + (text[i] ?? "");
+    } else if (c === ";" || c === "\n") {
+      line("");
+      // The lines up to a word are what the command before reads, and no commands.
+      while (c === "\n" && below.length) {
+        const { cmd: reader, until } = below.shift();
+        const rest = text.slice(i + 1).split("\n");
+        const last = rest.findIndex((one) => one.trim() === until);
+        const its = last < 0 ? rest : rest.slice(0, last);
+        reader.here = its.map((one) => `${one}\n`).join("");
+        i += its.reduce((sum, one) => sum + one.length + 1, 0) + (last < 0 ? 0 : rest[last].length);
+        if (below.length) i++;
+      }
+    }
     else if (/\s/.test(c)) end();
     else if (c === "&" && text[i + 1] === ">") {
       end();
@@ -124,11 +142,17 @@ export function linesIn(text) {
       line("||");
     } else if (c === "|") {
       end();
+      if (text[i + 1] === "&") {
+        i++;
+        cmd.both = true;
+      }
       if (lines.at(-1).pipe.length < 6) fresh();
       else cmd = { words: [], out: "", quiet: false };
     } else if (c === "<") {
       end();
-      into = "in";
+      const more = /^<{1,2}/.exec(text.slice(i + 1, i + 3));
+      if (more) i += more[0].length;
+      into = more ? (more[0] === "<" ? "below" : "here") : "in";
     } else if (c === ">") {
       const err = word === "2";
       if (/^\d$/.test(word || "")) word = null;
@@ -137,8 +161,10 @@ export function linesIn(text) {
       into = err ? "err" : "out";
       if (text[i + 1] === "&") {
         i++;
-        if (/\d/.test(text[i + 1] || "")) {
+        if (/[\d-]/.test(text[i + 1] || "")) {
           i++;
+          if (text[i] === "-") Object.assign(cmd, err ? { quiet: true } : { hush: true });
+          else if (err) cmd.both = true;
           into = "";
         } else into = "all";
       }
@@ -164,9 +190,12 @@ function resolved(s, path = ".") {
 
 // What a path is for the user of the web server: "file", "folder", "denied" or "".
 function kindOf(s, path) {
-  for (const barred of s.barred) if (path === barred || path.startsWith(`${barred}/`)) return "denied";
+  for (const barred of s.barred) if (path.startsWith(`${barred}/`)) return "denied";
   return s.disk.has(path) ? "file" : s.folders.has(path) ? "folder" : "";
 }
+// A folder that can be seen, but not what is in it.
+const isShut = (s, path) => s.barred.includes(path);
+const isPlain = (f) => !f.folder && f.mode[0] === "-";
 const mayRead = (f) => f.mode[f.who === "www-data" ? 1 : f.group === "www-data" ? 4 : 7] === "r";
 const textOf = (f) => (typeof f.body === "function" ? f.body() : f.body ?? "\u007fELF\u0002\u0001\u0001\n");
 const sizeOf = (f) => (typeof f.body === "function" ? f.body().length : f.size);
@@ -207,7 +236,7 @@ const pathsOf = (s, words) =>
     const cut = at.lastIndexOf("/");
     if (!at.slice(cut).includes("*")) return [at];
     const folder = at.slice(0, cut) || "/";
-    const found = kindOf(s, folder) === "folder" ? inside(s, folder).filter(([name]) => !name.startsWith(".") && fits(name, at.slice(cut + 1))) : [];
+    const found = kindOf(s, folder) === "folder" && !isShut(s, folder) ? inside(s, folder).filter(([name]) => !name.startsWith(".") && fits(name, at.slice(cut + 1))) : [];
     return found.length ? found.slice(0, 40).map(([name]) => `${folder === "/" ? "" : folder}/${name}`) : [at];
   });
 
@@ -215,10 +244,14 @@ const pathsOf = (s, words) =>
 
 const DENIED = "Permission denied\n";
 const NONE = "No such file or directory\n";
-// An error: the command failed, and says so unless its errors are thrown away.
+// An error: the command failed, and says so unless its errors are thrown away. Where its
+// output goes somewhere else, the error is set aside, as it does not go there too.
 const err = (s, text) => {
   s.failed = true;
-  return s.quiet ? "" : text;
+  if (s.quiet) return "";
+  if (!s.aside) return text;
+  s.aside.push(text);
+  return "";
 };
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -259,6 +292,7 @@ function ls(args, s) {
     const kind = kindOf(s, at);
     if (kind === "denied") out.push(err(s, `ls: ${DENIED}`));
     else if (!kind) out.push(err(s, `ls: ${NONE}`));
+    else if (kind === "folder" && isShut(s, at) && !/d/.test(flags)) out.push(err(s, `ls: ${DENIED}`));
     else if (kind === "file" || /d/.test(flags)) single.push([said(at), s.disk.get(at) || s.folders.get(at)]);
     else {
       const all = inside(s, at).filter(([name]) => !name.startsWith(".") || /[aA]/.test(flags));
@@ -327,7 +361,7 @@ function column(args, s) {
 // Which program may change a disk: only names of its own, and only below /tmp.
 function own(s, word) {
   const at = resolved(s, word);
-  if (!at.startsWith("/tmp/")) return { fault: at.startsWith(WEB) ? "Read-only file system\n" : /^\/(?:var\/tmp|dev\/shm)\//.test(at) ? "No space left on device\n" : kindOf(s, at.slice(0, at.lastIndexOf("/")) || "/") ? DENIED : NONE };
+  if (!at.startsWith("/tmp/")) return { fault: at.startsWith(WEB) ? "Read-only file system\n" : kindOf(s, at.slice(0, at.lastIndexOf("/")) || "/") ? DENIED : NONE };
   const name = at.slice(5);
   const [folder, inner] = name.split("/");
   if (inner && !s.made.some((m) => m.dir && m.name === folder)) return { fault: NONE };
@@ -408,8 +442,8 @@ function isSo(words, s) {
   if (/^-[a-z]$/.test(a || "") && c === undefined) {
     const at = resolved(s, b);
     const [kind, f] = [kindOf(s, at), s.disk.get(at) || s.folders.get(at)];
-    if (!f || kind === "denied") return a === "-e" && kind === "denied";
-    return { "-e": true, "-f": kind === "file", "-d": kind === "folder", "-r": mayRead(f), "-w": at === "/tmp" || at.startsWith("/tmp/"), "-x": /x$/.test(f.mode) || (f.who === "www-data" && f.mode[3] === "x"), "-s": sizeOf(f) > 0 }[a] || false;
+    if (!f || kind === "denied") return false;
+    return { "-e": true, "-f": isPlain(f), "-c": f.mode[0] === "c", "-b": f.mode[0] === "b", "-d": kind === "folder", "-r": mayRead(f), "-w": at === "/tmp" || at.startsWith("/tmp/"), "-x": /x$/.test(f.mode) || (f.who === "www-data" && f.mode[3] === "x"), "-s": sizeOf(f) > 0 }[a] || false;
   }
   if (/^\$/.test(a || "") || c === undefined) return false;
   const [x, y] = [Number(a), Number(c)];
@@ -421,7 +455,7 @@ const DATES = {
   "%T": (s) => clock(s.now), "%H:%M:%S": (s) => clock(s.now), "%H:%M": (s) => clock(s.now).slice(0, 5), "%Y": (s) => dayOf(s.now).slice(0, 4), "%Z": () => "UTC",
 };
 const variables = (s) => ({ APP_NAME: world.app, DB_HOST: `${s.its.db}.internal`, DB_USER: world.app, HOME: s.home, PATH: "/usr/local/bin:/usr/bin:/bin", PWD: s.cwd, SHELL: "/usr/sbin/nologin", USER: "www-data" });
-const DISKS = [["/dev/sda1", 20971520, 14680064, 5347737, 74, "/", ["20G", "14G", "5.1G"]], ["/dev/sdb1", 102760448, 93323264, 4404019, 96, "/srv", ["98G", "89G", "4.2G"]]];
+const DISKS = [["/dev/sda1", 20509264, 14155776, 5328024, 73, "/", ["20G", "14G", "5.1G"]], ["/dev/sdb1", 102760448, 93323264, 4404019, 96, "/srv", ["98G", "89G", "4.2G"]]];
 
 // By the first word. Each gets the other words and the state, and gives a text.
 export const ANSWERS = {
@@ -479,7 +513,7 @@ export const ANSWERS = {
   cd: (a, s) => {
     const at = resolved(s, a[0] || "~");
     const kind = kindOf(s, at);
-    if (kind !== "folder") return err(s, `cd: ${kind === "denied" ? DENIED : kind === "file" ? "Not a directory\n" : NONE}`);
+    if (kind !== "folder" || isShut(s, at)) return err(s, `cd: ${kind === "denied" || kind === "folder" ? DENIED : kind === "file" ? "Not a directory\n" : NONE}`);
     s.cwd = at;
     return "";
   },
@@ -488,12 +522,13 @@ export const ANSWERS = {
     const at = resolved(s, a[0] && !a[0].startsWith("-") ? a[0] : ".");
     const kind = kindOf(s, at);
     if (kind !== "folder") return kind === "file" ? `${at}\n` : err(s, `find: ${kind ? DENIED : NONE}`);
+    if (isShut(s, at)) return `${at}\n${err(s, `find: ${DENIED}`)}`;
     const under = at === "/" ? "/" : `${at}/`;
     if (a.includes("-perm")) return joined([...s.disk].filter(([path, f]) => /^.{3}s/.test(f.mode) && path.startsWith(under)).map(([path]) => path).sort());
-    if (a.includes("-writable")) return joined(["/dev/shm", "/tmp", "/var/tmp"].filter((path) => path === at || path.startsWith(under)));
-    const [name, type, deep] = [a.includes("-iname") ? after("-iname") : a.includes("-name") ? after("-name") : "", after("-type"), a.includes("-maxdepth") ? Number(after("-maxdepth")) || 0 : 99];
-    const folders = a.includes("-type") && type === "f" ? [] : [at, ...[...s.folders.keys()].filter((path) => path.startsWith(under))];
-    const files = a.includes("-type") && type !== "f" ? [] : [...s.disk.keys()].filter((path) => path.startsWith(under));
+    if (a.includes("-writable")) return joined(["/tmp"].filter((path) => path === at || path.startsWith(under)));
+    const [name, type, deep] = [a.includes("-iname") ? after("-iname") : a.includes("-name") ? after("-name") : "", a.includes("-type") ? after("-type") : "", a.includes("-maxdepth") ? Number(after("-maxdepth")) || 0 : 99];
+    const folders = type && type !== "d" ? [] : [at, ...[...s.folders.keys()].filter((path) => path.startsWith(under))];
+    const files = type && !/^[fbcl]$/.test(type) ? [] : [...s.disk].filter(([path, f]) => path.startsWith(under) && (!type || f.mode[0] === (type === "f" ? "-" : type))).map(([path]) => path);
     if (a.includes("-delete")) return at.startsWith("/tmp") ? ANSWERS.rm(files.filter((path) => !name || fits(path.split("/").at(-1), name)), s) : err(s, `find: ${DENIED}`);
     const depth = (path) => (path === at ? 0 : path.slice(under.length).split("/").length);
     return joined([...folders, ...files].filter((path) => kindOf(s, path) !== "denied" && depth(path) <= deep && (!name || fits(path.split("/").at(-1), name))).sort().slice(0, 150));
@@ -504,18 +539,18 @@ export const ANSWERS = {
     if (!kind || kind === "denied") return err(s, `stat: ${kind ? DENIED : NONE}`);
     const f = s.disk.get(at) || s.folders.get(at);
     const when = `${dayOf(f.at)} ${clock(f.at)}.000000000 +0000`;
-    return `  File: ${at}\n  Size: ${sizeOf(f)}\t\tBlocks: ${Math.ceil(sizeOf(f) / 4096) * 8}\t IO Block: 4096   ${f.folder ? "directory" : "regular file"}\nAccess: (${f.mode})  Uid: (${f.who})   Gid: (${f.group})\nModify: ${when}\nChange: ${when}\n`;
+    return `  File: ${at}\n  Size: ${sizeOf(f)}\t\tBlocks: ${Math.ceil(sizeOf(f) / 4096) * 8}\t IO Block: 4096   ${f.folder ? "directory" : { c: "character special file", b: "block special file", l: "symbolic link" }[f.mode[0]] || "regular file"}\nAccess: (${f.mode})  Uid: (${f.who})   Gid: (${f.group})\nModify: ${when}\nChange: ${when}\n`;
   },
   file: (a, s) => {
     const at = resolved(s, plain(a)[0]);
     const kind = kindOf(s, at);
-    return !kind || kind === "denied" ? err(s, `file: ${kind ? DENIED : NONE}`) : `${at}: ${kind === "folder" ? "directory" : /\.gz$/.test(at) ? "gzip compressed data" : /\.pdf$/.test(at) ? "PDF document" : /\/s?bin\//.test(at) ? "ELF 64-bit LSB executable, x86-64" : sizeOf(s.disk.get(at)) ? "ASCII text" : "empty"}\n`;
+    return !kind || kind === "denied" ? err(s, `file: ${kind ? DENIED : NONE}`) : `${at}: ${kind === "folder" ? "directory" : /^[cb]/.test(s.disk.get(at).mode) ? (s.disk.get(at).mode[0] === "c" ? "character special" : "block special") : /\.gz$/.test(at) ? "gzip compressed data" : /\.pdf$/.test(at) ? "PDF document" : /\/s?bin\//.test(at) ? "ELF 64-bit LSB executable, x86-64" : sizeOf(s.disk.get(at)) ? "ASCII text" : "empty"}\n`;
   },
   du: (a, s) => {
     const at = resolved(s, plain(a)[0]);
     if (kindOf(s, at) === "denied" || !kindOf(s, at)) return err(s, `du: ${kindOf(s, at) ? DENIED : NONE}`);
     const kb = (kindOf(s, at) === "file" ? 0 : 4) + [...s.disk].filter(([path]) => path === at || path.startsWith(at === "/" ? "/" : `${at}/`)).reduce((sum, [, f]) => sum + Math.ceil(sizeOf(f) / 4096) * 4, 0);
-    return `${at === "/" || at === "/srv" ? err(s, `du: ${DENIED}`) : ""}${/h/.test(flagsIn(a)) ? human(kb * 1024) : kb}\t${at}\n`;
+    return `${at === "/" || at === "/srv" || at === "/opt" || at === "/home" || isShut(s, at) ? err(s, `du: ${DENIED}`) : ""}${/h/.test(flagsIn(a)) ? human(kb * 1024) : kb}\t${at}\n`;
   },
   ps, top: (a, s) => `top - ${uptime(s)}\n${ps(["aux"], s)}`,
   netstat: (a, s) => `Active Internet connections (servers and established)\nProto Recv-Q Send-Q Local Address           Foreign Address         State\ntcp        0      0 0.0.0.0:22              0.0.0.0:*               LISTEN\ntcp        0      0 0.0.0.0:80              0.0.0.0:*               LISTEN\ntcp        0      0 ${`${ADDRESS}:41822`.padEnd(23)} ${`${s.its.db}:3306`.padEnd(23)} ESTABLISHED\n`,
@@ -561,12 +596,14 @@ export const ANSWERS = {
   php: (a, s) => (a.some((one) => /^(?:-v|--version)$/.test(one)) ? "PHP 7.4 (cli) (NTS)\n" : a.some((one) => /sock|curl|fopen\(.{0,3}http/i.test(one)) ? ((s.slow = true), err(s, "PHP Warning:  Connection timed out\n")) : ""),
   // A command in a command, one level deep.
   sh: (a, s) => {
+    // What it gets to read are commands too.
+    if (!a.length && s.here) a = ["-c", s.here];
     if (a[0] !== "-c") return plain(a)[0] && !kindOf(s, resolved(s, plain(a)[0])) ? err(s, `sh: ${NONE}`) : "";
     if (!a[1] || s.deep) return "";
-    const { cwd } = s;
-    s.deep = true;
+    const { cwd, quiet, aside } = s;
+    Object.assign(s, { deep: true, mute: quiet });
     const out = run(a[1], s);
-    Object.assign(s, { deep: false, cwd });
+    Object.assign(s, { deep: false, mute: false, cwd, quiet, aside });
     return out;
   },
   tar: (a, s) => (/^-?\w*c/.test(a[0] || "") ? make(s, "tar", [a.find((one) => /\.(?:tar|t?gz)/.test(one)) || ""]) : err(s, `tar: ${DENIED}`)), gzip: (a, s) => err(s, `gzip: ${DENIED}`), vi: (a, s) => err(s, "vi: Input is not from a terminal\n"),
@@ -629,24 +666,79 @@ function asked(words) {
   return words.slice(at);
 }
 
+// Whether the lines of an "if" or a loop are run, by the words of the shell in front of
+// each. `open` holds those that are not closed yet: { live, dead, taken, loop }. Gives the
+// words that are left, or null for a line that is none for this.
+const HEADS = new Set(["if", "then", "elif", "else", "fi", "while", "until", "for", "do", "done"]);
+function headsOf(words, open, s, may, i) {
+  let left = words;
+  let back = 0;
+  while (HEADS.has(left[0])) {
+    const [head] = left;
+    const top = open.at(-1);
+    left = left.slice(1);
+    if (head === "if" || head === "while" || head === "until") open.push({ live: may, dead: !may, taken: false, until: head === "until" });
+    else if (head === "for") {
+      // As often as there are words behind "in", where they are plain ones.
+      const all = left.slice(left.indexOf("in") + 1);
+      open.push({ live: may, dead: !may, loop: true, more: all.some((word) => /[*$`]/.test(word)) ? 0 : Math.min(10, all.length) - 1 });
+      left = [];
+    } else if (!top) continue;
+    else if (head === "then") {
+      top.live = top.live && !s.failed;
+      top.taken ||= top.live;
+    } else if (head === "elif" || head === "else") {
+      top.live = !top.dead && !top.taken;
+      top.taken ||= head === "else";
+    } else if (head === "do") {
+      if (!top.loop) top.live = top.live && (top.until ? s.failed : !s.failed);
+      top.from ??= i;
+    } else {
+      if (head === "done" && top.loop && top.live && top.more-- > 0) back = top.from;
+      else {
+        open.pop();
+        if (!top.dead && !top.live) s.failed = false;
+      }
+    }
+    may = open.every((one) => one.live);
+  }
+  return { left, back, may };
+}
+const DEVICE = /^\/dev\/(?:null|zero|full|tty|random|urandom|stdin|stdout|stderr|fd\/\d)$/;
+
 // What a command prints. s is the state (stateOf), whose `unknown` takes the name of a
 // command without an answer.
 export function run(typed, s) {
   const programs = `/srv/${world.app}/bin/`;
+  const lines = linesIn(typed).slice(0, MOST_LINES);
+  const open = [];
   let out = "";
-  for (const { op, pipe } of linesIn(typed).slice(0, MOST_LINES)) {
-    if ((op === "&&" && s.failed) || (op === "||" && !s.failed)) continue;
+  for (let i = 0, steps = 0; i < lines.length && steps < 60; i++, steps++) {
+    const { op, pipe } = lines[i];
+    const skipped = (op === "&&" && s.failed) || (op === "||" && !s.failed);
+    const { left, back, may } = headsOf(pipe[0].words, open, s, !skipped && open.every((one) => one.live), i);
+    if (back) {
+      i = back - 1;
+      continue;
+    }
+    if (skipped || !may || (!left.length && left !== pipe[0].words)) continue;
     s.piped = null;
-    for (const { words: typedWords, out: file, quiet, hush, from } of pipe) {
+    let turned = false;
+    for (const [k, { words: typedWords, out: file, quiet, hush, both, from, here = "" }] of pipe.entries()) {
       if (s.left-- <= 0) return out.slice(0, 6000);
-      const words = asked(typedWords);
-      s.failed = false;
-      s.quiet = quiet;
-      if (from) s.piped = read([from], s, "sh");
+      const its = k ? typedWords : left;
+      const words = asked(its);
+      if (its.slice(0, its.length - words.length).includes("!")) turned = !turned;
+      const aside = !both && (k < pipe.length - 1 || file || hush) ? [] : null;
+      Object.assign(s, { failed: false, quiet: quiet || s.mute, aside, here });
       const [first = ""] = words;
       const name = first === "[" ? "test" : first.startsWith(programs) ? first.slice(programs.length) : first.replace(/^(?:\/usr)?\/s?bin\//, "");
-      let said = "";
-      if (/^\/dev\/(?:tcp|udp)\//.test(file)) {
+      // What was typed is not said again, but it may be counted.
+      if (here) s.piped = name === "wc" ? here : "";
+      let said = from ? read([from], s, "sh") : "";
+      if (from && !s.failed) [s.piped, said] = [said, ""];
+      if (s.failed) said = said || "";
+      else if (/^\/dev\/(?:tcp|udp)\//.test(file)) {
         s.slow = true;
         said = err(s, "sh: connect: Connection timed out\n");
       } else if (Object.hasOwn(ANSWERS, name)) {
@@ -663,9 +755,13 @@ export function run(typed, s) {
         if (/^[a-z][a-z0-9_.-]{0,19}$/.test(name)) s.unknown ||= name;
         said = err(s, `sh: ${DENIED}`);
       }
-      if (file && !/^\/dev\//.test(file)) said = make(s, "sh", [file]);
+      s.aside = null;
+      if (file && !DEVICE.test(file) && !/^\/dev\/(?:tcp|udp)\//.test(file)) said = make(s, "sh", [file]);
+      else if (file && !/std|fd/.test(file) && !/^\/dev\/(?:tcp|udp)\//.test(file)) said = "";
+      if (aside) out += aside.join("");
       s.piped = hush ? "" : said;
     }
+    if (turned) s.failed = !s.failed;
     out += s.piped;
   }
   return out.slice(0, 6000);
@@ -688,7 +784,7 @@ const madeIn = (kept, before, now) =>
 // Everything the answers go by, for one command.
 export function stateOf(secret, host, now, { path = "cmd.php", made = [], to = {} } = {}) {
   const its = oldServer(secret, host);
-  const s = { its, now, to, made, cwd: WEB, home: "/var/www", workers: workersAt(host, now), disk: null, folders: new Map(), barred: [], deep: false, left: MOST_COMMANDS, piped: null, quiet: false, failed: false, slow: false, known: "", unknown: "" };
+  const s = { its, now, to, made, cwd: WEB, home: "/var/www", workers: workersAt(host, now), disk: null, folders: new Map(), barred: [], deep: false, left: MOST_COMMANDS, piped: null, quiet: false, mute: false, aside: null, here: "", failed: false, slow: false, known: "", unknown: "" };
   s.load = () => {
     const { files, folders, barred } = diskOf(secret, host, now, { pages: [...new Set([path, pageAt(secret, host)])], programs: PROGRAMS, made: s.made, to });
     Object.assign(s, { disk: files, folders, barred, kids: null });
