@@ -20,6 +20,7 @@ export const PLACES = {
   image: [14, "the settings of a container image"], health: [15, "the application's settings page"],
   backup: [16, "a sample of a backup"], log: [17, "the log of a build"],
   portal: [18, "the customer portal"],
+  info: [19, "the old server's settings page"], errors: [20, "the old server's error log"], shell: [21, "the old server's command history"],
 };
 const NAMES = new Map(Object.values(PLACES));
 export const placeNumber = (key) => (Object.hasOwn(PLACES, key) ? PLACES[key][0] : 0);

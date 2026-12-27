@@ -18,16 +18,20 @@ const bare = (host) => String(host || "").replace(/^www\.(?=[^.]+\.)/, "");
 // there ever were, open the ones that may answer.
 const under = new Map();
 const open = new Map();
+const added = new Set();
 export const oneSite = (host) => under.get(bare(host)) || bare(host);
 // The domain that a name like api.example.com belongs to, or the host as it is.
 export const homeOf = (host) => under.get(host) || host;
 // What a host shows: "main", or one of PARTS, or "" for a name that may not answer.
 export const partOf = (host) => (under.has(host) ? open.get(host) || "" : "main");
+// Whether the owner has added a name. The next one on offer answers before that, but
+// nothing may point to it, as it need not exist yet.
+export const isAdded = (host) => added.has(host);
 // Every address that counts as this site, for a query.
 export const addressesOf = (host) => [host, `www.${host}`, ...[...under].filter(([, home]) => home === host).map(([name]) => name)];
 // The names there are to add, in the order they are offered. Plain words only,
 // and only those that have something to show.
-export const PARTS = ["api", "staging", "docs", "dev", "status", "intranet", "mail", "backup", "ci"];
+export const PARTS = ["api", "staging", "docs", "dev", "status", "intranet", "mail", "backup", "ci", "old"];
 export const nextPart = (site) => PARTS.find((name) => !(site.names || []).some((n) => n.name === name)) || "";
 const cleanNames = (names) => {
   const out = [];
@@ -42,6 +46,7 @@ const cleanNames = (names) => {
 function learnNames(sites) {
   under.clear();
   open.clear();
+  added.clear();
   const own = new Set(sites.map((s) => s.host));
   for (const s of sites) {
     const on = s.minotaur && s.api;
@@ -52,6 +57,7 @@ function learnNames(sites) {
       if (own.has(host)) continue;
       under.set(host, s.host);
       if (on && !gone) open.set(host, name);
+      if (on && !gone && name !== next) added.add(host);
     }
   }
 }

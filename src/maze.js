@@ -15,16 +15,20 @@ import { KEYS } from "./store.js";
 import { MEMORY, whoIs, visitsOf, noteVisit, turnOf, dayOf, forgetVisits } from "./memory.js";
 import { pickVariant } from "./variants.js";
 import { LINE_WAYS } from "./line.js";
+import { OLD_PER_DAY, OLD_WAYS, leftAt } from "./old.js";
 import { FULL_AT, shareToday } from "./usage.js";
 
 const DAY = 86400;
 const FRESH_MS = 5 * 60 * 1000;
-// By the name of its switch: which addresses it has, and how many variants.
+// By the name of its switch: which addresses it has, how many variants, and how many
+// answers a visitor gets in a day where that is less than all of them together.
+// `part` is for one that has a name of its own (parts.js).
 export const MODULES = {
-  line: { at: /^\/(?:portal\/export|api\/v1\/(?:export\/invoices\.csv|queue))(?:\/[1-9]\d{3})?\/?$/, variants: LINE_WAYS.length },
+  line: { at: (pathname) => /^\/(?:portal\/export|api\/v1\/(?:export\/invoices\.csv|queue))(?:\/[1-9]\d{3})?\/?$/.test(pathname), variants: LINE_WAYS.length },
+  old: { part: "old", at: leftAt, variants: OLD_WAYS.length, perDay: OLD_PER_DAY },
 };
 export const MAZE = Object.keys(MODULES);
-export const moduleAt = (pathname) => MAZE.find((id) => MODULES[id].at.test(pathname)) || "";
+export const moduleAt = (pathname, part = "") => MAZE.find((id) => (!MODULES[id].part || MODULES[id].part === part) && MODULES[id].at(pathname)) || "";
 
 // ---- what is known for all visitors --------------------------------------------------
 
@@ -68,7 +72,7 @@ export async function openMaze(env, { part, secret, host, ip, client, bot = "", 
   const row = rows.get(part) || null;
   const today = [...rows.values()].reduce((sum, r) => sum + (r.day === dayOf(seconds) ? r.today : 0), 0);
   const here = [...rows.values()].some((r) => r.at > seconds - DAY);
-  const visit = { part, who, now: seconds, row, variant: 0, over: today >= MEMORY.perDay, closed: !here && shareToday(usage, now) >= FULL_AT, next: null, save: async () => "nothing to save" };
+  const visit = { part, who, now: seconds, row, variant: 0, over: today >= MEMORY.perDay || (row !== null && row.day === dayOf(seconds) && row.today >= (MODULES[part].perDay || Infinity)), closed: !here && shareToday(usage, now) >= FULL_AT, next: null, save: async () => "nothing to save" };
   if (visit.closed) return visit;
   const count = MODULES[part].variants;
   const group = doc.groups[ip] || 0;

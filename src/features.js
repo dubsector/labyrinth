@@ -9,12 +9,12 @@ import { world } from "./world.js";
 export const isOff = (id) => Boolean(world.story) && (world.story.off || []).includes(id);
 
 // Those that are a name of their own, by the word in front of the domain (parts.js).
-const NAMES = new Set(["api", "mail", "docs", "staging", "backup", "ci", "status"]);
+const NAMES = new Set(["api", "mail", "docs", "staging", "backup", "ci", "status", "old"]);
 export const nameIsOff = (part) => NAMES.has(part) && isOff(part);
 
 const BY_FAMILY = {
   exchange: "mail", portal: "portal", signin: "signin", inside: "signin", repo: "code", registry: "registry", settings: "settings",
-  backups: "backup", builds: "ci", api: "api", graphql: "api", line: "line",
+  backups: "backup", builds: "ci", api: "api", graphql: "api", line: "line", old: "old",
 };
 const CODE = /\.git(?:\/|$)/;
 // The feature an answer belongs to, or "" for what every site with a trap has.

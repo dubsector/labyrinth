@@ -75,9 +75,10 @@ import { isInside, forgetInside } from "./inside.js";
 import { isLeftover } from "./leftovers.js";
 import { isPortal } from "./portal.js";
 import { isStore } from "./stores.js";
+import { leftAt } from "./old.js";
 import { moduleAt, openMaze, forgetMaze } from "./maze.js";
 import { companyAt, answerFor, hidden, forgetCompanies } from "./daedalus.js";
-import { wildSites, apiSites, oneSite, homeOf, partOf, PARTS } from "./sites-list.js";
+import { wildSites, apiSites, oneSite, homeOf, partOf, isAdded, PARTS } from "./sites-list.js";
 import { worldOf, usableSeed, isCompanyHost } from "./world.js";
 import { mayBeExchange, isService, nothingHere, buildFrom } from "./exchange.js";
 import { turnWorld } from "./decoys.js";
@@ -244,7 +245,7 @@ const apiOf = (env, hostname) => (belongs(held.api, hostname) && usableSeed(env.
 const offIn = (env, id) => ((env[STORY] && env[STORY].off) || []).includes(id);
 function namesOf(env, hostname) {
   const home = homeOf(hostname.toLowerCase()).replace(/^www\./, "");
-  return Object.fromEntries(["backup", "ci"].map((name) => [name, `${name}.${home}`]).filter(([name, host]) => partOf(host) === name && !offIn(env, name)));
+  return Object.fromEntries(["backup", "ci", "old"].map((name) => [name, `${name}.${home}`]).filter(([name, host]) => isAdded(host) && !offIn(env, name)));
 }
 // Where the made-up company has its mail server (exchange.js), or null: only for one
 // that is all made up, and once that name is on the list.
@@ -290,7 +291,7 @@ function settledBait(rules, pathname, host) {
 // Who asks a module of the maze (maze.js), and what it did there before. Looked up here,
 // as nothing is waited for once an answer is made. null for any other address.
 async function visitAt(request, env, url, rules) {
-  const part = moduleAt(url.pathname);
+  const part = moduleAt(url.pathname, partOf(url.hostname.toLowerCase()));
   const secret = part && apiOf(env, url.hostname);
   if (!secret || !env[STORY] || offIn(env, part) || !isWild(url.hostname) || !isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname)) return null;
   const c = clientOf(request);
@@ -315,7 +316,7 @@ async function trap(request, env, url, ctx) {
   // So may the sign-in of a company that is all made up (signin.js), what lies
   // behind it (inside.js) and its code repository (repository.js).
   // And what it left readable (leftovers.js), and the parts of its pages (reading.js).
-  const door = (isPart(url.pathname) || isSignin(url.pathname) || isPortal(url.pathname) || isInside(url.pathname) || isLeftover(url.pathname) || isStore(url.pathname) || url.pathname.startsWith("/git/")) && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname);
+  const door = (isPart(url.pathname) || isSignin(url.pathname) || isPortal(url.pathname) || isInside(url.pathname) || isLeftover(url.pathname) || isStore(url.pathname) || leftAt(url.pathname) || url.pathname.startsWith("/git/")) && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname);
   // So may the mail server of a company that is all made up.
   const mail = mayBeExchange(url.pathname) && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname);
   if (!builtIn && !front && !door && !mail && neverBait(url.pathname) && !markedTool(request) && !exploitOf(request, url)) return null;
