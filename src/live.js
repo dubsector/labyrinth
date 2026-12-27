@@ -1,0 +1,451 @@
+// The Live page: a turning globe, and a list that says the same in words. Each request
+// that was trapped is a dot where the bot's address is registered, a short line to the
+// gate that caught it, which is one of Cloudflare's data centers, and an arc from there up
+// to the Labyrinth mark. The mark floats above the globe, so the picture says nothing
+// about where a site is. The owner's own addresses and the test hits are left out, as
+// everywhere (withoutIgnored in store.js), and the quiet gates are all there are.
+//
+// A probe is written down when the bot has left, and takes a moment to turn up. So the
+// page shows everything LIVE.behind seconds late, each at its own pace, and says so.
+//
+// While it is open and somebody looks at it, the page asks for the newest probes every 15
+// seconds. That is one request and one query, or none while the last answer is fresh:
+// 240 requests an hour of the 100,000 a day.
+import { sql, canQuery, readDoc, withoutIgnored, datasetOf, KEYS } from "./store.js";
+import { page, htmlResponse, secure, heading, freshNonce, MINOTAUR } from "./shell.js";
+import { afterFor } from "./classify.js";
+import { normalizeRules } from "./rules.js";
+import { withDecisions } from "./decide.js";
+import { REPORT_CSS, trapName } from "./report.js";
+import { readSpot } from "./distance.js";
+import { GATES, LAND, middleOf } from "./gates.js";
+
+export const LIVE = { every: 15, kept: 10, rows: 50, back: 3600, behind: 90, idle: 1800, arcs: 40, lines: 30 };
+
+// What they were after, in the words of the Activity page, with the color for the dark and
+// the one for daylight. Whatever is not here has the last one. Green is Labyrinth's own.
+export const KINDS = [
+  ["Passwords and keys", "#f5b82e", "#a86a00"],
+  ["Source code", "#4aa8ff", "#1560b8"],
+  ["Config files", "#2fd4c0", "#0b7d70"],
+  ["Backups and database dumps", "#b48cff", "#6a3fc4"],
+  ["WordPress", "#ff7ac0", "#c2267e"],
+  ["Admin logins", "#ff8a3d", "#c4500a"],
+  ["Break-in attempts", "#ff4d4d", "#c01818"],
+  ["Mail server", "#b6e04a", "#587a00"],
+  ["Planted backdoors", "#e24dff", "#9a1bb8"],
+  ["Other", "#9aa6a0", "#6b6f6a"],
+];
+
+// ---- what is new ---------------------------------------------------------------------------
+
+const text = (v) => String(v ?? "");
+const isGate = (code) => /^[A-Z]{3}$/.test(code) && `|${GATES}`.includes(`|${code}`);
+const missing = new Set();
+
+// Where a dot goes. Without a place of its own it stands in the middle of its country,
+// moved a little by the number of its network, so that they do not all stand on one spot.
+export function placeFor(spot, country, asn) {
+  if (spot && spot.at) return spot.at;
+  const middle = middleOf(text(country));
+  if (!middle) return null;
+  const n = Math.imul(Number(asn) || 0, 0x9e3779b1) >>> 0;
+  return [middle[0] + ((n & 255) / 255 - 0.5) * 4, middle[1] + (((n >> 8) & 255) / 255 - 0.5) * 4].map((v) => Math.round(v * 10) / 10);
+}
+
+// The newest probes, the newest first, as the page draws them.
+export function drawnFrom(rows, after = afterFor(null)) {
+  const twins = new Map();
+  return rows.map((r) => {
+    const spot = readSpot(r.spot);
+    let gate = spot ? spot.gate : "";
+    if (gate && !isGate(gate)) {
+      if (!missing.has(gate) && missing.size < 50) console.log("labyrinth", "a data center that gates.js does not know:", gate);
+      missing.add(gate);
+      gate = "";
+    }
+    const what = after(text(r.path), text(r.kind));
+    const kind = KINDS.findIndex(([name]) => name === what);
+    // A record has no number of its own. Two that are the same in all of this are told apart by their order.
+    const same = [r.t, r.ip, r.path, r.kind, r.ms].join("|");
+    twins.set(same, (twins.get(same) || 0) + 1);
+    return {
+      id: `${same}|${twins.get(same)}`, t: Number(r.t), ms: Math.max(0, Math.round(Number(r.ms) || 0)), stayed: Number(r.stayed) > 0,
+      ip: text(r.ip), city: text(r.city), cc: text(r.country), at: placeFor(spot, r.country, r.asn), gate,
+      what, kind: kind < 0 ? KINDS.length - 1 : kind, trap: trapName(text(r.kind)), path: text(r.path),
+    };
+  });
+}
+
+// Answers are used again by this copy of the Worker: the probes for ten seconds, so that
+// two open pages share one query, and the numbers of the last hour for a minute. Only an
+// answer that is there is kept: one still on its way ends with the request that asked for it.
+const held = new Map();
+export const forgetLive = () => held.clear();
+async function again(name, seconds, make, now) {
+  const had = held.get(name);
+  if (had && now - had.at < seconds * 1000) return had.answer;
+  const answer = await make();
+  if (held.size > 20) held.clear();
+  held.set(name, { at: now, answer });
+  return answer;
+}
+
+export async function newest(env, now = Date.now()) {
+  // Whom to leave out can change from one minute to the next, so it is a part of the name.
+  const others = withoutIgnored(env, now);
+  const from = `FROM ${datasetOf(env)} WHERE toUnixTimestamp(timestamp) >= ${Math.floor(now / 1000) - LIVE.back}${others}`;
+  const [bots, hour] = await Promise.all([
+    again(`bots ${others}`, LIVE.kept, async () => {
+      const [rows, rules, decisions] = await Promise.all([
+        sql(env, `SELECT toUnixTimestamp(timestamp) AS t, index1 AS ip, blob1 AS path, blob2 AS kind, blob5 AS asn, blob7 AS country, blob8 AS city, double1 AS spot, double2 AS ms, double3 AS stayed ${from} ORDER BY t DESC LIMIT ${LIVE.rows}`),
+        readDoc(env, KEYS.rules),
+        readDoc(env, KEYS.decisions),
+      ]);
+      return drawnFrom(rows, afterFor(withDecisions(normalizeRules(rules), decisions)));
+    }, now),
+    again(`hour ${others}`, 60, async () => {
+      const [r = {}] = await sql(env, `SELECT sum(_sample_interval) AS n, sum(double2 * _sample_interval) AS ms ${from}`);
+      return { n: Number(r.n) || 0, ms: Number(r.ms) || 0 };
+    }, now),
+  ]);
+  return { now, bots, hour };
+}
+
+const json = (body, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "x-robots-tag": "noindex" } });
+export async function liveNew(request, env) {
+  if (!canQuery(env)) return json({ error: "The key for the numbers is missing." }, 503);
+  try {
+    return json(await newest(env));
+  } catch (err) {
+    console.log("labyrinth", "the live page got no answer:", String(err && err.message));
+    return json({ error: "The numbers could not be read just now." }, 502);
+  }
+}
+
+// ---- the page --------------------------------------------------------------------------------
+
+const LIVE_CSS =
+  // Each theme says whether it is a dark one (color-scheme in shell.js), and the colors follow.
+  `:root{--land:light-dark(#a3b496,#3f7355);--sea:light-dark(#fdfbf4,#0f1513);--shore:light-dark(#c9c4b4,#1f3a2a);${KINDS.map(([, dark, light], i) => `--k${i}:light-dark(${light},${dark})`).join(";")}}` +
+  `.tiles.four{grid-template-columns:2fr 1fr 1fr 1fr}#globe.over{cursor:pointer}.live{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:1.25rem;align-items:start}` +
+  `.lead{margin:0 0 1.25rem}#globe{display:block;width:min(100%,680px);aspect-ratio:1;margin:0 auto}` +
+  `.key{display:flex;flex-wrap:wrap;gap:.35rem 1.1rem;margin:.75rem 0 0;padding:0;list-style:none;font-size:14px;color:var(--dim)}.key b{color:var(--text);font-weight:600;margin-left:.35em}` +
+  `.spot{display:inline-block;flex:none;width:.7em;height:.7em;border-radius:50%;margin-right:.45em}.spot.gate{border-radius:0;transform:rotate(45deg) scale(.8);background:var(--green)}${KINDS.map((_, i) => `.k${i}{background:var(--k${i})}`).join("")}` +
+  `.asks{display:flex;gap:.75rem;align-items:center;justify-content:space-between;margin:0 0 .75rem;color:var(--dim);font-size:15px}.asks .on{color:var(--green)}` +
+  `.come{list-style:none;margin:0;padding:0;max-height:min(720px,80vh);overflow:auto}.come li{border-top:1px solid var(--line)}.come li:first-child{border-top:0}` +
+  `.come .one{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:.1rem .9rem;padding:.55rem .4rem;color:inherit;text-decoration:none}.come a.one:hover{background:var(--raised)}` +
+  `.come .t{grid-row:1/3;color:var(--hint);font-size:14px;white-space:nowrap;font-variant-numeric:tabular-nums;padding-top:.1rem}.come .addr{grid-column:2;font-weight:600;overflow-wrap:anywhere}.come .addr small{font-weight:400;font-size:14px;color:var(--dim);margin-left:.2em;overflow-wrap:break-word}` +
+  `.come .what{grid-column:2;color:var(--dim);font-size:14px;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5}.come .held{grid-row:1/3;grid-column:3;text-align:right;white-space:nowrap;font-size:14px;color:var(--dim)}.come .held b{display:block;color:var(--dim);font-size:16px;font-variant-numeric:tabular-nums}.come .stuck .held b{color:var(--green)}` +
+  `.fresh{animation:fresh .6s ease-out}@keyframes fresh{from{background:var(--raised);opacity:0}}` +
+  `@media (max-width:1100px){.tiles.four{grid-template-columns:repeat(3,minmax(0,1fr))}}` +
+  `@media (max-width:1000px){.live{grid-template-columns:minmax(0,1fr)}.come{max-height:none}#globe{width:min(100%,440px)}}` +
+  `@media (max-width:640px){.tiles.four{grid-template-columns:repeat(2,minmax(0,1fr))}.tiles.four .tile:last-child{grid-column:1/-1}.come .held{grid-row:3;grid-column:2;text-align:left}.come .held b{display:inline;font-size:14px;margin-right:.4em}.live{gap:.75rem}}`;
+
+const tile = (title, id, says, cls = "") => `<section class="card tile${cls}"><h2>${title}</h2><div class="big" id="${id}">-</div><p class="note">${says}</p></section>`;
+export function drawLive() {
+  return (
+    `<p class="lead">Bots as they walk into the Labyrinth. A dot is where a bot's address is registered, which is often a data center and not where a person sits. A green diamond is a gate: the Cloudflare data center that caught it.</p>` +
+    `<div class="tiles four">` +
+    tile("Stuck", "n-now", "Addresses waiting for an answer, as it was a minute and a half ago. A long wait is only known near its end, so there can be more.", " hero") +
+    tile("In the last hour", "n-hour", "Trapped requests.") +
+    tile("Time wasted", "n-ms", "In the last hour.") +
+    tile("Gates busy", "n-gates", "Data centers holding one of them.") +
+    `</div><div class="live"><section class="card"><h2>Where they come from</h2>` +
+    `<canvas id="globe" width="1280" height="1280" role="img" aria-label="A globe. Colored arcs lead from where each bot's address is registered, through the gate that caught it, to the Labyrinth mark above. The list next to it says the same in words."></canvas>` +
+    `<ul class="key" id="key" aria-label="What the colors say">${KINDS.map(([name], i) => `<li><i class="spot k${i}"></i>${name}<b></b></li>`).join("")}<li><i class="spot gate"></i>Gate</li></ul></section>` +
+    `<section class="card"><h2>As it happens</h2><div class="asks"><span id="state" role="status">Asking for the newest bots</span><button type="button" class="btn" id="pause">Pause</button></div>` +
+    `<ol class="come" id="come"></ol><p class="empty" id="none" hidden>No bot in the last hour.</p></section></div>`
+  );
+}
+export async function live(request, env, { session, base, pages }) {
+  const nonce = freshNonce();
+  const has = { ask: pages.liveNew, bot: pages.bot, home: pages.live, ...LIVE, gates: GATES, land: LAND, names: KINDS.map(([name]) => name), mark: MINOTAUR.flatMap((row, y) => row.map(([a, b]) => [a, y, b - a + 1])) };
+  return htmlResponse(page("Labyrinth: live", heading(session, base, "live") + drawLive(), { css: REPORT_CSS + LIVE_CSS, script: `const HAS = ${JSON.stringify(has).replace(/</g, "\\u003c")};${LIVE_JS}`, nonce }), 200, [secure(nonce, true)]);
+}
+
+// Runs in the browser. What a scanner sent only ever goes in through textContent.
+export const LIVE_JS = String.raw`
+const $ = (id) => document.getElementById(id);
+const RAD = Math.PI / 180;
+const xyz = (lat, lon) => [Math.cos(lat * RAD) * Math.sin(lon * RAD), Math.sin(lat * RAD), Math.cos(lat * RAD) * Math.cos(lon * RAD)];
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+
+// ---- the clock: everything is shown a while after it was, by the clock of the dashboard ----
+let ahead = 0;
+const clock = () => Date.now() + ahead - HAS.behind * 1000;
+const mmss = (ms) => { const s = Math.floor(ms / 1000); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+const long = (ms) => { const s = Math.round(ms / 1000), m = Math.floor(s / 60), h = Math.floor(m / 60); return s < 60 ? s + "s" : m < 60 ? m + "m " + (s % 60) + "s" : h < 24 ? h + "h " + (m % 60) + "m" : Math.floor(h / 24) + "d " + (h % 24) + "h"; };
+
+// ---- the bots ----
+const gates = new Map(HAS.gates.split("|").map((one) => { const [lat, lon, name] = one.slice(3).split(","); return [one.slice(0, 3), { name, p: xyz(Number(lat), Number(lon)) }]; }));
+const known = new Set();
+let bots = [], waiting = [];
+const LEAST = 2500, FADE = 6000;
+const list = $("come");
+const isAddress = (ip) => /^[0-9a-f:.]{3,45}$/.test(ip);
+const pageOf = (b) => HAS.bot + "?ip=" + encodeURIComponent(b.ip);
+function add(tag, cls, says, to) { const el = document.createElement(tag); if (cls) el.className = cls; if (says) el.textContent = says; to.append(el); return el; }
+function lineOf(b) {
+  const li = document.createElement("li");
+  const one = document.createElement(isAddress(b.ip) ? "a" : "div");
+  one.className = "one";
+  if (one.tagName === "A") one.href = pageOf(b);
+  li.append(one);
+  add("span", "t", new Date(b.from).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }), one);
+  const who = add("span", "addr", b.ip, one);
+  who.append(" ");
+  add("small", "", [[b.city, b.cc].filter(Boolean).join(", "), b.gate && "gate " + gates.get(b.gate).name].filter(Boolean).join(" \u00b7 "), who);
+  const held = add("span", "held", "", one);
+  b.count = add("b", "", "", held);
+  b.said = add("span", "", "", held);
+  const what = add("span", "what", "", one);
+  add("i", "spot k" + b.kind, "", what);
+  what.append(b.what + " \u00b7 " + b.trap + " \u00b7 " + b.path);
+  what.title = b.path;
+  b.li = li;
+  return li;
+}
+function settle(b, now) {
+  const over = now >= b.to;
+  const count = over ? (b.ms < 1000 ? (b.stayed ? "at once" : "under 1s") : long(b.ms)) : mmss(now - b.from);
+  if (b.count.textContent !== count) b.count.textContent = count;
+  if (over === b.over) return;
+  b.over = over;
+  b.said.textContent = !over ? "stuck" : !b.stayed ? "hung up" : b.ms < 1000 ? "answered" : "stayed to the end";
+  b.li.className = over ? "" : "stuck";
+}
+// One that begins now: in the list, and on the globe. One that has been gone for a while,
+// because nobody looked, is only a line in the list.
+function begin(b, now, fresh) {
+  fresh = fresh && now - b.to < 60000;
+  b.shown = Math.max(b.from, fresh ? now : 0);
+  b.p = b.at && xyz(b.at[0], b.at[1]);
+  list.prepend(lineOf(b));
+  settle(b, now);
+  if (fresh && !still.matches) b.li.firstChild.classList.add("fresh");
+  // The oldest line goes, but not one that is still stuck, nor the one somebody is on.
+  while (list.children.length > HAS.lines) {
+    const old = [...list.children].reverse();
+    (old.find((li) => li !== b.li && li.className !== "stuck" && li.firstChild !== document.activeElement) || old[0]).remove();
+  }
+  bots.push(b);
+}
+function step(now, fresh) {
+  for (const b of waiting) if (b.from <= now) begin(b, now, fresh);
+  waiting = waiting.filter((b) => b.from > now);
+  bots = bots.filter((b) => (b.li.isConnected && !b.over) || lit(b, now) > 0);
+  const stuck = new Set(), busy = new Set(), n = HAS.names.map(() => 0);
+  for (const b of bots) {
+    settle(b, now);
+    if (!b.over) (stuck.add(b.ip), b.gate && busy.add(b.gate));
+  }
+  for (const b of onGlobe(now)) n[b.kind]++;
+  // Nothing is known before the first answer.
+  say("n-now", first ? "-" : String(stuck.size));
+  say("n-gates", first ? "-" : String(busy.size));
+  [...$("key").children].forEach((li, i) => { const b = li.querySelector("b"), said = n[i] ? String(n[i]) : ""; if (b && b.textContent !== said) b.textContent = said; });
+}
+const say = (id, said) => { if ($(id).textContent !== said) $(id).textContent = said; };
+// How bright it is: 1 while it is held, then less and less.
+const lit = (b, now) => Math.max(0, Math.min(1, 1 - (now - Math.max(b.to, b.shown + LEAST)) / FADE));
+
+// The newest of those that have a place to be drawn at.
+const onGlobe = (now) => bots.filter((b) => lit(b, now) > 0 && (b.p || b.gate)).slice(-HAS.arcs);
+
+// ---- the globe ----
+const canvas = $("globe"), g = canvas.getContext("2d");
+const W = 1280, CX = W / 2, CY = W * 0.56, R = W * 0.36, MARK = [CX, W * 0.075], TILT = 18 * RAD, CT = Math.cos(TILT), ST = Math.sin(TILT);
+let spots = [], spin = 0.4, sin = 0, cos = 1, colors = {}, big = 24, face = "monospace";
+const turn = ([x, y, z]) => { const z1 = z * cos - x * sin; return [x * cos + z * sin, y * CT - z1 * ST, y * ST + z1 * CT]; };
+const dots = [], land = atob(HAS.land);
+for (let r = 0; r < 90; r++) {
+  const lat = 89 - r * 2, wide = Math.max(0.05, Math.cos(lat * RAD));
+  let had = -1;
+  for (let c = 0; c < 180; c++) {
+    const at = Math.floor(c * wide);
+    if (at !== had && (land.charCodeAt((r * 180 + c) >> 3) >> ((r * 180 + c) & 7)) & 1) dots.push(xyz(lat, -179 + c * 2));
+    had = at;
+  }
+}
+// The colors as they are in this theme, and letters as large as those next to it.
+function look() {
+  const probe = add("i", "", "", document.body);
+  const of = (name) => { probe.style.color = "var(" + name + ")"; return getComputedStyle(probe).color; };
+  colors = { land: of("--land"), sea: of("--sea"), rim: of("--shore"), green: of("--green"), text: of("--text"), k: HAS.names.map((_, i) => of("--k" + i)) };
+  probe.remove();
+  face = getComputedStyle(document.body).fontFamily || face;
+  const wide = canvas.clientWidth || 680;
+  big = Math.max(24, (13 * W) / wide);
+  const size = Math.round(Math.min(W, wide * Math.min(2, window.devicePixelRatio || 1)));
+  if (canvas.width !== size) canvas.width = canvas.height = size;
+}
+// A name next to a point, on whichever side there is room, or nowhere.
+function name(said, x, y, color, taken) {
+  g.font = "600 " + big + "px " + face;
+  const w = g.measureText(said).width, off = big * 0.8;
+  for (const [left, top] of [[x + off, y - off * 1.4], [x - off - w, y - off * 1.4], [x + off, y + off * 0.4], [x - off - w, y + off * 0.4]]) {
+    const box = [left - 4, top - 2, left + w + 4, top + big + 2];
+    if (box[0] < 0 || box[2] > W || box[1] < 0 || box[3] > W || taken.some((t) => box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1])) continue;
+    taken.push(box);
+    g.lineJoin = "round"; g.lineWidth = big / 4; g.strokeStyle = colors.sea; g.strokeText(said, left, top + big * 0.8);
+    g.fillStyle = color; g.fillText(said, left, top + big * 0.8);
+    return;
+  }
+}
+const diamond = (x, y, s) => { g.moveTo(x, y - s); g.lineTo(x + s, y); g.lineTo(x, y + s); g.lineTo(x - s, y); g.closePath(); };
+function draw(now) {
+  sin = Math.sin(spin); cos = Math.cos(spin);
+  g.setTransform(canvas.width / W, 0, 0, canvas.width / W, 0, 0);
+  g.clearRect(0, 0, W, W);
+  g.beginPath(); g.arc(CX, CY, R, 0, 7); g.fillStyle = colors.sea; g.fill(); g.lineWidth = 3; g.strokeStyle = colors.rim; g.stroke();
+  g.fillStyle = colors.land;
+  for (const d of dots) { const [x, y, z] = turn(d); if (z > 0.02) { const s = 3.2 + 3.2 * z; g.fillRect(CX + x * R - s / 2, CY - y * R - s / 2, s, s); } }
+  // The mark is where all of it ends, above the globe, and does not turn.
+  g.fillStyle = colors.green;
+  for (const [x, y, w] of HAS.mark) g.fillRect(MARK[0] - 41 + x * 5.12, MARK[1] - 41 + y * 5.12, w * 5.12 + 0.5, 5.6);
+  const shown = onGlobe(now);
+  spots = [];
+  // All the gates, small and quiet. One that holds a bot is larger, and has its name.
+  const open = new Set(shown.filter((b) => lit(b, now) === 1 && b.gate).map((b) => b.gate).reverse());
+  g.beginPath();
+  for (const [code, gate] of gates) { const [x, y, z] = turn(gate.p); if (z > 0.05 && !open.has(code)) diamond(CX + x * R, CY - y * R, 5); }
+  g.globalAlpha = 0.5; g.fillStyle = colors.green; g.fill(); g.globalAlpha = 1;
+  const flying = [], landed = new Map();
+  for (const b of shown) {
+    const age = now - b.shown, bright = lit(b, now), color = colors.k[b.kind];
+    const own = b.p && turn(b.p), at = b.gate ? turn(gates.get(b.gate).p) : own;
+    if (!at) continue;
+    const front = at[2] > 0, px = CX + at[0] * R, py = CY - at[1] * R;
+    const out = 1.25 + 0.25 * Math.max(0, at[1]), cx = CX + at[0] * R * out * 1.15, cy = Math.min(CY - at[1] * R * out, MARK[1] + 190) - 120;
+    const reach = still.matches ? 1 : Math.min(1, Math.max(0, age / 1300));
+    const point = (t) => { const u = 1 - t; return [u * u * px + 2 * u * t * cx + t * t * MARK[0], u * u * py + 2 * u * t * cy + t * t * (MARK[1] + 50)]; };
+    g.lineCap = "round"; g.strokeStyle = color;
+    g.beginPath();
+    for (let t = front ? 0 : 0.18, first = true; t <= reach + 0.001; t += 0.04, first = false) { const [x, y] = point(t); first ? g.moveTo(x, y) : g.lineTo(x, y); }
+    for (const [width, alpha] of [[22, 0.1], [12, 0.16], [6.5, 0.95]]) { g.globalAlpha = alpha * bright * (front ? 1 : 0.45); g.lineWidth = width; g.stroke(); }
+    if (reach < 1) flying.push([b.what, ...point(reach), color]);
+    else if (!b.over && front) landed.set(b.what, point(0.45));
+    if (own && own[2] > 0) {
+      const x = CX + own[0] * R, y = CY - own[1] * R;
+      if (b.gate && front) { g.globalAlpha = 0.9 * bright; g.lineWidth = 5; g.beginPath(); g.moveTo(x, y); g.lineTo(px, py); g.stroke(); }
+      g.globalAlpha = bright; g.fillStyle = color; g.beginPath(); g.arc(x, y, 9, 0, 7); g.fill();
+      if (isAddress(b.ip)) spots.push([x, y, b]);
+      if (!still.matches && !b.over) { const ring = (Math.max(0, age) % 1800) / 1800; g.globalAlpha = (1 - ring) * 0.8; g.lineWidth = 3; g.beginPath(); g.arc(x, y, 9 + ring * 34, 0, 7); g.stroke(); }
+    }
+    g.globalAlpha = 1;
+  }
+  // The names last, over everything, the gates before what flies.
+  const taken = [[MARK[0] - 46, MARK[1] - 46, MARK[0] + 46, MARK[1] + 46]];
+  const near = [...open].map((code) => [gates.get(code).name, turn(gates.get(code).p)]).filter(([, p]) => p[2] > 0.05).map(([said, p]) => [said, CX + p[0] * R, CY - p[1] * R, p[2]]);
+  g.fillStyle = colors.green; g.strokeStyle = colors.green; g.lineWidth = 2;
+  g.beginPath(); for (const [, x, y] of near) diamond(x, y, 12); g.fill();
+  g.beginPath(); for (const [, x, y] of near) diamond(x, y, 20); g.globalAlpha = 0.5; g.stroke(); g.globalAlpha = 1;
+  for (const [, x, y] of near) taken.push([x - 12, y - 12, x + 12, y + 12]);
+  for (const [said, x, y, z] of near) if (z > 0.25) name(said, x, y, colors.green, taken);
+  for (const [said, x, y, color] of flying) { g.fillStyle = color; g.beginPath(); g.arc(x, y, 10, 0, 7); g.fill(); name(said, x, y, colors.text, taken); }
+  // What an arc stands for is not said by its color alone: each kind once, where there is room.
+  for (const [said, [x, y]] of landed) if (!flying.some(([other]) => other === said)) name(said, x, y, colors.text, taken);
+}
+// The bot whose dot is there, in the picture as it was last drawn.
+function under(e) {
+  const box = canvas.getBoundingClientRect(), k = W / box.width, x = (e.clientX - box.left) * k, y = (e.clientY - box.top) * k;
+  const near = spots.map(([a, b, bot]) => [Math.hypot(a - x, b - y), bot]).filter(([far]) => far < 28).sort((a, b) => a[0] - b[0])[0];
+  return near && near[1];
+}
+canvas.addEventListener("click", (e) => { const b = under(e); if (b) location.href = pageOf(b); });
+canvas.addEventListener("pointermove", (e) => { canvas.className = under(e) ? "over" : ""; });
+
+// ---- asking, only while somebody looks ----
+let paused = false, over = "", busy = false, timer = 0, asked = 0, touched = Date.now(), first = true, wrong = "";
+const late = [];
+const idle = () => Date.now() - touched > HAS.idle * 1000;
+const running = () => !paused && !over && !document.hidden && !idle();
+const BEHIND = "Shown about " + (HAS.behind < 120 ? "a minute and a half" : Math.round(HAS.behind / 60) + " minutes") + " after it happened";
+function tell() {
+  const button = $("pause");
+  button.textContent = running() || document.hidden ? "Pause" : "Go on";
+  button.hidden = Boolean(over);
+  $("state").className = running() && !wrong ? "on" : "";
+  say("state", over || (paused ? "Paused. Nothing is asked for." : idle() ? "Stopped after " + HAS.idle / 60 + " minutes without a click." : wrong || BEHIND));
+}
+async function ask() {
+  clearTimeout(timer);
+  if (busy || !running()) return tell();
+  busy = true;
+  asked = Date.now();
+  try {
+    const res = await fetch(HAS.ask, { credentials: "same-origin", signal: AbortSignal.timeout(HAS.every * 1000), headers: { accept: "application/json" } });
+    if (res.status === 401 || res.status === 403) over = "Your session has ended. Reload the page to sign in again.";
+    else if (!res.ok) wrong = "The dashboard has no answer just now. Trying again.";
+    else take(await res.json());
+  } catch {
+    wrong = "The dashboard has no answer just now. Trying again.";
+  }
+  busy = false;
+  tell();
+  if (!over) timer = setTimeout(ask, HAS.every * 1000);
+}
+function take(got) {
+  wrong = "";
+  // The quickest answer says best what time it is there, and the clock never runs backwards.
+  // A larger step is a computer whose own clock was set.
+  const by = Number(got.now) - Date.now();
+  ahead = first || Math.abs(by - ahead) > 30000 ? by : Math.max(ahead, by);
+  const fresh = got.bots.filter((b) => !known.has(b.id)).reverse();
+  for (const b of fresh) {
+    known.add(b.id);
+    b.to = b.t * 1000;
+    b.from = b.to - b.ms;
+    b.shown = b.from;
+    if (!gates.has(b.gate)) b.gate = "";
+    // How late a record is, for whoever wants to know: at most this long.
+    if (!first) late.push(Math.round((Number(got.now) - b.to) / 1000));
+  }
+  for (const id of known) { if (known.size <= 600) break; known.delete(id); }
+  late.splice(0, late.length - 50);
+  canvas.dataset.late = late.join(" ");
+  waiting = waiting.concat(fresh).sort((a, b) => a.from - b.from);
+  const now = clock(), begun = !first;
+  first = false;
+  step(now, begun);
+  // Standing still, it shows the side that most of them come from.
+  if (!begun && still.matches && fresh.length) {
+    const [x, z] = fresh.reduce(([x, z], b) => { const p = b.at ? xyz(b.at[0], b.at[1]) : [0, 0, 0]; return [x + p[0], z + p[2]]; }, [0, 0]);
+    spin = -Math.atan2(x, z);
+  }
+  say("n-hour", String(got.hour.n).replace(/\B(?=(\d{3})+$)/g, ","));
+  say("n-ms", long(got.hour.ms));
+  $("none").hidden = list.children.length > 0 || waiting.length > 0;
+}
+function goOn() {
+  touched = Date.now();
+  const since = Math.abs(Date.now() - asked);
+  clearTimeout(timer);
+  if (since >= HAS.every * 1000) ask();
+  else timer = setTimeout(ask, HAS.every * 1000 - since);
+  tell();
+}
+$("pause").addEventListener("click", () => { paused = running(); paused ? (clearTimeout(timer), tell()) : goOn(); });
+for (const what of ["pointerdown", "keydown"]) addEventListener(what, (e) => { if (e.target === $("pause")) return; const was = idle(); touched = Date.now(); if (was) goOn(); });
+// Coming back to the tab counts as a click.
+document.addEventListener("visibilitychange", () => { if (document.hidden) clearTimeout(timer); else if (!paused && !over) goOn(); });
+
+let last = 0;
+function frame(t) {
+  requestAnimationFrame(frame);
+  // Thirty pictures a second are enough, and one where nothing moves.
+  if (!running() || t - last < (still.matches ? 1000 : 32)) return;
+  if (!still.matches) spin += Math.min(100, t - last) * 0.00006;
+  last = t;
+  const now = clock();
+  step(now, true);
+  draw(now);
+}
+look();
+for (const media of [matchMedia("(prefers-color-scheme: light)"), still]) media.addEventListener("change", () => (look(), draw(clock())));
+addEventListener("resize", () => (look(), draw(clock())));
+requestAnimationFrame(frame);
+ask();
+`;

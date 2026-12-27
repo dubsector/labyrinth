@@ -86,7 +86,7 @@ const actOf = (form) => (/name="do" value="([a-z]*)"/.exec(form) || [])[1] || ""
 
 test("each role opens its own pages and no other, whatever address is typed", async () => {
   const { env, owner, ana, vic } = await team();
-  const viewer = ["/", "/learn", "/campaigns", "/known", "/history", "/bot?ip=192.0.2.1", "/bot?ip=192.0.2.1&peek=1", "/settings"];
+  const viewer = ["/", "/live", "/live/new", "/learn", "/campaigns", "/known", "/history", "/bot?ip=192.0.2.1", "/bot?ip=192.0.2.1&peek=1", "/settings"];
   const analyst = ["/payloads", "/payloads?id=1", "/payloads?id=1&get=1", "/export?what=probes&range=24h", "/export?what=addresses", "/feed?what=block", "/sites", "/daedalus"];
   for (const path of viewer) for (const who of [owner, ana, vic]) assert.equal((await open(env, who, path)).status, 200, `${who.email} ${path}`);
   for (const path of analyst) {

@@ -24,7 +24,7 @@ export function esc(value) {
 
 // The Labyrinth mark: a pixel minotaur on a 16x16 grid, as filled column ranges
 // per row (row 0 at the top). Rendered to 32-unit cells on a 512 viewBox.
-const MINOTAUR = [
+export const MINOTAUR = [
   [[0, 0], [15, 15]], [[0, 1], [14, 15]], [[0, 1], [14, 15]], [[0, 2], [13, 15]],
   [[1, 14]], [[2, 13]], [[0, 1], [3, 12], [14, 15]], [[1, 3], [6, 9], [12, 14]],
   [[3, 4], [7, 8], [11, 12]], [[3, 12]], [[4, 11]], [[4, 11]],
@@ -228,6 +228,7 @@ export function freshNonce() {
 // in dashboardPages() (store.js), and what its tab says.
 const NAV = [
   ["home", "Activity"],
+  ["live", "Live"],
   ["learn", "Learning"],
   ["gangs", "Campaigns"],
   ["payloads", "Payloads"],

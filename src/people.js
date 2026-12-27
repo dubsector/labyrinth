@@ -26,7 +26,7 @@ export const mayBe = (role, least) => (Object.hasOwn(RANK, role || "") ? RANK[ro
 // The least role that may open a page, by its name in dashboardPages(). A page
 // that is not here is an owner's.
 const OPENS = {
-  home: "viewer", learn: "viewer", gangs: "viewer", known: "viewer", history: "viewer", bot: "viewer", settings: "viewer", inter: "viewer", mono: "viewer",
+  home: "viewer", live: "viewer", liveNew: "viewer", learn: "viewer", gangs: "viewer", known: "viewer", history: "viewer", bot: "viewer", settings: "viewer", inter: "viewer", mono: "viewer",
   payloads: "analyst", export: "analyst", feed: "analyst", sites: "analyst", daedalus: "analyst",
   setup: "owner",
 };

@@ -5,7 +5,26 @@ results and learns) are released separately. Each entry says whether sites
 need to do anything.
 
 A dashboard reads what any older trap records: recorded columns are only ever
-added at the end, never moved or reused.
+added at the end, never moved or reused. The one exception is `double1` of a
+probe, which was always 1 before Maze 0.43.0. Count probes with
+`sum(_sample_interval)`.
+
+## Dashboard 0.72.0 (dashboard-v0.72.0)
+
+- New page "Live": a turning globe that shows the bots as they come in. A dot is where a bot's address is registered, a green diamond is the Cloudflare data center that caught it, and the color says what the bot was after. The list next to it says the same in words, and each line leads to the bot's page.
+- On top are four numbers: how many are stuck, the trapped requests and the wasted time of the last hour, and how many data centers hold a bot.
+- A request is written down once the bot has left. So the page shows everything about a minute and a half after it happened, and says so.
+- The page asks for new bots every 15 seconds, only while it is looked at. It stops when it is paused, when its tab is hidden and after half an hour without a click.
+- Your own addresses and tests are left out, as everywhere. Whoever may see Activity may see it.
+
+Sites on an older Maze are shown too, with a dot in the middle of the bot's country and without the data center.
+
+## Maze 0.43.0 (trap-v0.43.0)
+
+- A record also holds where the address of a bot is registered, to a whole degree (about 100 km), and the three letters of the data center that answered. Both are for the Live page.
+- They stand in a number that was always 1 until now, so older records can still be read, and the raw data has a new column `spot`.
+
+Take this version on your sites to see the data centers on the Live page.
 
 ## Maze 0.42.0 (trap-v0.42.0)
 

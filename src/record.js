@@ -4,7 +4,9 @@
 // Both are no-ops when their dataset is not bound.
 //
 // Stored rows are read back by position (blob1, double1, ...), so only ever
-// add to the END of these lists. Rows from before a field was added lack it.
+// add to the END of these lists. Rows from before a field was added lack it. The one
+// exception is double1, which was always 1 and in use for nothing. Probes are counted
+// with sum(_sample_interval).
 //
 //   Probes (binding LABYRINTH_AE)
 //     blob1 path          blob6 AS organization   blob11 pacing given ("door:file", or "say:voice")
@@ -16,7 +18,9 @@
 //     blob17 lures shown, as ids ("N2,L1,L7")
 //     blob18 the tripwire token shown         blob19 the token it came through
 //     blob20 what was sent, for a request that sent something ("method|family|action|kind")
-//     double1 1           double3 1 if it stayed to the end
+//     double1 where the address is registered, to a whole degree, and the data center that
+//             answered, in one number (distance.js). 1: not known, as in all rows from before
+//                         double3 1 if it stayed to the end
 //     double2 ms held     double4 ms planned      double5 doors already passed
 //     double6 the lure it came through, by its number in the catalog (0: none)
 //     double7 1 if the token was made for this client's network
@@ -50,7 +54,7 @@
 //
 // A path that is a lure's address is stored with its token replaced by {t},
 // in both lists: one row for the lure, not one for each client it was shown to.
-import { farOf } from "./distance.js";
+import { farOf, spotOf } from "./distance.js";
 import { signatures, isCrawler } from "./classify.js";
 import { TRAP_VERSION } from "./version.js";
 import { tokenless, lureNumber, lureIds } from "./lures.js";
@@ -169,7 +173,7 @@ export function recordHit(env, hit, request, client) {
         sentAs(hit.sent, hit.kind),
       ],
       doubles: [
-        1,
+        spotOf(cf),
         // At least 1 when measured, so 0 means "not timed".
         hit.heldMs === undefined ? 0 : Math.max(1, Math.round(hit.heldMs)),
         hit.completed ? 1 : 0,
