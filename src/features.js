@@ -14,7 +14,7 @@ export const nameIsOff = (part) => NAMES.has(part) && isOff(part);
 
 const BY_FAMILY = {
   exchange: "mail", portal: "portal", signin: "signin", inside: "signin", repo: "code", registry: "registry", settings: "settings",
-  backups: "backup", builds: "ci", api: "api", graphql: "api", line: "line", map: "map", ask: "ask", old: "old", shell: "shell", cloud: "cloud",
+  backups: "backup", builds: "ci", api: "api", graphql: "api", line: "line", map: "map", ask: "ask", old: "old", shell: "shell", vite: "vite", cloud: "cloud",
 };
 const CODE = /\.git(?:\/|$)/;
 // The feature an answer belongs to, or "" for what every site with a trap has.

@@ -9,7 +9,7 @@
 // company's.
 import { KEYS } from "./store.js";
 import { normalizeSites, oneSite } from "./sites-list.js";
-import { readStory } from "./world.js";
+import { isOffIn, readStory } from "./world.js";
 import { showsPages, marked } from "./parts.js";
 
 export const companyKey = (host) => `labyrinth/company/${host}`;
@@ -108,6 +108,9 @@ export function answerFor(company, request, url, part = "main") {
   const missing = () => !site || !company.missing ? plain("Not found\n", 404) : new Response(company.missing, { status: 404, headers: { ...HEADERS, "cache-control": "no-store", "content-type": "text/html; charset=utf-8", "content-security-policy": POLICY } });
   if (request.method !== "GET" && request.method !== "HEAD") return missing();
   const html = site && showsPages(part) && marked(company.pages.get(pathname) || "", part);
+  // A page of the development server names its script, by which scanners know one
+  // (vite.js). No browser loads it: the page may not run anything.
+  if (html && part === "staging" && !isOffIn(company.story, "vite")) return new Response(html.replace(/<head>/, '<head>\n<script type="module" src="/@vite/client"></script>'), { headers: { ...HEADERS, "content-type": "text/html; charset=utf-8", "content-security-policy": POLICY } });
   if (html) return new Response(html, { headers: { ...HEADERS, "content-type": "text/html; charset=utf-8", "content-security-policy": POLICY } });
   if (pathname === "/robots.txt") return plain(`${company.robots}${site && company.story.releases ? `\nSitemap: https://${company.host}/sitemap.xml\n` : ""}`);
   if (pathname === "/.well-known/security.txt") return plain(securityText(company.host, company.contact));

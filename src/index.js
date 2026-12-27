@@ -79,6 +79,7 @@ import { leftAt } from "./old.js";
 import { shellAt } from "./command-line.js";
 import { mapAt } from "./portal-map.js";
 import { askAt } from "./ask.js";
+import { isViteHost, viteAt } from "./vite.js";
 import { cloudAt, moduleAt, openMaze, forgetMaze } from "./maze.js";
 import { companyAt, answerFor, hidden, forgetCompanies } from "./daedalus.js";
 import { wildSites, apiSites, oneSite, homeOf, partOf, isAdded, PARTS } from "./sites-list.js";
@@ -320,7 +321,7 @@ async function trap(request, env, url, ctx) {
   // So may the sign-in of a company that is all made up (signin.js), what lies
   // behind it (inside.js) and its code repository (repository.js).
   // And what it left readable (leftovers.js), and the parts of its pages (reading.js).
-  const door = (isPart(url.pathname) || isSignin(url.pathname) || isPortal(url.pathname) || isInside(url.pathname) || isLeftover(url.pathname) || isStore(url.pathname) || leftAt(url.pathname) || shellAt(url.pathname) || mapAt(url.pathname) || cloudAt(url.pathname, url.hostname.split(".")[0].toLowerCase(), request) || askAt(url.pathname) || url.pathname.startsWith("/git/")) && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname);
+  const door = (isPart(url.pathname) || isSignin(url.pathname) || isPortal(url.pathname) || isInside(url.pathname) || isLeftover(url.pathname) || isStore(url.pathname) || leftAt(url.pathname) || shellAt(url.pathname) || mapAt(url.pathname) || cloudAt(url.pathname, url.hostname.split(".")[0].toLowerCase(), request) || askAt(url.pathname) || (isViteHost(url.hostname) && viteAt(url.pathname)) || url.pathname.startsWith("/git/")) && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname);
   // So may the mail server of a company that is all made up.
   const mail = mayBeExchange(url.pathname) && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname);
   if (!builtIn && !front && !door && !mail && neverBait(url.pathname) && !markedTool(request) && !exploitOf(request, url)) return null;

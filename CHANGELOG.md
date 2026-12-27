@@ -7,6 +7,11 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Maze 0.36.0 (trap-v0.36.0) and Dashboard 0.64.0 (dashboard-v0.64.0)
+
+- New module "Development server" for a made-up company with a staging address: a server for building websites that seems open to the attack scanners look for since November 2026 (CVE-2026-140097). It opens nothing and runs nothing. The keys in its made-up files lead on to the fake API and the fake storage. It is off until you switch it on, since it can get the domain listed as open to attack.
+- Payloads says whether such an attack opens the files or runs a command.
+
 ## Maze 0.35.0 (trap-v0.35.0)
 
 - New in a made-up company: a cloud key that somebody left on the web server, and the storage it opens. The key lies where bots look for one, such as `/.aws/credentials` and `/.s3cfg`, and names the company's own address `backup.` as the place of the storage.
