@@ -182,6 +182,12 @@ export async function dashboard(request, env) {
   // The one page that asks for no login: whoever has its address may read it.
   const isShare = path === pages.share || path.startsWith(`${pages.share}/`);
   if (!name && !isShare) return null;
+  // Never unencrypted: a program's key or a shared link would be readable on the
+  // way. cf-ray says that Cloudflare passed it on, which a test at home has not.
+  if (url.protocol === "http:" && request.headers.has("cf-ray")) {
+    url.protocol = "https:";
+    return new Response(null, { status: 308, headers: { location: url.href, "cache-control": "no-store", "x-robots-tag": "noindex" } });
+  }
   // The sign-in's own two addresses have no entry: they are answered below.
   const entry = Object.hasOwn(PAGES, name) ? PAGES[name] : {};
   // Where a sign-in goes back to: the page it started from if that page asks
