@@ -7,8 +7,8 @@
 //
 // What keeps this safe and cheap:
 //   - It runs only when LABYRINTH_CLAUDE_KEY is set, only when there is a client
-//     it has not looked at before, and only while the month's estimated spend
-//     is under LABYRINTH_CLAUDE_BUDGET_USD.
+//     it has not looked at before, and only while what it usually costs fits
+//     the owner's limits (spend.js).
 //   - The summary is made of text scanners sent. It goes in as quoted data
 //     with the angle brackets escaped, and the model is told it is data. No IP
 //     addresses are sent.
@@ -23,14 +23,10 @@ import { trimSlashes } from "./store.js";
 const ENDPOINT = "https://api.anthropic.com/v1/messages";
 const API_VERSION = "2026-10-21";
 export const DEFAULT_MODEL = "claude-opus-5-6";
-export const DEFAULT_BUDGET_USD = 20;
 const MAX_SEARCHES = 5;
 const MAX_TOKENS = 16000;
 const MAX_CONTINUES = 2;
 export const MAX_GROUPS = 6;
-// A run is not started unless this much budget is left: a run with five
-// searches has cost well under it.
-export const RUN_RESERVE_USD = 1.5;
 
 // US dollars per million tokens: [input, output, cache-read multiplier].
 const PRICES = {

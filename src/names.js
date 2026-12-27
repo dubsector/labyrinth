@@ -14,7 +14,7 @@
 // ("Says: Example"), without asking anybody, until Claude finds out more.
 //
 // Names are free to make up, so there is an end to it: the random-looking are
-// passed over, so many names and so much money a day, and the month's budget
+// passed over, and the owner's two limits in dollars (spend.js)
 // that all research shares.
 import { sql, canQuery, readDocForChange, writeDoc, withoutIgnored, datasetOf, KEYS } from "./store.js";
 import { clientFor, declared, VAGUE } from "./classify.js";
@@ -24,8 +24,9 @@ import { networkOf } from "./budget.js";
 import { cleanName, normalizeRules, saysId } from "./rules.js";
 import { withDecisions, normalizeDecisions } from "./decide.js";
 import { normalizeInbox } from "./suggest.js";
+import { charge, roomFor } from "./spend.js";
 
-export const NAME_LIMITS = { perRun: 4, perDay: 12, usdPerDay: 2, tries: 2, kept: 400, days: 14, networks: 3, saysPerRun: 3, says: 40 };
+export const NAME_LIMITS = { perRun: 4, tries: 2, kept: 400, days: 14, networks: 3, saysPerRun: 3, says: 40 };
 const count = (value) => Math.max(0, Math.round(Number(value) || 0));
 const money = (value) => (Number(value) > 0 ? Math.round(Number(value) * 10000) / 10000 : 0);
 const text = (value, max) => String(value === undefined || value === null ? "" : value).replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, max);
@@ -79,8 +80,9 @@ export function normalizeNames(doc, now = Date.now()) {
   const from = doc && typeof doc === "object" && doc.v === 1 ? doc : {};
   const day = new Date(now).toISOString().slice(0, 10);
   const sameDay = from.day === day;
+  // The two amounts are from before spend.js kept them, which reads them once.
   const sameMonth = from.month === day.slice(0, 7);
-  const out = { v: 1, day, today: sameDay ? count(from.today) : 0, usdToday: sameDay ? money(from.usdToday) : 0, held: sameDay ? text(from.held, 200) : "", month: day.slice(0, 7), spentUsd: sameMonth ? money(from.spentUsd) : 0, names: {} };
+  const out = { v: 1, day, usdToday: sameDay ? money(from.usdToday) : 0, held: sameDay ? text(from.held, 200) : "", month: day.slice(0, 7), spentUsd: sameMonth ? money(from.spentUsd) : 0, names: {} };
   const all = Object.entries(from.names && typeof from.names === "object" ? from.names : {}).filter(([key, n]) => /^[a-z][a-z0-9._-]{2,29}$/.test(key) && n && typeof n === "object");
   for (const [key, n] of all.sort((a, b) => count(b[1].at) - count(a[1].at)).slice(0, NAME_LIMITS.kept)) {
     out.names[key] = { at: count(n.at), state: ["asking", "clear", "unsure", "failed"].includes(n.state) ? n.state : "unsure", tries: count(n.tries), label: cleanName(n.label) || "", what: text(n.what, 400), url: https(n.url) };
@@ -112,14 +114,14 @@ async function newNames(env, doc, rules, now) {
 const SAID = /^Says: /;
 const documents = (env) => Promise.all([KEYS.names, KEYS.inbox, KEYS.rules, KEYS.decisions, KEYS.outside].map((key) => readDocForChange(env, key)));
 
-// For the Settings page: how many names were asked about today, and wait.
+// For the Settings page: how many names wait.
 export async function namesWaiting(env, now = Date.now()) {
-  if (!env.LABYRINTH_CLAUDE_KEY || !env.LABYRINTH_KV || !canQuery(env)) return { today: 0, waiting: 0 };
+  if (!env.LABYRINTH_CLAUDE_KEY || !env.LABYRINTH_KV || !canQuery(env)) return { waiting: 0 };
   const [stored, , rulesDoc, decisions, switches] = await documents(env);
   const doc = normalizeNames(stored, now);
   const own = normalizeRules(rulesDoc);
   const off = own.paused.learning || !switchesOf(switches).names;
-  return { today: doc.today, waiting: off ? 0 : (await newNames(env, doc, withDecisions(own, decisions), now)).length };
+  return { waiting: off ? 0 : (await newNames(env, doc, withDecisions(own, decisions), now)).length };
 }
 
 // Asks about a few of them. left: how many are still waiting after that.
@@ -131,16 +133,14 @@ export async function lookUpNames(env, { now = Date.now(), ask = null } = {}) {
   if (own.paused.learning) return { note: "learning is switched off", error: "Learning is switched off." };
   const doc = normalizeNames(stored, now);
   if (doc.held) return { note: `held until tomorrow: ${doc.held}`, error: "Claude could not be asked today. The names wait until tomorrow." };
-  if (doc.today >= NAME_LIMITS.perDay || doc.usdToday >= NAME_LIMITS.usdPerDay) return { note: "enough for today", error: "That is enough for Claude today. The other names wait until tomorrow." };
+  const room = await roomFor(env, "names", now);
+  if (!room.fit) return { note: `${room.full} Skipped`, error: `${room.full} The names wait.` };
 
   const waiting = await newNames(env, doc, withDecisions(own, decisions), now);
-  const asked = waiting.slice(0, Math.min(NAME_LIMITS.perRun, NAME_LIMITS.perDay - doc.today));
+  const asked = waiting.slice(0, Math.min(NAME_LIMITS.perRun, room.fit));
   if (!asked.length) return { note: "no new names", asked: 0, left: 0 };
 
-  const { research, DEFAULT_MODEL, DEFAULT_BUDGET_USD, RUN_RESERVE_USD } = await import("./research.js");
-  const budget = Number(env.LABYRINTH_CLAUDE_BUDGET_USD) > 0 ? Number(env.LABYRINTH_CLAUDE_BUDGET_USD) : DEFAULT_BUDGET_USD;
-  const { spentInAll } = await import("./unknown.js");
-  if (spentInAll({ unknown: await readDocForChange(env, KEYS.unknown), names: doc, inbox: inboxDoc }, now) + RUN_RESERVE_USD > budget) return { note: "monthly budget reached, skipped", error: `This month's budget of $${budget} is used up.` };
+  const { research, DEFAULT_MODEL } = await import("./research.js");
 
   const sigs = asked.map((a) => a.sig).filter(Boolean);
   if (sigs.length) {
@@ -149,17 +149,16 @@ export async function lookUpNames(env, { now = Date.now(), ask = null } = {}) {
   }
 
   // Written down before the call: whatever happens next, nobody pays twice.
-  doc.today += asked.length;
   for (const a of asked) doc.names[a.key] = { at: now, state: "asking", tries: count((doc.names[a.key] || {}).tries) + 1, label: "", what: "", url: "" };
+  const settle = await charge(env, "names", asked.length, now);
   await writeDoc(env, KEYS.names, doc);
   let result;
   try {
     result = await (ask || research)(env.LABYRINTH_CLAUDE_KEY, String(env.LABYRINTH_CLAUDE_MODEL || DEFAULT_MODEL), asked);
   } catch (err) {
-    result = { status: "failed", note: text(err && err.message, 200), usd: 0 };
+    result = { status: "failed", note: text(err && err.message, 200) };
   }
-  doc.usdToday = money(doc.usdToday + (Number(result.usd) || 0));
-  doc.spentUsd = money(doc.spentUsd + (Number(result.usd) || 0));
+  await settle(result.usd);
   if (result.status === "blocked") doc.held = text(result.note, 200) || "blocked";
   const clear = [];
   for (const a of asked) {

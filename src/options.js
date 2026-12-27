@@ -16,6 +16,11 @@ export function serverOf(value) {
     return "";
   }
 }
+// Dollars and cents, or null: from nothing at all to a thousand.
+export function dollarsOf(value) {
+  const text = String(value ?? "").trim().replace(/^\$\s*/, "").replace(/^(\d+),(\d{1,2})$/, "$1.$2");
+  return /^(\d{1,4}(\.\d{0,2})?|\.\d{1,2})$/.test(text) && Number(text) <= 1000 ? Number(text) : null;
+}
 export const topicOf = (value) => (TOPIC.test(String(value || "").trim()) ? String(value).trim() : "");
 
 export function normalizeOptions(doc) {
@@ -23,6 +28,7 @@ export function normalizeOptions(doc) {
   const ntfy = had.ntfy && typeof had.ntfy === "object" ? had.ntfy : {};
   const server = serverOf(ntfy.server);
   const topic = topicOf(ntfy.topic);
+  const [month, day] = ["month", "day"].map((key) => (had.claude && typeof had.claude === "object" ? dollarsOf(had.claude[key]) : null));
   return {
     v: 1,
     // The setup was seen finished once, and is not looked at again on every page.
@@ -31,6 +37,8 @@ export function normalizeOptions(doc) {
     theme: Object.hasOwn(THEMES, had.theme || "") ? had.theme : "system",
     ntfy: { on: ntfy.on === true && Boolean(server && topic), server, topic },
     feed: { on: Boolean(had.feed && had.feed.on === true) },
+    // What Claude may cost, once the owner has said so (spend.js).
+    claude: month === null || day === null ? null : { month, day },
   };
 }
 export const readOptions = async (env) => normalizeOptions(await readDoc(env, KEYS.settings));
@@ -59,6 +67,10 @@ export async function setOption(env, what, value) {
     if (!server) return "The server is an address that starts with https://, such as https://ntfy.example.com.";
     if (!topic) return "A topic is letters, numbers, dashes and underscores, 64 at most.";
     now.ntfy = { ...now.ntfy, server, topic };
+  } else if (what === "claude") {
+    const [month, day] = [dollarsOf(value.month), dollarsOf(value.day)];
+    if (month === null || day === null) return "A limit is an amount in dollars, such as 20 or 0.50, up to 1000.";
+    now.claude = { month, day };
   } else return "There is no such setting.";
   await writeDoc(env, KEYS.settings, now);
   return "";

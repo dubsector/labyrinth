@@ -229,33 +229,34 @@ const steps = {
     const seen = new Set(state.seen);
     // A name that was looked up when it appeared (names.js) is not asked twice.
     const { nameIn, normalizeNames } = await import("./names.js");
-    const { spentInAll } = await import("./unknown.js");
+    const { charge, roomFor } = await import("./spend.js");
     const known = normalizeNames(await work.get(KEYS.names), now).names;
     const lookedUp = (s) => s.kind !== "stack" && Object.hasOwn(known, (nameIn(s.ua) || {}).key || "");
     const fresh = labels.filter((s) => !seen.has(s.id) && !lookedUp(s));
     if (!fresh.length) return "nothing new to look up";
-    const { research, DEFAULT_MODEL, DEFAULT_BUDGET_USD, MAX_GROUPS, RUN_RESERVE_USD } = await import("./research.js");
-    const budget = Number(env.LABYRINTH_CLAUDE_BUDGET_USD) > 0 ? Number(env.LABYRINTH_CLAUDE_BUDGET_USD) : DEFAULT_BUDGET_USD;
-    if (spentInAll({ unknown: await work.get(KEYS.unknown), names: await work.get(KEYS.names), inbox }, now) + RUN_RESERVE_USD > budget) {
-      state.last = { at: now, status: "blocked", note: `This month's budget of $${budget} is used up.` };
+    const { research, DEFAULT_MODEL, MAX_GROUPS } = await import("./research.js");
+    const room = await roomFor(env, "tools", now);
+    if (!room.fit) {
+      state.last = { at: now, status: "blocked", note: room.full };
       work.set(KEYS.inbox, inbox);
-      return "monthly budget reached, skipped";
+      return `${room.full} Skipped`;
     }
-    const asked = fresh.slice(0, MAX_GROUPS);
+    const asked = fresh.slice(0, Math.min(MAX_GROUPS, room.fit));
     const model = String(env.LABYRINTH_CLAUDE_MODEL || DEFAULT_MODEL);
     // The day is marked before the call, so that whatever happens next there is
     // no second paid request today.
     state.day = today;
     state.runs += 1;
+    const settle = await charge(env, "tools", asked.length, now);
     work.set(KEYS.inbox, inbox);
     await work.save();
     let result;
     try {
       result = await research(env.LABYRINTH_CLAUDE_KEY, model, asked);
     } catch (err) {
-      result = { status: "failed", note: String(err && err.message).slice(0, 200), usd: 0, searches: 0 };
+      result = { status: "failed", note: String(err && err.message).slice(0, 200), searches: 0 };
     }
-    state.spentUsd = Math.round((state.spentUsd + (result.usd || 0)) * 10000) / 10000;
+    await settle(result.usd);
     state.last = { at: now, status: result.status, note: String(result.note || "").slice(0, 400), usd: result.usd || 0, searches: result.searches || 0, asked: asked.length, model, suspect: Boolean(result.suspect) };
     if (result.status === "done" || result.status === "declined") {
       // Asked and answered (or refused): do not pay to ask about these again.
