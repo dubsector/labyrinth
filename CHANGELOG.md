@@ -7,6 +7,18 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Maze 0.28.0 (trap-v0.28.0)
+
+- New in a made-up company: the forgotten server, on a name of its own, `old.`. It still shows a page of its settings, a page of its latest requests, an error log of two days and the history of what was typed there. Bots ask for these four by name on every site. Asked for on the domain itself, they lead there.
+- Each file is small and says where to go on: a planted key, the backups and the builds, the waiting line and the code. Three variants move these between the files, and the record says which file a key was taken from. After 30 answers in a day the server is gone until tomorrow.
+- A name that is only next on offer is no longer pointed to before the owner has added it.
+
+Only a domain in Daedalus mode uses this, and only once `old.` is added. Other sites need to do nothing.
+
+## Dashboard 0.56.0 (dashboard-v0.56.0)
+
+- A company has a 17th feature, "Old server". It needs the address `old.` first, and the page says how to add it.
+
 ## Dashboard 0.55.0 (dashboard-v0.55.0)
 
 - Set up a dashboard with one command: `npx --allow-git=root github:dubsector/labyrinth`. It makes the folder with the settings, signs you in to Cloudflare, deploys, makes the secret that signs the login, and says what is left to do. Run again, it moves your dashboard to the newest release and keeps your settings and secrets. It asks before it replaces a Worker that is not Labyrinth. Tried on npm 11 and 12.
