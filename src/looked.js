@@ -3,16 +3,18 @@
 // own key is set, with a switch in the Settings.
 //
 // Every hour a few, each path once, and only the path goes out. What comes back is shown on
-// the suggestion, with its sources and how sure it is. It decides nothing: whether a path is
-// trapped stays with the rules in decide.js and with the owner.
+// the suggestion, with its sources and how sure it is. Whether a path is trapped stays with
+// the rules in decide.js and with the owner: there, an answer that is highly certain that
+// only scanners ask for it counts, except for what a site may have a page or file by. That
+// is settled right here, without waiting for the next look at new paths.
 import { DEFAULT_MODEL, buildRequest, httpsUrl, research, sameSpot, searchedUrls } from "./research.js";
 import { noHosts, noPacks, SURENESS } from "./unknown.js";
 import { KEYS, readDocForChange, writeDoc } from "./store.js";
 import { charge, roomFor } from "./spend.js";
-import { forOwner } from "./suggest.js";
+import { forOwner, waiting } from "./suggest.js";
 import { normalizeRules } from "./rules.js";
 import { switchesOf } from "./outside.js";
-import { withDecisions } from "./decide.js";
+import { certain, decide, withDecisions } from "./decide.js";
 
 export const PATH_LIMITS = { perRun: 4, kept: 300, tries: 2, days: 60 };
 const STATES = new Set(["asking", "failed", "found", "nothing", "steered"]);
@@ -144,5 +146,18 @@ export async function notePaths(env, { now = Date.now(), send } = {}) {
     else doc.paths[path] = { at: now, state: "failed", tries: tries[path] };
   }
   await writeDoc(env, KEYS.looked, doc);
-  return `${result.status}: asked about ${asked.length}, ${asked.filter((path) => (doc.paths[path] || {}).state === "found").length} explained, about $${num(result.usd).toFixed(2)}`;
+  const trapped = asked.some((path) => certain(doc.paths[path])) ? await settleSure(env, inbox, doc, asked, now) : 0;
+  return `${result.status}: asked about ${asked.length}, ${asked.filter((path) => (doc.paths[path] || {}).state === "found").length} explained${trapped ? `, ${trapped} trapped` : ""}, about $${num(result.usd).toFixed(2)}`;
+}
+
+// Traps what the research has just settled. The rules and decisions are read again: the
+// answer took a while, and the owner may have been at work meanwhile.
+async function settleSure(env, inbox, doc, asked, now) {
+  const [rulesDoc, before] = await Promise.all([KEYS.rules, KEYS.decisions].map((key) => readDocForChange(env, key)));
+  const own = normalizeRules(rulesDoc);
+  if (own.paused.deciding) return 0;
+  const bait = waiting(inbox, withDecisions(own, before), doc).bait.filter((s) => asked.includes(s.path) && certain(s.found));
+  const { doc: next, made } = decide({ labels: [], bait }, before, own, { now });
+  if (made.bait) await writeDoc(env, KEYS.decisions, next);
+  return made.bait;
 }

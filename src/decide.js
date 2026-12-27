@@ -18,10 +18,11 @@ import { madeUpPath, SERVER_FILE } from "./made-up.js";
 import { cleanBait, cleanName, learnedBait, labelFor, baitId, labelId, saysId, sortId, TARGETS, LIMITS as KEPT } from "./rules.js";
 
 export const LIMITS = {
-  bait: 200, // half and less of what the rules hold, so the owner has room
+  bait: 300, // of the 500 the rules hold, so the owner has room
   labels: 100,
   sorts: 200, // addresses sorted by what else their bots were after (sort.js)
   baitPerDay: 10,
+  surePerDay: 20, // besides those, what the research is certain about
   labelsPerDay: 10,
   // For the first weeks, while most of what comes in is new and is looked at
   // every hour (daily.js).
@@ -75,7 +76,8 @@ export function pathReading(path) {
   const last = segments[segments.length - 1] || "";
   const stem = last.replace(/\.[a-z0-9]+$/, "");
   const named = segments.some((s) => /^[._@]/.test(s) || SERVER_NAME.test(s));
-  if (PAGE_PART.test(p) || (DATA.test(last) && !named)) return { clear: false, why: "This is the kind of file a page loads, so a missing one could be a broken page." };
+  // page: what a site's own pages may load. A package's own folder is never part of one.
+  if (PAGE_PART.test(p) || (DATA.test(last) && !named)) return { clear: false, page: !segments.includes("node_modules"), why: "This is the kind of file a page loads, so a missing one could be a broken page." };
   if (ORDINARY.has(stem) && !named) return { clear: false, never: true, why: "This could be the name of an ordinary page." };
   if (named || SERVER_FILE.test(last)) return { clear: true, why: "" };
   return { clear: false, why: "Nothing in the name says that only a scanner would want it." };
@@ -89,6 +91,10 @@ export function caughtOf(s) {
 }
 
 // ---- judging one suggestion --------------------------------------------------
+
+// Whether the research on a path (looked.js) is as certain as it can be, with a source, that
+// only scanners ask for it. Such a path need not wait for its bots to be caught elsewhere.
+export const certain = (found) => Boolean(found && found.state === "found" && found.who === "scanners" && found.sure === "high" && Array.isArray(found.sources) && found.sources.length);
 
 const yes = (why) => ({ clear: true, why });
 const no = (why) => ({ clear: false, why });
@@ -108,11 +114,14 @@ export function judgeBait(s) {
   // ordinary software asks for it too or it is what a real page may be called.
   const caught = count(s.caught);
   if (!reading.never && caught >= SURE.caught && caught * 2 >= count(s.ips)) return yes(`${caught} of those asking for it were caught in other traps.`);
-  if (!reading.clear) return no(reading.why);
-  if (s.careful || Number(s.browsers) > SURE.browsers) return no("Too many of those asking looked like browsers, so a page may link here.");
   // Suggestions from before this was counted say it only when a single kind of
   // client asked.
   const ips = count(s.sure === undefined && Array.isArray(s.clients) && s.clients.length === 1 ? s.ips : s.sure);
+  // The research sees a path and not the site, so what a page of this site may
+  // be called or may load is never settled by it.
+  if (!reading.never && !reading.page && ips >= SURE.baitIps && certain(s.found)) return { ...yes(`Claude's research is highly certain that only scanners ask for it${s.found.goes ? `: ${s.found.goes}` : ""}.`), researched: true };
+  if (!reading.clear) return no(reading.why);
+  if (s.careful || Number(s.browsers) > SURE.browsers) return no("Too many of those asking looked like browsers, so a page may link here.");
   if (ips < SURE.baitIps) return later(`Fewer than ${SURE.baitIps} addresses have asked for it so far.`);
   return yes(`${ips} addresses asked for it, and only a scanner would.`);
 }
@@ -147,7 +156,7 @@ function nameFor(s) {
 
 // ---- the document ------------------------------------------------------------
 
-export const emptyDecisions = () => ({ v: 1, began: 0, day: "", bait: [], labels: [], sorts: [], today: { bait: 0, labels: 0 } });
+export const emptyDecisions = () => ({ v: 1, began: 0, day: "", bait: [], labels: [], sorts: [], today: { bait: 0, labels: 0, sure: 0 } });
 
 // What a path is after. Read off the path again when nothing was known then.
 const kindOf = ({ path, target }) => (TARGETS.includes(target) && target !== "Other" ? target : targetFor(cleanBait(path).path));
@@ -159,7 +168,7 @@ export function normalizeDecisions(doc) {
   out.began = count(doc.began);
   out.day = typeof doc.day === "string" ? doc.day.slice(0, 10) : "";
   const today = doc.today && typeof doc.today === "object" ? doc.today : {};
-  out.today = { bait: count(today.bait), labels: count(today.labels) };
+  out.today = { bait: count(today.bait), labels: count(today.labels), sure: count(today.sure) };
   const seen = new Set();
   for (const item of Array.isArray(doc.bait) ? doc.bait : []) {
     if (out.bait.length >= LIMITS.bait) break;
@@ -219,7 +228,7 @@ export function decide(waiting, doc, rules, { now = 0, research = false, looked 
   const today = new Date(now).toISOString().slice(0, 10);
   // What was undone or taken over is dropped here, which makes room again.
   const next = standing(doc, rules);
-  if (next.day !== today) Object.assign(next, { day: today, today: { bait: 0, labels: 0 } });
+  if (next.day !== today) Object.assign(next, { day: today, today: { bait: 0, labels: 0, sure: 0 } });
   if (!next.began) next.began = now;
   const catchingUp = now - next.began < LIMITS.catchUpDays * DAY_MS;
   const most = catchingUp ? { bait: LIMITS.catchUpBait, labels: LIMITS.catchUpLabels } : { bait: now - next.began < LIMITS.youngDays * DAY_MS ? LIMITS.youngBait : LIMITS.baitPerDay, labels: LIMITS.labelsPerDay };
@@ -227,12 +236,14 @@ export function decide(waiting, doc, rules, { now = 0, research = false, looked 
   const undone = new Set(rules.dismissed);
 
   for (const s of waiting.bait) {
-    if (next.today.bait >= most.bait || next.bait.length >= LIMITS.bait || rules.bait.length + next.bait.length >= KEPT.bait) break;
+    if (next.bait.length >= LIMITS.bait || rules.bait.length + next.bait.length >= KEPT.bait) break;
     const verdict = judgeBait(s);
+    const kind = verdict.researched ? "sure" : "bait";
+    if (next.today[kind] >= (kind === "sure" ? LIMITS.surePerDay : most.bait)) continue;
     const path = verdict.clear && cleanBait(s.path).path;
     if (!path || undone.has(baitId(path)) || learnedBait(rules, path) || next.bait.some((b) => b.path === path)) continue;
     next.bait.unshift({ id: baitId(path), path, target: kindOf({ path, target: s.target }), at: now, why: why(verdict.why) });
-    next.today.bait += 1;
+    next.today[kind] += 1;
     made.bait += 1;
   }
   for (const s of waiting.labels) {

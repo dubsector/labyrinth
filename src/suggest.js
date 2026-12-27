@@ -58,19 +58,21 @@ export function normalizeInbox(doc) {
 
 // The suggestions still waiting: not dismissed, and not already covered by
 // something the owner has approved since they were made, or by the trap itself.
-export function waiting(inboxDoc, rules) {
+// looked: the document of looked.js, for what the research found about a path.
+export function waiting(inboxDoc, rules, looked) {
   const inbox = normalizeInbox(inboxDoc);
   const dismissed = new Set(rules.dismissed);
+  const known = (looked && looked.paths) || {};
   const labels = inbox.labels.filter((s) => !dismissed.has(s.id) && !named(rules, s.sig, s.stack, s.kind === "stack" ? "" : s.ua));
-  const bait = inbox.bait.filter((s) => !dismissed.has(s.id) && !learnedBait(rules, s.path) && !isBait(s.path) && cleanBait(s.path)).map((s) => (s.target && s.target !== "Other" ? s : { ...s, target: targetFor(s.path) }));
+  const bait = inbox.bait.filter((s) => !dismissed.has(s.id) && !learnedBait(rules, s.path) && !isBait(s.path) && cleanBait(s.path)).map((s) => ({ ...s, target: s.target && s.target !== "Other" ? s.target : targetFor(s.path), found: Object.hasOwn(known, s.path) ? known[s.path] : null }));
   return { labels, bait, total: labels.length + bait.length, inbox };
 }
 
 // The same, split by who settles them: the ones that need the owner, each with
 // the reason it was held back, and the ones Labyrinth will act on or is still
 // watching (handled). total counts only what needs the owner.
-export function forOwner(inboxDoc, rules, { now = Date.now(), research = false } = {}) {
-  const open = waiting(inboxDoc, rules);
+export function forOwner(inboxDoc, rules, { now = Date.now(), research = false, paths = null } = {}) {
+  const open = waiting(inboxDoc, rules, paths);
   if (rules.paused.deciding) return { ...open, handled: [] };
   const looked = new Set(open.inbox.research.seen);
   const handled = [];

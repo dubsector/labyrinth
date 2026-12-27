@@ -199,6 +199,7 @@ const decisionsDoc = {
   day: "2026-12-20",
   today: { bait: 3, labels: 1 },
   bait: [
+    { path: "/auth/user/example", target: "Admin logins", at: nowMs - HOUR, why: "Claude's research is highly certain that only scanners ask for it: Frob Shop, admin login route." },
     { path: "/actuator/env", target: "Other", at: nowMs - 2 * HOUR, why: "6 addresses asked for it, and only a scanner would." },
     { path: "/server-status", target: "Other", at: nowMs - 2 * HOUR, why: "6 addresses asked for it, and only a scanner would." },
     { path: "/info.php", target: "Other", at: nowMs - 26 * HOUR, why: "9 addresses asked for it, and only a scanner would." },
