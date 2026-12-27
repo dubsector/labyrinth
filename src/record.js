@@ -34,6 +34,7 @@
 //     double16 what the page tests (reading.js): 1 it names a style sheet and a picture, + 2 it names three documents in three ways
 //     double17 how long it took to look up what is known of this bot, in ms and one more (0: it was at hand)
 //     double18 the parts of a made-up company this page named: the first, + 16 times the second, + 256 times the one this bot was told of before and now came to (unseen.js)
+//     double19 how far away: the round trip and the way to it, in one number (distance.js)
 //     index1 IP
 //
 //   Misses (binding LABYRINTH_MISS_AE)
@@ -48,6 +49,7 @@
 //
 // A path that is a lure's address is stored with its token replaced by {t},
 // in both lists: one row for the lure, not one for each client it was shown to.
+import { farOf } from "./distance.js";
 import { signatures, isCrawler } from "./classify.js";
 import { TRAP_VERSION } from "./version.js";
 import { tokenless, lureNumber, lureIds } from "./lures.js";
@@ -182,6 +184,7 @@ export function recordHit(env, hit, request, client) {
         small(hit.tests, 3),
         small(hit.readMs, 1000),
         small(hit.ways, 65535),
+        farOf(cf),
       ],
       indexes: [text(hit.ip || "unknown", 96)],
     });
