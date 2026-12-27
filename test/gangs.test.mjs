@@ -147,6 +147,49 @@ test("every gang has a nickname of its own until it is given a name", () => {
   assert.equal(gangName({ id: 1, name: "Mine" }), "Mine");
 });
 
+test("a campaign that is not among the newest visitors keeps its count", async () => {
+  // One visitor who looks different each time fills every row there is; the campaign came the day before.
+  const LOUD = "192.0.2.200";
+  const E = "192.0.2.77";
+  const probes = [
+    ...[A, B].flatMap((ip) => LIST.map((path, i) => ({ ip, path, sig: "aaaa", t: NOW - 90000 + i, ms: 5000 }))),
+    ...Array.from({ length: GANG_LIMITS.rows + 50 }, (_, i) => ({ ip: LOUD, path: "/x", sig: `s${i}`, t: NOW - 3000 + i, ms: 1 })),
+    { ip: E, path: "/y", sig: "bbbb", t: NOW - 10, ms: 1 },
+  ];
+  const group = (rows, key) => [...rows.reduce((m, r) => m.set(key(r), [...(m.get(key(r)) || []), r]), new Map()).values()];
+  const summed = (g) => ({ ip: g[0].ip, n: g.length, ms: g.reduce((s, r) => s + r.ms, 0), day: g.filter((r) => r.t > NOW - 86400).length, both: g.filter((r) => r.t > NOW - 172800).length, first: Math.min(...g.map((r) => r.t)), last: Math.max(...g.map((r) => r.t)) });
+  const answer = (body) => {
+    const lists = [...body.matchAll(/index1 (NOT )?IN \(([^)]*)\)/g)].map(([, not, ips]) => ({ not: Boolean(not), ips: new Set(ips.split(", ").map((ip) => ip.slice(1, -1))) }));
+    const rows = probes.filter((r) => lists.every((l) => l.ips.has(r.ip) !== l.not));
+    const most = Number(/LIMIT (\d+)/.exec(body)[1]);
+    if (/ AS prints/.test(body)) return group(rows, (r) => r.ip).map((g) => ({ ip: g[0].ip, prints: new Set(g.map((r) => r.sig)).size }));
+    if (/ AS vals/.test(body)) return group(rows, (r) => r.ip + r.sig).map((g) => ({ ...net(g[0].ip, { sig: g[0].sig }), ...summed(g) })).sort((a, b) => b.last - a.last).slice(0, most);
+    if (/ AS planted/.test(body)) return group(rows, (r) => r.ip + r.path).map((g) => ({ ...summed(g), path: g[0].path, kind: "env" }));
+    if (/^SELECT index1 AS ip, sum\(_sample_interval\) AS n, sum\(double2/.test(body)) return group(rows, (r) => r.ip).map(summed);
+    return [];
+  };
+  const store = new Map();
+  const env = { CF_ACCOUNT_ID: "a", LABYRINTH_AE_TOKEN: "t", LABYRINTH_KV: { get: async (k, o) => (store.has(k) ? (o ? JSON.parse(store.get(k)) : store.get(k)) : null), put: async (k, v) => void store.set(k, v) } };
+  const old = { id: 3, name: "", first: NOW - 86400 * 5, last: NOW - 86400 * 4, probes: 0, ms: 0, level: "likely", why: ["list"], members: { [C]: NOW - 86400 * 4, "10.77.0.1": NOW - 86400 * 4 } };
+  store.set(KEYS.gangs, JSON.stringify({ v: 1, next: 4, at: NOW - 9000, gangs: [old] }));
+  probes.push({ ip: C, path: "/z", sig: "cccc", t: NOW - 86400 * 4, ms: 700 });
+  const real = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url, { body }) => Response.json({ data: answer(body) });
+    assert.match(await noteGangs(env, { now: NOW * 1000 }), /^2 known, 1 seen .* \(1 loud\)/);
+    const doc = normalizeGangs(JSON.parse(store.get(KEYS.gangs)));
+    assert.deepEqual(doc.gangs.map((g) => [Object.keys(g.members).sort(), g.probes, g.ms, g.day, g.eve]), [[[A, B].sort(), 8, 40000, 0, 8], [[C, "10.77.0.1"].sort(), 1, 700, 0, 0]]);
+    assert.equal(doc.counted, true);
+    // Were the count to come back empty, the last one stays.
+    globalThis.fetch = async (url, { body }) => Response.json({ data: / AS (vals|n, sum)/.test(body) ? [] : answer(body) });
+    await noteGangs(env, { now: NOW * 1000 });
+    const again = normalizeGangs(JSON.parse(store.get(KEYS.gangs)));
+    assert.deepEqual([again.gangs.map((g) => g.probes), again.counted], [[8, 1], undefined]);
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
 test("the run reads, stores and says what it did; the page names a gang", async () => {
   const store = new Map();
   const env = { CF_ACCOUNT_ID: "a", LABYRINTH_AE_TOKEN: "t", LABYRINTH_KV: { get: async (k, o) => (store.has(k) ? (o && o.type === "json" ? JSON.parse(store.get(k)) : store.get(k)) : null), put: async (k, v) => void store.set(k, v) } };
