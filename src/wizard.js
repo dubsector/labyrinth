@@ -7,7 +7,7 @@ import { card, note, when, REPORT_CSS } from "./report.js";
 import { SETTINGS_CSS, out, titled } from "./settings.js";
 import { readDoc, readDocForChange, writeDoc, onDashboardHost, KEYS } from "./store.js";
 import { applySite, cleanHost, normalizeSites, oneSite, LIMITS } from "./sites-list.js";
-import { SWITCHED, companyHosts, usableSeed } from "./world.js";
+import { ASKED, SWITCHED, isOffIn, companyHosts, usableSeed } from "./world.js";
 import { cleanContact, companyKey, readCompany, researchNote, keptNote } from "./daedalus.js";
 import { KINDS, NAME_MAX, nameFault, makeStory, makePages, givenOf, allFaults, textFault, TEXTS, lookOf, thingsOf, toldOf } from "./company-kit.js";
 import { doorFor, goodReceipt } from "./check.js";
@@ -41,6 +41,7 @@ export function normalizeDrafts(doc) {
       made: count(d.made),
       site: d.site === "small" || !count(d.made) ? "small" : "full",
       off: SWITCHED.filter((id) => Array.isArray(d.off) && d.off.includes(id)),
+      on: ASKED.filter((id) => Array.isArray(d.on) && d.on.includes(id)),
       // Turned on before their address was there.
       want: NAMED.map(([id]) => id).filter((id) => Array.isArray(d.want) && d.want.includes(id)),
       texts: textsOf(d.texts),
@@ -224,7 +225,11 @@ export async function press(env, form, { now = Date.now(), dashboard = "", chose
         if (retiredAt(live).has(what)) return refuse(`The address ${what}.${host} was retired, and is not used again.`);
         to.want = d.want.includes(what) ? d.want.filter((id) => id !== what) : [...d.want, what];
         to.off = d.off.filter((id) => id !== what);
-      } else to.off = d.off.includes(what) ? d.off.filter((id) => id !== what) : [...d.off, what];
+      } else {
+        const start = isOffIn(d, what);
+        to.off = start ? d.off.filter((id) => id !== what) : ASKED.includes(what) ? d.off : [...d.off, what];
+        if (ASKED.includes(what)) to.on = start ? [...d.on.filter((id) => id !== what), what] : d.on.filter((id) => id !== what);
+      }
     } else if (act === "address") {
       // The page has asked the address itself before it sends this.
       const what = String(form.get("what"));
@@ -255,7 +260,7 @@ export async function press(env, form, { now = Date.now(), dashboard = "", chose
       if (!saved) return refuse("The company's pages are not there. Start over.");
       await writeDoc(env, companyKey(host), savedAs(host, story, saved.contact));
     }
-    return { ...(await save({ made: to.made, site: to.site, off: to.off, want: to.want, texts: to.texts })), ...(live ? { done: "changed" } : {}), ...(act === "part" ? { at: "features" } : {}) };
+    return { ...(await save({ made: to.made, site: to.site, off: to.off, on: to.on, want: to.want, texts: to.texts })), ...(live ? { done: "changed" } : {}), ...(act === "part" ? { at: "features" } : {}) };
   }
 
   if (act === "start" || act === "look" || (act === "domain" && !d)) {
@@ -421,6 +426,7 @@ const FEATURES = [
   ["settings", "Settings page", "The application's own state and settings"],
   ["folders", "Folder index", "A forgotten file that names folders"],
   ["line", "Waiting line", "An export of all invoices that never gets ready"],
+  ["shell", "Command line", "On the old server, as if an intruder had left it. This one can get the domain listed as hacked"],
 ];
 // Those that need an address of their own, which the owner adds on the Sites page.
 const NAMED = [
@@ -468,7 +474,7 @@ export function draw(env, { host, d, site, doors = [], typed = () => "", open = 
 
   const added = namesAt(site);
   const lamp = (name, on, almost = false) => `<span class="switch${on ? " lit" : almost ? " wait" : ""}" role="img" aria-label="${name}: ${on ? "on" : almost ? "almost on" : "off"}">${on ? "On" : almost ? "Soon" : "Off"}</span>`;
-  const turn = (id, name, about, on = !d.off.includes(id), almost = false) => {
+  const turn = (id, name, about, on = !isOffIn(d, id), almost = false) => {
     const stop = on || almost;
     return `<div><dt>${name}</dt><dd>${form(`${lamp(name, on, almost)}<button name="do" value="part" class="quiet" aria-label="Turn ${stop ? "off" : "on"}: ${name}">Turn ${stop ? "off" : "on"}</button><span class="quieter">${about}</span>`, { what: id }, ' class="line"')}</dd></div>`;
   };
@@ -484,7 +490,7 @@ export function draw(env, { host, d, site, doors = [], typed = () => "", open = 
         `<form method="post" action="${here}" data-address="https://${address}/">${hidden({ do: "address", what: id })}<div class="acts">${out("https://dash.cloudflare.com/?to=/:account/workers-and-pages", "Open Workers in Cloudflare", "btn go")}<button>Check again</button></div><p class="quieter" role="status">It turns on by itself once the address answers. A new one can take a few minutes.</p></form>`;
     return `${turn(id, name, about, false, true)}<div class="almost"><dt></dt><dd>${steps}</dd></div>`;
   };
-  const running = d ? [...FEATURES, ...NAMED.filter(([id]) => added.has(id))].filter(([id]) => !d.off.includes(id)).length : 0;
+  const running = d ? [...FEATURES, ...NAMED.filter(([id]) => added.has(id))].filter(([id]) => !isOffIn(d, id)).length : 0;
   const features = !story
     ? ""
     : `<div id="features" class="features"><p>Features. One switch each. A feature that is off answers "not found".</p>` +

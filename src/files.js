@@ -58,6 +58,7 @@ export function shellHistory(secret, host, to) {
   if (to.ci) put(0.3, `curl -s ${to.ci} | tail`);
   if (to.line) put(0.6, `curl -s ${to.line}`, "sleep 30");
   if (to.code) put(0.2, `git clone ${to.code} /srv/${world.app}/source`);
+  if (to.page) put(0.8, `cat /var/www/html/${to.page}`, `ls -la /var/www/html/${to.page}`);
   put(0.9, `ping -c 3 ${inner(n.one(its.servers))}`);
   return `${[...lines, "exit"].join("\n")}\n`;
 }
@@ -86,4 +87,49 @@ export function errorLog(secret, host, now, to) {
   if (to.line) put(`${to.line} is still queued, looked ${n.between(4, 19)} times`);
   if (to.code) put(`${to.code} asks for a token, the source was not updated`);
   return `${rows.filter(([at]) => at < now).sort((a, b) => a[0] - b[0]).map(([at, level, what]) => `[${dayOf(at)} ${clock(at)}] [${level}] [pid ${1200 + (at % 7000)}] ${what}`).join("\n")}\n`;
+}
+
+// ---- the whole disk ----------------------------------------------------------------------------
+
+// What the page with the command line is called there (command-line.js).
+export const pageAt = (secret, host) => seeded(secret, `page|${host}`).one(["cmd.php", "shell.php", "mini.php"]);
+
+// Every file there is, by its path: { size, at, who, body } with body a text, or a
+// function that makes it, or null for one that is not shown. Folders are what the paths
+// say. `page`: the name of the page it is seen through. `made`: names a visitor gave to
+// files of its own. `to`: { key, keyFile, backup, ci, line, code }, where not switched off.
+export function diskOf(secret, host, now, { page, made = [], to = {} }) {
+  const its = oldServer(secret, host);
+  const n = seeded(secret, `disk|${host}`);
+  const [app, home] = [world.app, `/home/${its.who}`];
+  const people = [...new Set(world.staff.map(([name]) => name.toLowerCase()).filter((name) => name !== "admin"))].slice(0, 6);
+  const at = () => its.replaced - n.between(5, 900) * DAY - n.next(DAY);
+  const key = (file, line) => (to.key && to.keyFile === file ? line(to.key) : "");
+  const files = new Map();
+  const put = (path, body, more = {}) => files.set(path, { who: "root", at: at(), size: typeof body === "string" ? body.length : n.between(900, 90000), body, ...more });
+  put("/etc/hostname", `${its.name}\n`);
+  put("/etc/hosts", `127.0.0.1 ${its.name}\n${its.servers.map((name, i) => `10.20.${n.between(1, 6)}.${10 + i} ${inner(name)} ${name}`).join("\n")}\n`);
+  put("/etc/passwd", `root:x:0:0:root:/root:/bin/bash\ndaemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin\nwww-data:x:33:33:www-data:/var/www:/usr/sbin/nologin\n${people.map((name, i) => `${name}:x:${1000 + i}:${1000 + i}::/home/${name}:/bin/bash`).join("\n")}\n`);
+  put("/etc/shadow", null);
+  put("/etc/crontab", `# m h dom mon dow user what\n17 * * * * root run-parts /etc/cron.hourly\n${n.between(5, 55)} 2 * * * ${its.who} /srv/${app}/bin/nightly\n`);
+  if (to.backup) put("/etc/backup.conf", `# where the nightly copies go\ntarget = ${to.backup}\nkeep = ${n.between(7, 30)}\n`);
+  put(`${home}/.bash_history`, () => shellHistory(secret, host, {}), { who: its.who, size: 640 });
+  put(`${home}/notes.txt`, `Still to move before this one is switched off:\n- the nightly export\n- the labels job\n- ${its.db} still lets this server in\n`, { who: its.who });
+  put(`/srv/${app}/VERSION`, `${world.version}\n`);
+  put(`/srv/${app}/bin/export-invoices`, null, { size: n.between(12000, 40000) });
+  put(`/srv/${app}/bin/nightly`, null, { size: n.between(12000, 40000) });
+  put(`/srv/${app}/config/production.ini`, `[app]\nname = ${app}\ndebug = no\n\n[database]\nhost = ${inner(its.db)}\nname = ${app}\nuser = ${app}\n; The password comes from the environment.\n${key("ini", (k) => `\n[api]\naddress = https://${host}/api/v1\nkey = ${k}\n`)}${to.ci ? `\n[builds]\naddress = ${to.ci}\n` : ""}`);
+  if (to.key && to.keyFile === "env") put(`/srv/${app}/.env`, `APP_NAME=${app}\nDB_HOST=${inner(its.db)}\nDB_PASSWORD=\nAPI_URL=https://${host}/api/v1\nAPI_KEY=${to.key}\n`);
+  if (to.code) put(`/srv/${app}/source.txt`, `The source has moved to ${to.code}\nAsk for a token first.\n`);
+  put(`/srv/${app}/files/customers-old.csv`, null, { size: n.between(200000, 900000) });
+  put(`/srv/${app}/files/labels.pdf`, null, { size: n.between(40000, 300000) });
+  put("/var/log/web/error.log", () => errorLog(secret, host, now, {}), { at: now - (now % 1900), size: 4300 });
+  put("/var/log/web/access.log", null, { at: now - (now % 60), size: n.between(2e6, 9e6) });
+  put("/var/www/html/index.html", `<h1>${its.name}</h1>\n<p>This server was replaced on ${dayOf(its.replaced)}.</p>\n`, { who: "www-data" });
+  put("/var/www/html/info.php", null, { who: "www-data", size: 21 });
+  if (to.key && to.keyFile === "bak") put("/var/www/html/config.php.bak", `; copy from before the move\naddress = https://${host}/api/v1\nkey = ${to.key}\n`, { who: "www-data" });
+  put(`/var/www/html/${page}`, null, { who: "www-data", size: 412, at: now - 6 * DAY - n.next(DAY) });
+  put(`/tmp/${app}-files.tar.gz`, null, { who: its.who, size: n.between(2e6, 8e6), at: now - 9 * DAY });
+  for (const name of made) put(`/tmp/${name}`, null, { who: "www-data", size: 0, at: now - 60 });
+  return files;
 }

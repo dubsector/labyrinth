@@ -89,6 +89,7 @@ import { isInside, insideDecoy } from "./inside.js";
 import { customerLogin, isPortal, portalDecoy } from "./portal.js";
 import { isStore, storeDecoy } from "./stores.js";
 import { oldDecoy, sentToOld } from "./old.js";
+import { shellDecoy } from "./command-line.js";
 import { isFolder, isLeftover, isNamed, isOn, leftoverDecoy } from "./leftovers.js";
 import { isRepository, repositoryDecoy } from "./repository.js";
 import { featureOf, isOff, nameIsOff } from "./features.js";
@@ -556,6 +557,11 @@ export function labyrinth(request, options = {}) {
   }
   // Nowhere else is there anything that could be the version of one.
   if (pathname.toLowerCase() === VERSION_FILE) return null;
+  // A command that is typed where there is a page for it is no attack to be recognized.
+  if (!via && options.wild === true && options.api && options.maze && options.maze.part === "shell") {
+    const typed = shellDecoy(url, options.maze, { secret: options.api, host: (options.home || url.hostname).toLowerCase().replace(/^www\./, ""), names: options.names || {}, planting });
+    return typed && serve(request, url, typed, options, { planting });
+  }
   // A known attack is answered as one, whatever else its address would get.
   // Not from a page of the site itself, which may only look like it.
   const ownPage = /^same-(origin|site)$/i.test(request.headers.get("sec-fetch-site") || "");
@@ -668,7 +674,7 @@ export function labyrinth(request, options = {}) {
 // take its time.
 // Past what one network may see of a made-up company in a day (budget.js).
 const FULL = { status: 429, type: "text/plain; charset=utf-8", body: "Too many requests\n", quick: true, action: "past its limit for the day", headers: { "retry-after": "3600" } };
-const isDeep = (decoy) => decoy.kind === "rest" || decoy.kind === "trail" || decoy.family === "signin" || decoy.family === "portal" || decoy.family === "exchange" || decoy.family === "inside" || decoy.family === "registry" || decoy.family === "builds" || decoy.family === "line" || decoy.family === "old";
+const isDeep = (decoy) => decoy.kind === "rest" || decoy.kind === "trail" || decoy.family === "signin" || decoy.family === "portal" || decoy.family === "exchange" || decoy.family === "inside" || decoy.family === "registry" || decoy.family === "builds" || decoy.family === "line" || decoy.family === "old" || decoy.family === "shell";
 export function serve(request, url, made, options = {}, { steps = 0, via = null, planting = null, unknown = false } = {}) {
   const { onHit, pace, allow } = options;
   const { method } = request;
