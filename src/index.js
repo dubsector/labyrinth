@@ -86,7 +86,7 @@ import { isViteHost, viteAt } from "./vite.js";
 import { cloudAt, moduleAt, openMaze, trialsOf, forgetMaze } from "./maze.js";
 import { companyAt, answerFor, hidden, forgetCompanies } from "./daedalus.js";
 import { wildSites, apiSites, oneSite, homeOf, partOf, isAdded, PARTS } from "./sites-list.js";
-import { worldOf, usableSeed, isCompanyHost, isOffIn } from "./world.js";
+import { worldOf, usableSeed, isCompanyHost, isOffIn, turnFor } from "./world.js";
 import { mayBeExchange, isService, nothingHere, buildFrom } from "./exchange.js";
 import { turnWorld } from "./decoys.js";
 import { madeUpPath, testsTheTrap } from "./made-up.js";
@@ -270,8 +270,11 @@ function mailOf(env, hostname) {
   const here = hostname.toLowerCase() === host;
   return partOf(host) === "mail" && (here || isAdded(host)) && !offIn(env, "mail") ? { host, here, build: buildFrom(env.LABYRINTH_MAIL_BUILD, Date.now()) } : null;
 }
-export const mannerFor = (env, hostname) => mannerOf((usableSeed(env.LABYRINTH_SEED) && env.LABYRINTH_SEED) || env.LABYRINTH_KEY || "", hostname, homeOf(hostname.toLowerCase()));
-const siteOf = (env, hostname) => worldOf(env.LABYRINTH_SEED, homeOf(hostname.toLowerCase()), { story: env[STORY] || null, hosts: env.LABYRINTH_COMPANY_HOSTS, wild: isWild(hostname) });
+const ownSecret = (env) => (usableSeed(env.LABYRINTH_SEED) && env.LABYRINTH_SEED) || env.LABYRINTH_KEY || "";
+export const mannerFor = (env, hostname) => mannerOf(ownSecret(env), hostname, homeOf(hostname.toLowerCase()));
+// What settles the times that a site names (waits.js), where no world is in force.
+const turnAt = (env, hostname) => turnFor(ownSecret(env), homeOf(hostname.toLowerCase()));
+const siteOf = (env, hostname) => worldOf(env.LABYRINTH_SEED, homeOf(hostname.toLowerCase()), { story: env[STORY] || null, hosts: env.LABYRINTH_COMPANY_HOSTS, wild: isWild(hostname), key: env.LABYRINTH_KEY });
 
 // Those that another web server passes on.
 const passedOn = new WeakSet();
@@ -682,8 +685,8 @@ export function withLabyrinth(site, { story = null } = {}) {
       }
       // Nor has the trap a turn where the company, or that name of it, is off.
       const part = partOf(url.hostname.toLowerCase());
-      if (company && (company.off || !part)) return answerFor(company, request, url, part, mannerFor(env, url.hostname));
-      const site = company ? { fetch: async () => answerFor(company, request, url, part, mannerFor(env, url.hostname)) } : handler;
+      if (company && (company.off || !part)) return answerFor(company, request, url, part, mannerFor(env, url.hostname), turnAt(env, url.hostname));
+      const site = company ? { fetch: async () => answerFor(company, request, url, part, mannerFor(env, url.hostname), turnAt(env, url.hostname)) } : handler;
       const answer = await inFront(site, request, rawEnv, env, url, ctx);
       return company && answer ? hidden(answer, mannerFor(env, url.hostname).robots) : answer;
     },

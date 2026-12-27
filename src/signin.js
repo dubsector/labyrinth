@@ -16,6 +16,7 @@ import { hmac } from "./hmac.js";
 import { HTML, dayOf, escapeHtml } from "./decoys.js";
 import { placeNumber, plant, dig } from "./planted.js";
 import { isOff } from "./features.js";
+import { waitOf } from "./waits.js";
 import { oneFor } from "./wording.js";
 import { world } from "./world.js";
 
@@ -95,16 +96,15 @@ export function passOf(request, secret, host, seconds) {
 
 // ---- how often somebody has been wrong ----------------------------------------------------
 
-// Kept by each copy of the Worker for itself.
-export const MOST_WRONG = 10;
-export const LOCKED = 900;
+// Kept by each copy of the Worker for itself. How many are too many, and how long nobody
+// gets in after that, is the same here and in the portal (portal.js).
 const MOST_KEPT = 1000;
 const wrong = new Map();
 export const forgetSignins = () => wrong.clear();
 export function wrongs(who, seconds) {
   const had = wrong.get(who);
   if (!had) return 0;
-  const over = had.count >= MOST_WRONG ? seconds - had.last >= LOCKED : seconds - had.first >= HOUR;
+  const over = had.count >= waitOf("tries") ? seconds - had.last >= waitOf("locked") : seconds - had.first >= HOUR;
   if (over) wrong.delete(who);
   return over ? 0 : had.count;
 }
@@ -113,6 +113,13 @@ export function wasWrong(who, seconds) {
   wrong.delete(who);
   wrong.set(who, { count: had.count + 1, first: had.first, last: seconds });
   if (wrong.size > MOST_KEPT) wrong.delete(wrong.keys().next().value);
+}
+
+// What somebody hears who was wrong too often, or null: { line, headers }.
+export function lockedOut(who, seconds) {
+  if (wrongs(who, seconds) < waitOf("tries")) return null;
+  const wait = waitOf("locked");
+  return { line: `Too many attempts, try again in ${wait / 60} minutes.`, headers: { "retry-after": String(wait) } };
 }
 
 // ---- the pages ------------------------------------------------------------------------------
@@ -188,7 +195,8 @@ export function signinReply(sent, ctx) {
   if (sent.method !== "POST" || !world.story) return null;
   const who = `${host}|${ctx.request.headers.get("cf-connecting-ip") || ""}`;
   const typed = fieldsOf(sent);
-  if (wrongs(who, seconds) >= MOST_WRONG) return answer(firstPage("Too many attempts, try again in 15 minutes."), { status: 429, quick: true, action: "too many tries", headers: { "retry-after": String(LOCKED) } });
+  const locked = lockedOut(who, seconds);
+  if (locked) return answer(firstPage(locked.line), { status: 429, quick: true, action: "too many tries", headers: locked.headers });
 
   if (ctx.path.replace(/\/$/, "") === SECOND) {
     const ticket = readPass(secret, host, "ticket", typed.ticket, seconds);
@@ -196,17 +204,18 @@ export function signinReply(sent, ctx) {
     const { place } = LOGINS[ticket.n];
     const used = readCode(secret, host, typed.code);
     if (used) {
-      const session = pass(secret, host, "session", seconds + HOUR, 0, ticket.n);
-      return { ...goTo(303, HOME, `both steps done with the login from ${place}`, { "set-cookie": `${COOKIE}=${session}; Path=/; Max-Age=${HOUR}; HttpOnly; Secure; SameSite=Lax` }), used };
+      const stays = waitOf("staff");
+      const session = pass(secret, host, "session", seconds + stays, 0, ticket.n);
+      return { ...goTo(303, HOME, `both steps done with the login from ${place}`, { "set-cookie": `${COOKIE}=${session}; Path=/; Max-Age=${stays}; HttpOnly; Secure; SameSite=Lax` }), used };
     }
     wasWrong(who, seconds);
     if (ticket.tries >= 2) return goTo(303, "/login", "third wrong code");
-    return answer(secondPage(pass(secret, host, "ticket", seconds + 600, ticket.tries + 1, ticket.n), "That code is not valid."), { status: 401, slow: true, action: "wrong code" });
+    return answer(secondPage(pass(secret, host, "ticket", seconds + waitOf("ticket"), ticket.tries + 1, ticket.n), "That code is not valid."), { status: 401, slow: true, action: "wrong code" });
   }
 
   const n = LOGINS.findIndex((login) => typed.username && typed.username.trim().toLowerCase() === login.name);
   const used = n >= 0 ? readPassword(secret, host, n, typed.password) : null;
-  if (used) return answer(secondPage(pass(secret, host, "ticket", seconds + 600, 0, n)), { leads: true, used, action: `first step done with the login from ${LOGINS[n].place}` });
+  if (used) return answer(secondPage(pass(secret, host, "ticket", seconds + waitOf("ticket"), 0, n)), { leads: true, used, action: `first step done with the login from ${LOGINS[n].place}` });
   wasWrong(who, seconds);
   return answer(firstPage("Sign-in failed."), { status: 401, slow: true, action: `sign-in failed: ${ctx.via ? "a marked password from elsewhere" : sortOf(typed)}` });
 }

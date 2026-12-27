@@ -2,6 +2,7 @@
 // rows, it only ever answers with those, and it changes nothing. What a query
 // says decides which of them come back; not a word of it is repeated.
 import { writtenAt, dayOf, everyAccount, openedAt } from "./decoys.js";
+import { waitOf } from "./waits.js";
 import { mailOf, world } from "./world.js";
 import { firstTotals, keyUsed, totalInvoices } from "./api.js";
 
@@ -95,7 +96,7 @@ function reply(text, after = false) {
   const said = new Set(bare.match(/[A-Za-z_][A-Za-z0-9_]{0,40}/g) || []);
   if (!said.size) return { action: "empty query", answer: { errors: [{ message: "Must provide query string.", extensions: { code: "BAD_REQUEST" } }] } };
   if (/^[\s,]*mutation\b/.test(bare)) {
-    return { action: "change", answer: { data: null, errors: [{ message: "The primary is not reachable. This node is a read replica, and the change is kept until it is back.", extensions: { code: "READ_REPLICA", retryAfterSeconds: 30 } }] } };
+    return { action: "change", answer: { data: null, errors: [{ message: "The primary is not reachable. This node is a read replica, and the change is kept until it is back.", extensions: { code: "READ_REPLICA", retryAfterSeconds: waitOf("primary") } }] } };
   }
   if (said.has("__schema") || said.has("__type")) return { action: "schema", answer: { data: { __schema: schema() } } };
   const asked = Object.keys(ASKS).filter((name) => said.has(name));

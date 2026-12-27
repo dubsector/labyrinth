@@ -5,9 +5,10 @@
 // (signin.js says where that is).
 //
 // What is in it is fourteen commits of a small order program by four of the
-// company's people. The eighth put a key into the settings and the ninth took it
-// out again, so whoever reads the history finds it. It opens the last door of the
-// API (api.js) and nothing else anywhere.
+// company's people, and mostly one more that puts a number right (see written). The
+// eighth put a key into the settings and the ninth took it out again, so whoever reads
+// the history finds it. It opens the last door of the API (api.js) and nothing else
+// anywhere.
 //
 // It is served twice: as the .git folder that was left on the web server, and under
 // /git/ for whoever has the token from the shared files (inside.js).
@@ -20,6 +21,7 @@ import { sha1 } from "./sha1.js";
 import { gitDecoy } from "./decoys.js";
 import { placeNumber, plant, dig } from "./planted.js";
 import { mailOf, numbers, serverFor, world } from "./world.js";
+import { inWords, waitOf } from "./waits.js";
 import { perPage } from "./wording.js";
 
 const DAY = 86400;
@@ -48,8 +50,8 @@ export const repositoryPath = () => `/git/${world.app}.git`;
 // The versions it went through, the last one the newest.
 export const lastVersions = () => (world.story && world.story.releases ? world.story.releases.slice(-5).map((r) => r.version) : ["0.1.0", "0.2.0", "0.3.0", "0.4.0", "0.4.1"]);
 
-// The commits, the oldest first: { who, day, hour, said, files }. A file that is null
-// was taken out.
+// The commits, the oldest first: { who, day, said, files }. The last one stands apart, as
+// the days of the others are reckoned without it.
 function history(key, n) {
   const v = lastVersions();
   const app = world.app;
@@ -73,9 +75,9 @@ function history(key, n) {
   const orders = (more = "") => `"""Orders: their numbers, their lines and what they add up to."""\n\nPREFIX = "${world.orderWord}"\nSTATES = ("new", "packed", "sent", "invoiced")\n\n\ndef number(count):\n    return f"{PREFIX}-{count:0${digits}d}"\n\n\ndef line_total(line):\n    return line["quantity"] * line["price"]\n\n\ndef total(order):\n    return sum(line_total(line) for line in order["lines"])\n\n\ndef next_state(state):\n    at = STATES.index(state)\n    return STATES[min(at + 1, len(STATES) - 1)]\n${more}`;
   const changes = (rows) => `# Changes\n\n${rows.map((r) => `- ${r}`).join("\n")}\n`;
   const did = ["Orders and customers.", "Invoices, with the due date.", "Lists are shown a page at a time.", "The nightly export.", "Accounts can be exported too."];
-  const exporting = (all) => `"""The customer export. It runs as a job, because it takes about ten minutes."""\n\nCOLUMNS = ("id", "name", "contact", "email", "terms", "credit_limit", "since")\nKEEP_HOURS = ${all ? 1 : keep}\n\n\ndef row(customer):\n    return ",".join(str(customer[name]) for name in COLUMNS)\n\n\ndef table(customers):\n    return "\\n".join([",".join(COLUMNS)] + [row(c) for c in customers]) + "\\n"\n${all ? `\n\n# The accounts have an export of their own, POST /api/v1/admin/export. It asks for\n# the admin key and not for that of a client.\nACCOUNT_COLUMNS = ("id", "name", "role", "last_login")\n` : ""}`;
+  const exporting = (all, minutes = 10) => `"""The customer export. It runs as a job, because it takes about ${inWords(minutes)} minutes."""\n\nCOLUMNS = ("id", "name", "contact", "email", "terms", "credit_limit", "since")\nKEEP_HOURS = ${all ? 1 : keep}\n\n\ndef row(customer):\n    return ",".join(str(customer[name]) for name in COLUMNS)\n\n\ndef table(customers):\n    return "\\n".join([",".join(COLUMNS)] + [row(c) for c in customers]) + "\\n"\n${all ? `\n\n# The accounts have an export of their own, POST /api/v1/admin/export. It asks for\n# the admin key and not for that of a client.\nACCOUNT_COLUMNS = ("id", "name", "role", "last_login")\n` : ""}`;
 
-  return [
+  const commits = [
     { who: a, day: 0, said: `Start of ${app}`, files: {
       "README.md": readme(), ".gitignore": "__pycache__/\n*.pyc\n.env\nlocal.ini\n", VERSION: `${v[0]}\n`, "app/__init__.py": `"""The order program."""\n`,
       "config/base.ini": base(), "app/config.py": `"""Reads the settings: the common ones first, then those of the server."""\n\nORDER = ("base.ini", "production.ini", "local.ini")\n\n\ndef merged(parts):\n    out = {}\n    for part in parts:\n        for section, values in part.items():\n            out.setdefault(section, {}).update(values)\n    return out\n`,
@@ -112,6 +114,9 @@ function history(key, n) {
     { who: a, day: 33, said: "Write down why things are the way they are", files: { "docs/decisions.md": `# Decisions\n\n**Money in cents.** Rounding was wrong in ${keep} invoices of the old program, and nobody could say which was right.\n\n**The export is a job.** It read all customers while somebody waited for the page, and they pressed the button again.\n\n**The admin key is not in the settings.** It was, for a day. It was to be changed afterward, ${d} has that on the list.\n` } },
     { who: b, day: 35, said: `Release ${v[4]}`, files: { VERSION: `${v[4]}\n`, "app/customers.py": `"""Customers."""\n\n\ndef label(customer):\n    return f"{customer['name']} ({customer['id']})"\n\n\ndef over_limit(customer, open_total):\n    limit = customer["credit_limit"]\n    return limit > 0 and open_total > limit\n` } },
   ];
+  const ready = waitOf("ready");
+  const right = ready !== 10 && { who: b, said: "Correct how long the export takes", files: { "app/export.py": exporting(true, ready) }, later: true };
+  return { commits, right };
 }
 
 // ---- as git keeps it ---------------------------------------------------------------------
@@ -137,15 +142,26 @@ function packed(bytes) {
   return joined([Uint8Array.of(0x78, 0x01, 0x01, size & 255, size >> 8, ~size & 255, (~size >> 8) & 255), bytes, Uint8Array.of(b >> 8, b & 255, a >> 8, a & 255)]);
 }
 
-// All that was written, with the second of each. The last one is a day or so older
+// All that was written, with the second of each. The last one is up to a few days older
 // than the copy on the web server.
+//
+// Until 0.47.0 every installation had the fourteen commits, and in them an export that takes
+// ten minutes. They stay as they are to the last byte, whatever the number is now (waits.js):
+// the name of a commit hangs on all that came before it, and whoever is in the middle of a
+// clone, or made one long ago, still finds each piece under the name it was told. A number
+// that is another one comes with a commit of its own after them, which draws last.
 function written(secret, host) {
   const n = numbers(parseInt(mac(secret, `contents|${host}`, 4), 16));
-  const all = history(adminKey(secret, host), n);
+  const { commits: all, right } = history(adminKey(secret, host), n);
+  const whole = (times) => {
+    const out = all.map((one, i) => ({ ...one, at: times[i] }));
+    if (right) out.push({ ...right, at: times.at(-1) + n.between(3600, 6 * 3600) });
+    return out;
+  };
   const start = world.cloned - (world.cloned % DAY) - (all.at(-1).day + n.between(1, 3)) * DAY;
   const times = all.map((one) => start + one.day * DAY + n.between(8 * 3600, 16 * 3600));
   const releases = world.story && world.story.releases;
-  if (!releases) return all.map((one, i) => ({ ...one, at: times[i] }));
+  if (!releases) return whole(times);
   // A version that went out on a day the site speaks of was written that day, and
   // what lies between two of them is spread over the time between.
   const marks = all.map((one, i) => i).filter((i) => all[i].files.VERSION);
@@ -160,10 +176,11 @@ function written(secret, host) {
   // The key was in there for a day, as the notes have it.
   const gone = all.findIndex((one) => one.said === "Remove credentials from config");
   times[gone] = Math.min(times[gone - 1] + DAY + 3000 + (n.next(7) + 1) * 900, times[gone + 1] - 3600);
-  return all.map((one, i) => ({ ...one, at: times[i] }));
+  return whole(times);
 }
 // Who wrote what and when, which costs far less than the repository itself (stores.js).
-export const commitLog = (secret, host) => written(secret, host).map(({ who, at, said }) => ({ who, at, said }));
+// `later`: whether it came after the fourteen.
+export const commitLog = (secret, host) => written(secret, host).map(({ who, at, said, later = false }) => ({ who, at, said, later }));
 
 function* build(secret, host) {
   const key = adminKey(secret, host);

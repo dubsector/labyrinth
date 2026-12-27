@@ -2,7 +2,7 @@
 // nightly copies lie, and ci.example.com, with its builds. Only where the whole
 // company is made up and the owner added the name (sites-list.js).
 //
-// A backup has to be fetched first, which takes about ten minutes of coming back
+// A backup has to be fetched first, which takes some ten minutes of coming back
 // (jobs.js). What is there in the end is a small sample and says so: the large file
 // that the listing speaks of is never sent and does not exist. The builds can be
 // seen by anybody, and their logs by whoever signed in (signin.js). Both end.
@@ -12,10 +12,11 @@
 import { HTML, dayOf } from "./decoys.js";
 import { hmac, utf8 } from "./hmac.js";
 import { hashUnit } from "./pacing.js";
-import { COME_BACK, jobAt, startJob } from "./jobs.js";
+import { jobAt, startJob } from "./jobs.js";
 import { commitLog, deployToken, repositoryPath } from "./repository.js";
 import { HTML_ANSWER, nightLogin, passOf, staffPage } from "./signin.js";
 import { copyMinutes } from "./trail.js";
+import { waitOf } from "./waits.js";
 import { has, numbers, serverFor, world } from "./world.js";
 
 const DAY = 86400;
@@ -90,7 +91,7 @@ function backupDecoy(request, pathname, ctx) {
   if (m[1]) {
     // One for each visitor and each file at a time.
     const { job, again } = startJob({ secret, host: its, key: ctx.ip, now, look });
-    return store(`${copy.name} is being fetched from cold storage.\nLook again in ${COME_BACK} seconds: /fetch/${copy.name}/${job}\n`, again ? "asked for the same backup again" : "asked for a backup", { status: 302, quick: true, headers: { location: `/fetch/${copy.name}/${job}`, "retry-after": String(COME_BACK) } });
+    return store(`${copy.name} is being fetched from cold storage.\nLook again in ${waitOf("job")} seconds: /fetch/${copy.name}/${job}\n`, again ? "asked for the same backup again" : "asked for a backup", { status: 302, quick: true, headers: { location: `/fetch/${copy.name}/${job}`, "retry-after": String(waitOf("job")) } });
   }
   const at = jobAt(m[3], { secret, host: its, now, look });
   if (!at) return store("Not found\n", "asked for a backup that is not there", { status: 404, quick: true });
@@ -106,15 +107,19 @@ const MOST_BUILDS = 20;
 // Every commit of the repository was built once, and some of them twice: it failed first.
 function builds(secret, host) {
   const n = seeded(secret, `builds|${host}`);
-  const last = commitLog(secret, host).slice(-MOST_BUILDS + 1);
+  // What came later is drawn last, so that the builds before it keep their numbers. The
+  // oldest then leaves the list, but not its address.
+  const log = commitLog(secret, host);
+  const last = log.filter((commit) => !commit.later).slice(-MOST_BUILDS + 1);
   const twice = new Set(n.some(last.map((_, i) => i).slice(1), Math.max(1, MOST_BUILDS - last.length)));
   let no = n.between(140, 900);
-  return last.flatMap((commit, i) => (twice.has(i) ? [false, true] : [true]).map((passed, second) => ({ no: no++, ...commit, passed, at: commit.at + 60 * n.between(2, 9) + second * 1900, took: n.between(70, 340) })));
+  const both = [...last, ...log.filter((commit) => commit.later)];
+  return both.flatMap((commit, i) => (twice.has(i) ? [false, true] : [true]).map((passed, second) => ({ no: no++, ...commit, passed, at: commit.at + 60 * n.between(2, 9) + second * 1900, took: n.between(70, 340) })));
 }
 
 const built = (body, action, more = {}) => ({ ...HTML_ANSWER, kind: "builds", family: "builds", action, body, ...more });
 function overview(all) {
-  const rows = [...all].reverse().map((b) => `<tr><td><a href="/builds/${b.no}">${b.no}</a></td><td>main</td><td>${b.who}</td><td>${dayOf(b.at)} ${clockOf(b.at).slice(0, 5)}</td><td>${b.passed ? "passed" : '<span class="bad">failed</span>'}</td></tr>`);
+  const rows = all.slice(-MOST_BUILDS).reverse().map((b) => `<tr><td><a href="/builds/${b.no}">${b.no}</a></td><td>main</td><td>${b.who}</td><td>${dayOf(b.at)} ${clockOf(b.at).slice(0, 5)}</td><td>${b.passed ? "passed" : '<span class="bad">failed</span>'}</td></tr>`);
   return staffPage("Builds", `<h2>Builds</h2>\n<table>\n<tr><th>Build</th><th>Branch</th><th>By</th><th>When</th><th>Result</th></tr>\n${rows.join("\n")}\n</table>\n<p>The log of a build is shown after <a href="/login">signing in</a>.</p>`, true);
 }
 

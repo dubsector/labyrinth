@@ -17,16 +17,18 @@
 //     needs   what has to be there at a host, or the place is off there. Each is the name of a
 //             switch (features.js), or several in a list, of which one is enough
 //     like    places with the same word are alike: what won at one may be taken over at another
-//   a choice: { since, say, value, gone? }
+//   a choice: { since, say, value, first?, gone? }
 //     since   the version of the maze it came with
 //     say     what it is, as the owner reads it
 //     value   what the part goes by, always read with valueOf()
+//     first   the words it was written down with, where `say` is less exact since. It is the
+//             same choice, so its mark in the records goes by these (printOf in trials.js)
 //
 // This file is only data and imports nothing. trials.js does the picking.
 
 const NEW = "0.47.0";
-// [what it is, value], each with the version it came with.
-const since = (version, ...list) => list.map(([say, value]) => ({ since: version, say, value }));
+// [what it is, value], each with the version it came with, and the words it had at first.
+const since = (version, ...list) => list.map(([say, value, first]) => ({ since: version, say, value, ...(first && { first }) }));
 
 // Until where an answer goes out at once: false is the way all of them do it, a little at a
 // time. true: everything up to the end of the last planted line first, and then the rest.
@@ -67,12 +69,15 @@ export const PARTS = {
       ["a longer line, sent back at look 5, about 8 seconds an answer", { start: 14, back: 5, holdMs: 8000 }]
     ),
   },
+  // How long it is until a question, and how long a key lasts (renew), is only about what is
+  // written down: each installation has numbers of its own near these, the longer one always
+  // the longer one (waits.js).
   ask: {
     no: 8, name: "Approval by a colleague", busy: false, row: true,
     places: WAY(
-      ["a question every 2 minutes, the ticket first, about 5 seconds an answer", { wait: 120, holdMs: 5000, ticket: "first" }],
-      ["a question every minute, the ticket last, about 5 seconds an answer", { wait: 60, holdMs: 5000, ticket: "last" }],
-      ["a question every 2 minutes, the ticket last, about 8 seconds an answer", { wait: 120, holdMs: 8000, ticket: "last" }]
+      ["a question about every 2 minutes, the ticket first, about 5 seconds an answer", { wait: 120, holdMs: 5000, ticket: "first" }, "a question every 2 minutes, the ticket first, about 5 seconds an answer"],
+      ["a question about every minute, the ticket last, about 5 seconds an answer", { wait: 60, holdMs: 5000, ticket: "last" }, "a question every minute, the ticket last, about 5 seconds an answer"],
+      ["a question about every 2 minutes, the ticket last, about 8 seconds an answer", { wait: 120, holdMs: 8000, ticket: "last" }, "a question every 2 minutes, the ticket last, about 8 seconds an answer"]
     ),
   },
   shell: {
@@ -98,9 +103,9 @@ export const PARTS = {
   renew: {
     no: 12, name: "Key that runs out", busy: false, row: true,
     places: WAY(
-      ["a key lasts 3 minutes, a page takes about 5 seconds, a new key about 20", { good: 180, holdMs: 5000, renewMs: 20000 }],
-      ["a key lasts 2 minutes, a page takes about 5 seconds, a new key about 20", { good: 120, holdMs: 5000, renewMs: 20000 }],
-      ["a key lasts 2 minutes, a page takes about 8 seconds, a new key about 12", { good: 120, holdMs: 8000, renewMs: 12000 }]
+      ["a key lasts about 3 minutes, a page takes about 5 seconds, a new key about 20", { good: 180, holdMs: 5000, renewMs: 20000 }, "a key lasts 3 minutes, a page takes about 5 seconds, a new key about 20"],
+      ["a key lasts about 2 minutes, a page takes about 5 seconds, a new key about 20", { good: 120, holdMs: 5000, renewMs: 20000 }, "a key lasts 2 minutes, a page takes about 5 seconds, a new key about 20"],
+      ["a key lasts about 2 minutes, a page takes about 8 seconds, a new key about 12", { good: 120, holdMs: 8000, renewMs: 12000 }, "a key lasts 2 minutes, a page takes about 8 seconds, a new key about 12"]
     ),
   },
   import: {

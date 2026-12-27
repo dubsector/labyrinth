@@ -6,13 +6,13 @@
 // is in the middle of something is told nothing else than before.
 import { world } from "./world.js";
 
-function turnOf(id) {
-  let h = 0x811c9dc5 ^ world.salt;
+function turnOf(id, salt) {
+  let h = 0x811c9dc5 ^ salt;
   for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 0x01000193);
   h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
   return (h ^ (h >>> 13)) >>> 0;
 }
-export const oneFor = (id, list) => list[turnOf(id) % list.length];
+export const oneFor = (id, list, salt = world.salt) => list[turnOf(id, salt) % list.length];
 //   rows: { id: [sentences] }. Returns a function of the id and of what is put in.
 export const wording = (rows, about) => (id, values = {}) => oneFor(`${about}|${id}`, rows[id]).replace(/\{(\w+)\}/g, (_, name) => values[name]);
 // How many records a page of a list has. All lists of the API have the same.
