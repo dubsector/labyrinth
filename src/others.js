@@ -53,16 +53,29 @@ export const LEVELS = { critical: "Critical", high: "High", medium: "Medium", lo
 
 // The headline: the most telling thing that is known, and never more than that.
 export function headline({ level, score, reasons }, { abuse, mark, known, used, shared }) {
-  if (known && known.verdict === "real") return `The real ${known.name}`;
-  if (known && known.verdict === "fake") return `Pretends to be ${known.name}`;
+  if (known && known.verdict === "real") return known.name;
+  if (known && (known.verdict === "fake" || known.role === "network")) return known.name;
   if (used) return "Used a stolen password";
   if (abuse && abuse.reports && abuse.score >= 75 && !shared) return "Known attacker";
   if (mark & 2) return "Its network is on a list of criminal ones";
   if (level === "critical" || level === "high") return abuse && !abuse.reports ? "New attacker, not reported yet" : "Acts like an attacker";
   if (mark & 1) return "Hides behind Tor";
   if (abuse && abuse.reports) return abuse.score >= 25 ? "Often reported" : "Reported before";
+  // A name nobody can check, once there is nothing worse to say.
+  if (known && known.verdict === "open") return known.name;
   if (level === "unknown") return "Too little to say";
   return score >= 25 ? "Looks suspicious" : reasons.length ? "Little against it" : "Nothing against it";
+}
+
+// With a badge where the headline is a name: whether that name is true. A bot that
+// is known to be itself needs no word for how dangerous it is.
+const NAMED = { real: ["sure", "Verified"], fake: ["false", "Fake"], open: ["", "Not verified"] };
+function titled(rated, more) {
+  const { known } = more;
+  const said = headline(rated, more);
+  const [cls, word] = (known && said === known.name && (known.role === "network" ? ["", "From its network"] : NAMED[known.verdict])) || [];
+  const how = !word ? "" : known.verdict === "real" ? (Object.hasOwn(PROOF, known.proof) ? `Proven by ${PROOF[known.proof]}` : "Proven to be who it says it is") : known.role === "network" ? "It comes from this company's own network. That says where it runs, not who sent it" : known.verdict === "fake" ? "It says it is this bot, and it is not" : "That is what it says, and nothing proves it";
+  return `${rated.level === "known" ? "" : `<span class="level">${LEVELS[rated.level]}</span>`}<strong>${esc(said)}${word ? ` <span class="badge${cls && ` ${cls}`}" title="${how}">${word}</span>` : ""}</strong>`;
 }
 
 // Whether the address may be many people's, in which case what is said of it counts less.
@@ -99,6 +112,7 @@ export function othersPanel({ ip, gang, who, mark = 0, listed, known, verdictWor
     const sub = asked.abuse
       ? abuse.reports ? `${times(abuse.people, "person", "people")} reported it ${times(abuse.reports, "time", "times")} in 30 days.` : "Nobody has reported it in 30 days."
       : on.abuse ? "Not looked up yet, so this is only what Labyrinth saw." : rated.reasons.some((r) => r.from !== OWN) ? "From what Labyrinth saw and what others know." : "This is only what Labyrinth saw.";
+    const snooped = rated.reasons.find((r) => r.text.startsWith("Verified, but "));
     const names = (state) => [...lists.filter(([, is]) => is === state).map(([name]) => name)];
     const clean = [...(on.ipsum && ipsum === 0 ? ["IPsum"] : []), ...names(false)];
     const waiting = [...(on.abuse && !asked.abuse ? ["AbuseIPDB"] : []), ...(on.shodan && !asked.shodan ? ["Shodan"] : []), ...(on.ipsum && ipsum === null ? ["IPsum"] : []), ...names(null)];
@@ -109,15 +123,16 @@ export function othersPanel({ ip, gang, who, mark = 0, listed, known, verdictWor
       line("Host name", who.hosts && who.hosts.length ? who.hosts.slice(0, 2).map(esc).join(", ") : "") +
       line("Registered to", who.registered) +
       line("Shodan's tags", tags.join(", ")) +
-      line("Says it is", known && !["real", "fake"].includes(known.verdict) ? `${esc(known.name)}, which ${verdictWord}` : "") +
-      line("Confirmed by", known && known.verdict === "real" && Object.hasOwn(PROOF, known.proof) ? PROOF[known.proof] : "") +
+      line("Says it is", known && known.role !== "network" && !["real", "fake"].includes(known.verdict) ? `${esc(known.name.replace(/^Says it's /, ""))}, which ${verdictWord}` : "") +
+      line("What is known of it", known && known.role === "network" ? "It comes from this company's own network, and gives no name of the company's bots. That says where it runs, not who sent it" : known && known.verdict === "real" && ["asked", "agent"].includes(known.role) ? "A person is behind it, so it is judged by what it does, like anybody" : "") +
+      line("Verified by", known && known.verdict === "real" && Object.hasOwn(PROOF, known.proof) ? PROOF[known.proof] : "") +
       line("Seen but not counted", `${asked.shodan && shodan.ports.length ? "open ports, " : ""}the country, the network's name`) +
       line("Checked and clean", clean.join(", ")) +
       line("Not checked yet", waiting.length ? `${waiting.join(", ")}${names(null).length ? `. Lists are compared around ${when(nextLists(now))}` : ""}` : "") +
       line("Switched off", off.join(", ")) +
       line("From Labyrinth's own findings alone", `${rated.open} of 100`);
     top =
-      `<details class="rated ${rated.level}"><summary>${ring(rated)}<span class="say"><span class="level">${LEVELS[rated.level]}</span><strong>${esc(headline(rated, { abuse: asked.abuse, mark, known, used, shared }))}</strong><span class="told">${sub}</span><span class="why"><span class="shut">Why ${rated.score}?</span><span class="open">Close</span></span></span></summary>` +
+      `<details class="rated ${rated.level}"><summary>${ring(rated)}<span class="say">${titled(rated, { abuse: asked.abuse, mark, known, used, shared })}<span class="told">${snooped ? `${esc(snooped.text)}. ` : ""}${sub}</span><span class="why"><span class="shut">Why ${rated.score}?</span><span class="open">Close</span></span></span></summary>` +
       `<div class="reasons"><h3>Why ${rated.score}</h3>${rated.reasons.length ? `<ul>${rated.reasons.map(reason).join("")}</ul>` : ""}${rated.held ? "<p>It is who it says it is, so its score is held at 15 or less.</p>" : ""}${rated.level === "unknown" ? "<p>Unknown is not the same as harmless: there is just too little to go on.</p>" : ""}${more}</div></details>`;
   }
 
@@ -159,13 +174,13 @@ export function peekOf({ rated, on, said, mark = 0, known, used = false, network
   const { shodan, abuse } = said || {};
   const asked = { shodan: on.shodan && shodan, abuse: on.abuse && abuse };
   const [main] = rated.reasons;
-  return `<div class="rated ${rated.level}">${ring(rated)}<span class="say"><span class="level">${LEVELS[rated.level]}</span><strong>${esc(headline(rated, { abuse: asked.abuse, mark, known, used, shared: manyOn({ mark, ...asked, network }) }))}</strong><span>${esc(who)}.</span>${main ? `<span class="told">${esc(main.text)}</span>` : ""}</span></div>`;
+  return `<div class="rated ${rated.level}">${ring(rated)}<span class="say">${titled(rated, { abuse: asked.abuse, mark, known, used, shared: manyOn({ mark, ...asked, network }) })}<span>${esc(who)}.</span>${main ? `<span class="told">${esc(main.text)}</span>` : ""}</span></div>`;
 }
 
 export const RATED_CSS =
   `.rated{--tone:var(--dim)}.rated.critical,.rated.high{--tone:var(--bad)}.rated.medium{--tone:var(--warn)}.rated.known{--tone:var(--link)}.rated summary{display:flex;align-items:center;gap:1.25rem;min-height:0;color:var(--text);list-style:none}.rated summary::-webkit-details-marker{display:none}.rated[open] summary{margin:0}` +
   `.ring{flex:0 0 7rem;width:7rem;height:7rem}.ring circle{fill:none;stroke:var(--raised);stroke-width:9}.ring .part{stroke:var(--tone);stroke-linecap:round}.ring text{text-anchor:middle;fill:var(--tone)}.ring .n{font-size:27px;font-weight:700}.ring .of{font-size:10px;fill:var(--dim)}` +
-  `.say{display:flex;flex-direction:column;align-items:flex-start;min-width:0}.say strong{font-size:1.3rem;line-height:1.3;margin:.4rem 0 .15rem;overflow-wrap:anywhere}.say .told{color:var(--dim)}.why{color:var(--link);text-decoration:underline;text-underline-offset:.2em;margin-top:.25rem}.rated[open] .shut,.rated:not([open]) .open{display:none}` +
+  `.say{display:flex;flex-direction:column;align-items:flex-start;min-width:0}.say strong{font-size:1.3rem;line-height:1.3;margin:.4rem 0 .15rem;overflow-wrap:anywhere}.say .badge{vertical-align:middle}.say .told{color:var(--dim)}.why{color:var(--link);text-decoration:underline;text-underline-offset:.2em;margin-top:.25rem}.rated[open] .shut,.rated:not([open]) .open{display:none}` +
   `.level{border:1px solid var(--tone);border-radius:999px;color:var(--tone);padding:.1rem .8rem;font-size:.85rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em}.level::before{content:"";display:inline-block;width:.5rem;height:.5rem;border-radius:50%;background:var(--tone);margin-right:.5rem;vertical-align:.06em}.critical .level{background:color-mix(in srgb,var(--bad) 20%,transparent)}`;
 export const PEEK_CSS = `#tip.peek{max-width:min(26rem,calc(100vw - 1rem));padding:.8rem 1rem}#tip .rated{display:flex;align-items:center;gap:1rem;color:var(--text)}#tip .ring{flex-basis:5rem;width:5rem;height:5rem}#tip .say{overflow-wrap:anywhere}`;
 export const OTHERS_CSS =

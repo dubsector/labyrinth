@@ -7,6 +7,30 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Maze 0.23.0 (trap-v0.23.0)
+
+- A bot that says who it is, is checked by what it does for its maker as it comes: a crawler that goes
+  around by itself, a client that fetches a page because a person asked for it, or an agent that acts for one.
+
+Sites with their own copy get this once they are updated. Nothing else has to be done.
+
+## Dashboard 0.45.0 (dashboard-v0.45.0)
+
+- A company's own crawler is told apart from people who use its AI. The makers' published lists say which
+  is which, for Google, OpenAI, Anthropic, Perplexity and Mistral. Coming from a company's network alone
+  proves no crawler any more: that is shown as somebody using its AI, or as coming from that network.
+- Only a verified crawler has its score held at 15, and no longer once it asked for two or more secret
+  files that nothing links to. Everybody else is judged by what they do.
+- A link in a user agent is no name. It says "Says it's from", unless the lists of whoever it leads to
+  show who it is.
+- A bot that says who it is has that name as its headline, with a badge next to it: "Verified",
+  "Not verified" or "Fake". Pointing at the badge says how that is known. This is on a bot's page, on
+  shared pages, in the preview over an address and in Activity.
+- Known bots shows what each one is here for, the name it gives, how it was checked and whether its
+  score is capped.
+
+The Known bots list is made anew within the hour.
+
 ## Dashboard 0.44.1 (dashboard-v0.44.1)
 
 - Opening a fake login page no longer counts as trying to log in. A search engine that followed a link

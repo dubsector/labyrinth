@@ -118,3 +118,12 @@ test("opening a login page is not trying to log in", async () => {
   assert.match(read, /its score is held at 15 or less/);
   assert.match(await see("POST|signin|sign-in failed|login"), /Tried to log in at a fake login/);
 });
+
+test("a crawler that followed our own links did not go looking for anything", async () => {
+  const docs = { [KEYS.known]: { v: 2, bots: [{ name: "Examplebot crawler", role: "crawler", ips: { "192.0.2.7": ["real", 1, "list", "x"] } }] } };
+  const at = Math.floor(Date.now() / 1000) - 600;
+  const two = [step(at + 5, { path: "/.env" }), step(at + 6, { path: "/backup.sql", kind: "sql" })];
+  assert.match((await open("?ip=192.0.2.7", { docs, steps: two })).html, /Verified, but went looking for/);
+  assert.match((await open("?ip=192.0.2.7", { docs, steps: two })).html, /class="level".*?<span class="badge sure"[^>]*>Verified</s, "how dangerous it is now is said again");
+  for (const steps of [[step(at, { path: "/", kind: "front" }), ...two], two.map((s) => ({ ...s, lure: 3 })), [two[0], two[0]]]) assert.match((await open("?ip=192.0.2.7", { docs, steps })).html, /held at 15 or less/);
+});

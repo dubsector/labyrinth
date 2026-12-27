@@ -7,7 +7,9 @@ import { readBadges, relist, compare } from "../src/badges.js";
 import { ARRIVE, answersHeld, arrived, arrivedToday, forget } from "../src/arrive.js";
 import { askedToday, lookUp, lookups, OUTSIDE_LIMITS } from "../src/outside.js";
 import { bot } from "../src/bot.js";
-import { forgetMakers, noteKnown, readKnown, verdictsOf } from "../src/known.js";
+import { forgetMakers, knownAs, noteKnown, readKnown, verdictsOf } from "../src/known.js";
+import { whoCell } from "../src/report.js";
+import { score } from "../src/score.js";
 import { labyrinthFetch } from "../src/index.js";
 import { dashboardPages, KEYS } from "../src/store.js";
 
@@ -271,17 +273,49 @@ function claimant({ names = {}, back = {}, lists = null, down = false } = {}) {
   };
   return w;
 }
-const GOOGLE_LISTS = (ranges, at = NOW / 1000 - 60) => Object.fromEntries(["googlebot", "special-crawlers"].map((n) => [`https://developers.google.com/static/search/apis/ipranges/${n}.json`, { at, ranges }]));
+const GOOGLE_LISTS = (ranges, at = NOW / 1000 - 60, asked = ["203.0.113.0/24"]) => Object.fromEntries(["common-crawlers", "special-crawlers", "user-triggered-fetchers-google", "user-triggered-fetchers", "user-triggered-agents"].map((n) => [`https://developers.google.com/static/crawling/ipranges/${n}.json`, { at, ranges: n.endsWith("agents") ? ["192.0.3.0/24"] : /^(c|s)/.test(n) ? ranges : asked }]));
 
-test("a bot is what it says when its network is its maker's own, and nobody is asked", async () => {
-  const w = claimant();
-  await w.run(() => arrived(w.env, "192.0.2.7", { ua: CLAUDE, org: "Anthropic, PBC" }));
-  assert.deepEqual([await w.said("192.0.2.7"), w.dns, w.asked.length], [["Anthropic", "real", "owner"], 0, 0]);
-  await w.run(() => arrived(w.env, "192.0.2.8", { ua: CLAUDE, org: "Not Anthropic Hosting" }));
-  assert.notEqual((await w.said("192.0.2.8"))[1], "real");
-  // Google rents its network out, so being in it proves nothing.
-  await w.run(() => arrived(w.env, "192.0.2.9", { ua: GOOGLE, org: "Google LLC" }));
-  assert.notEqual((await w.said("192.0.2.9"))[1], "real");
+const CLAUDE_LIST = { "https://claude.com/crawling/bots.json": { at: NOW / 1000 - 60, ranges: ["192.0.2.0/28"] } };
+const crawler = (known) => score({ seen: { total: 300, last: NOW / 1000, days: 5, after: [{ what: "Passwords and keys", last: NOW / 1000 }] }, known, abuse: null, shodan: null }, NOW / 1000);
+
+test("a maker's crawler, a person who asked it, and somebody in its network are three things", async () => {
+  const w = claimant({ lists: CLAUDE_LIST });
+  const org = "Anthropic, PBC";
+  await w.run(async () => {
+    await arrived(w.env, "192.0.2.7", { ua: CLAUDE, org });
+    await arrived(w.env, "192.0.2.8", { ua: "Mozilla/5.0 (compatible; Claude-User/1.0; +Claude-User@anthropic.com)", org });
+    await arrived(w.env, "192.0.2.9", { ua: "python-requests/2.32", org });
+    await arrived(w.env, "192.0.2.77", { ua: CLAUDE, org });
+    await arrived(w.env, "192.0.2.78", { ua: "curl/8", org: "Not Anthropic Hosting" });
+  });
+  assert.deepEqual(await w.said("192.0.2.7"), ["Anthropic crawler", "real", "list"]);
+  assert.deepEqual(await w.said("192.0.2.8"), ["Anthropic, asked by a person", "real", "list"]);
+  assert.deepEqual(await w.said("192.0.2.9"), ["Probably somebody using Anthropic's AI", "open", "owner"]);
+  // Its name and its network, but on no list: not proved, and no fake either.
+  assert.deepEqual(await w.said("192.0.2.77"), ["Says it's ClaudeBot", "open", "owner"]);
+  assert.equal(await w.said("192.0.2.78"), null);
+  const doc = await readKnown(w.env);
+  assert.deepEqual(["7", "8", "9", "77"].map((n) => crawler(knownAs(doc, `192.0.2.${n}`)).held), [true, false, false, false]);
+  assert.ok(crawler(knownAs(doc, "192.0.2.8")).score > 15);
+  // Whoever fetches for a person from the crawler's address is not covered by the crawler.
+  forget();
+  await w.run(() => arrived(w.env, "192.0.2.7", { ua: "node", org, now: NOW + 2 * 86400000 }));
+  assert.equal(knownAs(await readKnown(w.env), "192.0.2.7").role, "network");
+  assert.equal(whoCell("curl", verdictsOf(doc).get("192.0.2.9")).html.includes("somebody using"), true);
+});
+
+test("a link is no name, and the lists of whoever it leads to say who it is", async () => {
+  const w = claimant({ lists: GOOGLE_LISTS(["198.51.100.0/24"]), names: { "7.2.0.192.in-addr.arpa": "google-proxy-192-0-2-7.google.com." }, back: { "google-proxy-192-0-2-7.google.com": "192.0.2.7" } });
+  const ua = "Mozilla/5.0 (compatible; +https://support.google.com/webmasters/answer/1)";
+  await w.run(async () => {
+    for (const ip of ["192.0.2.7", "192.0.2.8", "203.0.113.5", "198.51.100.5"]) await arrived(w.env, ip, { ua });
+    await arrived(w.env, "203.0.113.6", { ua: GOOGLE });
+  });
+  assert.deepEqual(await w.said("192.0.2.8"), ["Says it's from support.google.com", "open", ""]);
+  for (const [ip, proof] of [["203.0.113.5", "list"], ["192.0.2.7", "name"]]) assert.deepEqual(await w.said(ip), ["Google, asked by a person", "real", proof]);
+  assert.deepEqual(await w.said("198.51.100.5"), ["Google crawler", "real", "list"]);
+  // The list says which it is, whatever name it gives.
+  assert.deepEqual(await w.said("203.0.113.6"), ["Google, asked by a person", "real", "list"]);
 });
 
 test("a false claim is only called one when every list was at hand", async () => {
@@ -290,14 +324,15 @@ test("a false claim is only called one when every list was at hand", async () =>
     await arrived(w.env, "198.51.100.5", { ua: GOOGLE });
     await arrived(w.env, "192.0.2.7", { ua: GOOGLE, org: "A Hoster" });
   });
-  assert.deepEqual([await w.said("198.51.100.5"), await w.said("192.0.2.7")], [["Google", "real", "list"], ["Google", "fake", ""]]);
-  assert.deepEqual(verdictsOf(await readKnown(w.env)).get("192.0.2.7"), { name: "Google", verdict: "fake" });
+  assert.deepEqual([await w.said("198.51.100.5"), await w.said("192.0.2.7")], [["Google crawler", "real", "list"], ["Says it's Googlebot", "fake", ""]]);
+  const { all, ...one } = verdictsOf(await readKnown(w.env)).get("192.0.2.7");
+  assert.deepEqual([one, all.length], [{ name: "Says it's Googlebot", verdict: "fake", claim: "Google crawler", role: "" }, 1]);
   forgetMakers();
   for (const how of [{}, { lists: GOOGLE_LISTS(["198.51.100.0/24"]), down: true }]) {
     forget();
     const unsure = claimant(how);
     await unsure.run(() => arrived(unsure.env, "192.0.2.7", { ua: GOOGLE }));
-    assert.deepEqual(await unsure.said("192.0.2.7"), ["Google", "", ""]);
+    assert.deepEqual(await unsure.said("192.0.2.7"), ["Google crawler", "", ""]);
     forgetMakers();
   }
 });
@@ -312,11 +347,11 @@ test("a maker nobody has heard of proves itself by name, and a look-alike is onl
     await arrived(w.env, "192.0.2.9", { ua: "NewBot/1.0; +x@anthropic-ai.example" });
     await arrived(w.env, "192.0.2.10", { ua: "curl/8" });
   });
-  assert.deepEqual([await w.said("192.0.2.7"), await w.said("192.0.2.8"), await w.said("192.0.2.9"), await w.said("192.0.2.10")], [["probe.example", "real", "name"], ["probe.example", "open", ""], ["anthropic-ai.example", "real", "name"], null]);
+  assert.deepEqual([await w.said("192.0.2.7"), await w.said("192.0.2.8"), await w.said("192.0.2.9"), await w.said("192.0.2.10")], [["probe.example", "real", "name"], ["Says it's from probe.example", "open", ""], ["anthropic-ai.example", "real", "name"], null]);
 });
 
 test("the hourly run takes over what was found on arrival, and keeps the lists for the next one", async () => {
-  const w = claimant();
+  const w = claimant({ lists: CLAUDE_LIST });
   await w.run(() => arrived(w.env, "192.0.2.7", { ua: CLAUDE, org: "Anthropic, PBC" }));
   const plain = w.fetch;
   w.fetch = async (url) => {
@@ -326,6 +361,6 @@ test("the hourly run takes over what was found on arrival, and keeps the lists f
   const midnight = NOW - (NOW % 86400000) + 86400000;
   await w.run(() => noteKnown(w.env, { now: midnight }));
   const doc = JSON.parse(w.store.get(KEYS.known));
-  assert.deepEqual([doc.bots[0].ips["192.0.2.7"][0], doc.bots[0].ips["192.0.2.7"][2], w.dns], ["real", "owner", 0]);
-  assert.equal(Object.keys(JSON.parse(w.store.get(KEYS.makers)).lists).length, 3);
+  assert.deepEqual([doc.bots[0].ips["192.0.2.7"][0], doc.bots[0].ips["192.0.2.7"][2], w.dns], ["real", "list", 0]);
+  assert.equal(Object.keys(JSON.parse(w.store.get(KEYS.makers)).lists).length, 6);
 });

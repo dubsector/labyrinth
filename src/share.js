@@ -48,7 +48,7 @@ export function cleanCopy(bot) {
     ip: ADDRESS.test(b.ip) ? b.ip : "",
     clients: list(b.clients), networks: list(b.networks), countries: list(b.countries), cities: list(b.cities), registered: list(b.registered), after: list(b.after).filter((what) => !UNSAID.has(what)), traps: [],
     asn: num(b.asn), campaign: word(b.campaign), person: b.person === true, twins: num(b.twins), mark: num(b.mark) & 3,
-    known: b.known && Object.hasOwn(VERDICT, b.known.verdict || "") ? { name: word(b.known.name), kind: word(b.known.kind), verdict: b.known.verdict || "" } : null,
+    known: b.known && Object.hasOwn(VERDICT, b.known.verdict || "") ? { name: word(b.known.name), kind: word(b.known.kind), role: word(b.known.role), given: word(b.known.given), verdict: b.known.verdict || "" } : null,
     what: what.label && /^https:\/\//.test(what.url) ? { label: word(what.label), what: word(what.what, 400), url: word(what.url, 400) } : null,
     totals: { n: num(t.n), ms: num(t.ms), stayed: num(t.stayed), timed: num(t.timed), longest: num(t.longest), first: num(t.first), last: num(t.last) },
     steps: (Array.isArray(b.steps) ? b.steps : []).slice(0, BOT_LIMITS.steps).map((s) => ({ t: num(s.t), ms: num(s.ms), stayed: num(s.stayed), ...(s.hidden === true || !s.path ? { hidden: true } : { path: word(s.path, 300), sent: SENT.test(s.sent) ? s.sent : "" }) })),
