@@ -493,170 +493,69 @@ function noteMiss(request, env, known) {
   }
 }
 
-// Finished days are kept for good in the runs that had nothing to learn, one
-// piece of work a run: the day's sums first, and once those are up to date,
-// the raw copy.
-async function keepForGood(env, now) {
-  if (env.LABYRINTH_DB) {
-    try {
-      const { keepOneDay } = await import("./keep.js");
-      const note = await keepOneDay(env, { now });
-      console.log("labyrinth", "history:", note);
-      if (note.startsWith("saved")) return;
-    } catch (err) {
-      console.log("labyrinth", "history failed:", String(err && err.message));
-    }
-  }
-  if (env.LABYRINTH_ARCHIVE) {
-    try {
-      const { archiveOneDay } = await import("./archive.js");
-      console.log("labyrinth", "raw copy:", await archiveOneDay(env, { now }));
-    } catch (err) {
-      console.log("labyrinth", "raw copy failed:", String(err && err.message));
-    }
-  }
-}
+// What the dashboard's own Worker does by itself. Every piece of it is a run of its own,
+// three minutes after the one before, because Cloudflare's free plan gives a run 10 ms
+// of computing and 50 questions to other servers, and all of it together takes more.
+// Those that Claude is paid for stand well apart, so that none overlooks what another
+// has just spent. [what the log calls it, what it does], from the start of the hour.
+const idle = async (env, now) => (await import("./daily.js")).dayDone(await readDoc(env, KEYS.job), now);
+const every3 = (now, at) => new Date(now).getUTCHours() % 3 === at;
+export const JOBS = [
+  ["hourly run", async (env, now) => {
+    const done = await (await import("./daily.js")).tick(env, { now });
+    return `${done.ok ? "ok" : "not done"} - ${done.note}`;
+  }],
+  ["network lookup", async (env, now) => (await import("./daily.js")).fillNetworks(env, { now })],
+  ["coming back", async (env) => (await import("./returning.js")).noteReturning(env)],
+  ["known bots", async (env, now) => (await import("./known.js")).noteKnown(env, { now })],
+  ["badges", async (env, now) => (await import("./badges.js")).noteBadges(env, { now })],
+  ["ipsum", async (env, now) => (await import("./ipsum.js")).noteIpsum(env, { now })],
+  ["the key", async (env, now) => (await import("./setup.js")).noteKey(env, { now })],
+  ["payloads", async (env, now) => (await import("./payloads.js")).dropOldPayloads(env, { now })],
+  ["allowance", async (env, now) => (await import("./usage.js")).noteUsage(env, { now })],
+  ["outside lookups", async (env, now) => (await import("./outside.js")).noteOutside(env, { now })],
+  ["dangerous site lists", async (env, now) => (await import("./flags.js")).noteFlags(env, { now })],
+  ["gangs", async (env, now) => (every3(now, 2) ? (await import("./gangs.js")).noteGangs(env, { now }) : "not now")],
+  ["new this week", async (env, now) => (every3(now, 1) || !(await readDoc(env, KEYS.news)) ? (await import("./news.js")).noteNews(env, { now }) : "not now")],
+  ["maze", async (env, now) => (await import("./maze-day.js")).noteMaze(env, { now })],
+  ["names bots go by", async (env, now) => (await import("./names.js")).noteSaid(env, { now })],
+  ["sorted", async (env, now) => (await import("./sort.js")).noteSorts(env, { now })],
+  ["new names", async (env, now) => (await import("./names.js")).noteNames(env, { now })],
+  // Finished days are kept for good once the day's own steps are done: the sums first,
+  // and when those are up to date, the raw copy.
+  ["history", async (env, now) => {
+    if (!(await idle(env, now))) return "not now";
+    const said = env.LABYRINTH_DB ? await (await import("./keep.js")).keepOneDay(env, { now }).catch((err) => `failed: ${String(err && err.message)}`) : "";
+    if (!env.LABYRINTH_ARCHIVE || said.startsWith("saved")) return said || "nothing to keep it in";
+    return `${said ? `${said}; ` : ""}raw copy: ${await (await import("./archive.js")).archiveOneDay(env, { now })}`;
+  }],
+  // The day's own steps look at the same documents, so this comes after them.
+  ["new patterns", async (env, now) => ((await idle(env, now)) ? (await (await import("./daily.js")).tick(env, { now, check: true })).note : "not now")],
+  ["last checks", async (env, now) => {
+    const said = [];
+    for (const [name, work] of [
+      ["unknown attacks", async () => (await import("./unknown.js")).noteUnknown(env, { now })],
+      ["alerts", async () => (await import("./alerts.js")).noteAlerts(env, { now })],
+      ["newer version", async () => (await import("./update.js")).checkRelease(env, { now })],
+    ]) said.push(`${name}: ${await work().catch((err) => `failed: ${String(err && err.message)}`)}`);
+    return said.join("; ");
+  }],
+];
+export const OFTEN = "*/3 * * * *";
 
 export async function labyrinthScheduled(controller, rawEnv, ctx) {
   const plain = settings(rawEnv) || {};
   if (!isDashboardRole(plain) || !plain.LABYRINTH_KV) return;
   const env = await (await import("./mine.js")).loadMine((await import("./fresh.js")).withFresh(plain));
-  const { tick, fillNetworks } = await import("./daily.js");
   const now = (controller && controller.scheduledTime) || Date.now();
-  // What each run did goes to the log, so a job that cannot run is not silent.
-  let idle = false;
-  try {
-    const done = await tick(env, { now });
-    idle = Boolean(done.idle);
-    console.log("labyrinth", "hourly run:", done.ok ? "ok" : "not done", "-", done.note);
-    if (done.idle) await keepForGood(env, now);
-  } catch (err) {
-    console.log("labyrinth", "hourly run failed:", String(err && err.message));
-  }
-  try {
-    console.log("labyrinth", "network lookup:", await fillNetworks(env, { now }));
-  } catch (err) {
-    console.log("labyrinth", "network lookup failed:", String(err && err.message));
-  }
-  try {
-    const { noteReturning } = await import("./returning.js");
-    console.log("labyrinth", "coming back:", await noteReturning(env));
-  } catch (err) {
-    console.log("labyrinth", "coming back failed:", String(err && err.message));
-  }
-  try {
-    const { noteKnown } = await import("./known.js");
-    console.log("labyrinth", "known bots:", await noteKnown(env, { now }));
-  } catch (err) {
-    console.log("labyrinth", "known bots failed:", String(err && err.message));
-  }
-  try {
-    const { noteBadges } = await import("./badges.js");
-    console.log("labyrinth", "badges:", await noteBadges(env, { now }));
-  } catch (err) {
-    console.log("labyrinth", "badges failed:", String(err && err.message));
-  }
-  try {
-    const { noteIpsum } = await import("./ipsum.js");
-    console.log("labyrinth", "ipsum:", await noteIpsum(env, { now }));
-  } catch (err) {
-    console.log("labyrinth", "ipsum failed:", String(err && err.message));
-  }
-  try {
-    const { noteKey } = await import("./setup.js");
-    console.log("labyrinth", "the key:", await noteKey(env, { now }));
-  } catch (err) {
-    console.log("labyrinth", "the key failed:", String(err && err.message));
-  }
-  try {
-    const { dropOldPayloads } = await import("./payloads.js");
-    console.log("labyrinth", "payloads:", await dropOldPayloads(env, { now }));
-  } catch (err) {
-    console.log("labyrinth", "payloads failed:", String(err && err.message));
-  }
-  try {
-    const { noteUsage } = await import("./usage.js");
-    console.log("labyrinth", "allowance:", await noteUsage(env, { now }));
-  } catch (err) {
-    console.log("labyrinth", "allowance failed:", String(err && err.message));
-  }
-  try {
-    const { noteOutside } = await import("./outside.js");
-    console.log("labyrinth", "outside lookups:", await noteOutside(env, { now }));
-  } catch (err) {
-    console.log("labyrinth", "outside lookups failed:", String(err && err.message));
-  }
-  try {
-    const { noteFlags } = await import("./flags.js");
-    console.log("labyrinth", "dangerous site lists:", await noteFlags(env, { now }));
-  } catch (err) {
-    console.log("labyrinth", "dangerous site lists failed:", String(err && err.message));
-  }
-  if (new Date(now).getUTCHours() % 3 === 2) {
+  // An installation that still calls once an hour gets all of it in one go.
+  const jobs = controller && controller.cron === OFTEN ? JOBS.slice(Math.floor(new Date(now).getUTCMinutes() / 3), Math.floor(new Date(now).getUTCMinutes() / 3) + 1) : JOBS;
+  // What each did goes to the log, so a job that cannot run is not silent.
+  for (const [name, work] of jobs) {
     try {
-      const { noteGangs } = await import("./gangs.js");
-      console.log("labyrinth", "gangs:", await noteGangs(env, { now }));
+      console.log("labyrinth", `${name}:`, await work(env, now));
     } catch (err) {
-      console.log("labyrinth", "gangs failed:", String(err && err.message));
-    }
-  }
-  if (new Date(now).getUTCHours() % 3 === 1 || !(await readDoc(env, KEYS.news))) {
-    try {
-      const { noteNews } = await import("./news.js");
-      console.log("labyrinth", "new this week:", await noteNews(env, { now }));
-    } catch (err) {
-      console.log("labyrinth", "new this week failed:", String(err && err.message));
-    }
-  }
-  try {
-    const { noteMaze } = await import("./maze-day.js");
-    console.log("labyrinth", "maze:", await noteMaze(env, { now }));
-  } catch (err) {
-    console.log("labyrinth", "maze failed:", String(err && err.message));
-  }
-  try {
-    const { noteAlerts } = await import("./alerts.js");
-    console.log("labyrinth", "alerts:", await noteAlerts(env, { now }));
-  } catch (err) {
-    console.log("labyrinth", "alerts failed:", String(err && err.message));
-  }
-  try {
-    const { checkRelease } = await import("./update.js");
-    console.log("labyrinth", "newer version:", await checkRelease(env, { now }));
-  } catch (err) {
-    console.log("labyrinth", "version check failed:", String(err && err.message));
-  }
-  try {
-    const { noteSaid } = await import("./names.js");
-    console.log("labyrinth", "names bots go by:", await noteSaid(env, { now }));
-  } catch (err) {
-    console.log("labyrinth", "names bots go by failed:", String(err && err.message));
-  }
-  try {
-    const { noteSorts } = await import("./sort.js");
-    console.log("labyrinth", "sorted:", await noteSorts(env, { now }));
-  } catch (err) {
-    console.log("labyrinth", "sorting failed:", String(err && err.message));
-  }
-  try {
-    const { noteNames } = await import("./names.js");
-    console.log("labyrinth", "new names:", await noteNames(env, { now }));
-  } catch (err) {
-    console.log("labyrinth", "new names failed:", String(err && err.message));
-  }
-  try {
-    const { noteUnknown } = await import("./unknown.js");
-    console.log("labyrinth", "unknown attacks:", await noteUnknown(env, { now }));
-  } catch (err) {
-    console.log("labyrinth", "unknown attacks failed:", String(err && err.message));
-  }
-  // Last, so that a run out of time costs nothing else, and only once the
-  // day's own steps are done: those look at the same documents.
-  if (idle) {
-    try {
-      console.log("labyrinth", "new patterns:", (await tick(env, { now, check: true })).note);
-    } catch (err) {
-      console.log("labyrinth", "new patterns failed:", String(err && err.message));
+      console.log("labyrinth", `${name} failed:`, String(err && err.message));
     }
   }
 }

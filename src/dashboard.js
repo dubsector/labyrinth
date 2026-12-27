@@ -458,6 +458,12 @@ const FILES = { probes: "every probe", misses: "every miss", addresses: "the lis
 
 async function activity(request, env, { url, session, base, home, pages }) {
   const started = Date.now();
+  // The page's own address answers with its top, and the browser asks for the rest in
+  // pieces (report.js). Each reads only the documents it needs.
+  const asked = url.searchParams.get("piece") || "";
+  const top = !["who", "latest", "busiest"].includes(asked);
+  const piece = top ? "first" : asked;
+  const only = (needed, key) => (needed ? readDoc(env, key) : null);
   const [{ report, REPORT_CSS, REPORT_JS, PEEK_JS }, { RATED_CSS, PEEK_CSS }, { forOwner }, { siteNames, normalizeSites }, { withoutKnown, verdictsOf }, { marksOf }, { nameTesters, normalizeGangs }, { normalizeNews }, rulesDoc, inbox, networks, decisions, sites, knownBots, gangsDoc, badges, newsDoc] = await Promise.all([
     import("./report.js"),
     import("./others.js"),
@@ -468,19 +474,19 @@ async function activity(request, env, { url, session, base, home, pages }) {
     import("./gangs.js"),
     import("./news.js"),
     readDoc(env, KEYS.rules),
-    readDoc(env, KEYS.inbox),
-    readDoc(env, KEYS.networks),
+    only(top, KEYS.inbox),
+    only(piece !== "who", KEYS.networks),
     readDoc(env, KEYS.decisions),
     readDoc(env, KEYS.sites),
     import("./known.js").then(({ readKnown }) => readKnown(env)),
-    readDoc(env, KEYS.gangs),
-    import("./badges.js").then(({ readBadges }) => readBadges(env)),
-    readDoc(env, KEYS.news),
+    only(!top, KEYS.gangs),
+    top ? null : import("./badges.js").then(({ readBadges }) => readBadges(env)),
+    only(piece === "who", KEYS.news),
   ]);
   const rules = withDecisions(normalizeRules(rulesDoc), decisions);
   const { kitOf, kitName } = await import("./kits.js");
-  const kits = new Map([...kitOf(gangsDoc && gangsDoc.kits, rules)].map(([ip, kit]) => [ip, kitName(kit, rules)]));
-  const head = heading(session, base, "home", { learn: mayBe(session.role, "owner") ? forOwner(inbox, rules, { research: Boolean(env.LABYRINTH_CLAUDE_KEY) }).total : 0 });
+  const kits = top ? null : new Map([...kitOf(gangsDoc && gangsDoc.kits, rules)].map(([ip, kit]) => [ip, kitName(kit, rules)]));
+  const head = !top ? "" : heading(session, base, "home", { learn: mayBe(session.role, "owner") ? forOwner(inbox, rules, { research: Boolean(env.LABYRINTH_CLAUDE_KEY) }).total : 0 });
 
   // Addresses recorded without a network are looked up at the public registry
   // as the page is drawn, and remembered, unless that has been switched off.
@@ -498,9 +504,10 @@ async function activity(request, env, { url, session, base, home, pages }) {
           return found;
         };
   const hiding = url.searchParams.get("known") === "hide";
-  const body = head + (await report((text) => sql(env, text), { dataset: datasetOf(env), base: home, botPage: pages.bot, marks: marksOf(badges), verdicts: verdictsOf(knownBots), exportBase: mayOpen(session.role, "export") ? pages.export : "", range: url.searchParams.get("range"), site: url.searchParams.get("site"), rules, names: siteNames(sites), listed: normalizeSites(sites), except: withoutIgnored(env) + (hiding ? withoutKnown(knownBots) : ""), hiding, networks, lookup, remember: true, kits, news: normalizeNews(newsDoc), testers: (rows) => nameTesters(rows, gangsDoc), signs: normalizeGangs(gangsDoc).signs }));
+  const body = head + (await report((text) => sql(env, text), { dataset: datasetOf(env), base: home, botPage: pages.bot, marks: marksOf(badges), verdicts: verdictsOf(knownBots), exportBase: mayOpen(session.role, "export") ? pages.export : "", range: url.searchParams.get("range"), site: url.searchParams.get("site"), rules, names: siteNames(sites), listed: normalizeSites(sites), except: withoutIgnored(env) + (hiding ? withoutKnown(knownBots) : ""), hiding, networks, lookup, remember: true, piece, kits, news: piece === "who" ? normalizeNews(newsDoc) : null, testers: (rows) => nameTesters(rows, gangsDoc), signs: top ? {} : normalizeGangs(gangsDoc).signs }));
   // How long the page took to draw, nearly all of it waiting for answers.
-  console.log("labyrinth", "activity drawn:", JSON.stringify({ range: url.searchParams.get("range") || "", ms: Date.now() - started }));
+  console.log("labyrinth", "activity drawn:", JSON.stringify({ piece, range: url.searchParams.get("range") || "", ms: Date.now() - started }));
+  if (!top) return htmlResponse(body, 200, [secure(randB64url(16))]);
   const nonce = randB64url(16);
   return htmlResponse(page("Labyrinth", body, { css: REPORT_CSS + RATED_CSS + PEEK_CSS, script: REPORT_JS + PEEK_JS, nonce }), 200, [secure(nonce, true)]);
 }

@@ -8,10 +8,11 @@
 // high score, many weak ones never quite do, and nothing passes 100. A new
 // source is one more line in reasonsFor().
 import { UNSAID } from "./classify.js";
+import { grouped } from "./shell.js";
 
 const DAY = 86400;
 const count = (value) => Math.max(0, Number(value) || 0);
-const fmt = (n) => new Intl.NumberFormat("en-US").format(n);
+const fmt = grouped;
 const times = (n, one, many) => `${fmt(n)} ${n === 1 ? one : many}`;
 
 // What it went after, in the words of classify.js. Only the strongest counts.

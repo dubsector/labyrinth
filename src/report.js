@@ -17,7 +17,7 @@
 // user agents) or comes from a registry (network names), so every value goes
 // through esc() on its way into the page.
 import { placeName } from "./planted.js";
-import { esc } from "./shell.js";
+import { esc, grouped } from "./shell.js";
 import { EXPORT_LIB, TABLE_JS, tableTools } from "./tables.js";
 import { providerFor } from "./providers.js";
 import { afterFor, shownAs } from "./classify.js";
@@ -85,10 +85,7 @@ export const TRAPS = {
 export const trapName = (kind) => (Object.hasOwn(TRAPS, kind) ? TRAPS[kind] : kind || "(none)");
 
 const text = (v) => (v == null ? "" : String(v));
-// One shared formatter: toLocaleString builds a new one on every call, which
-// costs more CPU than the rest of the page put together.
-const NUMBERS = new Intl.NumberFormat("en-US");
-export const fmt = (n) => NUMBERS.format(Number(n));
+export const fmt = grouped;
 // Milliseconds as "3h 12m", "4m 10s" or "6.8s".
 export function duration(ms) {
   const s = Number(ms) / 1000;
@@ -108,8 +105,9 @@ const SITE = /^[a-z0-9][a-z0-9.-]{0,99}$/;
 
 // except is a ready-made piece of WHERE clause from the caller (the owner's
 // own addresses to leave out), or nothing.
-function queries(dataset, range, site, except) {
-  const recent = `FROM ${dataset} WHERE timestamp > NOW() - INTERVAL '${range.days}' DAY${except}`;
+function queries(dataset, range, site, except, only = null, busiest = FOLD_LIMIT) {
+  const these = only ? ` AND index1 IN (${only.map((ip) => `'${ip}'`).join(", ")})` : "";
+  const recent = `FROM ${dataset} WHERE timestamp > NOW() - INTERVAL '${range.days}' DAY${except}${these}`;
   // blob9 is the site the probe hit. Rows from before sites were recorded have none.
   const from = site ? `${recent} AND blob9 IN (${addressesOf(site).map((host) => `'${host}'`).join(", ")})` : recent;
   // Analytics Engine samples under load; _sample_interval is how many real
@@ -142,7 +140,7 @@ function queries(dataset, range, site, except) {
     sources:
       `SELECT index1 AS ip, blob5 AS asn, blob6 AS org, blob7 AS country, ${n}, ${ms}, count(DISTINCT blob1) AS paths, ` +
       `min(toUnixTimestamp(timestamp)) AS first, max(toUnixTimestamp(timestamp)) AS last ` +
-      `${from} GROUP BY ip, asn, org, country ORDER BY n DESC LIMIT ${FOLD_LIMIT}`,
+      `${from} GROUP BY ip, asn, org, country ORDER BY n DESC LIMIT ${busiest}`,
     // Lures (lures.js): how many addresses were shown a note, and who came
     // back through a lure. double6 is the lure, double7 says how (record.js).
     noted: `SELECT count(DISTINCT index1) AS ips ${from} AND blob18 != '' LIMIT 1`,
@@ -507,7 +505,10 @@ const LOOKUP_WAIT = 700;
 async function backfill(run, dataset, results, lookedUp, lookup) {
   const blank = (r) => !text(r.asn) && ADDRESS.test(text(r.ip));
   const wanted = new Set();
-  for (const rows of [results.blank.rows, results.recent.rows, results.sources.rows]) for (const r of rows) if (rows === results.blank.rows ? ADDRESS.test(text(r.ip)) : blank(r)) wanted.add(text(r.ip));
+  const listed = [results.recent, results.sources].filter(Boolean).map((r) => r.rows);
+  const unplaced = results.blank ? results.blank.rows : [];
+  for (const r of unplaced) if (ADDRESS.test(text(r.ip))) wanted.add(text(r.ip));
+  for (const rows of listed) for (const r of rows) if (blank(r)) wanted.add(text(r.ip));
   if (!wanted.size) return;
   let known = [];
   try {
@@ -539,15 +540,16 @@ async function backfill(run, dataset, results, lookedUp, lookup) {
     const e = Object.hasOwn(registry, ip) ? registry[ip] : null;
     if (e && Number(e.a) > 0 && !byIp.has(ip)) byIp.set(ip, { asn: String(e.a), org: text(e.o), country: "", city: "" });
   }
-  for (const rows of [results.recent.rows, results.sources.rows]) {
+  for (const rows of listed) {
     for (const r of rows) {
       const k = blank(r) && byIp.get(text(r.ip));
       if (k) Object.assign(r, { asn: k.asn, org: k.org, country: text(r.country) || k.country, city: text(r.city) || k.city });
     }
   }
   // Move what can now be placed out of the "no network" row of the totals.
+  if (!unplaced.length || !results.networks) return;
   const none = results.networks.rows.find((r) => !text(r.asn) && !text(r.org));
-  for (const b of results.blank.rows) {
+  for (const b of unplaced) {
     const k = byIp.get(text(b.ip));
     if (!k || !none) continue;
     none.n = Number(none.n) - Number(b.n);
@@ -559,26 +561,47 @@ async function backfill(run, dataset, results, lookedUp, lookup) {
 
 // ---- the report ----------------------------------------------------------
 
-// run(sql) resolves to an array of rows. Asks every question the page has, in
-// one go, and returns the answers: { key, range, site, results }, where
+// Cloudflare's free plan gives a request 10 ms of computing, and all of this page
+// takes several times that on a busy day. So the browser asks for it in pieces, each
+// a request of its own: first what the top of the page needs, then the rest at once.
+// ask: the questions of a piece. then: those asked about the addresses in the
+// answers to `by`, and nobody else's.
+const PIECES = {
+  first: { ask: ["totals", "blank", "sites", "time", "networks", "countries", "traps"] },
+  who: { ask: ["paths", "clients", "asks", "reach", "took", "noted", "followed", "issued", "keys"] },
+  latest: { ask: ["recent", "sites"], by: "recent", then: ["asks"] },
+  busiest: { ask: ["sources"], by: "sources", then: ["clients", "asks", "reach", "took"] },
+};
+export const isPiece = (name) => Object.hasOwn(PIECES, name || "");
+
+// run(sql) resolves to an array of rows. Asks every question the page has, or those
+// of one piece, and returns the answers: { key, range, site, results }, where
 // results holds { rows, error? } under each query's name. A question that
 // fails leaves its own card saying so; the rest of the page is still drawn.
-export async function collect(run, { dataset, range: wanted, site: wantedSite, except = "", networks, lookup }) {
+export async function collect(run, { dataset, range: wanted, site: wantedSite, except = "", networks, lookup, piece = "" }) {
   const key = Object.hasOwn(RANGES, wanted || "") ? wanted : DEFAULT_RANGE;
   const range = RANGES[key];
   const site = SITE.test(wantedSite || "") ? oneSite(wantedSite) : "";
   const results = {};
-  await Promise.all(
-    Object.entries(queries(dataset, range, site, except)).map(async ([name, sql]) => {
+  const part = isPiece(piece) ? PIECES[piece] : null;
+  const answer = (all, names) =>
+    names.map(async (name) => {
+      const sql = all[name];
       try {
         results[name] = { rows: await run(sql) };
       } catch (err) {
         results[name] = { rows: [], error: err.message };
         console.log("labyrinth", "activity, question failed:", name, String(err && err.message).slice(0, 200));
       }
-    })
-  );
-  if (results.blank.rows.length) await backfill(run, dataset, results, networks, lookup);
+    });
+  const all = queries(dataset, range, site, except, null, piece === "busiest" ? SOURCE_LIMIT + 1 : FOLD_LIMIT);
+  await Promise.all(answer(all, part ? part.ask : Object.keys(all)));
+  if (part && part.then) {
+    const ips = [...new Set(results[part.by].rows.map((r) => text(r.ip)).filter((ip) => ADDRESS.test(ip)))];
+    if (ips.length) await Promise.all(answer(queries(dataset, range, site, except, ips), part.then));
+    else for (const name of part.then) results[name] = { rows: [] };
+  }
+  if (part ? piece !== "who" : results.blank.rows.length) await backfill(run, dataset, results, networks, lookup);
   return { key, range, site, results };
 }
 
@@ -642,10 +665,77 @@ function newsPart(news) {
 // page's own address, exportBase the export page's (leave it out and the raw
 // data card is left out), rules the owner's learned names (optional), and now
 // the time the page is drawn for, in unix seconds.
-export function render({ key, range, site, results }, { base, botPage = "", marks = null, verdicts = null, exportBase, rules, names = new Map(), listed = null, hiding, kits = null, news = null, signs = {}, now = Math.floor(Date.now() / 1000) }) {
-  const providers = byProvider(results.networks.rows);
-  const totals = results.totals.rows[0] || {};
-  const count = (k) => Number(totals[k]) || 0;
+export function render({ key, range, site, results }, { base, botPage = "", marks = null, verdicts = null, exportBase, rules, names = new Map(), listed = null, hiding, kits = null, news = null, signs = {}, now = Math.floor(Date.now() / 1000), piece = "" }) {
+  const file = `${key}${site ? `-${site}` : ""}`;
+  // Whether this answer draws what belongs to that piece.
+  const draws = (name) => !piece || piece === name;
+  // A card of another piece stands on the page by its name until that piece is there.
+  const later = (of, id, title, draw, cls = "") => {
+    if (draws(of)) return draw();
+    return piece === "first" ? `<section class="card${cls ? ` ${cls}` : ""}" data-piece="${of}" data-card="${id}"${title ? `><h2>${title}</h2><p class="empty">Loading</p>` : " hidden>"}</section>` : "";
+  };
+  const named = (id, title, inner, cls = "") => card(title, inner, cls).replace("<section", `<section data-card="${id}"`);
+  const after = afterFor(rules);
+  const called = piece === "first" ? null : namesFor({ clients: results.clients ? results.clients.rows : [], asks: results.asks.rows, kits, verdicts, rules, after, signs });
+  const reach = piece === "first" || piece === "latest" ? null : results.reach.error ? results.reach : results.took.error ? results.took : results.reach;
+  const pages = new Map(reach ? results.took.rows.map((r) => [text(r.ip), r.pages]) : []);
+  const stepAt = new Map(reach ? results.reach.rows.map((r) => [text(r.ip), stepOf({ ...r, pages: pages.get(text(r.ip)) })]) : []);
+  const ofBusiest = (rows, what) => (rows.length >= FOLD_LIMIT ? ` Covers the ${fmt(FOLD_LIMIT)} busiest ${what}.` : "");
+  // One line in the box about behavior, until there is somebody to list.
+  const visitors = draws("who") && results.noted && results.followed ? luresCard(results.noted, results.followed, results.issued, results.keys, rules, file, botPage, marks, verdicts) : "";
+  const quiet = visitors && !results.followed.rows.length;
+
+  const whatFor = () =>
+    named(
+      "after",
+      "What they were after",
+      guarded(results.paths, (rows) =>
+        rows.length ? bars(fold(rows, (r) => after(r.k, text(r.kind)))) + note(`Judged by the path asked for, then by the trap that answered, then by what else the same bots were after.${ofBusiest(rows, "paths")}`) : empty
+      )
+    );
+  const tools = () =>
+    named(
+      "tools",
+      "Tools",
+      guarded(results.clients, (rows) =>
+        rows.length
+          ? bars(fold(rows, called.tool).slice(0, 16)) + note(`A tool is named only on a real match. A bot that only claims to be a browser is named by its kit, or by what it goes for. A kit is one program that strangers run: it connects the same way and asks for the same list.${dressed(rows, called)}`)
+          : empty
+      )
+    );
+  const howFar = () =>
+    named(
+      "far",
+      "How far they got (IPs)",
+      guarded(reach, () =>
+        stepAt.size
+          ? bars(STEPS.map(([label]) => ({ label, n: [...stepAt.values()].filter((step) => step === label).length })).filter((r) => r.n)) +
+            note(`The furthest step each IP reached. Looked: asked for one address. Searched: went through a list. Found: read a fake secret to the end. Took: walked the fake API or intranet. Used: came back with something planted. Tried to get in: an attack or a password.`)
+          : empty
+      ) + newsPart(news) + (visitors && quiet ? `<h2 class="next">${VISITORS}</h2>${visitors}` : "")
+    );
+  const topPaths = () => named("paths", "Top paths", guarded(results.paths, (rows) => bars(topRows(fold(rows, (r) => r.k).slice(0, 12).map((r) => ({ k: r.label, n: r.n })))) || empty));
+  const visited = () => (visitors && !quiet ? named("visitors", VISITORS, visitors, "full") : "");
+  const busiest = () =>
+    named(
+      "busiest",
+      "Busiest IPs",
+      guarded(results.sources, (rows) =>
+        sourceTable(
+          rows.slice(0, SOURCE_LIMIT),
+          file,
+          botPage,
+          marks,
+          rows.length > SOURCE_LIMIT ? `Only the ${fmt(SOURCE_LIMIT)} IPs with the most probes are listed here. The raw data below has every probe.` : "",
+          called,
+          stepAt
+        )
+      ),
+      "full"
+    );
+  if (piece === "who") return whatFor() + tools() + howFar() + topPaths() + visited();
+  if (piece === "busiest") return busiest();
+
   const link = (rangeKey, siteName, hide = hiding) => `${base}?range=${rangeKey}${siteName ? `&amp;site=${encodeURIComponent(siteName)}` : ""}${hide ? "&amp;known=hide" : ""}`;
   const choice = (href, label, current) => `<a href="${href}"${current ? ` aria-current="true"` : ""}>${label}</a>`;
   const nav = Object.entries(RANGES)
@@ -664,6 +754,12 @@ export function render({ key, range, site, results }, { base, botPage = "", mark
   // The busiest first, with everything under one domain added up.
   sites.sort((a, b) => (caught.get(b) || 0) - (caught.get(a) || 0));
   const manySites = sites.length > 1;
+  const latest = () =>
+    named("latest", "Latest probes", guarded(results.recent, (rows) => recentTable(rows, rules, (manySites && !site) || rows.some((r) => isName(text(r.site))), file, names, botPage, marks, verdicts, called.name, after)), "full");
+  if (piece === "latest") return latest();
+  const providers = byProvider(results.networks.rows);
+  const totals = results.totals.rows[0] || {};
+  const count = (k) => Number(totals[k]) || 0;
   const siteNav = manySites
     ? `<nav class="seg" aria-label="Site">` +
       [["", "All sites"], ...sites.map((name) => [name, nameOf(names, name)])]
@@ -681,16 +777,6 @@ export function render({ key, range, site, results }, { base, botPage = "", mark
   const stayedMeter = count("timed")
     ? `<div class="meter" role="img" aria-label="${stayed}% of timed probes stayed to the end"><span style="width:${stayed}%"></span></div>`
     : "";
-  const after = afterFor(rules);
-  const called = namesFor({ clients: results.clients.rows, asks: results.asks.rows, kits, verdicts, rules, after, signs });
-  const pages = new Map(results.took.rows.map((r) => [text(r.ip), r.pages]));
-  const stepAt = new Map(results.reach.rows.map((r) => [text(r.ip), stepOf({ ...r, pages: pages.get(text(r.ip)) })]));
-  const ofBusiest = (rows, what) => (rows.length >= FOLD_LIMIT ? ` Covers the ${fmt(FOLD_LIMIT)} busiest ${what}.` : "");
-  const file = `${key}${site ? `-${site}` : ""}`;
-  // One line in the box about behavior, until there is somebody to list.
-  const visitors = results.noted && results.followed ? luresCard(results.noted, results.followed, results.issued, results.keys, rules, file, botPage, marks, verdicts) : "";
-  const quiet = visitors && !results.followed.rows.length;
-
   return (
     `<div class="filters">${siteNav}<nav class="seg" aria-label="Time range">${nav}</nav>${knownNav}</div>` +
     `<div class="tiles">` +
@@ -716,48 +802,14 @@ export function render({ key, range, site, results }, { base, botPage = "", mark
     ) +
     card("Time wasted by provider", guarded(results.networks, () => providerChart(providers, "ms", duration))) +
     card("Probes by provider", guarded(results.networks, () => providerChart(providers, "n", fmt))) +
-    card(
-      "What they were after",
-      guarded(results.paths, (rows) =>
-        rows.length ? bars(fold(rows, (r) => after(r.k, text(r.kind)))) + note(`Judged by the path asked for, then by the trap that answered, then by what else the same bots were after.${ofBusiest(rows, "paths")}`) : empty
-      )
-    ) +
-    card(
-      "Tools",
-      guarded(results.clients, (rows) =>
-        rows.length
-          ? bars(fold(rows, called.tool).slice(0, 16)) + note(`A tool is named only on a real match. A bot that only claims to be a browser is named by its kit, or by what it goes for. A kit is one program that strangers run: it connects the same way and asks for the same list.${dressed(rows, called)}`)
-          : empty
-      )
-    ) +
-    card(
-      "How far they got (IPs)",
-      guarded(results.reach.error ? results.reach : results.took.error ? results.took : results.reach, () =>
-        stepAt.size
-          ? bars(STEPS.map(([label]) => ({ label, n: [...stepAt.values()].filter((step) => step === label).length })).filter((r) => r.n)) +
-            note(`The furthest step each IP reached. Looked: asked for one address. Searched: went through a list. Found: read a fake secret to the end. Took: walked the fake API or intranet. Used: came back with something planted. Tried to get in: an attack or a password.`)
-          : empty
-      ) + newsPart(news) + (visitors && quiet ? `<h2 class="next">${VISITORS}</h2>${visitors}` : "")
-    ) +
+    later("who", "after", "What they were after", whatFor) +
+    later("who", "tools", "Tools", tools) +
+    later("who", "far", "How far they got (IPs)", howFar) +
     card("Countries", guarded(results.countries, () => bars(topRows(countries.slice(0, 12))) || empty)) +
-    card("Top paths", guarded(results.paths, (rows) => bars(topRows(fold(rows, (r) => r.k).slice(0, 12).map((r) => ({ k: r.label, n: r.n })))) || empty)) +
-    (visitors && !quiet ? card(VISITORS, visitors, "full") : "") +
-    card("Latest probes", guarded(results.recent, (rows) => recentTable(rows, rules, (manySites && !site) || rows.some((r) => isName(text(r.site))), file, names, botPage, marks, verdicts, called.name, after)), "full") +
-    card(
-      "Busiest IPs",
-      guarded(results.sources, (rows) =>
-        sourceTable(
-          rows.slice(0, SOURCE_LIMIT),
-          file,
-          botPage,
-          marks,
-          rows.length > SOURCE_LIMIT ? `Only the ${fmt(SOURCE_LIMIT)} IPs with the most probes are listed here. The raw data below has every probe.` : "",
-          called,
-          stepAt
-        )
-      ),
-      "full"
-    ) +
+    later("who", "paths", "Top paths", topPaths) +
+    later("who", "visitors", "", visited, "full") +
+    later("latest", "latest", "Latest probes", latest, "full") +
+    later("busiest", "busiest", "Busiest IPs", busiest, "full") +
     (exportBase ? rawCard(exportBase, key, range, site) : "") +
     `</div><div id="tip" hidden></div>`
   );
@@ -768,7 +820,7 @@ export function render({ key, range, site, results }, { base, botPage = "", mark
 export async function report(run, options) {
   const answers = await remembered(run, options);
   // The lists that name an address can say which scanner it is (gangs.js).
-  if (options.testers) for (const list of [answers.results.recent, answers.results.followed]) options.testers(list.rows);
+  if (options.testers) for (const list of [answers.results.recent, answers.results.followed]) if (list) options.testers(list.rows);
   return render(answers, options);
 }
 
@@ -776,12 +828,12 @@ export async function report(run, options) {
 // memory only: going back and forth between two ranges asks nothing twice.
 // Only a complete set is kept.
 const FRESH = 60000;
-const MOST_KEPT = 8;
+const MOST_KEPT = 16;
 const kept = new Map();
 async function remembered(run, options) {
   if (!options.remember) return collect(run, options);
-  const { dataset, range, site, except = "" } = options;
-  const name = JSON.stringify([dataset, range, site, except]);
+  const { dataset, range, site, except = "", piece = "" } = options;
+  const name = JSON.stringify([dataset, range, site, except, piece]);
   const had = kept.get(name);
   if (had && Date.now() - had.at < FRESH) return had.answers;
   const answers = await collect(run, options);
@@ -794,6 +846,7 @@ async function remembered(run, options) {
 }
 
 export const REPORT_CSS =
+  `.card[data-piece]{min-height:20rem}.card[data-piece][hidden]{display:none}` +
   `.tiles,.grid{transition:opacity .12s}[aria-busy=true] .tiles,[aria-busy=true] .grid{opacity:.4;pointer-events:none}` +
   `.filters{display:flex;flex-wrap:wrap;gap:.75rem 1.5rem;margin:0 0 1.25rem}` +
   `.seg{display:flex;flex-wrap:wrap;gap:2px;padding:2px;background:var(--panel);border:1px solid var(--line);border-radius:6px;max-width:100%}` +
@@ -880,33 +933,60 @@ for (const cols of document.querySelectorAll(".cols")) {
 }
 
 // Another range or site. The button changes the moment it is pressed, and what
-// is on screen fades until the new numbers are there. The other ranges are
-// fetched ahead, one after the other, once the page has settled, so they are
-// usually there already. Anything out of the ordinary (signed out, an error)
+// is on screen fades until the new numbers are there. Resting on a button fetches
+// what is behind it already. Anything out of the ordinary (signed out, an error)
 // is left to an ordinary page load.
 const KEEP = 60000;
 // Each page's content as nodes, by address. Only copies are ever put on screen.
 const pages = new Map();
 const wrap = document.querySelector(".wrap");
-const picks = (nav) => (wrap ? [...wrap.querySelectorAll('.filters nav' + (nav || "") + ' a')] : []);
+const picks = () => (wrap ? [...wrap.querySelectorAll(".filters nav a")] : []);
+const nodesOf = (text) => new DOMParser().parseFromString(text, "text/html");
+async function textAt(href) {
+  const res = await fetch(href, { credentials: "same-origin" });
+  if (!res.ok || res.redirected) throw new Error("not a page to show");
+  return res.text();
+}
+// The cards that come in a request of their own (PIECES in report.js) are put where
+// the page left room for them. One that fails is asked for once more.
+async function whole(page, href) {
+  const names = new Set([...page.querySelectorAll("[data-piece]")].map((el) => el.dataset.piece));
+  await Promise.all([...names].map(async (name) => {
+    const at = new URL(href, location.href);
+    at.searchParams.set("piece", name);
+    const text = await textAt(at.href).catch(() => new Promise((done) => setTimeout(done, 1500)).then(() => textAt(at.href))).catch(() => null);
+    const cards = text === null ? null : nodesOf(text);
+    for (const el of page.querySelectorAll('[data-piece="' + name + '"]')) {
+      const card = cards && cards.querySelector('[data-card="' + el.dataset.card + '"]');
+      if (card) el.replaceWith(document.importNode(card, true));
+      else if (cards || el.hidden) el.remove();
+      else {
+        page.dataset.partly = "1";
+        el.querySelector("p").textContent = "This part did not load. Load the page again to see it.";
+      }
+    }
+  }));
+  return page;
+}
 function pageAt(href) {
   const had = pages.get(href);
   if (had && Date.now() - had.at < KEEP) return had.page;
-  const page = fetch(href, { credentials: "same-origin" }).then((res) => {
-    if (!res.ok || res.redirected) throw new Error("not a page to show");
-    return res.text();
-  }).then((text) => {
-    const found = new DOMParser().parseFromString(text, "text/html").querySelector(".wrap");
+  return keepPage(href, textAt(href).then((text) => {
+    const found = nodesOf(text).querySelector(".wrap");
     if (!found || !found.querySelector(".filters")) throw new Error("not a page to show");
-    return found;
-  });
+    return whole(found, href);
+  }));
+}
+// One that failed, or came without a piece, is not kept.
+function keepPage(href, page) {
   const kept = { at: Date.now(), page };
+  const drop = () => { if (pages.get(href) === kept) pages.delete(href); };
   pages.set(href, kept);
-  page.catch(() => { if (pages.get(href) === kept) pages.delete(href); });
+  page.then((found) => { if (found.dataset.partly) drop(); }, drop);
   return page;
 }
 let asked = 0;
-async function go(href, push) {
+async function go(href, push, quietly) {
   const mine = ++asked;
   for (const link of picks()) {
     const nav = link.closest("nav");
@@ -915,7 +995,7 @@ async function go(href, push) {
       link.setAttribute("aria-current", "true");
     }
   }
-  wrap.setAttribute("aria-busy", "true");
+  if (!quietly) wrap.setAttribute("aria-busy", "true");
   let next;
   try {
     next = document.importNode(await pageAt(href), true);
@@ -932,33 +1012,26 @@ async function go(href, push) {
   wire();
   const back = label && wrap.querySelector('nav[aria-label="' + label + '"] [aria-current]');
   if (back) back.focus({ preventScroll: true });
-  ahead();
-}
-let waiting = 0;
-function ahead() {
-  clearTimeout(waiting);
-  waiting = setTimeout(async () => {
-    for (const link of picks('[aria-label="Time range"]')) {
-      if (document.hidden || link.hasAttribute("aria-current")) continue;
-      try { await pageAt(link.href); } catch { return; }
-    }
-  }, 400);
 }
 if (picks().length) {
-  pages.set(location.href, { at: Date.now(), page: Promise.resolve(wrap.cloneNode(true)) });
+  const href = location.href;
+  const first = asked;
+  const page = keepPage(href, whole(wrap.cloneNode(true), href));
+  if (wrap.querySelector("[data-piece]")) page.then(() => { if (first === asked) go(href, false, true); });
   wrap.addEventListener("click", (e) => {
     const link = e.target.closest(".filters nav a");
     if (!link || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
     go(link.href, link.href !== location.href);
   });
-  // A moment's head start for one that is not there yet or has gone stale.
+  // A moment's head start, for a button that is rested on and not only passed.
+  let resting = 0;
   wrap.addEventListener("pointerover", (e) => {
+    clearTimeout(resting);
     const link = e.target.closest(".filters nav a");
-    if (link) pageAt(link.href).catch(() => {});
+    if (link) resting = setTimeout(() => pageAt(link.href).catch(() => {}), 120);
   });
   addEventListener("popstate", () => go(location.href, false));
-  ahead();
 }
 wire();
 `;

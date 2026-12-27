@@ -3,6 +3,7 @@
 // a rule here also relabels the probes already recorded, and when a probe
 // arrives, where the kind of bot decides how it is paced. These are readings of
 // what little a request gives away, so the labels claim no more than that.
+import { keptFor } from "./kept.js";
 import { labelFor, learnedBait } from "./rules.js";
 import { makerIn } from "./makers.js";
 
@@ -71,7 +72,13 @@ function plain(path) {
   }
 }
 
-export function targetFor(path, kind = "") {
+const SPLIT = "\n";
+const sortedAs = keptFor((key) => {
+  const at = key.indexOf(SPLIT);
+  return targetOf(key.slice(at + 1), key.slice(0, at));
+});
+export const targetFor = (path, kind = "") => sortedAs(`${kind}${SPLIT}${path || ""}`);
+function targetOf(path, kind) {
   const p = plain(path);
   const hit = TARGETS.find(([re]) => re.test(p));
   if (hit) return hit[1];
@@ -152,6 +159,8 @@ export const VAGUE = new Set(["Unknown", "Generic script", "Claims to be a brows
 // so a probe is sorted the same way when it arrives and when it is read back.
 const KEPT = 400;
 
+const familyOf = keptFor((ua) => (ua ? (CLIENTS.find(([re]) => re.test(ua)) || [0, "Unknown"])[1] : "No user agent"));
+
 // The kind of bot: a tool the trap fingerprinted, else a name the owner has
 // approved for this client (rules and its signatures are optional), else the
 // family its user agent puts it in.
@@ -161,8 +170,7 @@ export function clientFor(tool, userAgent, rules, sig, stack) {
   const ua = String(userAgent || "").slice(0, KEPT);
   const learned = rules ? labelFor(rules, sig, stack, ua) : null;
   if (learned) return learned;
-  const hit = ua ? CLIENTS.find(([re]) => re.test(ua)) : null;
-  const family = hit ? hit[1] : ua ? "Unknown" : "No user agent";
+  const family = familyOf(ua);
   if (like && (VAGUE.has(family) || family === MADE_UP || tool === "agent-like")) return like;
   // Names Labyrinth gave by itself (decide.js) only fill in for a client that
   // is otherwise nobody in particular.

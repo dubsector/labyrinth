@@ -1,6 +1,7 @@
 // What a disguised bot goes for, how it is dressed, and how far each address got.
 // A tool's own name is only ever given on a real match (classify.js). Everything
 // here is read off what an address did, and the Bot page shows from what.
+import { keptFor } from "./kept.js";
 import { EXPLORING, afterFor, isScript, shownAs, wantedAs } from "./classify.js";
 import { saysMore } from "./signs.js";
 
@@ -43,13 +44,14 @@ export const DRIVEN = "Real browser, driven by a program";
 // Since when each browser sends the sec-fetch headers with everything it asks
 // for over an encrypted connection. Of an older one their absence says nothing.
 const SENDS = [[/\bChrom(?:e|ium)\/(\d{1,3})/, "Chrome", 80], [/\bFirefox\/(\d{1,3})/, "Firefox", 90], [/\bVersion\/(\d{1,3}(?:\.\d)?)[^ ]* (?:Mobile\/\w+ )?Safari\//, "Safari", 16.4]];
-export function browserIn(ua) {
+const browserOf = keptFor((ua) => {
   for (const [re, name, since] of SENDS) {
-    const hit = re.exec(text(ua).slice(0, 400));
+    const hit = re.exec(ua);
     if (hit) return { name: `${name} ${parseInt(hit[1], 10)}`, sends: Number(hit[1]) >= since };
   }
   return null;
-}
+});
+export const browserIn = (ua) => browserOf(text(ua).slice(0, 400));
 // Every browser there has ever been names its languages, encrypted or not.
 // The names of the headers are cut at 400 characters (record.js), and in a list
 // that long they may have been cut off.
@@ -90,10 +92,12 @@ export function namesFor({ clients = [], asks = [], kits = null, verdicts = null
   const wanted = new Map();
   for (const r of asks) {
     const key = `${text(r.kind)} ${r.path}`;
-    if (!sorted.has(key)) sorted.set(key, after(r.path, text(r.kind)));
+    let what = sorted.get(key);
+    if (what === undefined) sorted.set(key, (what = after(r.path, text(r.kind))));
     const ip = text(r.ip);
-    if (!wanted.has(ip)) wanted.set(ip, []);
-    wanted.get(ip).push([sorted.get(key), r.n]);
+    const list = wanted.get(ip);
+    if (list) list.push([what, r.n]);
+    else wanted.set(ip, [[what, r.n]]);
   }
   const aims = new Map([...wanted].map(([ip, list]) => [ip, aimOf(list).name]));
   const called = new Map();
@@ -102,9 +106,10 @@ export function namesFor({ clients = [], asks = [], kits = null, verdicts = null
     return sign && saysMore(sign.tool, r.tool) ? sign.tool : r.tool;
   };
   const shown = (r, as = toolOf(r)) => {
-    const key = [as, r.ua, r.sig, r.stack].map(text).join("\n");
-    if (!called.has(key)) called.set(key, shownAs(as, r.ua, rules, text(r.sig), text(r.stack)));
-    return called.get(key);
+    const key = `${text(as)}\n${text(r.ua)}\n${text(r.sig)}\n${text(r.stack)}`;
+    let kind = called.get(key);
+    if (kind === undefined) called.set(key, (kind = shownAs(as, r.ua, rules, text(r.sig), text(r.stack))));
+    return kind;
   };
   const name = (r) => {
     const kind = shown(r);
