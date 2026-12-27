@@ -7,6 +7,15 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Dashboard 0.69.0 (dashboard-v0.69.0)
+
+- The Campaigns page says at a glance who is active, how far each got, and whether it is getting busier: five numbers on top, and the new columns "Now", "Got to", "Kit" and "Last day". An opened row starts with one sentence that sums it up.
+- New on that page: the kits. A kit is the program a bot runs; its row shows the list it asks for, its addresses and the campaigns that use it.
+- A campaign has two more buttons: what they sent, and a block list of its addresses only (`/feed?what=block&campaign=ID`).
+- The threat score of a campaign moved from the list to its own page.
+
+"Got to" and "Last day" fill in at the next look for campaigns, within three hours. Sites need to do nothing.
+
 ## Maze 0.40.0 (trap-v0.40.0)
 
 - New in a made-up company: a support assistant in the customer portal. It answers questions about the orders and invoices that the portal shows. Asked to leave its rules it says no, then it is no longer sure, then it shows the beginning of a made-up instruction sheet, and at last all of it with a planted key and the address of a tool.

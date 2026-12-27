@@ -7,7 +7,7 @@ import { readDoc, KEYS, sql, canQuery, withoutIgnored, datasetOf } from "./store
 import { normalizeGangs, gangName } from "./gangs.js";
 import { normalizeDecisions } from "./decide.js";
 import { siteNames, nameOf, oneSite } from "./sites-list.js";
-import { bars, table, timeline, card, note, cell, longCell, numCell, fmt, duration, trapName, REPORT_CSS, REPORT_JS } from "./report.js";
+import { bigTile, bars, table, timeline, card, note, cell, longCell, numCell, fmt, duration, trapName, REPORT_CSS, REPORT_JS } from "./report.js";
 
 const DAY = 86400;
 const top = (column, value = "probes") => `SELECT ${column} AS k, sum(${value}) AS n FROM groups GROUP BY k ORDER BY n DESC LIMIT 12`;
@@ -164,7 +164,7 @@ export function draw([[total], days, sites, bots, providers, countries, decoys, 
     sums.set(t, (sums.get(t) || 0) + Number(d.n));
   }
   const labelled = (rows, name = (k) => k || "(none)") => rows.map((r) => ({ label: name(String(r.k)), n: Number(r.n) }));
-  const tile = (title, value, text, cls = "") => `<section class="card tile${cls}"><h2>${title}</h2><div class="big">${value}</div>${note(text)}</section>`;
+  const tile = bigTile;
   const pathTable = (id, file, rows, what) =>
     table(
       id,

@@ -206,6 +206,8 @@ function fold(rows, labelOf, value = (r) => r.n) {
   return [...totals].map(([label, n]) => ({ label, n })).sort((a, b) => b.n - a.n);
 }
 export const note = (html) => `<p class="note">${html}</p>`;
+// One number with a word about it, for the row on top of a page.
+export const bigTile = (title, value, text, cls = "") => `<section class="card tile${cls}"><h2>${title}</h2><div class="big">${value}</div>${note(text)}</section>`;
 const topRows = (rows) => rows.map((r) => ({ label: text(r.k) || "(none)", n: Number(r.n) }));
 
 // The next round number up, so the axis tops out somewhere readable.

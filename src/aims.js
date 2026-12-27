@@ -154,8 +154,8 @@ export const STEPS = [
 ];
 export const TOOK_PAGES = 5;
 // What holds a secret, a key, a dump or a repository, and where there is data to take.
-const SECRETS = ["env", "json", "git", "sql", "settings", "yml", "toml", "php", "key"];
-const DATA = ["company", "trail", "rest", "graphql"];
+export const SECRETS = ["env", "json", "git", "sql", "settings", "yml", "toml", "php", "key"];
+export const DATA = ["company", "trail", "rest", "graphql"];
 const inList = (list) => list.map((k) => `'${k}'`).join(", ");
 export const LOGIN_SQL = `(blob2 = 'login' AND blob20 LIKE 'POST%') OR blob20 LIKE '%login refused%'`;
 export const REACH_SQL =

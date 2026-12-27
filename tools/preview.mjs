@@ -254,17 +254,25 @@ const gangsPage = page(
         next: 36,
         at: ago(1),
         gangs: [
-          { id: 1, name: "The dotenv crew", first: ago(300), last: ago(2), probes: 184, ms: 2472000, person: true, level: "confirmed", why: ["marker", "list", "tool"], same: 6, within: 400, score: 92, waves: { n: 9, gap: 93600, last: ago(2) }, tools: ["Go probe kit"], providers: ["DigitalOcean", "OVH"], paths: ["/.env", "/.env.production", "/.aws/credentials"], members: { "192.0.2.15": ago(2), "198.51.100.76": ago(5), "203.0.113.8": ago(40), "203.0.113.60": ago(41) } },
-          { id: 13, name: "", first: ago(80), last: ago(5), probes: 96, ms: 1120000, level: "likely", why: ["list", "order", "wave"], same: 16, within: 118, score: 71, waves: { n: 4, gap: 86000, last: ago(5) }, tools: ["Generic script"], providers: ["Sample Cloud"], paths: ["/.git/config", "/.svn/entries", "/.hg/dirstate"], members: { "192.0.2.80": ago(5), "192.0.2.14": ago(5), "198.51.100.3": ago(5), "198.51.100.77": ago(5), "203.0.113.9": ago(5), "203.0.113.200": ago(6) } },
-          { id: 21, name: "", first: ago(17), last: ago(16), probes: 17, ms: 365000, level: "likely", why: ["spread", "wave", "tool"], same: 16, within: 120, score: 64, waves: { n: 1, gap: 0, last: ago(17) }, tools: ["Claims to be a browser"], providers: ["Example Hosting"], paths: ["/.git/HEAD", "/.git/index", "/.git/config"], members: Object.fromEntries(Array.from({ length: 17 }, (_, i) => [`${["192.0.2", "198.51.100", "203.0.113"][i % 3]}.${100 + i}`, ago(16)])) },
-          { id: 35, name: "", first: ago(50), last: ago(44), probes: 21, ms: 231000, level: "possible", why: ["rare", "tool"], same: 2, within: 20000, score: 38, waves: { n: 2, gap: 20000, last: ago(44) }, tools: ["Python script"], providers: ["Example Hosting"], paths: ["/wp-config.php.bak", "/credentials.json"], members: { "192.0.2.201": ago(44), "198.51.100.202": ago(50) } },
+          { id: 1, got: "key", sent: true, day: 84, eve: 46, came: { "192.0.2.15": ago(300), "198.51.100.76": ago(290), "203.0.113.8": ago(60), "203.0.113.60": ago(50) }, name: "The dotenv crew", first: ago(300), last: ago(2), probes: 184, ms: 2472000, person: true, level: "confirmed", why: ["marker", "list", "tool"], same: 6, within: 400, score: 92, waves: { n: 9, gap: 93600, last: ago(2) }, tools: ["Go probe kit"], providers: ["DigitalOcean", "OVH"], paths: ["/.env", "/.env.production", "/.aws/credentials"], members: { "192.0.2.15": ago(2), "198.51.100.76": ago(5), "203.0.113.8": ago(40), "203.0.113.60": ago(41) } },
+          { id: 13, got: "folder", day: 96, eve: 0, came: {}, name: "", first: ago(20), last: ago(5), probes: 96, ms: 1120000, level: "likely", why: ["list", "order", "wave"], same: 16, within: 118, score: 71, waves: { n: 4, gap: 86000, last: ago(5) }, tools: ["Generic script"], providers: ["Sample Cloud"], paths: ["/.git/config", "/.svn/entries", "/.hg/dirstate"], members: { "192.0.2.80": ago(5), "192.0.2.14": ago(5), "198.51.100.3": ago(5), "198.51.100.77": ago(5), "203.0.113.9": ago(5), "203.0.113.200": ago(6) } },
+          { id: 21, got: "asked", day: 0, eve: 0, came: {}, name: "", first: ago(200), last: ago(60), probes: 17, ms: 365000, level: "likely", why: ["spread", "wave", "tool"], same: 16, within: 120, score: 64, waves: { n: 1, gap: 0, last: ago(17) }, tools: ["Claims to be a browser"], providers: ["Example Hosting"], paths: ["/.git/HEAD", "/.git/index", "/.git/config"], members: Object.fromEntries(Array.from({ length: 17 }, (_, i) => [`${["192.0.2", "198.51.100", "203.0.113"][i % 3]}.${100 + i}`, ago(16)])) },
+          { id: 35, got: "read", day: 0, eve: 0, came: {}, name: "", first: ago(280), last: ago(200), probes: 21, ms: 231000, level: "possible", why: ["rare", "tool"], same: 2, within: 20000, score: 38, waves: { n: 2, gap: 20000, last: ago(44) }, tools: ["Python script"], providers: ["Example Hosting"], paths: ["/wp-config.php.bak", "/credentials.json"], members: { "192.0.2.201": ago(44), "198.51.100.202": ago(50) } },
         ],
+        kits: {
+          next: 4,
+          list: [
+            { id: 1, key: "a", tool: "", like: "a Go program", core: ["/.env", "/.env.production", "/.env.backup", "/.aws/credentials", "/config.json"], members: { "192.0.2.15": ago(2), "198.51.100.76": ago(5), "203.0.113.8": ago(40), "192.0.2.90": ago(70), "198.51.100.91": ago(200) }, days: 9, first: ago(310), last: ago(2) },
+            { id: 2, key: "b", tool: "", like: "", core: ["/.git/config", "/.git/HEAD", "/.git/index", "/.svn/entries"], members: { "192.0.2.80": ago(5), "198.51.100.3": ago(5), "203.0.113.9": ago(6), "192.0.2.93": ago(90) }, days: 5, first: ago(200), last: ago(5) },
+            { id: 3, key: "c", tool: "", like: "a Python script", core: ["/wp-login.php", "/xmlrpc.php", "/wp-config.php.bak"], members: { "192.0.2.94": ago(98), "198.51.100.95": ago(140), "203.0.113.96": ago(270) }, days: 3, first: ago(270), last: ago(98) },
+          ],
+        },
         tools: [
           { name: "Nuclei-style fake browser", ua: "", addresses: 9, networks: 8, probes: 61, ms: 512000, last: ago(3) },
           { name: "Python script", ua: "python-requests/2.32.3", addresses: 5, networks: 5, probes: 24, ms: 190000, last: ago(11) },
         ],
       },
-      { here: "/lab/campaigns", token: "preview", bot: "/lab/bot", marks }
+      { here: "/lab/campaigns", token: "preview", bot: "/lab/bot", base: "/lab", marks, may: { payloads: true, feed: true }, now }
     ),
   { css: REPORT_CSS + GANGS_CSS, script: REPORT_JS + RENAME_JS, nonce: "preview" }
 );

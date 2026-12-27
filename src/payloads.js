@@ -372,10 +372,15 @@ export async function payloads(request, env, ctx) {
     readBadges(env).catch(() => null),
     readDoc(env, KEYS.unknown).catch(() => null),
   ]);
+  // Of one campaign only, from its row on the Campaigns page.
+  const one = ctx.url && ctx.url.searchParams.has("campaign") ? gangs.find((g) => String(g.id) === ctx.url.searchParams.get("campaign")) || null : undefined;
+  let groups = groupPayloads(rows, senders);
+  if (one) groups = groups.filter((g) => [...g.ips.keys()].some((ip) => Object.hasOwn(one.members, ip)));
   const body =
     heading(ctx.session, ctx.base, "payloads") +
     (failure ? `<p class="flash">${failure}</p>` : "") +
-    (env.LABYRINTH_DB ? drawPayloads(groupPayloads(rows, senders), { here: `${ctx.base}/payloads`, token: ctx.token, unknown: normalizeUnknown(unknown, Date.now()).seen, bot: dashboardPages(ctx.base).bot, marks: badges && marksOf(badges), gangs }) + drawSources(sources, senders) : card("Not set up", `<p>Bind a D1 database as <code>LABYRINTH_DB</code>, and what bots send is kept there.</p>`, "full")) +
+    (one === undefined ? "" : `<p class="flash">${one ? `Only what ${esc(gangName(one))} sent, as far as it was kept.` : "That campaign is not on the list any more, so this is everything."} <a href="${ctx.base}/payloads">Show everything</a></p>`) +
+    (env.LABYRINTH_DB ? drawPayloads(groups, { here: `${ctx.base}/payloads`, token: ctx.token, unknown: normalizeUnknown(unknown, Date.now()).seen, bot: dashboardPages(ctx.base).bot, marks: badges && marksOf(badges), gangs }) + (one ? "" : drawSources(sources, senders)) : card("Not set up", `<p>Bind a D1 database as <code>LABYRINTH_DB</code>, and what bots send is kept there.</p>`, "full")) +
     `<div id="tip" hidden></div>`;
   const nonce = freshNonce();
   return htmlResponse(page("Labyrinth: payloads", body, { css: REPORT_CSS + GANGS_CSS + PAYLOADS_CSS, script: REPORT_JS + COPY_SENT_JS, nonce }), 200, [secure(nonce)]);
