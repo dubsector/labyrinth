@@ -145,7 +145,7 @@ const CLIENTS = [
 ];
 // Of those, the ones that are one company or project each, scanning for a
 // living, and not a program that anybody can run.
-const SERVICES = new Set(["Censys", "LeakIX", "Palo Alto Xpanse", "InternetMeasurement", "Driftnet", "Netcraft", "Onyphe", "ZoomEye", "BinaryEdge", "Shadowserver", "Odin", "Modat", "BitSight", "Recorded Future"]);
+export const SERVICES = new Set(["Censys", "LeakIX", "Palo Alto Xpanse", "InternetMeasurement", "Driftnet", "Netcraft", "Onyphe", "ZoomEye", "BinaryEdge", "Shadowserver", "Odin", "Modat", "BitSight", "Recorded Future"]);
 // Who a client says it works for: one of those, or the address in its user
 // agent. "" for a client that does not say. It is its own claim.
 export function serviceFor(userAgent) {

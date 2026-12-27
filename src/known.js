@@ -39,6 +39,7 @@ const SCANNERS = {
   Odin: ["Searches the internet for open servers", "getodin.com"],
   Modat: ["Maps devices that face the internet", "modat.io"],
   BitSight: ["Scores companies on their security", "bitsight.com"],
+  "Recorded Future": ["Maps what companies have facing the internet", "recordedfuture.com"],
 };
 
 // Which known bot a user agent says it is, or null. One that only gives an
@@ -66,6 +67,7 @@ const fromNetwork = (maker, ai) => ({ name: ai ? `Probably somebody using ${make
 // Three parts are kept where the second is as short as the one of example.co.uk.
 function registered(host) {
   const parts = host.split(".");
+  if (parts.length < 2) return host;
   return parts.slice(-1 - (parts.at(-2).length > 3 ? 1 : 2)).join(".");
 }
 // What goes with a name that verdictOf() gave.

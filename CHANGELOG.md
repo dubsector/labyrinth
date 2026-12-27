@@ -9,6 +9,12 @@ added at the end, never moved or reused. The one exception is `double1` of a
 probe, which was always 1 before Maze 0.43.0. Count probes with
 `sum(_sample_interval)`.
 
+## Dashboard 0.77.2 (dashboard-v0.77.2)
+
+- Fixed: since 0.77.1 one visit by Recorded Future's scanner stopped the hourly check of known bots, and could stop the lookup of client names and the blocklist too. Recorded Future is now on the list of known bots, with the domain it is checked by.
+
+Sites need to do nothing.
+
 ## Dashboard 0.77.1 (dashboard-v0.77.1)
 
 - Clearer labels. A bot that is no browser and gives itself a name is shown by it right away ("Says: monitord-discovery"), instead of "Unknown", "Other self-named bot" or "Claims to be a browser". Before, it took three networks that use the same name.
