@@ -222,7 +222,7 @@ export function drawSettings(env, { mine = { on: true, count: 1 }, options, on, 
         "Alerts to your phone",
         (server ? `Through ntfy, to ${esc(topic)} on ${esc(server.replace("https://", ""))}. ${alerts.sent} of ${ALERTS.perDay} sent today.${alerts.last ? ` Last one ${when(alerts.last)}.` : ""}` : "Through ntfy. Fill in your server and a topic below.") + (failed ? ` <span class="warn">The last alert did not go out. ${esc(alerts.failed)}</span>` : ""),
         server ? onOff({ do: "ntfy" }, options.ntfy.on, "Alerts") : "",
-        `<details${server ? "" : " open"}><summary>Server, topic and test</summary>${address}<p class="note">Sends when a marked password is used, a new campaign turns up or a site is flagged as dangerous. Never an IP address. ${tokenSet ? "Your access token is set, as a Worker secret." : "If your server wants an access token, put it in the secret <code>LABYRINTH_NTFY_TOKEN</code>."}</p>${server ? `<form method="post" action="${here}">${hidden({ do: "test" })}<button type="submit">Send a test</button></form>` : ""}</details>`
+        `<details${server ? "" : " open"}><summary>Server, topic and test</summary>${address}<p class="note">Sends when a marked password is used, a new campaign turns up, an attack comes that never came before or a site is flagged as dangerous, and on Mondays how the week was. Never an IP address. ${tokenSet ? "Your access token is set, as a Worker secret." : "If your server wants an access token, put it in the secret <code>LABYRINTH_NTFY_TOKEN</code>."}</p>${server ? `<form method="post" action="${here}">${hidden({ do: "test" })}<button type="submit">Send a test</button></form>` : ""}</details>`
       ) +
         row(
           "Data feed",

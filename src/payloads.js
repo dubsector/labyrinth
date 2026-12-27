@@ -145,6 +145,30 @@ export async function readPayload(env, id) {
   return row && readRow(row);
 }
 
+// Every address that attacks tell a machine to download from, the latest first. The
+// database takes them out of the newest attacks, so no request is read here.
+export async function readSources(env, { limit = 300 } = {}) {
+  if (!env.LABYRINTH_DB) return [];
+  const { results = [] } = await env.LABYRINTH_DB.prepare(
+    "SELECT json_extract(f.value, '$.host') AS host, json_extract(f.value, '$.port') AS port, json_extract(f.value, '$.path') AS path, min(r.first) AS first, max(r.last) AS last, group_concat(DISTINCT r.id) AS ids " +
+      "FROM (SELECT id, first, last, meta FROM requests WHERE endless = 0 ORDER BY last DESC LIMIT 5000) r, json_each(r.meta, '$.fetches') f WHERE json_extract(f.value, '$.role') = 'load' GROUP BY 1, 2, 3 ORDER BY last DESC LIMIT ?"
+  ).bind(limit).all().catch(() => ({}));
+  return results.map((r) => ({ host: String(r.host), port: num(r.port), path: String(r.path || ""), first: num(r.first), last: num(r.last), ids: String(r.ids || "").split(",").map(num) }));
+}
+
+// The attacks that were new after a time, the oldest of them first, or the newest of all.
+export async function readNewer(env, after) {
+  if (!env.LABYRINTH_DB) return [];
+  const { results = [] } = await env.LABYRINTH_DB.prepare(`SELECT ${COLUMNS} FROM requests WHERE endless = 0 AND first > ? ORDER BY first ${after ? "" : "DESC "}LIMIT 100`).bind(after).all().catch(() => ({}));
+  return results.map(readRow).filter(Boolean);
+}
+
+// The kind that most of the attacks new after a time were, or "".
+export async function mostSince(env, after) {
+  const row = env.LABYRINTH_DB && (await env.LABYRINTH_DB.prepare("SELECT kind, count(*) AS n FROM requests WHERE endless = 0 AND first > ? GROUP BY kind ORDER BY n DESC LIMIT 1").bind(after).first().catch(() => null));
+  return row && Object.hasOwn(KINDS, row.kind) ? KINDS[row.kind].name : "";
+}
+
 // Who sent which, how often and at what cost.
 export const sendersQuery = (env) =>
   `SELECT double20 AS id, index1 AS ip, sum(_sample_interval) AS n, sum(double2 * _sample_interval) AS ms, max(toUnixTimestamp(timestamp)) AS last ` +
@@ -286,6 +310,31 @@ export function drawPayloads(groups, { here = "", token = "", unknown = {}, bot 
   );
 }
 
+// Where the malware comes from, on a card of its own.
+export function drawSources(sources, senders) {
+  if (!sources.length) return "";
+  const by = new Map();
+  for (const s of senders) (by.get(num(s.id)) || by.set(num(s.id), []).get(num(s.id))).push(s);
+  const rows = sources.map((s) => {
+    const sent = s.ids.flatMap((id) => by.get(id) || []);
+    const whole = shownSafely(`${hostShown(s.host)}${s.port ? `:${s.port}` : ""}${s.path}`);
+    const last = Math.max(s.last, ...sent.map((one) => num(one.last)));
+    return [
+      { html: `<code>${esc(whole)}</code>`, wide: true },
+      numCell(sent.reduce((n, one) => n + num(one.n), 0) || 1),
+      numCell(new Set(sent.map((one) => String(one.ip))).size || 1),
+      { html: when(s.first), sort: s.first },
+      { html: when(last), sort: last },
+    ];
+  });
+  return `<div class="grid">${card(
+    "Malware sources",
+    table("sources", "malware-sources", [{ name: "Downloads from", wide: true }, { name: "Times", num: true }, { name: "Bots", num: true }, { name: "First seen", key: "First seen (UTC)", x: "t", desc: true }, { name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true, sorted: true }], rows) +
+      note("Where the attacks above would have made a machine download its malware. Often that is another machine that was broken into. The addresses are written so that nobody opens one by mistake, in the files too. Labyrinth never opens them."),
+    "full"
+  )}</div>`;
+}
+
 // One request, whole: on a page of its own, or what was inside it as a file. That one
 // never has a type or a name that something would open.
 async function onePayload(env, ctx, id) {
@@ -311,8 +360,9 @@ export async function payloads(request, env, ctx) {
     failure = await judge(env, String(ctx.form.get("id") || ""), ctx.form.get("word")).catch(() => "That could not be saved just now. Try again in a moment.");
     if (!failure) return new Response(null, { status: 303, headers: { location: `${ctx.base}/payloads`, "cache-control": "no-store", "x-robots-tag": "noindex" } });
   }
-  const [rows, senders, gangs, badges, unknown] = await Promise.all([
+  const [rows, sources, senders, gangs, badges, unknown] = await Promise.all([
     readPayloads(env),
+    readSources(env),
     canQuery(env) ? sql(env, sendersQuery(env)).catch(() => ((failure = "How often each was sent could not be read just now."), [])) : [],
     readDoc(env, KEYS.gangs).then((doc) => normalizeGangs(doc).gangs, () => []),
     readBadges(env).catch(() => null),
@@ -321,7 +371,7 @@ export async function payloads(request, env, ctx) {
   const body =
     heading(ctx.session, ctx.base, "payloads") +
     (failure ? `<p class="flash">${failure}</p>` : "") +
-    (env.LABYRINTH_DB ? drawPayloads(groupPayloads(rows, senders), { here: `${ctx.base}/payloads`, token: ctx.token, unknown: normalizeUnknown(unknown, Date.now()).seen, bot: dashboardPages(ctx.base).bot, marks: badges && marksOf(badges), gangs }) : card("Not set up", `<p>Bind a D1 database as <code>LABYRINTH_DB</code>, and what bots send is kept there.</p>`, "full")) +
+    (env.LABYRINTH_DB ? drawPayloads(groupPayloads(rows, senders), { here: `${ctx.base}/payloads`, token: ctx.token, unknown: normalizeUnknown(unknown, Date.now()).seen, bot: dashboardPages(ctx.base).bot, marks: badges && marksOf(badges), gangs }) + drawSources(sources, senders) : card("Not set up", `<p>Bind a D1 database as <code>LABYRINTH_DB</code>, and what bots send is kept there.</p>`, "full")) +
     `<div id="tip" hidden></div>`;
   const nonce = freshNonce();
   return htmlResponse(page("Labyrinth: payloads", body, { css: REPORT_CSS + GANGS_CSS + PAYLOADS_CSS, script: REPORT_JS + COPY_SENT_JS, nonce }), 200, [secure(nonce)]);

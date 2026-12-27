@@ -93,3 +93,35 @@ test("a test that fails says what is wrong", async () => {
   ])
     assert.match(await say(answer, env), words);
 });
+
+const lines = (rows) => ({ prepare: () => ({ bind: (after) => ({ all: async () => ({ results: rows.filter((r) => r.first > after) }) }) }) });
+const attack = (id, first, line, kind = "command") => ({ id, skeleton: id, first, last: first, kind, head: line, got: 0, meta: JSON.stringify({ start: "", odd: [], fetches: [] }) });
+
+test("an attack that never came before is told once, by a name of our own", async () => {
+  const w = world();
+  const rows = [attack(1, S - 50, "GET /x?a=;id")];
+  w.env.LABYRINTH_DB = lines(rows);
+  assert.equal(await w.run(), "nothing new", "the first run takes note");
+  rows.push(attack(2, S + 50, "GET /y?evil=;id"), attack(3, S + 60, "GET /z?q=evil", "database"));
+  assert.equal(await w.run(NOW + 3600e3), "1 of 1 sent");
+  assert.match(w.sent[0].body.message, /^Database trick\. Nothing was run/);
+  assert.ok(!JSON.stringify(w.sent[0].body).includes("evil"));
+  rows.push(attack(4, S + 4000, "GET /w?q=1", "database"));
+  assert.equal(await w.run(NOW + 7200e3), "nothing new");
+});
+
+test("Mondays there is one report of the week", async () => {
+  const w = world();
+  await w.run();
+  const monday = Date.parse("2026-12-28T13:17:00Z");
+  w.state.used = [{ site: "", n: 0, last: 0, ips: 1200, ms: 7200000 }];
+  w.state.used[0].n = 3400;
+  await w.run(monday - 3600e3);
+  const before = w.sent.length;
+  await w.run(monday);
+  const report = w.sent.slice(before).map((s) => s.body).find((b) => /your week/.test(b.title));
+  assert.match(report.message, /^1,200 bots lost 2h.* in 3,400 visits, as much time as the week before\./);
+  const so = w.sent.length;
+  await w.run(monday + 3600e3);
+  assert.ok(!w.sent.slice(so).some((s) => /your week/.test(s.body.title)));
+});
