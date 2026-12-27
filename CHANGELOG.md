@@ -10,7 +10,7 @@ added at the end, never moved or reused.
 ## Maze 0.30.0 (trap-v0.30.0)
 
 - A known attack is trapped and kept whatever page it says it comes from. Tools often name the site itself as the page before, and such requests were taken for the site's own. A browser that really is on the site says so in a header of its own, and those are still left alone, as are signed requests, payment services and webhooks.
-- In a made-up company no page is anybody's own, so nothing sent there is left out for that reason.
+- In a made-up company the page a request says it comes from no longer lets anything through.
 - PHPUnit's old address is also known with an ending such as `.old` or `.bak`.
 - Up to 300 different attacks a minute and 2,000 a day are kept whole, ten and four times as many as before. Password guesses and requests of no known kind keep their own, lower limit.
 
