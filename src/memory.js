@@ -60,6 +60,7 @@ function putLocal(who, part, row) {
   local.set(who, rows);
   if (local.size > MEMORY.local) local.delete(local.keys().next().value);
 }
+const newerOf = (a, b) => (!a || (b && (a.at < b.at || (a.at === b.at && a.n < b.n))) ? b : a) || null;
 
 const count = (value) => Math.max(0, Math.floor(Number(value) || 0));
 function readRow(r) {
@@ -78,39 +79,57 @@ export async function visitsOf(env, who) {
   if (db) {
     try {
       const { results = [] } = await asked(db, () => db.prepare("SELECT part, variant, at, n, day, today, state FROM maze_visits WHERE who = ?1").bind(who).all());
-      return new Map(results.map((r) => [String(r.part), readRow(r)]));
+      const rows = new Map(results.map((r) => [String(r.part), readRow(r)]));
+      // What could not be written down before is only known here.
+      for (const [part, row] of local.get(who) || []) rows.set(part, newerOf(rows.get(part), row));
+      return rows;
     } catch (err) {
       failed("could not read who this is", err);
     }
   }
-  return new Map(local.get(who) || []);
+  const rows = new Map(local.get(who) || []);
+  // What is written down there could not be seen, so it must not be replaced.
+  rows.unseen = Boolean(db);
+  return rows;
 }
 
 // One more request. The counts are added up by the database, so that two requests at
 // once both count. Time between two of them counts as held, up to ten minutes. Without a
 // `state` the one there is stays, and so does one that is a lap ahead (circle.js): what was
-// asked at the same time may be written down in any order.
-export async function noteVisit(env, { who, part, bot = "", variant, state, now, had = null }) {
+// asked at the same time may be written down in any order. For the same reason an end is not
+// taken back for a day. With `unseen` the one there is could not be read, and stays.
+export async function noteVisit(env, { who, part, bot = "", variant, state, now, had = null, unseen = false }) {
   const day = dayOf(now);
   const db = env.LABYRINTH_DB;
+  const here = local.get(who) && local.get(who).get(part);
+  const row = newerOf(had, here);
+  // The same rules as below, for what this copy remembers by itself.
+  const was = (row && row.state) || {};
+  const ends = was.end > now - DAY;
+  const next = !state || (ends && !state.end) || (was.lap > state.lap && (ends || !was.end)) ? was : state;
+  const remember = () => putLocal(who, part, { variant, at: now, n: row ? row.n + 1 : 1, day, today: row && row.day === day ? row.today + 1 : 1, state: next });
+  // A state that only this copy knows is written down with the next one that can be.
+  const put = state || (here && row === here && here.state) || null;
   if (db) {
     try {
       await asked(db, () =>
         db
           .prepare(
             "INSERT INTO maze_visits (who, part, bot, variant, at, n, ms, day, today, state) VALUES (?1, ?2, ?3, ?4, ?5, 1, 0, ?6, 1, coalesce(?7, '{}')) ON CONFLICT (who, part) DO UPDATE SET " +
-              "n = n + 1, ms = ms + 1000 * min(max(excluded.at - at, 0), ?8), today = CASE WHEN day = excluded.day THEN today + 1 ELSE 1 END, day = excluded.day, at = max(at, excluded.at), state = CASE WHEN ?7 IS NULL OR (json_extract(state, '$.lap') > json_extract(?7, '$.lap') AND coalesce(json_extract(state, '$.end'), ?5) > ?5 - 86400) THEN state ELSE ?7 END"
+              "n = n + 1, ms = ms + 1000 * min(max(excluded.at - at, 0), ?8), today = CASE WHEN day = excluded.day THEN today + 1 ELSE 1 END, day = excluded.day, at = max(at, excluded.at), state = CASE WHEN ?7 IS NULL OR ?9 OR (json_extract(state, '$.end') > ?5 - 86400 AND json_extract(?7, '$.end') IS NULL) OR (json_extract(state, '$.lap') > json_extract(?7, '$.lap') AND coalesce(json_extract(state, '$.end'), ?5) > ?5 - 86400) THEN state ELSE ?7 END"
           )
-          .bind(who, part, String(bot).slice(0, 80), variant, now, day, state && JSON.stringify(state), MEMORY.gap)
+          .bind(who, part, String(bot).slice(0, 80), variant, now, day, put && JSON.stringify(put), MEMORY.gap, unseen && !here ? 1 : 0)
           .run()
       );
+      // While it cannot be read, this copy goes on counting.
+      if (unseen) remember();
+      else if (here) local.get(who).delete(part);
       return "saved";
     } catch (err) {
       failed("could not note a visit", err);
     }
   }
-  const row = (local.get(who) && local.get(who).get(part)) || had;
-  putLocal(who, part, { variant, at: now, n: row ? row.n + 1 : 1, day, today: row && row.day === day ? row.today + 1 : 1, state: state || (row && row.state) || {} });
+  remember();
   return "remembered here";
 }
 

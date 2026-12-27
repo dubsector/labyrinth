@@ -81,7 +81,7 @@ export const WOULD = {
   guess: "Let the attacker in, had the password been right.",
   other: "Not clear from what was sent.",
 };
-const OF_KIND = { log4j: "command", object: "command", xml: "read", upload: "door", code: "command", command: "command", template: "command", database: "database", folder: "read", fetch: "inside", script: "visitors", tool: "tool", model: "model", pair: "admin", guess: "guess", look: "look", other: "other", hole: "command", test: "test" };
+const OF_KIND = { log4j: "command", object: "command", xml: "read", upload: "door", code: "command", command: "command", template: "command", database: "database", folder: "read", fetch: "inside", script: "visitors", tool: "tool", model: "model", pair: "admin", guess: "guess", look: "look", prompt: "other", other: "other", hole: "command", test: "test" };
 
 // [product, what the weakness is, its CVE numbers, how the payload looks, what it would have done].
 // The look is matched against the whole payload in lower case, opened and as it came.

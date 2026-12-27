@@ -41,7 +41,7 @@ export function roomOf(decoy) {
   if (family === "exchange") return "m";
   if (family === "inside") return "f";
   if (family === "signin") return "s";
-  if (family === "portal") return "p";
+  if (family === "portal" || family === "assist") return "p";
   if (family === "repo") return "c";
   if (family === "registry") return "r";
   if (family === "backups") return "b";

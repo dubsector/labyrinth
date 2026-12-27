@@ -98,6 +98,25 @@ async function company() {
   return { kv, env, saved: () => JSON.parse(kv.kept.get(companyKey(HOST))) };
 }
 
+test("on its own name every link of the portal leads somewhere", async () => {
+  const { env, kv } = await company();
+  const sites = JSON.parse(kv.kept.get(KEYS.sites));
+  sites.sites[0].names = [{ name: "portal", at: MADE * 1000 }, { name: "old", at: MADE * 1000 }];
+  await kv.put(KEYS.sites, JSON.stringify(sites));
+  forget();
+  const at = async (address, init) => { const res = await handler.fetch(new Request(address, { headers: { "cf-connecting-ip": "203.0.113.9", "user-agent": "x/1" }, ...init }), env, { waitUntil: () => {} }); return { status: res.status, text: await res.text() }; };
+  for (const path of ["/portal", "/portal/assist", "/nothing-here"]) {
+    const from = `https://portal.${HOST}${path}`;
+    const { text } = await at(from);
+    const links = [...text.matchAll(/href="([^"#]+)"/g)].map((m) => new URL(m[1], from)).filter((to) => /^https?:$/.test(to.protocol));
+    assert.ok(links.length > 8, `${path}: ${links.length}`);
+    for (const to of new Set(links.map(String))) assert.ok([200, 302].includes((await at(to)).status), `${path}: ${to}`);
+    assert.ok(links.some((to) => to.hostname === HOST));
+  }
+  // On the domain itself they stay as they are.
+  assert.ok(!(await at(`https://${HOST}/portal`)).text.includes(`href="https://${HOST}/about`));
+});
+
 test("every link leads somewhere, and what is said twice is the same everywhere", async () => {
   const { env, saved } = await company();
   const { pages, story: told } = saved();

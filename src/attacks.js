@@ -33,6 +33,7 @@ export const KINDS = {
   script: { name: "Script in a page", to: "Attack visitors", attck: "T1059.007", how: "A script that a careless site would show to its next visitor, whose browser then runs it." },
   tool: { name: "Tool call", to: "Use a connected tool", attck: "T1190", how: "A request to an AI tool server to run one of its tools, as if the sender were allowed to." },
   model: { name: "Model request", to: "Use AI for free", attck: "T1496", how: "A question for an AI model that somebody else pays for." },
+  prompt: { name: "Message to an assistant", to: "Talk an assistant round", attck: "T1190", how: "Typed into the fake support chat. Such messages try to make an assistant leave its rules, or show what it was told." },
   pair: { name: "Factory sign-in", to: "Get in", attck: "T1078.001", how: "A name and password a product is delivered with. It works wherever nobody changed them." },
   guess: { name: "Password guess", to: "Get in", attck: "T1110", how: "A name and password tried on a login, usually one of a long list." },
   test: { name: "Test for a hole", to: "Find a weak server", attck: "T1595.002", how: "A harmless request that only a weak server answers in a certain way. The attack itself goes to those that do." },

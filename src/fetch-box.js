@@ -44,7 +44,7 @@ export function addressIn(url, { text = "", json } = {}) {
   const body = json && typeof json === "object" ? Object.entries(json) : text.startsWith("--") ? partsOf(text) : /^[\w.%[\]-]{1,60}=/.test(text) ? [...new URLSearchParams(text)] : [];
   for (const pairs of [body, [...url.searchParams]]) {
     const said = pairs.filter(([, value]) => typeof value === "string" && value.trim());
-    const one = said.find(([name]) => FIELDS.includes(name.toLowerCase())) || (pairs === body && said.find(([, value]) => /^(?:[a-z][a-z0-9+.-]{1,15}:|[\\/]{2})/i.test(value.trim())));
+    const one = FIELDS.map((field) => said.find(([name]) => name.toLowerCase() === field)).find(Boolean) || (pairs === body && said.find(([, value]) => /^(?:[a-z][a-z0-9+.-]{1,15}:|[\\/]{2})/i.test(value.trim())));
     if (one) return one[1].trim().slice(0, MOST_SAID);
   }
   return "";
@@ -59,7 +59,7 @@ const CLOUD_NAMES = new Set(["metadata.google.internal", "metadata.goog", "metad
 const ITSELF = /^(?:(?:[^.]+\.)*localhost6?|localhost\.localdomain|ip6-(?:localhost|loopback)|loopback|(?:[^.]+\.)*(?:localtest\.me|lvh\.me|vcap\.me|lacolhost\.com|localho\.st)|spoofed\.burpcollaborator\.net)$/;
 const INNER = /^[^.]+$|\.(?:internal|local|lan|corp|home|intra|intranet|private|localdomain|svc)$/;
 // Names that hold the address they lead to: 10.0.0.1.nip.io, 10-0-0-1.sslip.io, 0a000001.nip.io.
-const DOTTED = /(?:^|[.-])(\d{1,3}(?:[.-]\d{1,3}){3})(?=[.-])/;
+const DOTTED = /(?:^|[.-])(\d{1,3}(?:[.-]\d{1,3}){3})\.(?:(?:nip|sslip|xip)\.io|(?:[^.]+\.){0,3}internal)$/;
 const PACKED = /(?:^|[.-])([0-9a-f]{8})\.(?:[0-9a-f]{8}\.)?(?:nip\.io|sslip\.io|rbndr\.us)$/;
 
 const four = (high, low) => [high >> 8, high & 255, low >> 8, low & 255].join(".");
@@ -92,6 +92,8 @@ function sorted(host, home) {
 }
 
 const LEAD = /^(?:url:)?(?:(?:https?|file):[\\/]*|[a-z][a-z0-9+.-]{1,15}:[\\/]{2,}|[\\/]{2,})?/i;
+// A file of the machine itself, with no host in it.
+const FILE = /^(?:url:)?file:(?:[\\/]{3,}|[\\/]?(?![\\/]))/i;
 const numberOf = (text) => Math.floor(hashUnit(text) * 2 ** 32);
 // { sort: "inner" | "cloud" | "own", place, spelling, host, port, path }, or null for no
 // address at all. `place` is the same number for every way to write one address,
@@ -99,7 +101,11 @@ const numberOf = (text) => Math.floor(hashUnit(text) * 2 ** 32);
 // reads numbers in any notation, letters written as %31, a name in front of "@" and a
 // dot at the end. `home`: the company's own domain, whose names are inner ones.
 export function placeOf(said, home = "") {
+  const file = FILE.exec(said);
+  if (file) return { sort: "inner", place: numberOf("file:"), spelling: numberOf("file:"), host: "", port: 0, path: `/${said.slice(file[0].length)}` };
   const rest = said.slice(LEAD.exec(said)[0].length);
+  // No host is as long as that, and many different letters take long to be read as one.
+  if (/[^\x00-\x7f]/.test(rest) && /^[^/?#\\]*/.exec(rest)[0].length > 300) return null;
   let url;
   try {
     // Read as http whatever it begins with, as numbers are only read there. A zone (%eth0) is left out.
