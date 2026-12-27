@@ -26,7 +26,7 @@ export const mayBe = (role, least) => (Object.hasOwn(RANK, role || "") ? RANK[ro
 // The least role that may open a page, by its name in dashboardPages(). A page
 // that is not here is an owner's.
 const OPENS = {
-  home: "viewer", live: "viewer", liveNew: "viewer", learn: "viewer", gangs: "viewer", known: "viewer", history: "viewer", bot: "viewer", settings: "viewer", inter: "viewer", mono: "viewer", app: "viewer", icon192: "viewer", icon512: "viewer", maskable: "viewer",
+  home: "viewer", live: "viewer", liveNew: "viewer", learn: "viewer", way: "viewer", gangs: "viewer", wanted: "viewer", known: "viewer", history: "viewer", bot: "viewer", settings: "viewer", inter: "viewer", mono: "viewer", app: "viewer", icon192: "viewer", icon512: "viewer", maskable: "viewer",
   payloads: "analyst", export: "analyst", feed: "analyst", sites: "analyst", daedalus: "analyst",
   setup: "owner",
 };
@@ -285,10 +285,11 @@ const SAYS = {
   },
   learn: {
     pause: (f) => `turned ${named(f.get("what"))} ${f.get("on") === "1" ? "off" : "on"}`, label: (f) => `named a tool ${tidy(f.get("name"), 40)}`, unlabel: (f) => `removed the name ${tidy(f.get("name"), 40)}`,
-    bait: (f) => `added the trap ${tidy(f.get("path"))}`, unbait: (f) => `removed the trap ${tidy(f.get("path"))}`, dismiss: () => "dismissed a suggestion", run: () => "started a check for new patterns", research: () => "started Claude's research",
+    bait: (f) => `added the trap ${tidy(f.get("path"))}`, unbait: (f) => `removed the trap ${tidy(f.get("path"))}`, dismiss: () => "dismissed a suggestion", restore: () => "let one back on the Most wanted list", run: () => "started a check for new patterns", research: () => "started Claude's research",
   },
   bot: { "": () => "", share: () => "shared a bot's page", unshare: () => "turned off a shared link" },
   gangs: { "": (f) => (f.get("name") ? `named a campaign ${tidy(f.get("name"), 40)}` : "took a campaign's name back") },
+  wanted: { unwant: () => "took one off the Most wanted list" },
   payloads: { "": (f) => `marked a guess about an attack as ${f.get("word") === "right" ? "right" : "wrong"}` },
 };
 // What a press did, in words, or "" for one that is not worth a line. One that

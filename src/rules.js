@@ -211,6 +211,13 @@ export function applyAction(current, action, now = 0) {
       rules.dismissed = rules.dismissed.slice(0, LIMITS.dismissed);
       return { rules };
     }
+    case "restore": {
+      // Only for what was taken off the Most wanted list (wanted.js).
+      const id = cleanId(a.id);
+      if (!id || !id.startsWith("wanted:") || !rules.dismissed.includes(id)) return fail("That has already changed. Reload and try again.");
+      rules.dismissed = rules.dismissed.filter((other) => other !== id);
+      return { rules };
+    }
     case "unlabel": {
       const index = Number(a.index);
       if (!Number.isInteger(index) || !rules.labels[index] || rules.labels[index].name !== a.name) return fail("That label has already changed. Reload and try again.");

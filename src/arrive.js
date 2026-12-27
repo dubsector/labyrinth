@@ -28,7 +28,7 @@ import { KEYS, isIgnored } from "./store.js";
 import { CLAIMS, checkClaim, knownBot, numberOf } from "./known.js";
 import { loadMine } from "./mine.js";
 import { withFresh } from "./fresh.js";
-import { COMPARED, keptLists, noteCompared } from "./badges.js";
+import { COMPARED, COMPARED_AT, keptLists, noteCompared } from "./badges.js";
 import { ask, askingOf, askThere, CLEAN, hasKey, switchesOf } from "./outside.js";
 
 const DAY = 86400;
@@ -40,6 +40,7 @@ const TABLES = [
   "CREATE TABLE IF NOT EXISTS arrived (ip TEXT PRIMARY KEY, at INTEGER NOT NULL, body TEXT NOT NULL) STRICT, WITHOUT ROWID",
   "CREATE INDEX IF NOT EXISTS arrived_at ON arrived (at)",
   COMPARED,
+  COMPARED_AT,
   CLAIMS,
 ];
 const midnight = (seconds) => seconds - (seconds % DAY);

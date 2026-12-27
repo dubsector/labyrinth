@@ -534,8 +534,9 @@ export const JOBS = [
   ["allowance", async (env, now) => (await import("./usage.js")).noteUsage(env, { now })],
   ["outside lookups", async (env, now) => (await import("./outside.js")).noteOutside(env, { now })],
   ["dangerous site lists", async (env, now) => (await import("./flags.js")).noteFlags(env, { now })],
-  ["gangs", async (env, now) => (every3(now, 2) ? (await import("./gangs.js")).noteGangs(env, { now }) : "not now")],
-  ["new this week", async (env, now) => (every3(now, 1) || !(await readDoc(env, KEYS.news)) ? (await import("./news.js")).noteNews(env, { now }) : "not now")],
+  // Three each, one an hour: who works together, and then who of them is wanted most.
+  ["gangs", async (env, now) => (every3(now, 2) ? (await import("./gangs.js")).noteGangs(env, { now }) : every3(now, 0) ? `most wanted: ${await (await import("./wanted.js")).noteWanted(env, { now })}` : "not now")],
+  ["new this week", async (env, now) => (every3(now, 1) || !(await readDoc(env, KEYS.news)) ? (await import("./news.js")).noteNews(env, { now }) : every3(now, 0) ? `through the maze: ${await (await import("./way.js")).noteWay(env, { now })}` : "not now")],
   ["maze", async (env, now) => (await import("./maze-day.js")).noteMaze(env, { now })],
   ["names bots go by", async (env, now) => (await import("./names.js")).noteSaid(env, { now })],
   ["sorted", async (env, now) => (await import("./sort.js")).noteSorts(env, { now })],

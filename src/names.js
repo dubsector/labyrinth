@@ -207,9 +207,18 @@ export async function noteSaid(env, { now = Date.now() } = {}) {
   const rules = withDecisions(own, before);
   const rows = await sql(env, `SELECT blob4 AS ua, blob12 AS sig, blob13 AS stack, index1 AS ip, sum(_sample_interval) AS n ${seenBy(env)} GROUP BY ua, sig, stack, ip ORDER BY n DESC LIMIT 1500`);
   const found = new Map();
+  // Many addresses use one program, so each user agent is looked at once.
+  const names = new Map();
+  const nameOf = (ua) => {
+    if (!names.has(ua)) {
+      const named = nameIn(ua);
+      names.set(ua, named && !knownBot(ua) && !declared(ua) ? named : null);
+    }
+    return names.get(ua);
+  };
   for (const r of rows) {
-    const named = nameIn(r.ua);
-    if (!named || knownBot(r.ua) || declared(r.ua)) continue;
+    const named = nameOf(r.ua);
+    if (!named) continue;
     const family = clientFor(null, r.ua, rules, r.sig, r.stack);
     if (!VAGUE.has(family) || family === "Generic script") continue;
     if (!found.has(named.key)) found.set(named.key, { ...named, networks: new Set() });

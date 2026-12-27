@@ -9,6 +9,16 @@ added at the end, never moved or reused. The one exception is `double1` of a
 probe, which was always 1 before Maze 0.43.0. Count probes with
 `sum(_sample_interval)`.
 
+## Dashboard 0.76.0 (dashboard-v0.76.0)
+
+- **New page: Maze**, next to Learning. It shows how far visitors get in the made-up company: how many went on to a second module, who got deepest, where they give up, what each module of the maze is worth, and the ways that are walked the most. It is there when a site has the made-up company.
+- **New page: Most wanted**, next to Campaigns. The ten most dangerous visitors of the last 30 days, and why each of them is on the list. Dangerous means what one did: used a planted key, sent a break-in attempt, typed commands, got deep, came back. Sending many requests alone puts nobody on it. A campaign is one entry. Verified crawlers and your own addresses are never on it. The owner can take one off for good, and Learning can undo that.
+- Both pages are worked out every three hours, so they are empty until the first run. They are only for people who are signed in, never on a shared page or in the feed.
+- The dashboard reads about a third of what it read before from its database, as the lists that others publish are only compared with what is new.
+- The hourly task that looks at what bots call themselves takes less than half the time.
+
+Sites need to do nothing.
+
 ## Dashboard 0.75.0 (dashboard-v0.75.0)
 
 - **The globe on the Live page can be turned by hand.** Drag it with the mouse or a finger, or use the arrow keys. A while after you let go, it turns by itself again.
