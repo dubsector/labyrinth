@@ -231,7 +231,7 @@ const steps = {
     if (state.day === today) return "already ran today";
     const seen = new Set(state.seen);
     // A name that was looked up when it appeared (names.js) is not asked twice.
-    const { nameIn, normalizeNames } = await import("./names.js");
+    const [{ normalizeNames }, { nameIn }] = await Promise.all([import("./names.js"), import("./self-name.js")]);
     const { charge, roomFor } = await import("./spend.js");
     const known = normalizeNames(await work.get(KEYS.names), now).names;
     const lookedUp = (s) => s.kind !== "stack" && Object.hasOwn(known, (nameIn(s.ua) || {}).key || "");

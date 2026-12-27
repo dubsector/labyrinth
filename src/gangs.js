@@ -31,7 +31,7 @@ import { networkOf } from "./budget.js";
 import { shownAs, isCrawler, serviceFor, targetFor, wantedAs } from "./classify.js";
 import { score } from "./score.js";
 import { testerOf, TESTERS } from "./made-up.js";
-import { AGENT, agentIn, cleanSigns, DESCRIBED, programOf, saysMore, signsOf } from "./signs.js";
+import { agentIn, cleanSigns, DESCRIBED, saysMore, signsOf } from "./signs.js";
 import { TOGETHER, namesSince, visitsOf, sameWave, meetingsOf, togetherness, cleanTies, pairOf } from "./together.js";
 import { findKits, kitAfter, kitName, kitsIn, mergeKits, normalizeKits } from "./kits.js";
 import { providerFor } from "./providers.js";
@@ -127,27 +127,24 @@ export function nameTesters(rows, doc) {
 
 // What gives away a tool that hides (signs.js): the made-up addresses and the
 // order of the API addresses are mostly among the misses, the rest among the probes.
-async function signsNow(env, { nets, paths, used }) {
+async function signsNow(env, { nets, paths }) {
   const asks = await sql(
     env,
     `SELECT index1 AS ip, blob1 AS path, min(toUnixTimestamp(timestamp)) AS first FROM ${missesOf(env)} WHERE timestamp > NOW() - INTERVAL '${WINDOW}' DAY${withoutIgnored(env)} ` +
       `AND (blob1 LIKE '%/ph4-%' OR blob1 IN (${DESCRIBED.map((path) => `'${path}'`).join(", ")})) GROUP BY ip, path ORDER BY first DESC LIMIT 2000`
   ).catch((err) => void console.log("labyrinth", "gangs: the signs of tools could not be read:", String(err && err.message)) || []);
-  // Whoever came with something that had been planted here, wherever it was used.
-  const keys = await sql(env, `SELECT index1 AS ip, count() AS n FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${WINDOW}' DAY${withoutIgnored(env)} AND (double6 = 20 OR double14 > 0) GROUP BY ip LIMIT 300`).catch(() => []);
-  // Only one that seems to be several programs and may have acted on what it read is
-  // looked at closely.
-  const programs = new Map();
+  // Whoever came with something that had been found here, or read about the API. Asked for
+  // by itself, as the newest visitors alone would leave out one that came yesterday.
+  const where = `FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${WINDOW}' DAY${withoutIgnored(env)}`;
+  const failed = (err) => void console.log("labyrinth", "gangs: who acted on what it read could not be told:", String(err && err.message)) || [];
+  const acted = (await sql(env, `SELECT index1 AS ip, sum(_sample_interval) AS n ${where} AND (double6 > 0 OR double14 > 0 OR (blob2 = 'rest' AND (blob1 LIKE '%openapi%' OR blob1 LIKE '%swagger%' OR blob1 LIKE '%api-docs%'))) GROUP BY ip ORDER BY n DESC LIMIT 300`).catch(failed))
+    .map((r) => String(r.ip)).filter((ip) => ADDRESS.test(ip));
+  // Only one that looks like several programs is looked at closely, and no known service.
+  const faces = acted.length ? await sql(env, `SELECT index1 AS ip, blob4 AS ua, count(DISTINCT blob12) AS prints ${where} AND index1 IN (${acted.map((ip) => `'${ip}'`).join(", ")}) GROUP BY ip, ua ORDER BY prints DESC LIMIT 2000`).catch(failed) : [];
+  const services = new Set(faces.filter(isKnown).map((r) => String(r.ip)));
   const prints = new Map();
-  for (const r of nets) {
-    if (r.sig) (prints.get(String(r.ip)) || prints.set(String(r.ip), new Set()).get(String(r.ip))).add(r.sig);
-    const program = programOf({ ...r, headers: r.names });
-    if (program) (programs.get(String(r.ip)) || programs.set(String(r.ip), new Set()).get(String(r.ip))).add(program);
-  }
-  const acted = new Set(used.filter((r) => count(r.lure) === 20 || count(r.flags) & 2).map((r) => String(r.ip)).concat(keys.map((r) => String(r.ip))));
-  for (const r of paths) if (r.kind === "rest" && /openapi|swagger|api-docs/i.test(String(r.path))) acted.add(String(r.ip));
-  const printsOf = (ip) => (prints.get(ip) || new Set()).size;
-  const close = [...acted].filter((ip) => ADDRESS.test(ip) && ((programs.get(ip) || new Set()).size > 1 || printsOf(ip) >= AGENT.prints)).sort((a, b) => printsOf(b) - printsOf(a)).slice(0, 20);
+  for (const r of faces) prints.set(String(r.ip), (prints.get(String(r.ip)) || 0) + count(r.prints));
+  const close = acted.filter((ip) => !services.has(ip) && prints.get(ip) > 1).sort((x, y) => prints.get(y) - prints.get(x)).slice(0, 20);
   const agents = new Map();
   if (close.length) {
     const rows = await sql(
@@ -613,7 +610,7 @@ export async function noteGangs(env, { now = Date.now() } = {}) {
     : [];
   const [rules, decisions, sites] = await Promise.all([readDoc(env, KEYS.rules), readDoc(env, KEYS.decisions), readDoc(env, KEYS.sites)]);
   const testers = testersIn([...tests, ...paths]);
-  const signs = await signsNow(env, { nets, paths, used });
+  const signs = await signsNow(env, { nets, paths });
   const before = await readDocForChange(env, KEYS.gangs);
   const ties = [];
   const found = findGangs({ nets, paths, used, issued, testers, steps, ties, since: namesSince(sites), held: cleanTies(before && before.ties, Math.floor(now / 1000)) });

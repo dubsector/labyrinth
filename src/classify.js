@@ -4,6 +4,7 @@
 // arrives, where the kind of bot decides how it is paced. These are readings of
 // what little a request gives away, so the labels claim no more than that.
 import { keptFor } from "./kept.js";
+import { selfName } from "./self-name.js";
 import { labelFor, learnedBait } from "./rules.js";
 import { makerIn } from "./makers.js";
 
@@ -132,9 +133,10 @@ const CLIENTS = [
   [/getodin/i, "Odin"],
   [/\bmodat\b/i, "Modat"],
   [/bitsight/i, "BitSight"],
+  [/recorded ?future/i, "Recorded Future"],
   [/(curl|wget|python|aiohttp|httpx|go-http-client|okhttp|java|libwww|perl|ruby|axios|node|undici|php|guzzle|scrapy|rust|reqwest)/i, "Generic script"],
   // Names short or common enough to turn up inside others count only in front.
-  [/^(ureq|hyper|isahc|attohttpc|surf|fasthttp|go-resty|req|got|needle|superagent|unirest|http\.rb|faraday|typhoeus|mechanize|httpie|aria2|dart|apache-httpclient|jersey|restsharp|winhttp|powershell|urllib3?|lwp|mojolicious|libsoup|lua-resty-http)\b/i, "Generic script"],
+  [/^(ureq|hyper|isahc|attohttpc|surf|fasthttp|go-resty|req|got|needle|superagent|unirest|http\.rb|faraday|typhoeus|mechanize|httpie|aria2|dart|apache-httpclient|jersey|restsharp|winhttp|powershell|urllib3?|lwp|mojolicious|libsoup|lua-resty-http|git)\b/i, "Generic script"],
   // The public list that Nuclei and others pick a browser from has made-up ones:
   // a distribution or a placeholder where a real browser on Linux says X11.
   [/^mozilla\/5\.0 \((zz|ss|fedora|kubuntu|centos|ubuntu|knoppix|debian); linux/i, "Nuclei-style fake browser"],
@@ -143,7 +145,7 @@ const CLIENTS = [
 ];
 // Of those, the ones that are one company or project each, scanning for a
 // living, and not a program that anybody can run.
-const SERVICES = new Set(["Censys", "LeakIX", "Palo Alto Xpanse", "InternetMeasurement", "Driftnet", "Netcraft", "Onyphe", "ZoomEye", "BinaryEdge", "Shadowserver", "Odin", "Modat", "BitSight"]);
+const SERVICES = new Set(["Censys", "LeakIX", "Palo Alto Xpanse", "InternetMeasurement", "Driftnet", "Netcraft", "Onyphe", "ZoomEye", "BinaryEdge", "Shadowserver", "Odin", "Modat", "BitSight", "Recorded Future"]);
 // Who a client says it works for: one of those, or the address in its user
 // agent. "" for a client that does not say. It is its own claim.
 export function serviceFor(userAgent) {
@@ -226,9 +228,10 @@ const SCRIPTS = [
   [/perl|libwww|^(lwp|mojolicious)\b/i, "Perl script"],
   [/ruby|^(http\.rb|faraday|typhoeus|mechanize)\b/i, "Ruby script"],
   [/rust|reqwest|^(ureq|hyper|isahc|attohttpc|surf)\b/i, "Rust program"],
-  [/^powershell\b/i, "PowerShell script"], [/^restsharp\b/i, ".NET program"], [/^dart\b/i, "Dart program"],
+  [/^powershell\b/i, "PowerShell script"], [/^restsharp\b/i, ".NET program"], [/^dart\b/i, "Dart program"], [/^git\//i, "Git client"],
 ];
 const ANY_SCRIPT = "Generic script";
+const selfNamed = keptFor(selfName);
 const OTHER_SCRIPT = "Other script";
 const scriptIn = (ua) => (SCRIPTS.find(([re]) => re.test(ua)) || [0, OTHER_SCRIPT])[1];
 export const isScript = (label) => label === ANY_SCRIPT || label === OTHER_SCRIPT || SCRIPTS.some(([, name]) => name === label);
@@ -236,13 +239,14 @@ export const isScript = (label) => label === ANY_SCRIPT || label === OTHER_SCRIP
 export const kindLabel = (kind) => (kind === ANY_SCRIPT ? "Scripts" : kind);
 
 // For showing a probe: like clientFor, but a bot nothing else names, whose
-// user agent has a maker's name or carries a link, is shown as what it says it is.
+// user agent has a maker's name, carries a link or is no browser's and has a name of its
+// own in it, is shown as what it says it is.
 export function shownAs(tool, userAgent, rules, sig, stack) {
   const kind = clientFor(tool, userAgent, rules, sig, stack);
   if (!VAGUE.has(kind)) return kind;
   const ua = String(userAgent || "").slice(0, KEPT);
   const maker = makerIn(ua);
-  const says = maker && maker.at.length ? maker.name : declared(ua);
+  const says = maker && maker.at.length ? maker.name : declared(ua) || (kind === ANY_SCRIPT ? "" : selfNamed(ua));
   return says ? `Says: ${says}` : kind === ANY_SCRIPT ? scriptIn(ua) : kind;
 }
 

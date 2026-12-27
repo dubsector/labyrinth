@@ -145,3 +145,31 @@ test("so is one that looks like many programs and used what it found", () => {
   assert.equal(signs[IP].prints, 4);
   assert.equal(knownBy([], signs[IP]), "AI pentest agent: within an hour it looked like 4 different programs, and it signed in with a password or key it had found here. A person with a professional testing tool can look the same.");
 });
+
+test("one that came days ago is still found, though the newest visitors fill the list", async () => {
+  const { noteGangs } = await import("../src/gangs.js");
+  const { KEYS } = await import("../src/store.js");
+  const now = 1798232000;
+  const [old, service] = ["203.0.113.77", "198.51.100.77"];
+  const stored = new Map();
+  const env = { LABYRINTH_DATASET: "labyrinth", CF_ACCOUNT_ID: "a".repeat(32), LABYRINTH_AE_TOKEN: "t", LABYRINTH_KV: { get: async (key, how) => (stored.has(key) ? (how ? JSON.parse(stored.get(key)) : stored.get(key)) : null), put: async (key, value) => void stored.set(key, value) } };
+  const real = globalThis.fetch;
+  let close = "";
+  globalThis.fetch = async (url, { body }) => {
+    const data = () => {
+      if (/AS prints/.test(body)) return [{ ip: old, ua: "Mozilla/5.0 (X11) Chrome/1", prints: 3 }, { ip: old, ua: "curl/8", prints: 1 }, { ip: service, ua: "Mozilla/5.0 (compatible; GPTBot/1.4; +https://openai.com/gptbot)", prints: 9 }];
+      if (/blob2 = 'rest'/.test(body)) return [{ ip: old, n: 5 }, { ip: service, n: 50 }];
+      if (!/AS stayed FROM/.test(body)) return [];
+      close = body;
+      return Array.from({ length: 5 }, (_, i) => ({ ip: old, t: now - 90000 + i * 60, ua: "Mozilla/5.0 (X11) Chrome/1", headers: "accept", path: "/a", kind: "env", sig: `aaaaaaa${i}`, used: 0, lure: i === 2 ? 20 : 0, flags: 0, stayed: 1 }));
+    };
+    return Response.json({ data: data() });
+  };
+  try {
+    await noteGangs(env, { now: now * 1000 });
+  } finally {
+    globalThis.fetch = real;
+  }
+  assert.ok(close.includes(old) && !close.includes(service), "a known crawler takes nobody's place");
+  assert.equal(JSON.parse(stored.get(KEYS.gangs)).signs[old].tool, "agent-like");
+});

@@ -2,7 +2,8 @@
 // day's and the month's limits, and only a sure answer with a source is used.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { lookUpNames, noteSaid, namesWaiting, looksMade, nameIn, normalizeNames, NAME_LIMITS } from "../src/names.js";
+import { lookUpNames, noteSaid, namesWaiting, normalizeNames, NAME_LIMITS } from "../src/names.js";
+import { looksMade, nameIn } from "../src/self-name.js";
 import { buildRequest, patternsFrom } from "../src/research.js";
 import { withDecisions, normalizeDecisions } from "../src/decide.js";
 import { clientFor, shownAs } from "../src/classify.js";
@@ -218,4 +219,30 @@ test("a name that bots on three networks use is what they say they are, until Cl
   undone.store.set(KEYS.rules, JSON.stringify({ v: 1, dismissed: [saysId("silent/")] }));
   Object.assign(w, { env: undone.env, rows: undone.rows });
   assert.match(await said(), /^0 names/);
+});
+
+test("one that is no browser is shown by the name it gives itself, and a system is nobody's name", async () => {
+  const { shownAs } = await import("../src/classify.js");
+  const shown = (ua) => shownAs("", ua);
+  assert.deepEqual(
+    ["probe-discovery/1.0", "Mozilla/5.0 (compatible; lightspeed)", "Mozilla/5.0 (X11; Linux x86_64) W10Audit/1.0", "git/2.43.0", "Example Recorded Future Crawler", "python-requests/2.34.2"].map(shown),
+    ["Says: probe-discovery", "Says: lightspeed", "Says: W10Audit", "Git client", "Recorded Future", "Python script"]
+  );
+  const firefox = "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:134.0) Gecko/20100101 Firefox/134.0";
+  assert.equal(nameIn(firefox), null);
+  for (const ua of [firefox, `${firefox} SomeApp/3.1`, "Mozilla/5.0", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"]) assert.equal(shown(ua), "Claims to be a browser", ua);
+  assert.equal(shown("Nokia7250/1.0 (3.14) Profile/MIDP-1.0 Configuration/CLDC-1.0"), "Unknown");
+  assert.ok(!shown('x"><img src=x onerror=alert(1)>/1').includes("<"));
+});
+test("a system that was once taken for a bot's name is dropped again", async () => {
+  const label = (name, ua) => ({ name, ua, at: NOW, why: "w" });
+  const w = world({ uas: [], docs: { [KEYS.decisions]: { v: 1, labels: [label("Says: Ubuntu", "ubuntu"), label("Says: Silent", "silent/"), label("Ubuntu scanner", "ubuntu/9")] } } });
+  const real = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ data: [] });
+  try {
+    await noteSaid(w.env, { now: NOW });
+  } finally {
+    globalThis.fetch = real;
+  }
+  assert.deepEqual(w.doc(KEYS.decisions).labels.map((l) => l.name), ["Says: Silent", "Ubuntu scanner"]);
 });

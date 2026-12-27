@@ -9,6 +9,16 @@ added at the end, never moved or reused. The one exception is `double1` of a
 probe, which was always 1 before Maze 0.43.0. Count probes with
 `sum(_sample_interval)`.
 
+## Dashboard 0.77.1 (dashboard-v0.77.1)
+
+- Clearer labels. A bot that is no browser and gives itself a name is shown by it right away ("Says: monitord-discovery"), instead of "Unknown", "Other self-named bot" or "Claims to be a browser". Before, it took three networks that use the same name.
+- Recorded Future's scanner and the Git client have names of their own.
+- Fixed: the Maze and Most wanted pages stayed empty, as the database refused the question behind them. A page that is still empty is now tried again every hour.
+- "Looks like an AI pentest agent" is found again for visitors of the last 14 days. On busy days the check only saw the newest visitors.
+- Fixed: an ordinary Firefox on Ubuntu could be labeled "Says: Ubuntu", as if that were a bot. The label goes away by itself within the hour.
+
+Sites need to do nothing.
+
 ## Maze 0.44.0 (trap-v0.44.0)
 
 - **Made-up companies look less alike.** The secret of a site now also picks the names and the order in the code of the company's pages, the words of the approvals, the waiting line, the key renewal and the payouts, and the size of a page of a list. To a person the pages look the same as before. One search over the web no longer finds every company that uses this.

@@ -15,7 +15,7 @@ import { normalizeRules, applyAction } from "./rules.js";
 import { networkOf } from "./budget.js";
 import { providerFor } from "./providers.js";
 import { mayOpen, mayPress } from "./people.js";
-import { companiesIn, hostsSql, ROOM_SQL } from "./way.js";
+import { companiesIn, hostsSql, PORTAL_SQL, roomFor } from "./way.js";
 
 const DAY = 86400;
 const WEEK = 7 * DAY;
@@ -218,15 +218,15 @@ export async function noteWanted(env, { now = Date.now() } = {}) {
   const skip = (ip, crossed) => isIgnored(env, ip) || isKnown(ip, crossed) || dismissed.has(decisionOf(gangOf.get(ip) || ip));
   const ips = [...new Set([...acts.map((r) => String(r.ip)).slice(0, 1000), ...gangs.flatMap((g) => Object.keys(g.members)), ...busy.map((r) => String(r.ip))])].filter((ip) => ADDRESS.test(ip) && !skip(ip, true)).slice(0, WANTED.addresses);
   const companies = companiesIn(sitesDoc);
-  const room = companies.length ? `if(${hostsSql(companies.map((s) => s.host))}, ${ROOM_SQL}, '') AS room, ` : "";
+  const room = companies.length ? `if(${hostsSql(companies.map((s) => s.host))}, 1, 0) AS inside, blob2 AS kind, ${PORTAL_SQL} AS portal, ` : "";
   const rows = ips.length
     ? await sql(
         env,
         `SELECT index1 AS ip, ${room}intDiv(toUInt32(timestamp), 86400) AS day, blob5 AS asn, blob6 AS org, blob7 AS country, ${n}, sum(double2 * _sample_interval) AS ms, max(double7) AS flags, max(${t}) AS last ` +
-          `${from} AND index1 IN (${ips.map((ip) => `'${ip}'`).join(", ")}) GROUP BY ip, ${room && "room, "}day, asn, org, country ORDER BY last DESC LIMIT ${WANTED.rows}`
+          `${from} AND index1 IN (${ips.map((ip) => `'${ip}'`).join(", ")}) GROUP BY ip, ${room && "inside, kind, portal, "}day, asn, org, country ORDER BY last DESC LIMIT ${WANTED.rows}`
       )
     : [];
-  const found = rank({ acts, rows, gangs, skip }, seconds);
+  const found = rank({ acts, rows: rows.map((r) => ({ ...r, room: Number(r.inside) ? roomFor(r.kind, r.portal) : "" })), gangs, skip }, seconds);
   const joined = (ip) => gangs.find((g) => Object.hasOwn(g.members, ip));
   const doc = merge(await readDocForChange(env, KEYS.wanted), found, seconds, ({ id, ip }) =>
     dismissed.has(decisionOf(id)) ? "You took it off the list" : ip && joined(ip) ? `Is part of ${gangName(joined(ip))} now` : ip && verdicts.get(ip) === "real" ? "Turned out to be a known service" : ""
