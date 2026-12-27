@@ -43,14 +43,14 @@ async function run({ press = null, on = {}, others = null, ips = ["192.0.2.7"], 
 }
 
 // What is on until somebody says otherwise: the lists of old, and the names.
-const OFF = { shodan: false, abuse: false, ipsum: false, drop: true, tor: true, names: true, unknown: false, paths: true };
+const OFF = { shodan: false, abuse: false, ipsum: false, drop: true, tor: true, cisa: true, names: true, unknown: false, paths: true };
 
 test("a key alone asks nobody anything", async () => {
   const { said, asked, saved } = await run();
   assert.deepEqual([said, asked.length, saved], ["switched off", 0, null]);
   assert.deepEqual(switchesOf(null), OFF);
   assert.deepEqual(switchesOf({ abuse: "yes", ipsum: 1 }), OFF);
-  assert.deepEqual(switchesOf({ tor: false }, { LABYRINTH_LISTS_OFF: "1" }), { ...OFF, tor: false, drop: false });
+  assert.deepEqual(switchesOf({ tor: false }, { LABYRINTH_LISTS_OFF: "1" }), { ...OFF, tor: false, drop: false, cisa: false });
 });
 
 test("each service is asked only when it is on, and the key goes in no address", async () => {

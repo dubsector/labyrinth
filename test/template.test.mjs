@@ -224,8 +224,8 @@ test("a Worker with the template's settings traps, records and learns, with the 
   const real = globalThis.fetch;
   let queries = [];
   globalThis.fetch = async (url, init) => {
-    // The two public lists the badges are made from (badges.js): asked for as they are.
-    if (/^https:\/\/(check\.torproject\.org|www\.spamhaus\.org)\/[a-z0-9_/.]+$/.test(String(url)) && !init.body) return new Response("", { status: 503 });
+    // The public lists of badges.js and cisa.js: asked for as they are.
+    if (/^https:\/\/(check\.torproject\.org|www\.spamhaus\.org|www\.cisa\.gov)\/[a-z0-9_/.]+$/.test(String(url)) && !init.body) return new Response("", { status: 503 });
     queries.push([String(url), String(init.body)]);
     return Response.json({ data: [] });
   };

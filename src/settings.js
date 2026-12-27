@@ -230,7 +230,7 @@ export function drawSettings(env, { show = SECTIONS[0], email = "", mine = { on:
   // done with it. more goes under the row.
   const row = (name, about, does, more = "") => `<div class="raw"><div class="what"><b>${name}</b><span>${about}</span></div><div class="does">${does}</div>${more ? `<div class="under">${more}</div>` : ""}</div>`;
   const failed = alerts.failed && options.ntfy.on;
-  // The two that LABYRINTH_LISTS_OFF switches off as well.
+  // The three that LABYRINTH_LISTS_OFF switches off as well.
   const list = (name, what, about) => row(name, env.LABYRINTH_LISTS_OFF ? `${about} Off through <code>LABYRINTH_LISTS_OFF</code>.` : about, env.LABYRINTH_LISTS_OFF ? "" : onOff({ do: "outside", what }, on[what], name));
 
   // The username, with the address behind it for whoever points at it.
@@ -345,6 +345,7 @@ export function drawSettings(env, { show = SECTIONS[0], email = "", mine = { on:
         row("IPsum", "Addresses on 3 or more public block lists. The list is downloaded, so nothing is sent.", onOff({ do: "outside", what: "ipsum" }, on.ipsum, "IPsum")) +
         list("Spamhaus", "drop", "Networks run by criminals, for the Criminal network badge. Downloaded too.") +
         list("Tor", "tor", "Who hides behind Tor, for the Tor exit badge. Downloaded too.") +
+        list("CISA", "cisa", "Holes used in real attacks. Trying one adds more to the threat score. Downloaded too.") +
         (look ? row("Look up now", `<b id="waiting"${waiting ? ` class="wait"` : ""}>${waiting || NONE_WAITS}</b> New ones are looked up by themselves. This is for those that were missed.`, look) : "")
     ),
     claude: claudeCard,

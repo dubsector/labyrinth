@@ -259,7 +259,7 @@ const tidy = (value, most = 80) =>
     .trim()
     .slice(0, most);
 const onOff = (form) => (form.get("on") === "1" ? "on" : "off");
-const NAMES = { shodan: "Shodan", abuse: "AbuseIPDB", ipsum: "IPsum", drop: "Spamhaus", tor: "Tor", names: "Unknown names", unknown: "Unknown attacks", paths: "Unknown paths", share: "Sharing", learning: "Learning", deciding: "Learning's own decisions", pacing: "Pacing" };
+const NAMES = { shodan: "Shodan", abuse: "AbuseIPDB", ipsum: "IPsum", cisa: "CISA", drop: "Spamhaus", tor: "Tor", names: "Unknown names", unknown: "Unknown attacks", paths: "Unknown paths", share: "Sharing", learning: "Learning", deciding: "Learning's own decisions", pacing: "Pacing" };
 const named = (what) => (Object.hasOwn(NAMES, what || "") ? NAMES[what] : tidy(what, 30));
 const roleOf = (form) => (Object.hasOwn(ROLES, form.get("role") || "") ? ROLES[form.get("role")][0] : "");
 const host = (form) => tidy(form.get("host"), 60);

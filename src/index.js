@@ -533,7 +533,14 @@ export const JOBS = [
   ["coming back", async (env) => (await import("./returning.js")).noteReturning(env)],
   ["known bots", async (env, now) => (await import("./known.js")).noteKnown(env, { now })],
   ["badges", async (env, now) => (await import("./badges.js")).noteBadges(env, { now })],
-  ["ipsum", async (env, now) => (await import("./ipsum.js")).noteIpsum(env, { now })],
+  ["lists", async (env, now) => {
+    const said = [];
+    for (const [name, work] of [
+      ["ipsum", async () => (await import("./ipsum.js")).noteIpsum(env, { now })],
+      ["cisa", async () => (await import("./cisa.js")).noteCisa(env, { now })],
+    ]) said.push(`${name}: ${await work().catch((err) => `failed: ${String(err && err.message)}`)}`);
+    return said.join("; ");
+  }],
   ["the key", async (env, now) => (await import("./setup.js")).noteKey(env, { now })],
   ["payloads", async (env, now) => (await import("./payloads.js")).dropOldPayloads(env, { now })],
   ["allowance", async (env, now) => (await import("./usage.js")).noteUsage(env, { now })],
