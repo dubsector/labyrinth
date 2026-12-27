@@ -7,6 +7,11 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Dashboard 0.59.2 (dashboard-v0.59.2)
+
+- Fixed: the hourly run could break off with "Too many subrequests", because all of its tasks together asked other servers more often than Cloudflare's free plan allows in one run. Every task now has a short run of its own, three minutes after the one before.
+- **To have this on your own installation, change the line `crons` in your settings to `["*/3 * * * *"]`** and deploy once more. With the old line everything still runs once an hour, in one go, as before.
+
 ## Maze 0.31.1 (trap-v0.31.1)
 
 - Less computing per trapped request: what a path or a user agent was sorted as is remembered for as long as the Worker runs, instead of going through the whole list of patterns each time.

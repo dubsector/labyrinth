@@ -68,9 +68,9 @@
   // makes its tables. Leave this out and only History is missing.
   "d1_databases": [{ "binding": "LABYRINTH_DB", "database_name": "labyrinth-history" }],
 
-  // The daily learning job, one small step an hour: the free plan allows
-  // 10 ms of CPU a run.
-  "triggers": { "crons": ["17 * * * *"] },
+  // What the dashboard does by itself, one short run every three minutes, each with
+  // a task of its own: the free plan allows a run 10 ms of CPU and 50 outside requests.
+  "triggers": { "crons": ["*/3 * * * *"] },
 
   // Keeps recent logs, with the CPU time of every run.
   "observability": { "enabled": true }

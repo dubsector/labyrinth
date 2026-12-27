@@ -293,6 +293,12 @@ const steps = {
   },
 };
 
+// Whether today's steps are done, by the job document as it is stored.
+export const dayDone = (doc, now) => {
+  const job = normalizeJob(doc);
+  return job.day === dayOf(now) && job.step >= STEPS.length;
+};
+
 // Do one piece of the day's work. options: { now, all } - all runs every step
 // that does not cost money, for the "check now" button. Returns what happened.
 export async function tick(env, options = {}) {
