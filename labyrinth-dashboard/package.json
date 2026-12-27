@@ -9,7 +9,7 @@
     "dev": "wrangler dev"
   },
   "dependencies": {
-    "@dubsector/labyrinth": "https://github.com/dubsector/labyrinth/archive/refs/tags/dashboard-v0.52.1.tar.gz"
+    "@dubsector/labyrinth": "https://github.com/dubsector/labyrinth/archive/refs/tags/dashboard-v0.53.0.tar.gz"
   },
   "devDependencies": {
     "wrangler": "^4.173.1"
@@ -20,7 +20,7 @@
         "description": "Signs the session cookie. A long random string of your own, for example from `openssl rand -hex 32`. Never a short or guessable one: whoever knows it can sign a session for themselves."
       },
       "LABYRINTH_ALLOWED_EMAILS": {
-        "description": "Who may sign in: your e-mail address, or several separated by commas. Without it, anyone your login lets through gets in."
+        "description": "The owners of the dashboard: your e-mail address, or several separated by commas. They can add others on the Settings page. Without it, anyone your login lets through gets in, as an owner."
       },
       "CF_ACCOUNT_ID": {
         "description": "Your Cloudflare account id, so that the dashboard can read back what the traps recorded. It is under **Account Details** on the Workers & Pages page."
@@ -38,7 +38,7 @@
         "description": "Where Labyrinth keeps what it has learned: approved names and bait, the pacing mix, suggestions."
       },
       "LABYRINTH_DB": {
-        "description": "The database each day's totals are kept in for good, for the History page. No addresses are stored in it."
+        "description": "Holds each day's totals for the History page, for good and without addresses. Also what bots sent, for 90 days, and who may sign in to the dashboard, with a sign-in history that has their addresses."
       },
       "LABYRINTH_AE": {
         "description": "The dataset trapped probes are recorded in. It appears when it is first written to."

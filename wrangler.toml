@@ -54,9 +54,10 @@ dataset = "labyrinth_misses"
 binding = "LABYRINTH_KV"
 id = "your-kv-namespace-id"
 
-# Each day's totals, kept for good: no addresses, only sums. Also a copy of what
-# was saved in the last minutes, so the dashboard shows it at once. Optional. The
-# tables are made by the hourly job. Your own: npx wrangler d1 create labyrinth
+# Each day's totals, kept for good: no addresses, only sums. Also what bots sent (90
+# days), the users of the dashboard with their sign-in history and the change log, and a
+# copy of what was saved in the last minutes, so the dashboard shows it at once. Optional.
+# The tables make themselves. Your own: npx wrangler d1 create labyrinth
 [[d1_databases]]
 binding = "LABYRINTH_DB"
 database_name = "labyrinth-history"

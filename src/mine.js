@@ -5,7 +5,8 @@
 // a phone or a cafe: 30 days after the last visit from it, an address counts
 // as anybody's again. What came from it before that day stays hidden.
 //
-// The addresses are kept in KV and nowhere else, and never go to the log. Only
+// The addresses are kept in KV, and in the sign-in history (people.js), and never go
+// to the log. Only
 // a request that carries a valid session gets here (dashboard.js), and its
 // address is the one Cloudflare saw, which nobody can make up.
 import { KEYS, MINE_DAYS, readDoc, readDocForChange, writeDoc, normalizeMine, activeMine, ignoredIps, netOf, prefixesOf } from "./store.js";
