@@ -7,7 +7,7 @@ import { CHECKS } from "./runs.js";
 import { normalizeHealth, readRuns, sickRuns, stateOf } from "./health.js";
 import { allowance } from "./usage.js";
 
-const SAYS = { good: "Works", quiet: "Works", off: "Off", new: "Not yet", once: "Failed once", bad: "Fails", late: "Did not run" };
+const SAYS = { good: "Works", quiet: "Works", off: "Off", new: "Waits for its turn", once: "Failed once", bad: "Fails", late: "Did not run" };
 const FIRST = ["bad", "late", "once", "good", "off", "new"];
 
 export async function healthNow(env, now = Math.floor(Date.now() / 1000)) {
