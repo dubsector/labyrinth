@@ -6,8 +6,8 @@
 //
 // Each of the four points somewhere else, and there is nothing more to find. After
 // 30 answers in a day the server is gone until tomorrow. Nothing runs here: a page
-// that looks like the output of a program is text like the others, and it names no
-// version that is known to have a hole.
+// that looks like the output of a program is text like the others. The version in
+// it is as old as the server, and without the last number, so it is no release to look up.
 import { HTML, dayOf, escapeHtml } from "./decoys.js";
 import { HOLDERS, errorLog, oldServer, pointersIn, shellHistory } from "./files.js";
 import { hashUnit } from "./pacing.js";
@@ -39,7 +39,7 @@ const front = (its, host) =>
 function info(its, to) {
   const env = [["HOSTNAME", its.name], ["HOME", `/home/${its.who}`], ["APP_NAME", world.app], ["DB_HOST", `${its.db}.internal`], ["DB_USER", world.app], ["DB_PASSWORD", "******"], ...[["API_KEY", to.key], ["BACKUP_URL", to.backup], ["BUILDS_URL", to.ci], ["EXPORT_URL", to.line], ["SOURCE_URL", to.code]].filter(([, value]) => value)];
   const core = [["allow_url_fopen", "Off"], ["allow_url_include", "Off"], ["default_charset", "UTF-8"], ["display_errors", "On"], ["error_log", "/var/log/web/error.log"], ["expose_php", "On"], ["file_uploads", "On"], ["log_errors", "On"], ["max_execution_time", "120"], ["max_input_time", "60"], ["memory_limit", "256M"], ["open_basedir", "no value"], ["post_max_size", "32M"], ["short_open_tag", "Off"], ["upload_max_filesize", "32M"], ["upload_tmp_dir", "/tmp"]];
-  return page("phpinfo()", `<h1>PHP Version 8.4</h1>\n${table([["System", `Linux ${its.name}`], ["Server API", "FPM/FastCGI"], ["Loaded Configuration File", "/etc/php/php.ini"], ["Document Root", "/var/www/html"], ["Application", `/srv/${world.app}`]])}\n<h2>Core</h2>\n${table(core.map(([k, v]) => [k, v, v]), ["Directive", "Local Value", "Master Value"])}\n<h2>Environment</h2>\n${table(env, ["Variable", "Value"])}`);
+  return page("phpinfo()", `<h1>PHP Version 7.4</h1>\n${table([["System", `Linux ${its.name}`], ["Server API", "FPM/FastCGI"], ["Loaded Configuration File", "/etc/php/php.ini"], ["Document Root", "/var/www/html"], ["Application", `/srv/${world.app}`]])}\n<h2>Core</h2>\n${table(core.map(([k, v]) => [k, v, v]), ["Directive", "Local Value", "Master Value"])}\n<h2>Environment</h2>\n${table(env, ["Variable", "Value"])}`);
 }
 
 // The newest first. Everything in it was asked by the company's own servers.

@@ -62,6 +62,9 @@ test("four files on its own name, small, the same all day, and each says where t
   mock.timers.setTime(TUESDAY + 40000);
   assert.equal((await ask("/info.php")).text, got["/info.php"]);
   assert.equal((await ask("/.bash_history")).text, got["/.bash_history"]);
+  // No line is from a time that has not come yet.
+  const times = [...got["/logs/error.log"].matchAll(/^\[(\S+) (\S+)\]/gm)].map((m) => Date.parse(`${m[1]}T${m[2]}Z`));
+  assert.ok(times.length > 20 && times.every((at, i) => at < TUESDAY && (!i || at >= times[i - 1])));
   // Yesterday's lines are still in tomorrow's log.
   const today = got["/logs/error.log"].split("\n").filter((l) => l.startsWith("[2026-12-29") && !l.includes("https://"));
   mock.timers.setTime(TUESDAY + 24 * HOUR);
