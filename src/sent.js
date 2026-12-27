@@ -16,6 +16,7 @@ import { isCompanyHost } from "./world.js";
 import { exploitOf, exploitDecoy, SERVER_ACTION } from "./exploits.js";
 import { KINDS, kindIn } from "./attacks.js";
 import { turnWorld } from "./decoys.js";
+import { valueOf } from "./places.js";
 import { graphqlReply, GRAPHQL_PATHS } from "./graphql.js";
 import { gqlReply } from "./more-names.js";
 import { apiReply, apiImport, API_SENDS } from "./api.js";
@@ -266,17 +267,24 @@ export function presented(request) {
   return out.join("\n");
 }
 
+// What stands next to the key in a file, for dress() in lures.js: "" where nothing is tried.
+// All that show such a file ask here, so that a visitor sees the same one everywhere.
+export function besideOf(trials) {
+  const files = trials && trials("files");
+  return files && files.on.beside ? valueOf("files", "beside", files.choice.beside) : "";
+}
+
 // The decoy for a request that sent something, once the site has said that
 // nothing is there; null when there is none to give. `who` is the client's
 // address with the site, and only ever goes into a number.
 // `lures` (lures.js) knows a password of ours when it sees one.
-export async function sentDecoy(taken, request, url, { bait, lures = null, voice = "wordy", wild = false, site, secret = "", home = "", mail = null, visit = null, names = {}, manner = null, now = Date.now() }) {
+export async function sentDecoy(taken, request, url, { bait, lures = null, voice = "wordy", wild = false, site, secret = "", home = "", mail = null, visit = null, trials = null, names = {}, manner = null, now = Date.now() }) {
   const { family } = taken;
   const sent = await readSent(taken, request.method);
   // From here on nothing is waited for, so the site stays the one in force.
   turnWorld(now, wild, site);
   const session = request.headers.get("mcp-session-id") || "";
-  const planting = lures && { lures, who: { host: home || url.hostname, ip: request.headers.get("cf-connecting-ip") || "", now } };
+  const planting = lures && { lures, who: { host: home || url.hostname, ip: request.headers.get("cf-connecting-ip") || "", now, beside: besideOf(trials) } };
   const via = planting && lures.marked(`${presented(request)}\n${sent.text}`, planting.who);
   const made = family.answer(family.blind ? { ...sent, read: false, text: "", json: undefined } : sent, {
     who: `${url.hostname}|${request.headers.get("cf-connecting-ip") || ""}`,

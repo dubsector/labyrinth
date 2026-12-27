@@ -8,21 +8,22 @@
 //   - what is waited for is between 3 and 30 seconds
 //
 // This file looks up who asks before an answer is made (openMaze), since making
-// one never waits for anything. Once a day it learns which variants hold bots
-// longest, and switches itself off on a domain that is on a list of dangerous
-// sites (maze-day.js).
+// one never waits for anything, and by which plan the maze tries things (trialsOf).
+// It switches itself off on a domain that is on a list of dangerous sites (maze-day.js).
 import { IMPORT_PER_DAY, IMPORT_WAYS, importAt } from "./fetch-box.js";
 import { showsKey } from "./api.js";
 import { KEYS } from "./store.js";
-import { near } from "./near.js";
-import { MEMORY, whoIs, visitsOf, noteVisit, noteWord, turnOf, dayOf, forgetVisits } from "./memory.js";
-import { pickVariant } from "./variants.js";
+import { nearAt } from "./near.js";
+import { MEMORY, whoIs, visitsOf, noteVisit, noteWord, dayOf, forgetVisits } from "./memory.js";
 import { LINE_WAYS } from "./line.js";
 import { OLD_PER_DAY, OLD_WAYS, leftAt } from "./old.js";
 import { SHELL_COMMANDS, SHELL_WAYS, shellAt } from "./command-line.js";
 import { MAP_PER_DAY, MAP_WAYS, mapAt } from "./portal-map.js";
 import { ASK_PER_DAY, ASK_WAYS, askAt } from "./ask.js";
 import { VITE_NAMES, VITE_WAYS, viteAt } from "./vite.js";
+import { PARTS } from "./places.js";
+import { TRIALS, choose, normalizePlan, unpack } from "./trials.js";
+import { networkOf } from "./budget.js";
 import { FULL_AT, shareToday } from "./usage.js";
 
 const DAY = 86400;
@@ -39,16 +40,18 @@ export function cloudAt(pathname, part, request) {
   return part === "backup" && (STORE.test(pathname) || isSigned(request)) ? "store" : "";
 }
 
-// By the name of its switch: which addresses it has, how many variants, and how many
+// By the name of its switch: which addresses it has, how many ways it had before there were
+// places (places.js), which rows from then still go by, and how many
 // answers a visitor gets in a day where that is less than all of them together.
 // `part` is for one that has a name of its own (parts.js), or several, and `load` for one whose code is
 // only loaded when it is asked for: it gives { answer }, which trap.js calls. `together` is
-// for one that a visitor goes through with more than one program: they count as one.
+// for one that a visitor goes through with more than one program: they count as one. `moved`
+// says that this was not so before 0.47.0 (memory.js).
 export const MODULES = {
   line: { at: (pathname) => /^\/(?:portal\/export|api\/v1\/(?:export\/invoices\.csv|queue))(?:\/[1-9]\d{3})?\/?$/.test(pathname), variants: LINE_WAYS.length },
-  old: { part: "old", at: leftAt, variants: OLD_WAYS.length, perDay: OLD_PER_DAY },
+  old: { part: "old", at: leftAt, variants: OLD_WAYS.length, perDay: OLD_PER_DAY, together: true, moved: true },
   shell: { part: "old", at: shellAt, variants: SHELL_WAYS.length, perDay: 2 * SHELL_COMMANDS },
-  map: { at: mapAt, variants: MAP_WAYS.length, perDay: MAP_PER_DAY },
+  map: { at: mapAt, variants: MAP_WAYS.length, perDay: MAP_PER_DAY, together: true, moved: true },
   ask: { at: askAt, variants: ASK_WAYS.length, perDay: ASK_PER_DAY },
   // The storage on backup. (cloud.js) has every signed request there, whatever it asks for.
   vite: { part: VITE_NAMES, at: (pathname, part, request) => viteAt(pathname) && !(part === "backup" && request !== null && cloudAt(pathname, part, request)), variants: VITE_WAYS.length, together: true },
@@ -66,25 +69,36 @@ export const moduleAt = (pathname, part = "", request = null) => MAZE.find((id) 
 
 // ---- what is known for all visitors --------------------------------------------------
 
-// { day, shares: { module: { bot: [share, ...] } }, groups: { address: campaign }, flagged: { host: at } }
+// { day, shares: {}, flagged: { host: at }, trials }. `trials` is the plan (trials.js), or null. `shares` is always
+// empty: a site with a version before 0.47.0 looks there, and then deals its variants evenly.
 export function normalizeMaze(doc) {
   const its = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : {});
   const d = its(doc);
   const numbers = (from) => Object.fromEntries(Object.entries(its(from)).filter(([k, v]) => k !== "__proto__" && Number.isInteger(v) && v > 0));
-  return { v: 1, day: Number.isInteger(d.day) ? d.day : 0, shares: Object.fromEntries(Object.entries(its(d.shares)).filter(([id]) => MAZE.includes(id)).map(([id, kinds]) => [id, its(kinds)])), groups: numbers(d.groups), flagged: numbers(d.flagged) };
+  return { v: 1, day: Number.isInteger(d.day) ? d.day : 0, shares: {}, flagged: numbers(d.flagged), trials: normalizePlan(d.trials) };
 }
 
-let held = { kv: null, at: 0, doc: normalizeMaze(null), usage: null };
+// `at` is when it was last asked for, and `read` when an answer last came.
+const NOTHING = { kv: null, at: 0, read: 0, doc: normalizeMaze(null), usage: null };
+let held = NOTHING;
 export function forgetMaze() {
-  held = { kv: null, at: 0, doc: normalizeMaze(null), usage: null };
+  held = NOTHING;
+  asking = 0;
   forgetVisits();
 }
+// Since when a request asks for it anew. The others go on with what there is meanwhile. They do not wait for its
+// answer: if its visitor hangs up, that never comes. But a copy of the Worker that nobody asked anything for a while
+// has a plan that may not hold any more, and then each asks for itself.
+let asking = 0;
+const ASKING_MS = 5000;
 async function known(env) {
   const kv = env.LABYRINTH_KV;
-  if (kv && (held.kv !== kv || Date.now() - held.at > FRESH_MS)) {
+  const now = Date.now();
+  if (kv && (held.kv !== kv || now - held.at > FRESH_MS) && !(held.kv === kv && now - held.read <= TRIALS.maxAgeMs && now - asking < ASKING_MS)) {
+    asking = now;
     try {
-      const [doc, usage] = await near(env, [KEYS.maze, KEYS.usage]);
-      held = { kv, at: Date.now(), doc: normalizeMaze(doc), usage };
+      const { at, docs: [doc, usage] } = await nearAt(env, [KEYS.maze, KEYS.usage]);
+      held = { kv, at: Date.now(), read: at, doc: normalizeMaze(doc), usage };
     } catch (err) {
       console.log("labyrinth", "could not read what the maze learned:", String(err && err.message));
       held = { ...held, kv, at: Date.now() };
@@ -95,25 +109,51 @@ async function known(env) {
 
 // ---- one visitor ---------------------------------------------------------------------
 
+// Which choices one visitor gets, for one request: a function (part) => what choose() in
+// trials.js returns, worked out once for each part, and `counts`: whether it may go into the
+// record. That is not so where the plan could not be read for a while, or the database could
+// not say who it is. For a part with rows only openMaze() knows what is stored, and gives it
+// along as `its`: { stored, bot, unseen }. Until then, and for all others, it is null.
+//   can: (need) => whether that is there at this host, as in trials.js
+export async function trialsOf(env, { ip, can, now = Date.now() }) {
+  const { doc, read } = await known(env);
+  const fresh = Date.now() - read <= TRIALS.maxAgeMs;
+  const made = new Map();
+  return (part, its = null) => {
+    if (!made.has(part) && Object.hasOwn(PARTS, part) && (its || !PARTS[part].row)) made.set(part, { ...choose(doc.trials, part, { ip, can, now, ...its }), counts: fresh && !(its && its.unseen) });
+    return made.get(part) || null;
+  };
+}
+
 // Who asks a module and what it did before:
-//   { part, who, now, variant, row, over, closed, next, save() }
+//   { part, who, now, variant, choice, on, old, group, row, over, closed, next, save() }
 // row is null for one that is new. A module puts what is to be remembered in
 // `next`, and save() writes it down. With `same` only the request is counted.
-export async function openMaze(env, { part, secret, host, ip, client, bot = "", look = false, now = Date.now() }) {
+// `old` is the way of a visitor from before there were places, or null, and then `choice` holds
+// (places.js). `variant` is one of the two, for modules with a single place and for the tag.
+export async function openMaze(env, { part, secret, host, ip, client, bot = "", trials = null, now = Date.now() }) {
   const seconds = Math.floor(now / 1000);
-  const who = whoIs(secret, host, ip, MODULES[part].together ? {} : client);
-  const [{ doc, usage }, rows] = await Promise.all([known(env), visitsOf(env, who)]);
+  const { together, moved, variants } = MODULES[part];
+  const who = whoIs(secret, host, ip, together ? {} : client);
+  const network = networkOf(ip);
+  const net = network ? whoIs(secret, "network", network) : "";
+  const [{ usage }, rows] = await Promise.all([known(env), visitsOf(env, who, moved ? whoIs(secret, host, ip, client) : "", net)]);
   const row = rows.get(part) || null;
   const today = [...rows.values()].reduce((sum, r) => sum + (r.day === dayOf(seconds) ? r.today : 0), 0);
   const here = [...rows.values()].some((r) => r.at > seconds - DAY);
-  const visit = { part, who, now: seconds, row, variant: 0, over: today >= MEMORY.perDay || (row !== null && row.day === dayOf(seconds) && row.today >= (MODULES[part].perDay || Infinity)), closed: !here && shareToday(usage, now) >= FULL_AT, code: null, next: null, save: async () => "nothing to save" };
+  const visit = { part, who, now: seconds, row, variant: 0, over: today >= MEMORY.perDay || (row !== null && row.day === dayOf(seconds) && row.today >= (MODULES[part].perDay || Infinity)), closed: !here && shareToday(usage, now) >= FULL_AT, code: null, next: null, choice: {}, on: {}, old: null, group: 0, save: async () => "nothing to save" };
   if (visit.closed) return visit;
   if (MODULES[part].load) visit.code = await MODULES[part].load();
-  const count = MODULES[part].variants;
-  const group = doc.groups[ip] || 0;
-  visit.variant = row && row.variant < count ? row.variant : pickVariant({ part, count, who, bot, shares: doc.shares, group, turn: group && !look ? await turnOf(env, group, part, seconds) : null });
+  // What its network has comes first, but for a visitor from before there were places: that one keeps its way.
+  const shared = rows.networks.get(part) || null;
+  const stored = shared && !(row && unpack(row.variant).old !== null) ? shared.variant : row && row.variant;
+  const unseen = rows.unseen === true;
+  const { choice, on, old, group, pack } = (trials || (await trialsOf(env, { ip, now })))(part, { stored, bot, unseen });
+  const isNews = !unseen && old === null && (!shared || shared.variant !== pack || shared.at < seconds - DAY);
+  Object.assign(visit, { choice, on, group, old: old === null || old < variants ? old : 0 });
+  visit.variant = visit.old ?? Object.values(choice)[0];
   // Asking on after the end is not counted, or that would make for the next one.
   const stays = () => visit.next.end > 0 && row !== null && JSON.stringify(row.state) === JSON.stringify(visit.next);
-  visit.save = () => (visit.next && !stays() ? noteVisit(env, { who, part, bot, variant: visit.variant, state: visit.same ? null : visit.next, now: seconds, had: row, unseen: rows.unseen === true }).then((said) => (visit.word ? noteWord(env, visit.word, seconds).then(() => said) : said)) : "nothing to save");
+  visit.save = () => (visit.next && !stays() ? noteVisit(env, { who, part, bot, variant: pack, state: visit.same ? null : visit.next, now: seconds, had: row, unseen, net: isNews ? net : "" }).then((said) => (visit.word ? noteWord(env, visit.word, seconds).then(() => said) : said)) : "nothing to save");
   return visit;
 }

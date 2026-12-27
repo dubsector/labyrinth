@@ -13,6 +13,8 @@ import { frontPage } from "./parts.js";
 import { has, mailOf, world } from "./world.js";
 
 const API = /^\/api\/?$/;
+// Where the API begins, as many files here have it. A plain visit gets what the API says of itself.
+const BASE = /^\/api\/v1\/?$/;
 const GQL = /^\/api\/gql\/?$/;
 const SCRIPT = /^\/(?:api\/)?config\.js$/;
 const ACCOUNT = /^\/(?:firebase-adminsdk|serviceaccountkey|(?:(?:google|gcp)[-_])?service[-_]account(?:[-_]key)?|gcloud-service-key|vertex)\.json$/;
@@ -66,6 +68,7 @@ export function moreDecoy(url, { host, planting, dress }) {
   if (has("api")) {
     const json = graphqlAsked(url);
     if (API.test(lower)) return json && isQuery(json.query) ? { ...graphqlReply({ json }), family: "graphql" } : { ...frontPage("api"), kind: "rest", family: "api" };
+    if (BASE.test(lower)) return { ...frontPage("api"), kind: "rest", family: "api" };
     if (GQL.test(lower) || (GRAPHQL_PATHS.test(lower) && !isServerPath(lower))) return { ...(json ? graphqlReply({ json }) : serverDecoy("/graphql")), family: "graphql" };
   }
   if (!has("files")) return null;

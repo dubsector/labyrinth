@@ -3,6 +3,9 @@
 // Engine SQL API. The tables on the pages are saved by the browser itself
 // (tables.js); this is for the rows no page holds.
 //
+// The tables of the experiments (trial-tables.js) come out here too, a month at a time and
+// as CSV, for the Experiments page.
+//
 // The download is whatever scanners sent, as data. It is served as a file to
 // keep, never as a page: an attachment, with its type stated and not to be
 // guessed at.
@@ -15,6 +18,7 @@ import { normalizeBadges, readBadges } from "./badges.js";
 import { stagesOf } from "./returning.js";
 import { networkOf } from "./budget.js";
 import { oneSite, addressesOf, normalizeSites } from "./sites-list.js";
+import { COLUMNS as RESEARCH, askTables } from "./trial-tables.js";
 
 // What a row of each dataset holds, by the position it was stored at (the
 // lists at the top of record.js), and the name it is given on the way out.
@@ -133,7 +137,7 @@ const PROBE = {
   spot: "Where the address is registered, to a whole degree, and the data center that answered. 1 when neither is known. Take 1 away: the remainder after dividing by 65536 is the place, (latitude + 90) * 361 + (longitude + 180) + 1, and the whole part is the three letters of the data center as a number with 26 digits, and one more. 0 means not known in both.",
   distance: "How far away it is. The remainder after dividing by 4096 is the round trip to the address in milliseconds and one more. The whole part is the way from Cloudflare's data center to where the address is registered, in steps of 50 km and one more, or 0 if that is not known. 0 in all: no round trip was given.",
   parts_named: "Which parts of a made-up company the page named because this bot had not seen them: the first, plus 16 times the second. Plus 256 times the part it was told of in the ten minutes before and now came to. 1 the API, 2 the staff sign-in, 3 the mail server, 4 the staff files, 5 the code, 6 the documents.",
-  page_tests: "Sum of: 1 the page named a style sheet and a picture, which only a browser asks for, 2 it named three documents: by a link, as an address in the text, and in words only.",
+  page_tests: "The remainder after dividing by 4 is the sum of: 1 the page named a style sheet and a picture, which only a browser asks for, 2 it named three documents: by a link, as an address in the text, and in words only. The rest is the experiment (see the research data).",
   sample_interval: "How many real requests the row stands for. 1 unless Analytics Engine was sampling; weigh by this when counting.",
 };
 const ABOUT = {
@@ -151,7 +155,7 @@ const ABOUT = {
     network: "The /24 it is in, or the /48 for IPv6.",
     gang_id: "Number of the campaign it was put in (called a gang before 0.12.0), null for none. A number is never used twice.",
     gang: "Name of that campaign: a nickname, or what the owner called it.",
-    gang_why: "What ties the campaign together: marker (one used what another was shown, close to proof), spread (one list shared out between them), list (nearly the same paths), order (the same first paths in the same order), rare (paths hardly anybody else asks for), wave (the same minutes), tool (the same program). Before 0.12.0: paths, hours.",
+    gang_why: "What ties the campaign together: marker (one used what another was shown, close to proof), spread (one list shared out between them), list (nearly the same paths), order (the same first paths in the same order), rare (paths hardly anybody else asks for), wave (the same minutes), tool (the same program), together (the same things in the same minutes), provider (the same provider), network (neighbors on one network who began together), test (the same test for a trap). Before 0.12.0: paths, hours.",
     known_bot: "Search engine, AI crawler or scanning service it says it is.",
     known_kind: "What that one is.",
     known_verdict: "Checked against its owner's own records: real, fake, open (cannot be checked), or empty while it waits.",
@@ -218,8 +222,74 @@ export function exportQuery(env, { what, range, site }) {
   };
 }
 
-const fileHeaders = (name) => ({
-  "content-type": "application/x-ndjson; charset=utf-8",
+// ---- the research data of the experiments ----------------------------------------
+
+// By what is asked for: the table, what its lines are sorted by, how its time is written, how
+// many lines come in one text, and how many in one page. The lists of a plan can be long, so
+// there are few of those in either.
+const TABLES = {
+  "experiment-visitors": { table: "experiment_visitors", order: "day, part, visitor", time: "day", lines: 500, page: 2500 },
+  "experiment-days": { table: "experiment_days", order: "day, part, place, choice, grp, kind", time: "day", lines: 500, page: 2500 },
+  "experiment-plans": { table: "experiment_plans", order: "at", time: "s", lines: 10, page: 50 },
+  "experiment-log": { table: "experiment_log", order: "id", time: "s", lines: 250, page: 2500 },
+  "experiment-choices": { table: "experiment_choices", order: "part, place, choice, print", time: "", lines: 1000, page: 5000 },
+};
+// Who pressed something is nobody else's business.
+const INSTEAD = { "experiment_log.who": "CASE WHEN who = 'itself' THEN who ELSE 'a person' END" };
+// One field as the database writes it: text in quotes, a number as it is, nothing for what is
+// missing. A text that a spreadsheet would run gets an apostrophe in front, as in tables.js.
+const fieldSql = (is) => `CASE typeof(${is}) WHEN 'null' THEN '' WHEN 'text' THEN '"' || CASE WHEN substr(${is}, 1, 1) IN ('=', '+', '-', '@', char(9), char(13)) THEN '''' ELSE '' END || replace(${is}, '"', '""') || '"' ELSE ${is} END`;
+// In groups, as the database takes only so many steps inside each other.
+const joined = (list, size = 8) => (list.length <= size ? list.join(" || ',' || ") : joined(Array.from({ length: Math.ceil(list.length / size) }, (_, i) => `(${list.slice(i * size, (i + 1) * size).join(" || ',' || ")})`), size));
+const monthStart = (month, on = 0) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)) - 1 + on, 1));
+
+// The one question a page of a table asks, as [text, ...values], or { error }. Every name in it is
+// from the lists above and from trial-tables.js; what was asked for only ever is a value.
+export function researchQuery({ what, month, page = "1" }) {
+  if (!Object.hasOwn(TABLES, what || "")) return { error: "There is no such table." };
+  const { table, order, time, lines, page: size } = TABLES[what];
+  if (time && !/^20\d\d-(0[1-9]|1[0-2])$/.test(month || "")) return { error: "Ask for a month, as in month=2026-12." };
+  if (!/^[1-9]\d{0,3}$/.test(page)) return { error: "Ask for a page: 1, 2 and so on." };
+  const names = RESEARCH[table].map(([name]) => name);
+  const edges = !time ? [] : [monthStart(month), monthStart(month, 1)].map((at) => (time === "day" ? at.toISOString().slice(0, 10) : at.getTime() / 1000));
+  const where = time ? ` WHERE ${time === "day" ? "day" : "at"} >= ?1 AND ${time === "day" ? "day" : "at"} < ?2` : "";
+  const line = joined(names.map((name) => fieldSql(Object.hasOwn(INSTEAD, `${table}.${name}`) ? `(${INSTEAD[`${table}.${name}`]})` : name)));
+  return {
+    names, size, file: `labyrinth-${what}${time ? `-${month}` : ""}-${page}.csv`,
+    ask: [
+      `SELECT (i - 1) / ${lines} AS b, count(*) AS n, group_concat(line, char(13) || char(10)) AS text FROM (SELECT row_number() OVER (ORDER BY ${order}) AS i, ${line} AS line FROM ${table}${where} ORDER BY ${order} LIMIT ${size} OFFSET ?${edges.length + 1}) GROUP BY b ORDER BY b`,
+      ...edges, (Number(page) - 1) * size,
+    ],
+  };
+}
+// The meanings of all columns, as a text to read.
+export const researchGuide = () =>
+  `The research data of the experiments. A time is in UTC. An empty field means that it is not known, or was not shown.\n\n${Object.values(TABLES).map(({ table }) => `${table}\n${RESEARCH[table].map(([name, meaning]) => `  ${name}: ${meaning}`).join("\n")}\n`).join("\n")}`;
+
+// GET {base}/export?what=experiment-visitors&month=2026-12&page=1, or what=experiment-columns.
+// The database writes the lines, so that a page of them costs this Worker little.
+// x-labyrinth-more says that there is another page.
+async function researchPage(request, env, asked) {
+  const what = asked.get("what");
+  if (what === "experiment-columns") return new Response(request.method === "HEAD" ? null : researchGuide(), { headers: fileHeaders("labyrinth-experiment-columns.txt", "text/plain") });
+  const query = researchQuery({ what, month: asked.get("month"), page: asked.get("page") || "1" });
+  if (query.error) return htmlResponse(plain(query.error), 400);
+  if (!env.LABYRINTH_DB) return htmlResponse(plain("There is no database: bind one as LABYRINTH_DB."), 503);
+  const headers = fileHeaders(query.file, "text/csv");
+  if (request.method === "HEAD") return new Response(null, { headers });
+  let rows;
+  try {
+    rows = await askTables(env, ...query.ask);
+  } catch (err) {
+    return htmlResponse(plain(`The data could not be fetched: ${String(err && err.message).slice(0, 200)}`), 502);
+  }
+  const more = rows.reduce((sum, r) => sum + Number(r.n), 0) >= query.size;
+  const head = query.ask.at(-1) ? "" : `${query.names.map((name) => `"${name}"`).join(",")}\r\n`;
+  return new Response(head + rows.map((r) => `${r.text}\r\n`).join(""), { headers: { ...headers, ...(more ? { "x-labyrinth-more": "1" } : {}) } });
+}
+
+const fileHeaders = (name, type = "application/x-ndjson") => ({
+  "content-type": `${type}; charset=utf-8`,
   "content-disposition": `attachment; filename="${name}"`,
   "cache-control": "no-store",
   "x-content-type-options": "nosniff",
@@ -229,12 +299,14 @@ const fileHeaders = (name) => ({
 
 // GET {base}/export?what=addresses|columns
 // GET {base}/export?what=probes|misses&range=24h|7d|30d|90d&site=name
+// GET {base}/export?what=experiment-...  the research data, above
 // dashboard.js has already checked the session by the time this runs. The
 // answer from the SQL API is passed on as it arrives, never read here, so a
 // download of a hundred thousand rows costs this Worker the same as one row.
 export async function exportPage(request, env, ctx) {
   const asked = ctx.url.searchParams;
   const what = asked.get("what");
+  if (/^experiment-/.test(what || "")) return researchPage(request, env, asked);
   if (what === "addresses" || what === "columns") {
     let rows = columnRows();
     if (what === "addresses") {

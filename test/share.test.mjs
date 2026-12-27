@@ -8,6 +8,8 @@ import { labyrinthFetch } from "../src/index.js";
 import { shared, cleanCopy, drawShared, normalizeShares, shareBot, sharingOn, ledTo, ownWords, mentions, SHARE } from "../src/share.js";
 import { setSwitch } from "../src/outside.js";
 import { dashboardPages, KEYS } from "../src/store.js";
+import { PLACES } from "../src/places.js";
+import { trialDocs } from "../tools/fixtures.mjs";
 
 const T = Math.floor(Date.now() / 1000) - 3600;
 const EVIL = '"><script>alert(1)</script>';
@@ -307,4 +309,19 @@ test("a scanner told by its test names is called the same on both pages, and mad
   assert.match(await page(), /reconx/);
   env.LABYRINTH_KV.store.set(copyKey(link), JSON.stringify({ ...kept(), checked: 1, bot: { ...kept().bot, clients: ["curl"] } }));
   assert.match(await page(), /reconx/);
+});
+
+test("a shared page says nothing of the experiments, and does not even read them", async () => {
+  const { board, plan } = trialDocs(T, PLACES);
+  const env = envOf({ ...DOCS, [KEYS.trials]: board, [KEYS.maze]: { v: 1, trials: plan } });
+  assert.equal((await press(env, { do: "share", days: "7" })).status, 303);
+  const [link] = links(env);
+  const read = [];
+  const { get } = env.LABYRINTH_KV;
+  env.LABYRINTH_KV.get = async (key, how) => (read.push(key), get(key, how));
+  const res = await visit(env, `/share/${link.key}`);
+  assert.equal(res.status, 200);
+  assert.doesNotMatch(await res.text(), /experiment|research group/i);
+  assert.ok(read.length && !read.includes(KEYS.trials), read.join(", "));
+  assert.doesNotMatch(JSON.stringify(copy(env, link)), /experiment|double16|page_tests/);
 });

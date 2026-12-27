@@ -7,7 +7,42 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused. The one exception is `double1` of a
 probe, which was always 1 before Maze 0.43.0. Count probes with
-`sum(_sample_interval)`.
+`sum(_sample_interval)`. `double16` holds two things since Maze 0.47.0: the page
+tests are `double16 % 4`, and what is left says which way of an experiment the
+answer showed.
+
+## Dashboard 0.92.0 (dashboard-v0.92.0)
+
+- Campaigns: addresses beside each other on one network can be one campaign now. It takes ten different files from each of them, and a first visit within two minutes of each other, or within the hour with the same program. Before, a crew that rented all its addresses in one place was never one, and could take several places on the Most wanted list.
+- Fixed: with many visitors, the run left some of them out by the digits of their address. Now the newest are always looked at first.
+- One that was not looked at in a run stays in its campaign.
+
+Sites need to do nothing.
+
+## Dashboard 0.91.0 (dashboard-v0.91.0)
+
+- It carries Maze 0.47.0.
+- New: **Experiments**, next to Maze under Learning. The maze of a made-up company now tries small differences by itself, such as how long a file takes or what stands next to a planted key. It measures which way keeps bots in the maze longest, and gives that one to more and more of them.
+- The page shows each thing it tries, how many visitors saw which way, what is ahead and how sure that is. Nothing counts as won below 99.5% certainty. From four weeks on a winner is checked again once a week, only with visitors who came after it won and who are in the group that gets every way evenly. At 90% it is confirmed, and if another way is ahead by then, it is tried again.
+- One visitor in ten always gets the maze as it was, and two in ten get every way evenly. So the page can say how much longer bots stay because of the learning. You can set the second group to between none and three in ten. With none, nobody new counts for checking a winner again.
+- You stay in charge. One switch turns all of it off, and "Put back" undoes a single thing for 30 days. Both work within ten minutes. What the maze changed by itself is listed with the reason.
+- The data can be downloaded as CSV or JSON, month by month, for your own research. It holds no addresses, only a code for each visitor.
+- The Maze page says which way is ahead in each module. The Health page watches the experiments too.
+- It is on for every made-up company. It needs the `LABYRINTH_DB` database and a Worker that runs every three minutes, which is how the dashboard is set up by itself. The page says so where one of them is missing. It begins with the first day there are visits of, at most 31 days back, and writes down one day an hour. Until that is done, which takes up to two days, nothing changes, so that nobody who was there before sees another maze. A company that is new waits for its first whole day.
+- On a very busy site not everybody can be remembered: about 1,500 visitors of 30 days in each module without a memory of its own, which are the way to the old server, the files and the names that send on. The list of changes says so where it happens.
+
+Sites with a made-up company need Maze 0.47.0 to take part. The others need to do nothing.
+
+## Maze 0.47.0 (trap-v0.47.0)
+
+- New for a made-up company: the maze can answer in slightly different ways, and records which one a visitor saw. Which way somebody gets is decided by the dashboard's experiments. Until it has a plan, everybody gets the maze as it was.
+- Whoever comes back within 30 days gets the way it saw last again, from every address of its network and with every program, unless you turned it off or put it back in the meantime. On a very busy site this holds for the newest visitors only.
+- Until now the ways of a module were dealt in turn. That is gone, and what was learned from it is no longer used. Visitors who are in the middle of something keep the way they had.
+- The old server's limit of 30 answers a day, and the 10 a day for source maps, now count for an address. Until now a bot got as many again with each program it used.
+- The address where the made-up API begins, `/api/v1`, answers and says what is there. Until now it was the site's own 404, although planted files name it.
+- The maze remembers up to 20,000 visitors, and which way up to 20,000 networks saw. No address is stored for that, only a code.
+
+Sites without a made-up company need to do nothing. The others: update them and the dashboard at about the same time. With an older dashboard everything stays as it was.
 
 ## Dashboard 0.90.0 (dashboard-v0.90.0)
 

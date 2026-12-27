@@ -83,7 +83,7 @@ import { mapAt } from "./portal-map.js";
 import { askAt } from "./ask.js";
 import { mannerOf } from "./manner.js";
 import { isViteHost, viteAt } from "./vite.js";
-import { cloudAt, moduleAt, openMaze, forgetMaze } from "./maze.js";
+import { cloudAt, moduleAt, openMaze, trialsOf, forgetMaze } from "./maze.js";
 import { companyAt, answerFor, hidden, forgetCompanies } from "./daedalus.js";
 import { wildSites, apiSites, oneSite, homeOf, partOf, isAdded, PARTS } from "./sites-list.js";
 import { worldOf, usableSeed, isCompanyHost, isOffIn } from "./world.js";
@@ -308,17 +308,23 @@ function settledBait(rules, pathname, host) {
   return !madeUpPath(pathname, host) || Boolean(learnedBait({ bait: rules.bait.filter((b) => !b.prefix) }, pathname));
 }
 
+// What the maze tries with whoever asks (trialsOf in maze.js), on a host that is all made up,
+// and null on any other: nothing is read for one that is real.
+async function trialsAt(request, env, url) {
+  if (!env[STORY] || !apiOf(env, url.hostname) || !isWild(url.hostname) || !isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname)) return null;
+  return trialsOf(env, { ip: request.headers.get("cf-connecting-ip") || "", can: (need) => (need === "backup" || need === "ci" ? Boolean(namesOf(env, url.hostname)[need]) : !offIn(env, need)) });
+}
 // Who asks a module of the maze (maze.js), and what it did there before. Looked up here,
 // as nothing is waited for once an answer is made. null for any other address.
-async function visitAt(request, env, url, rules) {
-  const part = moduleAt(url.pathname, partOf(url.hostname.toLowerCase()), request);
-  const secret = part && apiOf(env, url.hostname);
-  if (!secret || !env[STORY] || offIn(env, part) || !isWild(url.hostname) || !isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname)) return null;
+async function visitAt(request, env, url, rules, trials) {
+  const part = trials && moduleAt(url.pathname, partOf(url.hostname.toLowerCase()), request);
+  if (!part || offIn(env, part)) return null;
+  const secret = apiOf(env, url.hostname);
   const c = clientOf(request);
   const ip = request.headers.get("cf-connecting-ip") || "";
   // The owner's own tests are remembered, and nothing is learned from them.
   const bot = isOwn(env, request, ip) ? "" : clientFor(firmTool(toolFor(request, url.pathname)), c.userAgent, rules, c.sig, c.stack);
-  return openMaze(env, { part, secret, host: homeOf(url.hostname.toLowerCase()).replace(/^www\./, ""), ip, client: c, bot, look: request.method === "HEAD" || url.pathname.startsWith("/portal/tickets") });
+  return openMaze(env, { part, secret, host: homeOf(url.hostname.toLowerCase()).replace(/^www\./, ""), ip, client: c, bot, trials });
 }
 
 // An address of the open development server (vite.js). On the names it did not always have,
@@ -346,10 +352,12 @@ async function trap(request, env, url, ctx) {
   if (!builtIn && !front && !door && !mail && neverBait(url.pathname) && !markedTool(request) && !exploitOf(request, url)) return null;
 
   const { rules, policy } = await learned(env, { ctx });
-  const maze = await visitAt(request, env, url, rules);
+  const trials = await trialsAt(request, env, url);
+  const maze = await visitAt(request, env, url, rules, trials);
   const answer = labyrinth(request, {
     ...hooks(request, env, ctx, rules, policy),
     maze,
+    trials,
     isBait: (pathname) => settledBait(rules, pathname, url.hostname),
     lures: luresOf(env),
   });
@@ -382,10 +390,11 @@ async function trapSent(request, env, url, ctx, taken) {
     const c = clientOf(request);
     said = voiceFor(policy, { type: clientFor(firmTool(toolFor(request, url.pathname)), c.userAgent, rules, c.sig, c.stack), ip: request.headers.get("cf-connecting-ip") || "" });
   }
-  const maze = await visitAt(request, env, url, rules);
-  const made = await sentDecoy(taken, request, url, { visit: maze, names: namesOf(env, url.hostname), bait: isBait, lures: luresOf(env), voice: said.voice, wild: isWild(url.hostname), site: siteOf(env, url.hostname), secret, home: homeOf(url.hostname), mail: mailOf(env, url.hostname), manner: mannerFor(env, url.hostname) });
+  const trials = await trialsAt(request, env, url);
+  const maze = await visitAt(request, env, url, rules, trials);
+  const made = await sentDecoy(taken, request, url, { visit: maze, trials, names: namesOf(env, url.hostname), bait: isBait, lures: luresOf(env), voice: said.voice, wild: isWild(url.hostname), site: siteOf(env, url.hostname), secret, home: homeOf(url.hostname), mail: mailOf(env, url.hostname), manner: mannerFor(env, url.hostname) });
   if (made && maze) ctx.waitUntil(maze.save());
-  return made ? serve(request, url, made.decoy, hooks(request, env, ctx, rules, policy, said.tag, made.sent), { via: made.via, planting: made.planting }) : null;
+  return made ? serve(request, url, made.decoy, { ...hooks(request, env, ctx, rules, policy, said.tag, made.sent), trials }, { via: made.via, planting: made.planting }) : null;
 }
 
 // What every decoy goes through on its way out: the budget, the pacing and
@@ -522,7 +531,8 @@ function noteMiss(request, env, known) {
 // three minutes after the one before, because Cloudflare's free plan gives a run 10 ms
 // of computing and 50 questions to other servers, and all of it together takes more.
 // Those that Claude is paid for stand well apart, so that none overlooks what another
-// has just spent. [what the log calls it, what it does], from the start of the hour.
+// has just spent. [what the log calls it, what it does], from the start of the hour. The last
+// argument says whether the job has the run to itself.
 const idle = async (env, now) => (await import("./daily.js")).dayDone(await readDoc(env, KEYS.job), now);
 const every3 = (now, at) => new Date(now).getUTCHours() % 3 === at;
 // Campaigns that were counted before 0.79.1 are counted again at once.
@@ -565,7 +575,7 @@ export const JOBS = [
     if (every3(now, 0) || !(await readDoc(env, KEYS.way))) return `through the maze: ${await step("through the maze", async () => (await import("./way.js")).noteWay(env, { now }))}`;
     return "not now";
   }],
-  ["maze", async (env, now) => (await import("./maze-day.js")).noteMaze(env, { now })],
+  ["maze", async (env, now, step, alone) => (await import("./maze-day.js")).noteMaze(env, { now, step: alone ? step : null })],
   ["names bots go by", async (env, now) => (await import("./names.js")).noteSaid(env, { now })],
   ["sorted", async (env, now) => (await import("./sort.js")).noteSorts(env, { now })],
   ["new names", async (env, now) => (await import("./names.js")).noteNames(env, { now })],
@@ -607,7 +617,7 @@ export async function labyrinthScheduled(controller, rawEnv, ctx) {
   // cannot run is not silent.
   for (const [name, work] of jobs) {
     try {
-      console.log("labyrinth", `${name}:`, await step(name, () => work(env, now, step)));
+      console.log("labyrinth", `${name}:`, await step(name, () => work(env, now, step, jobs.length === 1)));
     } catch (err) {
       console.log("labyrinth", `${name} failed:`, String(err && err.message));
     }
