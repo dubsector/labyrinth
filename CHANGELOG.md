@@ -11,7 +11,7 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
-## Dashboard 0.89.0 (dashboard-v0.89.0)
+## Dashboard 0.90.0 (dashboard-v0.90.0)
 
 - It carries Maze 0.47.0.
 - New: **Experiments**, next to Maze under Learning. The maze of a made-up company now tries small differences by itself, such as how long a file takes or what stands next to a planted key. It measures which way keeps bots in the maze longest, and gives that one to more and more of them.
@@ -35,6 +35,16 @@ Sites with a made-up company need Maze 0.47.0 to take part. The others need to d
 - The maze remembers up to 20,000 visitors, and which way up to 20,000 networks saw. No address is stored for that, only a code.
 
 Sites without a made-up company need to do nothing. The others: update them and the dashboard at about the same time. With an older dashboard everything stays as it was.
+
+## Dashboard 0.89.0 (dashboard-v0.89.0)
+
+- "How far they got" on the Activity page says what the bots did: asked for one file, asked for several, read a fake secret, took fake data, used planted bait. The same words are in the list of busiest IPs and on a bot's own page.
+- Trying to break in is no longer the last of those steps, because it can happen at any of them. It is counted apart, and those bots also count at the step they reached.
+- The numbers on top say how they changed from the same length of time before. Nothing is said while that time is not all on record.
+- "A typical bot lost" is the time the middle one lost. One big catch does not move it, as it does the total.
+- New chart: time wasted, by the hour or by the day, with a mark where a new version of the maze went live.
+
+Sites need to do nothing.
 
 ## Dashboard 0.88.0 (dashboard-v0.88.0)
 

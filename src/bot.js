@@ -3,7 +3,7 @@
 // dashboard. It only reads what was recorded. What it asks outside is the
 // address's host name, which LABYRINTH_LOOKUP_OFF turns off, and, when the owner
 // presses the button, the services switched on (outside.js).
-import { BROWSER, DRIVEN, SCRIPT, SWEEP, TOOK_PAGES, aimOf, browserIn, dressOf, isLogin, reachOf, wornIn } from "./aims.js";
+import { BREAK_IN, BROWSER, DRIVEN, SCRIPT, SWEEP, TOOK_PAGES, aimOf, browserIn, dressOf, isLogin, reachOf, wornIn } from "./aims.js";
 import { esc, page, htmlResponse, secure, heading, freshNonce, BUSY_JS } from "./shell.js";
 import { mayBe, mayOpen, mayPress } from "./people.js";
 import { sql, canQuery, readDoc, readDocForChange, withoutIgnored, isIgnored, ignoredIps, datasetOf, KEYS } from "./store.js";
@@ -261,10 +261,12 @@ const cameBack = (steps) => {
   const at = steps.map((s) => num(s.t)).sort((a, b) => a - b);
   return at.filter((t, i) => i && t - at[i - 1] > PAUSED).length;
 };
-function howFar({ step, attck, why }, back, gang) {
-  const read = why.path ? ` <code>${esc(why.path)}</code> to the end${why.ms ? `, ${duration(why.ms)}` : ""}` : "";
+function howFar({ step, attck, why, tried }, back, gang) {
+  const read = why.path ? ` <code>${esc(why.path)}</code>${why.ms ? `, ${duration(why.ms)}` : ""}` : "";
+  const known = (name) => (gang ? "" : ` <span class="faint">${name} in MITRE ATT&amp;CK</span>`);
   return (
-    `<b>${step}</b>: ${esc(why.say)}${read}. ${gang ? "" : `<span class="faint">${attck} in MITRE ATT&amp;CK</span>`}` +
+    `<b>${step}</b>: ${esc(why.say)}${read}.${known(attck)}` +
+    (tried ? `<br><b>${BREAK_IN[0]}</b>: ${esc(tried.say)}.${known(tried.attck)}` : "") +
     (back && !gang ? `<br><span class="faint">Came back ${times(back, "time", "times")} after more than an hour.</span>` : "")
   );
 }

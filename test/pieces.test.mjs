@@ -33,7 +33,7 @@ test("the pieces together are the whole page", async () => {
 test("a piece asks only its own questions, and about nobody else's addresses", async () => {
   const asks = {};
   for (const piece of ["first", "who", "latest", "busiest"]) await report(counting((asks[piece] = [])), { ...options, piece });
-  for (const [piece, list] of Object.entries(asks)) assert.ok(list.length <= 9, `${piece} asks ${list.length}`);
+  for (const [piece, list] of Object.entries(asks)) assert.ok(list.length <= 10, `${piece} asks ${list.length}`);
   for (const piece of ["latest", "busiest"]) assert.ok(asks[piece].some((sql) => / AND index1 IN \('[0-9a-f:.]+'/.test(sql)), piece);
   assert.ok(!asks.first.some((sql) => /index1 AS ip, blob3/.test(sql)), "the top needs no list of clients");
 });
