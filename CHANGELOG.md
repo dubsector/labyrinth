@@ -7,6 +7,15 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Maze 0.31.1 (trap-v0.31.1)
+
+- Less computing per trapped request: what a path or a user agent was sorted as is remembered for as long as the Worker runs, instead of going through the whole list of patterns each time.
+
+## Dashboard 0.59.1 (dashboard-v0.59.1)
+
+- Fixed: on a busy day the Activity page took more computing than Cloudflare's free plan allows, and Cloudflare then refused it with error 1102. The page now comes in four small requests: the top at once, the lists a moment later. One that fails is asked for once more, and the others stay.
+- The other time ranges are no longer fetched ahead of time, only when a button is rested on.
+
 ## Maze 0.31.0 (trap-v0.31.0)
 
 - New in a made-up company: the source map of the customer portal. The sign-in page names a script, the script names its map, and the map holds what the script was made from: a list of addresses, settings with a planted key, and a note about the old server. Bots put `.map` behind the name of any script they find, and the usual names lead to it as well.
