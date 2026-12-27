@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { ROOMS, ROOM_SQL, WAY, addUp, bestOf, companiesIn, drawWay, hostsSql, lastWords, noteWay, normalizeWay, roomsOn, verdictOf, way } from "../src/way.js";
+import { ROOMS, WAY, addUp, bestOf, companiesIn, drawWay, hostsSql, lastWords, noteWay, normalizeWay, partsOf, roomFor, roomsOn, verdictOf, way } from "../src/way.js";
 import { placeName } from "../src/planted.js";
 import { KEYS } from "../src/store.js";
 
@@ -24,10 +24,10 @@ test("every module is one of the company's, by the name the wizard gives it", ()
   for (const place of places) assert.ok(placeName(place), `no planted key has the number ${place}`);
 });
 
-test("the question to the database is well formed", () => {
-  const depth = [...ROOM_SQL].reduce((n, c) => n + (c === "(" ? 1 : c === ")" ? -1 : 0), 0);
-  assert.equal(depth, 0);
-  assert.match(ROOM_SQL, /^if\(blob20 LIKE '%\|portal\|%', 'portal', if\(blob2 IN \('front'/);
+test("an answer belongs to one module, and one visitor of several kinds is one", () => {
+  assert.deepEqual([["env", 0], ["login", 0], ["login", 1], ["exploit", 0], ["constructor", 0]].map(([kind, portal]) => roomFor(kind, portal)), ["files", "signin", "portal", "", ""]);
+  const kinds = [{ kind: "env", portal: 0, v: 5, ms: 10 }, { kind: "sql", portal: 0, v: 4, ms: 5 }, { kind: "queue", portal: 0, v: 2, ms: 1 }, { kind: "exploit", portal: 0, v: 9, ms: 9 }];
+  assert.deepEqual(partsOf(kinds, { files: 6, portal: 0 }), [{ room: "files", v: 6, ms: 15 }, { room: "line", v: 2, ms: 1 }]);
   assert.equal(hostsSql(["a.example", "b.example"]), "(blob9 = 'a.example' OR blob9 LIKE '%.a.example' OR blob9 = 'b.example' OR blob9 LIKE '%.b.example')");
 });
 
@@ -97,11 +97,15 @@ test("without a made-up company nothing is asked, and a count that fails is left
   globalThis.fetch = async (url, { body }) => {
     asked++;
     assert.match(body, /blob9 = 'company\.example'/);
+    // The database refuses what is nested too deep: "recursion limit exceeded".
+    let [deep, most] = [0, 0];
+    for (const c of body) most = Math.max(most, (deep += c === "(" ? 1 : c === ")" ? -1 : 0));
+    assert.ok(most <= 4, body);
     if (/b - a >=/.test(body)) return new Response("no", { status: 422 });
-    if (/AS sent/.test(body)) return Response.json({ data: [row(C, "files", 20), row(C, "api", 18)] });
+    if (/AS sent/.test(body)) return Response.json({ data: [{ ...row(C, "", 20), kind: "env" }, { ...row(C, "", 18), kind: "rest" }] });
     if (/AS kinds/.test(body)) return Response.json({ data: [{ ip: C, kinds: 2 }, { ip: D, kinds: 1 }, { ip: "x' OR 1", kinds: 5 }] });
     if (/AS place/.test(body)) return Response.json({ data: [] });
-    return Response.json({ data: [{ room: "files", v: 2, ms: 9, first: NOW - 90000 }] });
+    return Response.json({ data: [{ kind: "env", portal: 0, v: 2, ms: 9, first: NOW - 90000 }] });
   };
   console.log = () => {};
   try {
@@ -109,7 +113,7 @@ test("without a made-up company nothing is asked, and a count that fails is left
     assert.equal(asked, 0);
     const stored = new Map([[KEYS.sites, JSON.stringify({ v: 1, sites: [{ host: "company.example", daedalus: 1 }] })]]);
     await noteWay(envWith(stored), { now: NOW * 1000 });
-    assert.ok(asked <= 8, `${asked} questions`);
+    assert.ok(asked <= 12, `${asked} questions`);
     const doc = JSON.parse(stored.get(KEYS.way));
     assert.deepEqual([doc.seen, doc.back, doc.depth[0]], [2, null, 1]);
     assert.ok(!drawWay(doc).includes("Came back another day"));

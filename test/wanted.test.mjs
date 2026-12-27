@@ -97,7 +97,7 @@ test("a verified crawler, one that was taken off and the owner are never on it",
   const real = globalThis.fetch;
   let asked = [];
   const ips = [A, B, C, D, "203.0.113.9"];
-  globalThis.fetch = async (url, { body }) => (asked.push(body), Response.json({ data: /AS lure/.test(body) ? ips.map((ip) => keyed(ip)) : / AS kinds/.test(body) ? ips.map((ip) => ({ ip, kinds: 1, n: 1 })) : ips.map((ip) => row(ip)) }));
+  globalThis.fetch = async (url, { body }) => (asked.push(body), assert.ok(!/if\([^()]*if\([^()]*if\(/.test(body)), Response.json({ data: /AS lure/.test(body) ? ips.map((ip) => keyed(ip)) : / AS kinds/.test(body) ? ips.map((ip) => ({ ip, kinds: 1, n: 1 })) : ips.map((ip) => row(ip)) }));
   const known = { v: 1, bots: [{ id: "googlebot", name: "Googlebot", role: "search", ips: { [A]: ["real", "", 1, NOW] } }] };
   const stored = new Map([[KEYS.known, JSON.stringify(known)], [KEYS.rules, JSON.stringify(applyAction(emptyRules(), { do: "dismiss", id: decisionOf(B) }, 1).rules)]]);
   try {

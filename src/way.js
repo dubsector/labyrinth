@@ -56,12 +56,28 @@ const OUTSIDE = "website";
 const nameOf = (id) => (Object.hasOwn(ROOMS, id) ? ROOMS[id].name : "");
 const roomOfPlace = new Map(Object.entries(ROOMS).flatMap(([id, room]) => (room.places || []).map((n) => [n, id])));
 
-// The module a recorded answer belongs to, as the database works it out: "" for none.
-export const ROOM_SQL = Object.entries(ROOMS)
-  .filter(([, room]) => room.kinds.length)
-  .reduceRight((rest, [id, { kinds }]) => `if(blob2 IN (${kinds.map((kind) => `'${kind}'`).join(", ")}), '${id}', ${rest})`, "''")
-  .replace(/^/, "if(blob20 LIKE '%|portal|%', 'portal', ")
-  .concat(")");
+// The module a recorded answer belongs to: "" for none. The database could not be asked for
+// it: it refuses a question with that many cases inside each other.
+const roomOfKind = new Map(Object.entries(ROOMS).flatMap(([id, room]) => room.kinds.map((kind) => [kind, id])));
+export const roomFor = (kind, inPortal) => (Number(inPortal) ? "portal" : roomOfKind.get(String(kind)) || "");
+export const PORTAL_SQL = "if(blob20 LIKE '%|portal|%', 1, 0)";
+const listed = (kinds) => kinds.map((kind) => `'${kind}'`).join(", ");
+// Those whose visitors have to be counted by themselves, as one visitor may have had
+// several of their kinds.
+const MANY = Object.entries(ROOMS).filter(([id, room]) => id === "portal" || room.kinds.length > 1).map(([id, room]) => [id, id === "portal" ? "blob20 LIKE '%|portal|%'" : `blob2 IN (${listed(room.kinds)})`]);
+// The rows of all kinds, one for each module.
+//   kinds { kind, portal, v, ms }, many { room: visitors }
+export function partsOf(kinds, many) {
+  const out = new Map();
+  for (const r of kinds) {
+    const room = roomFor(r.kind, r.portal);
+    if (!room) continue;
+    const one = out.get(room) || out.set(room, { room, v: 0, ms: 0 }).get(room);
+    one.v = Object.hasOwn(many, room) ? count(many[room]) : one.v + count(r.v);
+    one.ms += count(r.ms);
+  }
+  return [...out.values()];
+}
 // The addresses of the made-up companies, with every name in front of them.
 export const hostsSql = (hosts) => `(${hosts.map((host) => `blob9 = '${host}' OR blob9 LIKE '%.${host}'`).join(" OR ")})`;
 const HOST = /^[a-z0-9][a-z0-9.-]{0,99}$/;
@@ -199,8 +215,9 @@ export async function noteWay(env, { now = Date.now() } = {}) {
   const seconds = Math.floor(now / 1000);
   const from = `FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${WAY.days}' DAY${withoutIgnored(env)} AND ${hostsSql(companies.map((s) => s.host))}`;
   const [t, n] = ["toUnixTimestamp(timestamp)", "sum(_sample_interval) AS n"];
-  const [parts, busy, all, shown, back, used, gangsDoc, stories, sums] = await Promise.all([
-    sql(env, `SELECT ${ROOM_SQL} AS room, count(DISTINCT index1) AS v, sum(double2 * _sample_interval) AS ms, ${n} ${from} GROUP BY room LIMIT 100`),
+  const [kinds, many, busy, all, shown, back, used, gangsDoc, stories, sums] = await Promise.all([
+    sql(env, `SELECT blob2 AS kind, ${PORTAL_SQL} AS portal, count(DISTINCT index1) AS v, sum(double2 * _sample_interval) AS ms, ${n} ${from} GROUP BY kind, portal LIMIT 200`),
+    Promise.all(MANY.map(async ([id, is]) => [id, ((await sql(env, `SELECT count(DISTINCT index1) AS v ${from} AND ${is}`))[0] || {}).v])),
     // Who came to more than one place is worth a closer look, the furthest first.
     sql(env, `SELECT index1 AS ip, count(DISTINCT blob2) AS kinds, max(${t}) AS last ${from} GROUP BY ip ORDER BY kinds DESC, last DESC LIMIT ${WAY.visitors}`),
     sql(env, `SELECT count(DISTINCT index1) AS v, min(${t}) AS first ${from}`),
@@ -218,12 +235,13 @@ export async function noteWay(env, { now = Date.now() } = {}) {
   const far = busy.filter((r) => count(r.kinds) > 1).map((r) => String(r.ip));
   const ips = [...new Set([...far, ...gangs.flatMap((g) => g.ips)])].filter((ip) => ADDRESS.test(ip)).slice(0, 2 * WAY.visitors);
   const rows = ips.length
-    ? await sql(env, `SELECT index1 AS ip, ${ROOM_SQL} AS room, blob20 AS sent, blob10 AS bot, min(${t}) AS first, max(${t}) AS last, sum(double2 * _sample_interval) AS ms, max(double12) AS shown ${from} AND index1 IN (${ips.map((ip) => `'${ip}'`).join(", ")}) GROUP BY ip, room, sent, bot ORDER BY last DESC LIMIT ${WAY.rows}`)
+    ? await sql(env, `SELECT index1 AS ip, blob2 AS kind, blob20 AS sent, blob10 AS bot, min(${t}) AS first, max(${t}) AS last, sum(double2 * _sample_interval) AS ms, max(double12) AS shown ${from} AND index1 IN (${ips.map((ip) => `'${ip}'`).join(", ")}) GROUP BY ip, kind, sent, bot ORDER BY last DESC LIMIT ${WAY.rows}`)
     : [];
   const [total = {}] = all;
   const made = addUp(
     {
-      parts, all: total.v, since: total.first, shown: (shown[0] || {}).v, back: back ? (back[0] || {}).v || 0 : null, used, rows, gangs, kits,
+      parts: partsOf(kinds, Object.fromEntries(many)), all: total.v, since: total.first, shown: (shown[0] || {}).v, back: back ? (back[0] || {}).v || 0 : null, used, gangs,
+      rows: rows.map((r) => ({ ...r, room: roomFor(r.kind, String(r.sent).includes("|portal|")) })), kits,
       on: roomsOn(companies, Object.fromEntries(stories)), best: bestOf(sums), cut: far.length >= WAY.visitors || rows.length >= WAY.rows,
     },
     seconds
