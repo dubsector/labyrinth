@@ -20,6 +20,7 @@ import { placeName } from "./planted.js";
 import { esc, grouped, SEG_CSS } from "./shell.js";
 import { EXPORT_LIB, TABLE_JS, tableTools } from "./tables.js";
 import { providerFor } from "./providers.js";
+import { isNewer } from "./update.js";
 import { afterFor, shownAs } from "./classify.js";
 import { BREAK_IN, BROWSER, DRESS_SQL, DRIVEN, REACH_SQL, SCRIPT, STEPS, TOOK_SQL, TOOK_WHERE, namesFor, stepOf, verdictFor } from "./aims.js";
 import { oneSite, nameOf, placeOf, isName, addressesOf } from "./sites-list.js";
@@ -114,11 +115,16 @@ const SITE = /^[a-z0-9][a-z0-9.-]{0,99}$/;
 
 // except is a ready-made piece of WHERE clause from the caller (the owner's
 // own addresses to leave out), or nothing.
-function queries(dataset, range, site, except, only = null, busiest = FOLD_LIMIT) {
+function queries(dataset, range, site, except, only = null, busiest = FOLD_LIMIT, now = Math.floor(Date.now() / 1000)) {
   const these = only ? ` AND index1 IN (${only.map((ip) => `'${ip}'`).join(", ")})` : "";
   const recent = `FROM ${dataset} WHERE timestamp > NOW() - INTERVAL '${range.days}' DAY${except}${these}`;
   // blob9 is the site the probe hit. Rows from before sites were recorded have none.
-  const from = site ? `${recent} AND blob9 IN (${addressesOf(site).map((host) => `'${host}'`).join(", ")})` : recent;
+  const here = site ? ` AND blob9 IN (${addressesOf(site).map((host) => `'${host}'`).join(", ")})` : "";
+  const from = recent + here;
+  // As long a time once more, before it.
+  const twice = `FROM ${dataset} WHERE timestamp > NOW() - INTERVAL '${range.days * 2}' DAY`;
+  const earlier = `${twice} AND timestamp <= NOW() - INTERVAL '${range.days}' DAY${except}${here}`;
+  const since = now - range.days * DAY;
   // Analytics Engine samples under load; _sample_interval is how many real
   // probes a stored row stands for. double2 is how long the scanner was held, in
   // ms (0 on rows stored before that was measured); double3 is 1 if it stayed
@@ -129,10 +135,17 @@ function queries(dataset, range, site, except, only = null, busiest = FOLD_LIMIT
     totals:
       `SELECT ${n}, ${ms}, count(DISTINCT index1) AS ips, SUM(double3 * _sample_interval) AS stayed, ` +
       `sumIf(_sample_interval, double2 > 0) AS timed ${from} LIMIT 1`,
+    // What the numbers on top are held against, and what each address lost, then and now.
+    was: `SELECT blob5 AS asn, blob6 AS org, blob7 AS country, ${n}, ${ms}, count(DISTINCT index1) AS ips, min(toUnixTimestamp(timestamp)) AS began ${earlier} GROUP BY asn, org, country ORDER BY n DESC LIMIT 2000`,
+    each:
+      `SELECT index1 AS ip, sum(if(toUnixTimestamp(timestamp) > ${since}, double2, double2 * 0) * _sample_interval) AS held, ` +
+      `sum(if(toUnixTimestamp(timestamp) > ${since}, double2 * 0, double2) * _sample_interval) AS before ${twice}${except}${here} AND double2 > 0 GROUP BY ip LIMIT ${EACH_LIMIT}`,
+    // The versions of the maze that these probes met, and since when.
+    versions: `SELECT blob16 AS v, min(toUnixTimestamp(timestamp)) AS t ${from} GROUP BY v ORDER BY t LIMIT 300`,
     // Probes stored before the network was recorded, by address (see backfill()).
     blank: `SELECT index1 AS ip, ${n}, ${ms} ${from} AND blob5 = '' GROUP BY ip ORDER BY n DESC LIMIT ${FOLD_LIMIT}`,
     sites: `SELECT blob9 AS k, ${n} ${recent} GROUP BY k ORDER BY n DESC LIMIT 30`,
-    time: `SELECT intDiv(toUInt32(timestamp), ${range.bucket}) * ${range.bucket} AS t, ${n} ${from} GROUP BY t ORDER BY t LIMIT 1000`,
+    time: `SELECT intDiv(toUInt32(timestamp), ${range.bucket}) * ${range.bucket} AS t, ${n}, ${ms} ${from} GROUP BY t ORDER BY t LIMIT 1000`,
     networks: `SELECT blob5 AS asn, blob6 AS org, ${n}, ${ms} ${from} GROUP BY asn, org ORDER BY n DESC LIMIT ${FOLD_LIMIT}`,
     countries: `SELECT blob7 AS k, ${n} ${from} GROUP BY k ORDER BY n DESC LIMIT 300`,
     paths: `SELECT blob1 AS k, blob2 AS kind, ${n} ${from} GROUP BY k, kind ORDER BY n DESC LIMIT ${FOLD_LIMIT}`,
@@ -221,15 +234,24 @@ function niceMax(n) {
   return [1, 2, 4, 5, 10].map((m) => m * mag).find((m) => m >= n);
 }
 
+// The same for a time in ms, and how it is written there: "30m" or "12h".
+const MIN = 60000;
+const niceTime = (ms) => [1, 2, 4, 10, 20, 30, 60, 120, 240, 480, 720, 1440, 2880, 5760, 14400, 28800, 57600].map((m) => m * MIN).find((m) => m >= ms) || Math.ceil(ms / (14400 * MIN)) * 14400 * MIN;
+const span = (ms) => (ms < MIN ? `${ms / 1000}s` : ms < 60 * MIN ? `${ms / MIN}m` : `${ms / MIN / 60}h`);
+
 // One column per bucket, including the quiet ones: a gap in the scanning is
 // something to see, not something to skip.
-export function timeline(rows, range, now) {
-  const counts = new Map(rows.map((r) => [Number(r.t), Number(r.n)]));
+const PROBES = { id: "timeline", file: "probes", name: "Probes", most: (n) => `<b>${fmt(n)}</b> ${n === 1 ? "probe" : "probes"}`, max: niceMax, tick: fmt, cell: (n) => numCell(n) };
+const WASTED = { id: "wasted", file: "time-wasted", name: "Time wasted", key: "Time wasted (ms)", most: (n) => `<b>${duration(n)}</b> wasted`, max: niceTime, tick: span, cell: (n) => ({ html: duration(n), sort: n }), say: duration };
+// marks: a word for each column that has one, by when the column starts.
+export function timeline(rows, range, now, what = PROBES, marks = new Map()) {
+  const counts = new Map();
+  for (const r of rows) counts.set(Number(r.t) - (Number(r.t) % range.bucket), (counts.get(Number(r.t) - (Number(r.t) % range.bucket)) || 0) + Number(what === WASTED ? r.ms : r.n));
   const floor = (t) => t - (t % range.bucket);
   const points = [];
   for (let t = floor(now - range.days * DAY); t <= floor(now); t += range.bucket) points.push({ t, n: counts.get(t) || 0 });
   if (!points.some((p) => p.n)) return empty;
-  const max = niceMax(Math.max(...points.map((p) => p.n)));
+  const max = what.max(Math.max(...points.map((p) => p.n)));
   const style = range.bucket < DAY ? "hour" : "day";
   const label = (t) => (style === "day" ? utc(t).slice(0, 10) : when(t, style));
   // Under the axis there is only room for the day and the hour.
@@ -237,13 +259,13 @@ export function timeline(rows, range, now) {
   // The one column worth a label of its own is the tallest.
   const peak = points.reduce((best, p) => (p.n > best.n ? p : best));
   return (
-    `<p class="peak">Busiest ${range.per}: <b>${fmt(peak.n)}</b> ${peak.n === 1 ? "probe" : "probes"}, from ${label(peak.t)}${style === "day" ? " UTC" : ""}</p>` +
-    `<div class="plot"><div class="ticks"><span>${fmt(max)}</span><span>${fmt(max / 2)}</span><span>0</span></div>` +
-    `<div class="cols" role="img" aria-label="Probes per ${range.per}; the same numbers are in the table below">` +
+    `<p class="peak">Busiest ${range.per}: ${what.most(peak.n)}, from ${label(peak.t)}${style === "day" ? " UTC" : ""}</p>` +
+    `<div class="plot"><div class="ticks"><span>${what.tick(max)}</span><span>${what.tick(max / 2)}</span><span>0</span></div>` +
+    `<div class="cols" role="img" aria-label="${what.name} per ${range.per}; the same numbers are in the table below">` +
     points
       .map(
         (p) =>
-          `<div class="col" data-t="${p.t}" data-n="${p.n}" data-style="${style}">` +
+          `<div class="col${marks.has(p.t) ? " new" : ""}" data-t="${p.t}" data-n="${p.n}" data-style="${style}"${what.say ? ` data-say="${what.say(p.n)}"` : ""}${marks.has(p.t) ? ` data-new="${esc(marks.get(p.t))}"` : ""}>` +
           (p.n ? `<span style="height:${((p.n / max) * 100).toFixed(1)}%"></span>` : "") +
           `</div>`
       )
@@ -252,10 +274,10 @@ export function timeline(rows, range, now) {
     `<span>${tick(points[points.length - 1].t)}</span></div>` +
     `<details><summary>Show as a table</summary>` +
     table(
-      "timeline",
-      `probes-per-${range.per.replace(" ", "-")}`,
-      [{ name: style === "day" ? "Day (UTC)" : "From", key: "From (UTC)", x: "t", sorted: "ascending" }, { name: "Probes", num: true }],
-      points.map((p) => [{ html: label(p.t), sort: p.t }, numCell(p.n)])
+      what.id,
+      `${what.file}-per-${range.per.replace(" ", "-")}`,
+      [{ name: style === "day" ? "Day (UTC)" : "From", key: "From (UTC)", x: "t", sorted: "ascending" }, { name: what.name, key: what.key, num: true }, ...(marks.size ? [{ name: "New version" }] : [])],
+      points.map((p) => [{ html: label(p.t), sort: p.t }, what.cell(p.n), ...(marks.size ? [cell(marks.get(p.t) || "")] : [])])
     ) +
     `</details>`
   );
@@ -580,7 +602,7 @@ async function backfill(run, dataset, results, lookedUp, lookup) {
 // ask: the questions of a piece. then: those asked about the addresses in the
 // answers to `by`, and nobody else's.
 const PIECES = {
-  first: { ask: ["totals", "blank", "sites", "time", "networks", "countries", "traps"] },
+  first: { ask: ["totals", "was", "each", "versions", "blank", "sites", "time", "networks", "countries", "traps"] },
   who: { ask: ["paths", "clients", "asks", "reach", "took", "noted", "followed", "issued", "keys"] },
   latest: { ask: ["recent", "sites"], by: "recent", then: ["asks"] },
   busiest: { ask: ["sources"], by: "sources", then: ["clients", "asks", "reach", "took"] },
@@ -623,6 +645,35 @@ export async function collect(run, { dataset, range: wanted, site: wantedSite, e
 const tile = (label, result, value, detail, cls = "", extra = "") =>
   `<div class="card tile${cls ? ` ${cls}` : ""}"><h2>${label}</h2><div class="big">${result.error ? "?" : value}</div>${extra}${note(detail)}</div>`;
 const percent = (part, whole) => (whole ? `${Math.round((part / whole) * 100)}%` : "n/a");
+
+// How a number compares with the same length of time before, in words. Nothing is said
+// where that time is not all on record, or too little happened in it.
+const LEAST = 20;
+export function against(now, was, before) {
+  if (!(now > 0) || !(was > 0)) return "";
+  const times = now / was;
+  if (times >= 2) return `<b>${times < 10 ? times.toFixed(1).replace(".0", "") : fmt(Math.round(times))} times</b> ${before}.`;
+  const change = Math.round((times - 1) * 100);
+  return change ? `<b>${change > 0 ? "Up" : "Down"} ${Math.abs(change)}%</b> from ${before}.` : `The same as ${before}.`;
+}
+// The middle one: as many lost less as lost more.
+const middle = (list) => (list.length < LEAST ? 0 : list.sort((a, b) => a - b)[list.length >> 1]);
+// When a newer version of the maze than any before was first met, for the column it was in.
+export function newVersions(rows, bucket) {
+  const out = new Map();
+  let newest = "";
+  for (const r of [...rows].sort((a, b) => a.t - b.t)) {
+    if (!/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(text(r.v))) continue;
+    const first = !newest;
+    if (!first && !isNewer(r.v, newest)) continue;
+    newest = r.v;
+    if (first) continue;
+    const t = Number(r.t) - (Number(r.t) % bucket);
+    const had = out.get(t);
+    out.set(t, had ? { from: had.from, to: r.v } : { from: r.v, to: r.v });
+  }
+  return new Map([...out].map(([t, { from, to }]) => [t, from === to ? `Maze ${to}` : `Maze ${from} to ${to}`]));
+}
 
 // The raw data, for research: every stored row in the range, not the few
 // hundred the tables above list. The links go to the export page (export.js).
@@ -786,6 +837,19 @@ export function render({ key, range, site, results }, { base, botPage = "", live
       `</nav>`
     : "";
   const countries = results.countries.rows.filter((r) => text(r.k));
+  // An address is on one network and in one country, so the sums of these are the whole.
+  const then = results.was ? results.was.rows : [];
+  const sum = (field) => then.reduce((all, r) => all + Number(r[field]), 0);
+  const was = { n: sum("n"), ms: sum("ms"), ips: sum("ips"), countries: new Set(then.map((r) => text(r.country)).filter(Boolean)).size };
+  const start = now - 2 * range.days * DAY;
+  const compared = was.n >= LEAST && Math.min(...then.map((r) => Number(r.began))) <= start + range.days * DAY * 0.1;
+  const before = range.days === 1 ? "the day before" : `the ${range.days} days before`;
+  const than = (value, had) => (compared ? against(value, had, before) : "");
+  const hostedBefore = compared ? byProvider(then) : null;
+  const losses = (field) => (results.each ? middle(results.each.rows.map((r) => Number(r[field])).filter((ms) => ms > 0)) : 0);
+  const typical = losses("held");
+  const typicalBefore = compared ? losses("before") : 0;
+  const wastedPer = range.days === 1 ? range : { ...range, bucket: DAY, per: "day" };
   const untimed = count("n") - count("timed");
   const stayed = count("timed") ? Math.round((count("stayed") / count("timed")) * 100) : 0;
   const heldDetail = count("timed")
@@ -802,16 +866,26 @@ export function render({ key, range, site, results }, { base, botPage = "", live
       "Bot time wasted",
       results.totals,
       duration(count("ms")),
-      heldDetail + (untimed > 0 ? ` ${fmt(untimed)} earlier probes were not timed.` : ""),
+      [than(count("ms"), was.ms), heldDetail, untimed > 0 ? `${fmt(untimed)} earlier probes were not timed.` : ""].filter(Boolean).join(" ") +
+        (typical ? `<br><b>A typical bot lost ${duration(typical)}</b> (the middle one)${typicalBefore ? `, ${duration(typicalBefore)} ${before}` : ""}.` : ""),
       "hero",
       stayedMeter
     ) +
-    tile("Probes", results.totals, fmt(count("n")), "Every trapped request counts as one.") +
-    tile("Different IPs", results.totals, fmt(count("ips")), "One IP can send many probes.") +
-    tile("Countries", results.countries, fmt(countries.length), "Where the IPs are located.") +
-    tile("From known hosts", results.networks, percent(providers.hosted, providers.total), "Clouds and hosting companies.") +
+    tile("Probes", results.totals, fmt(count("n")), than(count("n"), was.n) || "Every trapped request counts as one.") +
+    tile("Different IPs", results.totals, fmt(count("ips")), than(count("ips"), was.ips) || "One IP can send many probes.") +
+    tile("Countries", results.countries, fmt(countries.length), than(countries.length, was.countries) || "Where the IPs are located.") +
+    tile("From known hosts", results.networks, percent(providers.hosted, providers.total), hostedBefore && hostedBefore.total ? `Clouds and hosting companies. ${percent(hostedBefore.hosted, hostedBefore.total)} ${before}.` : "Clouds and hosting companies.") +
     `</div><div class="grid">` +
-    card(`Probes per ${range.per}`, guarded(results.time, (rows) => timeline(rows, range, now)), "full") +
+    `<div class="grid full">` +
+    card(`Probes per ${range.per}`, guarded(results.time, (rows) => timeline(rows, range, now))) +
+    card(
+      `Time wasted per ${wastedPer.per}`,
+      guarded(results.time, (rows) => {
+        const marks = results.versions ? newVersions(results.versions.rows, wastedPer.bucket) : new Map();
+        return timeline(rows, wastedPer, now, WASTED, marks) + (marks.size ? note("A line marks when a new version of the maze went live. Point at it to see which.") : "");
+      })
+    ) +
+    "</div>" +
     card(
       "Time wasted by trap",
       guarded(results.traps, (rows) =>
@@ -889,7 +963,7 @@ export const REPORT_CSS =
   `background:linear-gradient(var(--line),var(--line)) 0 0/100% 1px no-repeat,linear-gradient(var(--line),var(--line)) 0 50%/100% 1px no-repeat}` +
   `.col{flex:1;min-width:0;display:flex;align-items:flex-end;justify-content:center;padding:0 1px}` +
   `.col>span{width:100%;max-width:24px;min-height:2px;background:var(--mark);border-radius:3px 3px 0 0}` +
-  `.col:hover{background:var(--hover)}.col:hover>span{background:var(--link)}` +
+  `.col.new{background:linear-gradient(var(--dim),var(--dim)) 0 0/1px 1rem no-repeat}.col:hover{background-color:var(--hover)}.col:hover>span{background:var(--link)}` +
   `.xaxis{display:flex;justify-content:space-between;gap:.5rem;white-space:nowrap;color:var(--dim);font-size:14px;margin:.5rem 0 .5rem 2.2rem}` +
   `summary{display:inline-flex;align-items:center;min-height:40px;cursor:pointer;color:var(--link)}details[open] summary{margin-bottom:.5rem}` +
   `details .scroll{max-height:max(360px,50vh)}` +
@@ -939,9 +1013,9 @@ for (const cols of document.querySelectorAll(".cols")) {
     const n = Number(col.dataset.n);
     const t = Number(col.dataset.t);
     const strong = document.createElement("b");
-    strong.textContent = n.toLocaleString() + (n === 1 ? " probe" : " probes");
+    strong.textContent = col.dataset.say || n.toLocaleString() + (n === 1 ? " probe" : " probes");
     tip.replaceChildren(strong, col.dataset.style === "day"
-      ? new Date(t * 1000).toISOString().slice(0, 10) + " UTC" : show(t, "hour"));
+      ? new Date(t * 1000).toISOString().slice(0, 10) + " UTC" : show(t, "hour"), col.dataset.new ? ", new: " + col.dataset.new : "");
     tip.hidden = false;
     tip.style.left = Math.max(8, Math.min(e.clientX + 12, innerWidth - tip.offsetWidth - 8)) + "px";
     tip.style.top = Math.max(8, e.clientY - tip.offsetHeight - 10) + "px";

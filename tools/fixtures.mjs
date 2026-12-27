@@ -125,7 +125,8 @@ const byCount = (a, b) => b.n - a.n;
 
 // What each of the activity page's queries would have answered for these
 // probes, under the names report.js asks for them by.
-export function answers(probes, { bucket = 6 * HOUR, recent = 300 } = {}) {
+//   earlier: the probes of as long a time before, to hold these against.
+export function answers(probes, { bucket = 6 * HOUR, recent = 300, earlier = [] } = {}) {
   const counted = (keyOf, start) => grouped(probes, keyOf, start, (g, p) => ((g.n += 1), (g.ms += p.ms))).sort(byCount);
   const k = (field) => counted((p) => p[field], (p) => ({ k: p[field], n: 0, ms: 0 }));
   return {
@@ -140,6 +141,9 @@ export function answers(probes, { bucket = 6 * HOUR, recent = 300 } = {}) {
         },
       ],
     },
+    was: { rows: grouped(earlier, (p) => `${p.asn}\n${p.country}`, (p) => ({ asn: p.asn, org: p.org, country: p.country, n: 0, ms: 0, seen: new Set(), began: p.t }), (g, p) => ((g.n += 1), (g.ms += p.ms), g.seen.add(p.ip))).map(({ seen, ...row }) => ({ ...row, ips: seen.size })) },
+    each: { rows: grouped([...probes.map((p) => [p, "held"]), ...earlier.map((p) => [p, "before"])], ([p]) => p.ip, ([p]) => ({ ip: p.ip, held: 0, before: 0 }), (g, [p, when]) => (g[when] += p.ms)) },
+    versions: { rows: grouped(probes.filter((p) => p.version), (p) => p.version, (p) => ({ v: p.version, t: p.t }), () => {}) },
     blank: { rows: [] },
     sites: { rows: k("site") },
     time: { rows: counted((p) => p.t - (p.t % bucket), (p) => ({ t: p.t - (p.t % bucket), n: 0, ms: 0 })).sort((a, b) => a.t - b.t) },
@@ -190,6 +194,9 @@ export function answers(probes, { bucket = 6 * HOUR, recent = 300 } = {}) {
 // text and answers from the above. For the timing script, which goes through
 // report() exactly as a real request does.
 const TELLS = [
+  ["AS began", "was"],
+  ["AS held", "each"],
+  ["blob16 AS v", "versions"],
   ["AS tried", "reach"],
   ["AS pages", "took"],
   ["AND blob10 = ", "asks"],

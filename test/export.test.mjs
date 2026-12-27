@@ -260,7 +260,7 @@ test("every table on the activity page can be sorted, filtered and saved", () =>
   const html = render(madeUp(), { base: "/lab", exportBase: "/lab/export", now });
   assert.ok(!html.includes("Could not show") && !html.includes("Query failed"));
   const tables = [...html.matchAll(/<table id="([a-z]+)" class="sortable" data-file="(labyrinth-[a-z0-9.-]+)">/g)].map((m) => m[1]);
-  assert.deepEqual(tables, ["timeline", "lures", "recent", "sources"]);
+  assert.deepEqual(tables, ["timeline", "wasted", "lures", "recent", "sources"]);
   for (const id of tables) {
     const tools = html.slice(html.indexOf(`data-for="${id}"`)).split("</div>")[0];
     assert.match(tools, /<input type="search"[^>]*aria-label="Filter this list">/, id);
@@ -269,7 +269,7 @@ test("every table on the activity page can be sorted, filtered and saved", () =>
   }
   // Sorting is by real buttons, and the column a table arrives sorted by says so.
   assert.equal((html.match(/<th[^>]*><button type="button"/g) || []).length, (html.match(/<th[ >]/g) || []).length);
-  assert.equal((html.match(/aria-sort="(ascending|descending)"/g) || []).length, 4);
+  assert.equal((html.match(/aria-sort="(ascending|descending)"/g) || []).length, 5);
   // Times and time spans are saved as values, under a name that gives the unit.
   assert.match(html, /<th data-x="t" data-key="Time \(UTC\)" aria-sort="descending">/);
   assert.match(html, /<th class="num" data-x="n" data-key="Held for \(ms\)">/);
