@@ -9,6 +9,12 @@ added at the end, never moved or reused. The one exception is `double1` of a
 probe, which was always 1 before Maze 0.43.0. Count probes with
 `sum(_sample_interval)`.
 
+## Dashboard 0.86.0 (dashboard-v0.86.0)
+
+- New on the Health page: Free storage. It shows how many of the free plan's daily reads and writes of the store (Workers KV) are gone, today and on the three days before, by Cloudflare's own numbers. From 80% on it warns, and so do the alerts.
+
+Sites need to do nothing.
+
 ## Dashboard 0.85.0 (dashboard-v0.85.0)
 
 - Fixed: on the Live page, a line on the globe no longer turns up all at once when its place comes to the front. It goes around the back of the globe and slides in at the edge, and so do the dots and the names of the countries.

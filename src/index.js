@@ -584,6 +584,7 @@ export const JOBS = [
       ["unknown attacks", async () => (await import("./unknown.js")).noteUnknown(env, { now })],
       ["unknown paths", async () => (await import("./looked.js")).notePaths(env, { now })],
       ["health", async () => (await import("./health.js")).noteHealth(env, { now })],
+      ["store", async () => (await import("./usage.js")).noteStore(env, { now })],
       ["alerts", async () => (await import("./alerts.js")).noteAlerts(env, { now })],
       ["newer version", async () => (await import("./update.js")).checkRelease(env, { now })],
     ]) said.push(`${name}: ${await step(name, work).catch((err) => `failed: ${String(err && err.message)}`)}`);

@@ -62,7 +62,7 @@ export function sickRuns(runs, now) {
     const state = stateOf(name, run, now);
     if (state === "late") return [{ id: `run:${name}`, title: `${CHECKS[name][0]} did not run`, about: "", since: run.began }];
     if (state !== "bad") return [];
-    return [{ id: `run:${name}`, title: `${CHECKS[name][0]} fails`, about: run.ended < run.began ? "It was stopped partway" : run.error, since: run.good || run.began }];
+    return [{ id: `run:${name}`, title: / are gone\. /.test(run.error) ? `${CHECKS[name][0]} is nearly used up` : `${CHECKS[name][0]} fails`, about: run.ended < run.began ? "It was stopped partway" : run.error, since: run.good || run.began }];
   });
 }
 

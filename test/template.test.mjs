@@ -241,9 +241,9 @@ test("a Worker with the template's settings traps, records and learns, with the 
   } finally {
     globalThis.fetch = real;
   }
-  // The day's requests are asked for too (usage.js), at an address of their own.
+  // The day's requests and the use of the store are asked for too (usage.js), at an address of their own.
   const usage = queries.filter(([url]) => url === "https://api.cloudflare.com/client/v4/graphql");
-  assert.equal(usage.length, 2);
+  assert.equal(usage.length, 4);
   queries = queries.filter((q) => !usage.includes(q));
   assert.ok(queries.length >= 4);
   assert.ok(queries.every(([url]) => url === `https://api.cloudflare.com/client/v4/accounts/${"0".repeat(32)}/analytics_engine/sql`));

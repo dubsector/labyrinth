@@ -1,7 +1,7 @@
 // How much of the day's free requests is gone?
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { allowance, usedToday, runningLow, shareToday, noteUsage } from "../src/usage.js";
+import { allowance, usedToday, runningLow, shareToday, noteUsage, noteStore } from "../src/usage.js";
 import { heading } from "../src/shell.js";
 import { KEYS } from "../src/store.js";
 
@@ -64,4 +64,15 @@ test("the warning is on every page, only while it is true", () => {
   assert.match(heading({ email: "o@example.com", low: 0.85 }, "", "home"), /Over 85% of today's free Cloudflare requests/);
   assert.match(heading({ email: "o@example.com", low: 1 }, "", "home"), /used up/);
   assert.ok(!heading({ email: "o@example.com", low: 0 }, "", "home").includes("requests"));
+});
+
+test("what was read from the store and written to it, and a warning before it runs out", async () => {
+  const told = (list) => ({ data: { viewer: { accounts: [{ kvOperationsAdaptiveGroups: list.map(([date, actionType, requests]) => ({ sum: { requests }, dimensions: { date, actionType } })) }] } } });
+  const usual = [["2026-12-25", "read", 40000], ["2026-12-25", "read", 1000], ["2026-12-25", "write", 300], ["2026-12-24", "read", 9], ["2026-12-22", "write", 7], ["2026-12-01", "read", 5], ["2026-12-25", "other", 5]];
+  const { out, asked } = await answering(told(usual), () => noteStore(ENV, { now: NOW }));
+  assert.equal(out, "today 41000 of 100000 reads, 300 of 1000 writes; before: 9 and 0, 0 and 0, 0 and 7");
+  assert.match(JSON.parse(asked[0][1].body).query, /kvOperationsAdaptiveGroups\(limit: 1000, filter: \{ date_geq: "2026-12-22", date_leq: "2026-12-25" \}\)/);
+  await assert.rejects(answering(told([...usual, ["2026-12-25", "write", 500]]), () => noteStore(ENV, { now: NOW })), /800 of 1000 free writes of the store are gone/);
+  await assert.rejects(answering({ data: null }, () => noteStore(ENV, { now: NOW })), /did not give the numbers/);
+  assert.equal(await noteStore({ ...ENV, LABYRINTH_DAILY_REQUESTS: "500000" }, { now: NOW }), "skipped", "another plan has other limits");
 });

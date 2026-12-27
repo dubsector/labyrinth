@@ -19,11 +19,11 @@ export function allowance(env) {
   return /^\d{1,12}$/.test(set) ? Number(set) : FREE;
 }
 
-// { used, workers: [{ name, n }] } since midnight UTC, the busiest first.
-export async function usedToday(env, now = Date.now()) {
+// The rows of one of Cloudflare's own tables about this account.
+async function numbersOf(env, table, ask) {
   const account = String(env.CF_ACCOUNT_ID || "");
   if (!/^[0-9a-f]{32}$/i.test(account)) throw new Error("CF_ACCOUNT_ID is not an account id");
-  const query = `{ viewer { accounts(filter: { accountTag: "${account}" }) { workersInvocationsAdaptive(limit: 1000, filter: { datetime_geq: "${dayOf(now)}T00:00:00Z", datetime_leq: "${new Date(now).toISOString().slice(0, 19)}Z" }) { sum { requests } dimensions { scriptName } } } } }`;
+  const query = `{ viewer { accounts(filter: { accountTag: "${account}" }) { ${table}${ask} } } }`;
   const res = await fetch("https://api.cloudflare.com/client/v4/graphql", {
     method: "POST",
     headers: { authorization: `Bearer ${env.LABYRINTH_AE_TOKEN}`, "content-type": "application/json" },
@@ -33,9 +33,15 @@ export async function usedToday(env, now = Date.now()) {
   if (!res.ok) throw new Error(`Cloudflare answered ${res.status}`);
   const body = await res.json();
   const found = body && body.data && body.data.viewer && Array.isArray(body.data.viewer.accounts) ? body.data.viewer.accounts[0] : null;
-  if ((Array.isArray(body.errors) && body.errors.length) || !found || !Array.isArray(found.workersInvocationsAdaptive)) throw new Error("Cloudflare did not give the numbers");
+  if ((Array.isArray(body.errors) && body.errors.length) || !found || !Array.isArray(found[table])) throw new Error("Cloudflare did not give the numbers");
+  return found[table];
+}
+
+// { used, workers: [{ name, n }] } since midnight UTC, the busiest first.
+export async function usedToday(env, now = Date.now()) {
+  const rows = await numbersOf(env, "workersInvocationsAdaptive", `(limit: 1000, filter: { datetime_geq: "${dayOf(now)}T00:00:00Z", datetime_leq: "${new Date(now).toISOString().slice(0, 19)}Z" }) { sum { requests } dimensions { scriptName } }`);
   const by = new Map();
-  for (const row of found.workersInvocationsAdaptive) {
+  for (const row of rows) {
     const name = String((row.dimensions && row.dimensions.scriptName) || "unnamed").slice(0, 80);
     by.set(name, (by.get(name) || 0) + count(row.sum && row.sum.requests));
   }
@@ -63,4 +69,32 @@ export async function noteUsage(env, { now = Date.now() } = {}) {
     if ([FULL_AT, LOW, 1].some((mark) => share >= mark && before < mark)) await writeDoc(env, KEYS.usage, { v: 1, day: dayOf(now), share: Math.round(share * 1000) / 1000 });
   }
   return `${used} of ${limit} requests today`;
+}
+
+// The free plan's other daily limit: how often the store (Workers KV) is read and written,
+// again by every Worker on the account. When one runs out, that kind of question fails
+// until midnight UTC. LABYRINTH_DAILY_REQUESTS says that the plan is another one.
+const STORE = { read: 100000, write: 1000, delete: 1000, list: 1000 };
+const NAMED = { read: "reads", write: "writes", delete: "deletions", list: "lists" };
+
+// [{ day, read, write, delete, list }], today first.
+export async function storeUsed(env, now = Date.now(), days = 4) {
+  const rows = await numbersOf(env, "kvOperationsAdaptiveGroups", `(limit: 1000, filter: { date_geq: "${dayOf(now - (days - 1) * 86400000)}", date_leq: "${dayOf(now)}" }) { sum { requests } dimensions { date actionType } }`);
+  const out = Array.from({ length: days }, (_, i) => ({ day: dayOf(now - i * 86400000), read: 0, write: 0, delete: 0, list: 0 }));
+  for (const row of rows) {
+    const { date, actionType } = row.dimensions || {};
+    const one = out.find((d) => d.day === date);
+    if (one && Object.hasOwn(STORE, actionType)) one[actionType] += count(row.sum && row.sum.requests);
+  }
+  return out;
+}
+
+// Every hour. One that is nearly used up counts as a failure, so that the Health page and
+// the alerts tell of it.
+export async function noteStore(env, { now = Date.now() } = {}) {
+  if (allowance(env) !== FREE || !canQuery(env)) return "skipped";
+  const [today, ...before] = await storeUsed(env, now);
+  const short = Object.keys(STORE).filter((kind) => today[kind] >= LOW * STORE[kind]);
+  if (short.length) throw new Error(`${short.map((kind) => `${today[kind]} of ${STORE[kind]} free ${NAMED[kind]}`).join(" and ")} of the store are gone. At the limit they fail until midnight UTC`);
+  return `today ${today.read} of ${STORE.read} reads, ${today.write} of ${STORE.write} writes; before: ${before.map((d) => `${d.read} and ${d.write}`).join(", ")}`;
 }
