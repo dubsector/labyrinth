@@ -13,6 +13,7 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 
 - Clearer labels. A bot that is no browser and gives itself a name is shown by it right away ("Says: monitord-discovery"), instead of "Unknown", "Other self-named bot" or "Claims to be a browser". Before, it took three networks that use the same name.
 - Recorded Future's scanner and the Git client have names of their own.
+- "Looks like an AI pentest agent" is found again for visitors of the last 14 days. On busy days the check only saw the newest visitors.
 - Fixed: an ordinary Firefox on Ubuntu could be labeled "Says: Ubuntu", as if that were a bot. The label goes away by itself within the hour.
 
 Sites need to do nothing.
