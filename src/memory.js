@@ -127,19 +127,22 @@ export async function turnOf(env, group, part, now) {
 }
 
 // Commands that nobody has written an answer for yet (command-line.js): the first word
-// alone, and how often it was typed. There are 200 of them at most.
+// alone, and how often it was typed. There are 200 of them at most: a new one takes the
+// place of the oldest that was typed only once.
 export async function noteWord(env, word, now) {
   const db = env.LABYRINTH_DB;
   if (!db) return;
   try {
     await asked(db, () =>
-      db
-        .prepare(
-          "INSERT INTO maze_words (word, n, first, last) SELECT ?1, 1, ?2, ?2 WHERE EXISTS (SELECT 1 FROM maze_words WHERE word = ?1) OR (SELECT count(*) FROM maze_words) < ?3 " +
-            "ON CONFLICT (word) DO UPDATE SET n = n + 1, last = excluded.last"
-        )
-        .bind(word, now, MEMORY.words)
-        .run()
+      db.batch([
+        db.prepare("DELETE FROM maze_words WHERE word = (SELECT word FROM maze_words WHERE n = 1 ORDER BY last LIMIT 1) AND (SELECT count(*) FROM maze_words) >= ?2 AND NOT EXISTS (SELECT 1 FROM maze_words WHERE word = ?1)").bind(word, MEMORY.words),
+        db
+          .prepare(
+            "INSERT INTO maze_words (word, n, first, last) SELECT ?1, 1, ?2, ?2 WHERE EXISTS (SELECT 1 FROM maze_words WHERE word = ?1) OR (SELECT count(*) FROM maze_words) < ?3 " +
+              "ON CONFLICT (word) DO UPDATE SET n = n + 1, last = excluded.last"
+          )
+          .bind(word, now, MEMORY.words),
+      ])
     );
   } catch (err) {
     failed("could not note a command", err);

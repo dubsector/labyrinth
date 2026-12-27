@@ -48,7 +48,7 @@ export const FAMILIES = [
   { name: "login", path: LOGIN_PATHS, wild: true, answer: loginReply },
   { name: "graphql", path: GRAPHQL_PATHS, answer: graphqlReply },
   // By the name alone, as the list of sites may not be read yet when a copy is made.
-  { name: "shell", path: /\.php$/, api: true, company: true, only: (url) => /^old\./i.test(url.hostname) && shellAt(url.pathname) !== "", answer: shellReply },
+  { name: "shell", path: /\.php$/, company: true, only: (url) => /^old\./i.test(url.hostname) && shellAt(url.pathname) !== "", answer: shellReply },
   // Known attacks, whatever they are aimed at (exploits.js). `blind`: the answer
   // does not depend on what was sent. It is only read to be kept (payloads.js).
   { name: "exploit", path: /^\//, only: (url, request) => exploitOf(request, url) !== "", blind: true, answer: (sent, ctx) => exploitDecoy(ctx.attack) },

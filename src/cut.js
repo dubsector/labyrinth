@@ -336,7 +336,9 @@ export async function wholeOf(request, url, { sent = null, family = "", attack =
   if (!kind && /packed Java|program/.test(is)) kind = /Java object/.test(is) ? "object" : "upload";
   if (!kind && call) kind = "tool";
   if (!kind && chat && bytes.length) kind = "model";
-  if (!kind && family === "shell") kind = "command";
+  // Typed on the made-up command line, and nothing that attacks anything.
+  const typed = !kind && family === "shell";
+  if (typed) kind = "command";
   if (!kind && attack) kind = "hole";
   if (!kind && pair) kind = isFactoryPair(...pair) ? FACTORY : "guess";
   if (!kind) kind = bytes.length || signIn ? "other" : "";
@@ -362,6 +364,7 @@ export async function wholeOf(request, url, { sent = null, family = "", attack =
   const trick = kind === "guess" || kind === FACTORY ? `${kind}\n${request.method} ${tokenless(url.pathname)}` : bones(`${kind}\n${tokenless(core)}${is ? print : ""}`);
   return {
     kind,
+    typed,
     head,
     body: bytes,
     meta: { start: is ? "" : new TextDecoder().decode(bytes.subarray(0, MOST_TEXT)), odd: marks, pair: pair ? pair.map((p) => p.slice(0, 200)) : null, file: is ? { is, print } : null, fetches: chat ? [] : fetchesIn(`${core}\n${inner ? inner.text : ""}`, own), inner, length: Math.max(bytes.length, sent ? sent.length : 0) },

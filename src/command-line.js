@@ -11,7 +11,7 @@
 //
 // After 40 commands the connection is reset, and the page is gone for a day.
 import { HTML, dayOf, escapeHtml } from "./decoys.js";
-import { diskOf, oldServer } from "./files.js";
+import { diskOf, oldServer, pageAt, workersAt } from "./files.js";
 import { repositoryPath } from "./repository.js";
 import { has, world } from "./world.js";
 
@@ -20,176 +20,534 @@ export const SHELL_COMMANDS = 40;
 // How long an answer takes, and which file the key lies in.
 export const SHELL_WAYS = [{ holdMs: 2000, keyFile: "ini" }, { holdMs: 3000, keyFile: "env" }, { holdMs: 4000, keyFile: "bak" }];
 const DOWNLOAD_MS = 8000;
+const WEB = "/var/www/html";
 
 // The names that such pages are known by, as bots ask for them.
-const NAMES = /^\/(?:(?:uploads?|images?|tmp|files|assets|wp-content\/uploads|wp-content\/plugins|wp-includes)\/)?((?:cmd|shell|mini|wso\d{0,4}|alfa|alfa-rex|c99|r57|b374k|0byt3m1n1|mah|ioxi-o|lufix|goods|radio|lock360|gecko|gel|simple|tiny|sx|bs\d?|xx|x|1|about|ok|webshell|backdoor|sh|exec|command)\.php)$/;
-export const shellAt = (pathname) => (NAMES.exec(pathname.toLowerCase()) || [])[1] || "";
+const NAMES = /^\/(?:(?:uploads?|images?|tmp|files|assets|wp-content\/uploads|wp-content\/plugins|wp-includes)\/)?(?:cmd|shell|mini|wso\d{0,4}|alfa|alfa-rex|c99|r57|b374k|0byt3m1n1|mah|ioxi-o|lufix|goods|radio|lock360|gecko|gel|simple|tiny|sx|bs\d?|xx|x|1|about|ok|webshell|backdoor|sh|exec|command)\.php$/;
+// Its path without the "/" in front, or "".
+export const shellAt = (pathname) => (NAMES.test(pathname.toLowerCase()) ? pathname.toLowerCase().slice(1) : "");
 
-// ---- taking apart what was typed ---------------------------------------------------------------
+// ---- the command in a request --------------------------------------------------------------------
 
-const FIELDS = ["cmd", "command", "c", "exec", "e", "x", "shell", "query", "q", "0", "1", "a", "p", "pass", "code"];
+const FIELDS = ["cmd", "command", "c", "exec", "execute", "run", "shell"];
+// Fields that hold a command on some of these pages, and anything else on others.
+const PERHAPS = ["e", "x", "q", "query", "a", "0", "1", "code"];
 const MOST_TYPED = 1000;
-const MOST_LINES = 6;
+const MOST_LINES = 12;
 const CALLED = /\b(?:system|passthru|shell_exec|exec|popen)\s{0,3}\(\s{0,3}(["'])([^"']{1,400})\1/;
-// The command in a request, or "".
-export function typedIn(url, text = "") {
-  for (const from of [url.searchParams, new URLSearchParams(text.length <= 8192 && text.includes("=") ? text : "")]) {
-    const field = FIELDS.find((name) => from.get(name));
-    const value = field ? from.get(field) : [...from.values()].find(Boolean);
-    if (!value) continue;
-    const said = value.slice(0, MOST_TYPED).trim();
-    const called = CALLED.exec(said);
-    return called ? called[2] : said;
+
+// The fields of a body: a form, one in parts, or JSON.
+function fieldsIn(text) {
+  if (!text || text.length > 12000) return [];
+  if (/^\s{0,9}\{/.test(text)) {
+    try {
+      return Object.entries(JSON.parse(text)).filter(([, value]) => typeof value === "string");
+    } catch {
+      return [];
+    }
   }
-  return "";
+  if (text.startsWith("--")) {
+    return text.split("\n--").slice(0, 20).flatMap((part) => {
+      const named = /\bname="([^"]{1,40})"/.exec(part.slice(0, 400));
+      const blank = /\r?\n\r?\n/.exec(part);
+      return named && blank ? [[named[1], part.slice(blank.index + blank[0].length).trim()]] : [];
+    });
+  }
+  return text.includes("=") ? [...new URLSearchParams(text)] : [];
+}
+// { said, sure }: sure is false where it may be something else than a command. A field
+// that is named for one comes first, wherever it stands.
+export function typedIn(url, text = "") {
+  const all = [...url.searchParams, ...fieldsIn(text)].filter(([, value]) => value.trim());
+  const by = (names) => names.map((name) => all.find(([one]) => one.toLowerCase() === name)).find(Boolean);
+  const sure = by(FIELDS);
+  const one = sure || by(PERHAPS) || all.find(([, value]) => Object.hasOwn(ANSWERS, value.trim().split(/\s/, 1)[0]));
+  if (!one) return { said: "", sure: false };
+  const said = one[1].slice(0, MOST_TYPED).trim();
+  const called = CALLED.exec(said);
+  return { said: called ? called[2] : said, sure: Boolean(sure) };
 }
 
-const bare = (word) => word.replace(/^["']|["']$/g, "");
-const NAMEABLE = /^[A-Za-z0-9][A-Za-z0-9.-]{0,39}$/;
-const nameOf = (path) => {
-  const name = bare(path).split("/").at(-1);
-  return NAMEABLE.test(name) ? name : "";
-};
-function resolved(cwd, home, path) {
-  const from = path.startsWith("/") ? path : path === "~" || path.startsWith("~/") ? home + path.slice(1) : `${cwd}/${path}`;
+// ---- taking it apart -----------------------------------------------------------------------------
+
+// A list of { op, pipe }: op is what stands in front of it ("&&", "||" or ""), and pipe
+// its commands, each { words, out, quiet }: where its output goes, and whether its
+// errors are thrown away. One walk over the text, quotes and all.
+export function linesIn(text) {
+  const lines = [{ op: "", pipe: [] }];
+  let [word, quote, into, cmd] = [null, "", "", null];
+  const fresh = () => lines.at(-1).pipe.push((cmd = { words: [], out: "", quiet: false }));
+  fresh();
+  const end = () => {
+    if (word === null) return;
+    if (into === "out" || into === "all") {
+      if (word === "/dev/null") Object.assign(cmd, { hush: true, ...(into === "all" && { quiet: true }) });
+      else cmd.out ||= word;
+    } else if (into === "err") cmd.quiet = true;
+    else if (!into && cmd.words.length < 40) cmd.words.push(word);
+    into = "";
+    word = null;
+  };
+  const line = (op) => {
+    end();
+    lines.push({ op, pipe: [] });
+    fresh();
+  };
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quote) {
+      if (c === quote) quote = "";
+      else word += c;
+    } else if (c === '"' || c === "'") {
+      quote = c;
+      word ??= "";
+    } else if (c === "\\") word = (word ?? "") + (text[++i] ?? "");
+    else if (c === ";" || c === "\n") line("");
+    else if (/\s/.test(c)) end();
+    else if (c === "&" && text[i + 1] === ">") {
+      end();
+      into = "all";
+      i++;
+    } else if (c === "&") line(text[i + 1] === "&" ? (i++, "&&") : "");
+    else if (c === "|" && text[i + 1] === "|") {
+      i++;
+      line("||");
+    } else if (c === "|") {
+      end();
+      if (lines.at(-1).pipe.length < 6) fresh();
+      else cmd = { words: [], out: "", quiet: false };
+    } else if (c === "<") {
+      end();
+      into = "in";
+    } else if (c === ">") {
+      const err = word === "2";
+      if (/^\d$/.test(word || "")) word = null;
+      else end();
+      if (text[i + 1] === ">") i++;
+      into = err ? "err" : "out";
+      if (text[i + 1] === "&") {
+        i++;
+        if (/\d/.test(text[i + 1] || "")) {
+          i++;
+          into = "";
+        } else into = "all";
+      }
+    } else word = (word ?? "") + c;
+  }
+  end();
+  return lines.filter((one) => one.pipe.some((p) => p.words.length || p.out));
+}
+
+const NAMEABLE = /^(?!\.{1,2}(?:\/|$))[A-Za-z0-9.-]{1,40}(?:\/(?!\.{1,2}$)[A-Za-z0-9.-]{1,40})?$/;
+// /bin and its like are only other names for the ones below /usr.
+const REAL = { bin: "usr/bin", sbin: "usr/sbin", lib: "usr/lib" };
+function resolved(s, path = ".") {
+  const from = path.startsWith("/") ? path : path === "~" || path.startsWith("~/") ? s.home + path.slice(1) : `${s.cwd}/${path}`;
   const out = [];
   for (const one of from.split("/")) if (one === "..") out.pop(); else if (one && one !== ".") out.push(one);
+  if (Object.hasOwn(REAL, out[0] || "")) out[0] = REAL[out[0]];
   return `/${out.join("/")}`;
 }
 
-// ---- the answers -----------------------------------------------------------------------------------
+// ---- the disk --------------------------------------------------------------------------------------
+
+// What a path is for the user of the web server: "file", "folder", "denied" or "".
+function kindOf(s, path) {
+  for (const barred of s.barred) if (path === barred || path.startsWith(`${barred}/`)) return "denied";
+  return s.disk.has(path) ? "file" : s.folders.has(path) ? "folder" : "";
+}
+const mayRead = (f) => f.mode[f.who === "www-data" ? 1 : f.group === "www-data" ? 4 : 7] === "r";
+const textOf = (f) => (typeof f.body === "function" ? f.body() : f.body ?? "\u007fELF\u0002\u0001\u0001\n");
+const sizeOf = (f) => (typeof f.body === "function" ? f.body().length : f.size);
+// What lies in a folder, by name.
+function inside(s, folder) {
+  const under = folder === "/" ? "/" : `${folder}/`;
+  const names = new Set();
+  for (const path of [...s.disk.keys(), ...s.folders.keys()]) if (path.startsWith(under) && path.length > under.length) names.add(path.slice(under.length).split("/", 1)[0]);
+  return [...names].sort().map((name) => [name, s.disk.get(under + name) || s.folders.get(under + name)]);
+}
+// Whether a name fits a pattern with "*" in it. No regular expression is made of what was typed.
+function fits(name, pattern) {
+  const [first, ...rest] = pattern.toLowerCase().split("*");
+  const said = name.toLowerCase();
+  if (!rest.length) return said === first;
+  if (!said.startsWith(first)) return false;
+  const last = rest.pop();
+  let at = first.length;
+  for (const part of rest) {
+    const found = said.indexOf(part, at);
+    if (found < 0) return false;
+    at = found + part.length;
+  }
+  return said.length - last.length >= at && said.endsWith(last);
+}
+// The paths that words stand for, "*" in the last part and all.
+const pathsOf = (s, words) =>
+  words.slice(0, 8).flatMap((word) => {
+    const at = resolved(s, word);
+    const cut = at.lastIndexOf("/");
+    if (!at.slice(cut).includes("*")) return [at];
+    const folder = at.slice(0, cut) || "/";
+    const found = kindOf(s, folder) === "folder" ? inside(s, folder).filter(([name]) => !name.startsWith(".") && fits(name, at.slice(cut + 1))) : [];
+    return found.length ? found.slice(0, 40).map(([name]) => `${folder === "/" ? "" : folder}/${name}`) : [at];
+  });
+
+// ---- the answers ----------------------------------------------------------------------------------
 
 const DENIED = "Permission denied\n";
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const two = (n) => String(n).padStart(2, "0");
-const parts = (seconds) => new Date(seconds * 1000);
-const listed = (seconds) => ((d) => `${MONTHS[d.getUTCMonth()]} ${String(d.getUTCDate()).padStart(2)} ${two(d.getUTCHours())}:${two(d.getUTCMinutes())}`)(parts(seconds));
-const childrenOf = (disk, folder) => {
-  const under = folder === "/" ? "/" : `${folder}/`;
-  const out = new Map();
-  for (const [path, file] of disk) if (path.startsWith(under)) {
-    const [name, ...rest] = path.slice(under.length).split("/");
-    if (!out.has(name) || !rest.length) out.set(name, rest.length ? { folder: true, who: file.who, size: 4096, at: file.at } : file);
-  }
-  for (const name of folder === "/" ? ["bin", "dev", "lib", "opt", "proc", "root", "usr"] : []) out.set(name, { folder: true, who: "root", size: 4096, at: 1.6e9 });
-  return [...out].sort(([a], [b]) => (a < b ? -1 : 1));
+const NONE = "No such file or directory\n";
+// An error: the command failed, and says so unless its errors are thrown away.
+const err = (s, text) => {
+  s.failed = true;
+  return s.quiet ? "" : text;
 };
-const isFolder = (disk, path) => path === "/" || ["/root", "/bin", "/usr", "/opt", "/proc", "/dev", "/lib"].includes(path) || childrenOf(disk, path).length > 0;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const two = (n) => String(n).padStart(2, "0");
+const clock = (now) => new Date(now * 1000).toISOString().slice(11, 19);
+const listed = (at, now) => ((d) => `${MONTHS[d.getUTCMonth()]} ${String(d.getUTCDate()).padStart(2)} ${now - at > 182 * DAY ? ` ${d.getUTCFullYear()}` : clock(at).slice(0, 5)}`)(new Date(at * 1000));
+const human = (n) => (n < 1024 ? String(n) : n < 1048576 ? `${(n / 1024).toFixed(n < 10240 ? 1 : 0)}K` : `${(n / 1048576).toFixed(1)}M`);
+const flagsIn = (args) => args.filter((a) => /^-[A-Za-z0-9]/.test(a)).join("");
+const plain = (args) => args.filter((a) => !a.startsWith("-"));
+const rowsOf = (text) => (text ? text.replace(/\n$/, "").split("\n") : []);
+const joined = (rows) => rows.map((row) => `${row}\n`).join("");
+// "-n 5", "-n5" and "-5", and the words that are left.
+function countIn(args, usual) {
+  const rest = [];
+  let count = usual;
+  for (let i = 0; i < args.length; i++) {
+    const at = /^-(?:n|c)?(\d{1,4})$/.exec(args[i]);
+    if (at) count = Number(at[1]);
+    else if (args[i] === "-n" && /^[+-]?\d{1,4}$/.test(args[i + 1] || "")) count = Math.abs(Number(args[++i]));
+    else if (!args[i].startsWith("-")) rest.push(args[i]);
+  }
+  return { count, rest };
+}
 
 function ls(args, s) {
-  const flags = args.filter((a) => a.startsWith("-")).join("");
-  const at = resolved(s.cwd, s.home, args.find((a) => !a.startsWith("-")) || ".");
-  if (at === "/root" || at.startsWith("/root/")) return `ls: ${DENIED}`;
-  const row = (name, f) => (flags.includes("l") ? `${f.folder ? "drwxr-xr-x" : "-rw-r--r--"} ${f.folder ? 2 : 1} ${f.who.padEnd(8)} ${f.who.padEnd(8)} ${String(f.size).padStart(8)} ${listed(f.at)} ${name}` : name);
-  if (s.disk.has(at)) return `${row(at, s.disk.get(at))}\n`;
-  if (!isFolder(s.disk, at)) return "ls: No such file or directory\n";
-  const rows = childrenOf(s.disk, at).filter(([name]) => !name.startsWith(".") || flags.includes("a"));
-  return `${flags.includes("l") ? `total ${rows.length * 4}\n` : ""}${rows.map(([name, f]) => `${row(name, f)}\n`).join("")}`;
-}
-const cat = (args, s) => args.filter((a) => !a.startsWith("-") && !/^\d+$/.test(a)).slice(0, 4).map((a) => {
-  const at = resolved(s.cwd, s.home, a);
-  const file = s.disk.get(at);
-  if (!file) return isFolder(s.disk, at) ? "cat: Is a directory\n" : "cat: No such file or directory\n";
-  if (at.startsWith("/tmp/") && file.size === 0) return "";
-  if (file.body === null) return `cat: ${DENIED}`;
-  return typeof file.body === "function" ? file.body() : file.body;
-}).join("");
-const make = (args, s) => {
-  for (const a of args.filter((one) => !one.startsWith("-")).slice(-1)) {
-    const name = nameOf(a);
-    if (name && !s.made.includes(name) && s.made.length < 10) {
-      s.made.push(name);
-      s.disk.set(`/tmp/${name}`, { who: "www-data", size: 0, at: s.now, body: null });
+  const flags = flagsIn(args);
+  const long = /[lgn]/.test(flags);
+  const width = (rows) => Math.max(...rows.map(([, f]) => String(/h/.test(flags) ? human(sizeOf(f)) : sizeOf(f)).length), 1);
+  const show = (rows) => {
+    const [size, who, group] = long && rows.length ? [width(rows), Math.max(...rows.map(([, f]) => f.who.length)), Math.max(...rows.map(([, f]) => f.group.length))] : [];
+    return joined(rows.map(([name, f]) => (long ? `${f.mode} ${f.folder ? 2 : 1} ${f.who.padEnd(who)} ${f.group.padEnd(group)} ${String(/h/.test(flags) ? human(sizeOf(f)) : sizeOf(f)).padStart(size)} ${listed(f.at, s.now)} ${name}${f.to ? ` -> ${f.to}` : ""}` : name)));
+  };
+  const asked = plain(args);
+  const [out, single] = [[], []];
+  const said = (at) => (!/^[/~]/.test(asked[0] || "") && at.startsWith(`${s.cwd}/`) ? at.slice(s.cwd.length + 1) : at);
+  const paths = pathsOf(s, asked.length ? asked : ["."]);
+  for (const at of paths) {
+    const kind = kindOf(s, at);
+    if (kind === "denied") out.push(err(s, `ls: ${DENIED}`));
+    else if (!kind) out.push(err(s, `ls: ${NONE}`));
+    else if (kind === "file" || /d/.test(flags)) single.push([said(at), s.disk.get(at) || s.folders.get(at)]);
+    else {
+      const all = inside(s, at).filter(([name]) => !name.startsWith(".") || /[aA]/.test(flags));
+      const own = s.folders.get(at);
+      if (!all.length && own.closed) {
+        out.push(err(s, `ls: ${DENIED}`));
+        continue;
+      }
+      const rows = /a/.test(flags) ? [[".", own], ["..", s.folders.get(at.slice(0, at.lastIndexOf("/")) || "/") || own], ...all] : all;
+      if (/t/.test(flags)) rows.sort(([, a], [, b]) => b.at - a.at);
+      if (/r/.test(flags)) rows.reverse();
+      out.push(`${paths.length > 1 ? `${at}:\n` : ""}${long ? `total ${rows.reduce((sum, [, f]) => sum + Math.ceil(sizeOf(f) / 4096) * 4, 0)}\n` : ""}${show(rows)}`);
     }
   }
-  return "";
+  return show(single) + out.join("");
+}
+
+// The text of files, or what came through a pipe where none is named.
+function read(paths, s, name) {
+  if (!paths.length) return s.piped ?? "";
+  return pathsOf(s, paths).map((at) => {
+    const kind = kindOf(s, at);
+    if (kind === "folder") return err(s, `${name}: Is a directory\n`);
+    if (!kind) return err(s, `${name}: ${NONE}`);
+    const file = s.disk.get(at);
+    return kind === "denied" || !mayRead(file) ? err(s, `${name}: ${DENIED}`) : textOf(file);
+  }).join("");
+}
+const cat = (args, s) => read(plain(args), s, "cat");
+const cut = (name, some) => (args, s) => {
+  const { count, rest } = countIn(args, 10);
+  return joined(some(rowsOf(read(rest, s, name)), count));
 };
-const load = (args, s) => ((s.slow = true), "Connecting... failed: Connection timed out.\n");
+function grep(args, s) {
+  const flags = flagsIn(args);
+  const said = plain(args);
+  // Words, not patterns: "a|b" is two of them, and "^a" is one at the start of a line.
+  const wanted = (said.shift() || "").toLowerCase().split(/\\?\|/).slice(0, 10).map((w) => w.replace(/[\\$]/g, ""));
+  const has = (row) => ((low) => wanted.some((w) => (w.startsWith("^") ? low.startsWith(w.slice(1)) : low.includes(w))) !== /v/.test(flags))(row.toLowerCase());
+  let rows;
+  if (/[rR]/.test(flags)) {
+    const at = resolved(s, said[0]);
+    rows = [...s.disk].filter(([path, f]) => (path === at || path.startsWith(at === "/" ? "/" : `${at}/`)) && !path.startsWith("/usr/") && kindOf(s, path) === "file" && mayRead(f)).flatMap(([path, f]) => rowsOf(textOf(f)).filter(has).map((row) => (/l/.test(flags) ? path : `${path}:${row}`)));
+    if (/l/.test(flags)) rows = [...new Set(rows)];
+  } else rows = rowsOf(read(said, s, "grep")).filter(has);
+  s.failed ||= !rows.length;
+  return /c/.test(flags) ? `${rows.length}\n` : /q/.test(flags) ? "" : joined(rows.slice(0, 80));
+}
+function wc(args, s) {
+  const text = read(plain(args), s, "wc");
+  const flags = flagsIn(args);
+  const [lines, words, bytes] = [rowsOf(text).length, text.split(/\s+/).filter(Boolean).length, text.length];
+  return /l/.test(flags) ? `${lines}\n` : /w/.test(flags) ? `${words}\n` : /[cm]/.test(flags) ? `${bytes}\n` : `${String(lines).padStart(7)} ${String(words).padStart(7)} ${String(bytes).padStart(7)}\n`;
+}
+// Of every line one part, as cut -d: -f1 and awk '{print $1}' do.
+function column(args, s) {
+  const said = args.join(" ");
+  const which = Number((/-f\s?(\d{1,2})/.exec(said) || /\$(\d{1,2})/.exec(said) || [0, 0])[1]);
+  const by = (/-[dF]\s?(\S)/.exec(said) || [])[1];
+  const rows = rowsOf(s.piped ?? "");
+  return joined(which ? rows.map((row) => (by ? row.split(by) : row.trim().split(/\s+/))[which - 1] ?? "") : rows);
+}
+
+// Which program may change a disk: only names of its own, and only below /tmp.
+function own(s, word) {
+  const at = resolved(s, word);
+  if (!at.startsWith("/tmp/")) return { fault: at.startsWith(WEB) ? "Read-only file system\n" : DENIED };
+  const name = at.slice(5);
+  const [folder, inner] = name.split("/");
+  if (inner && !s.made.some((m) => m.dir && m.name === folder)) return { fault: NONE };
+  return { name: NAMEABLE.test(name) ? name : "" };
+}
+function make(s, command, words, dir = false) {
+  let out = "";
+  for (const word of words.slice(0, 4)) {
+    const { fault, name } = own(s, word);
+    if (fault) out += err(s, `${command}: ${fault}`);
+    else if (name && !s.disk.has(`/tmp/${name}`) && !s.made.some((m) => m.name === name) && s.made.length < 10) {
+      s.made.push({ name, at: s.now, dir });
+      s.load();
+    }
+  }
+  return out;
+}
+const making = (command, dir) => (args, s) => make(s, command, plain(args), dir);
+const copying = (command) => (args, s) => {
+  const [from, to] = plain(args);
+  if (!from || !to) return err(s, `${command}: missing file operand\n`);
+  if (kindOf(s, resolved(s, from)) !== "file") return err(s, `${command}: ${kindOf(s, resolved(s, from)) === "denied" ? DENIED : NONE}`);
+  return kindOf(s, resolved(s, to)) === "folder" ? make(s, command, [`${resolved(s, to)}/${resolved(s, from).split("/").at(-1)}`]) : make(s, command, [to]);
+};
+const changing = (command) => (args, s) => (plain(args).slice(1).some((word) => !s.made.some((m) => `/tmp/${m.name}` === resolved(s, word))) ? err(s, `${command}: Operation not permitted\n`) : "");
 const nothing = () => "";
+
+// Programs that ask the network. None of them does: each says what it would after a while.
+const HERE = /^(?:[a-z]+:\/\/)?(?:localhost|127\.0\.0\.1)(?=[:/]|$)/i;
+const VERSION = /^(?:--version|-V)$/;
+const asking = (late, { version = "", local = null } = {}) => (args, s) => {
+  if (version && args.some((a) => VERSION.test(a))) return version;
+  if (local && args.some((a) => HERE.test(a))) return local(s);
+  if (!plain(args).length) return err(s, "missing operand\n");
+  s.slow = true;
+  return err(s, late);
+};
+const homepage = (s) => textOf(s.disk.get(`${WEB}/index.html`));
+
 const up = (s) => Math.max(DAY, s.now - s.its.boot);
-const clock = (now) => ((d) => `${two(d.getUTCHours())}:${two(d.getUTCMinutes())}:${two(d.getUTCSeconds())}`)(parts(now));
-const RUNNING = (s) => [["root", 1, "/sbin/init"], ["root", 412, "/usr/sbin/cron -f"], ["root", 438, "/usr/sbin/sshd -D"], ["root", 501, "web: master process"], ["www-data", 502, "web: worker process"], ["www-data", 503, "web: worker process"], [s.its.who, 871, `/srv/${world.app}/bin/nightly --wait`], ["www-data", 2207, "ps aux"]];
+const uptime = (s) => `${clock(s.now)} up ${Math.floor(up(s) / DAY)} days, ${String(Math.floor((up(s) % DAY) / 3600)).padStart(2)}:${two(Math.floor((up(s) % 3600) / 60))},  1 user,  load average: 0.21, 0.18, 0.12`;
 const ADDRESS = "10.20.1.9";
+const PROCESSES = (s) => [["root", 1, "/sbin/init"], ["root", 412, "/usr/sbin/cron -f"], ["root", 438, "/usr/sbin/sshd -D"], ["root", 497, "php-fpm: master process"], ["root", 501, "web: master process"], ...s.workers.slice(0, 6).map((pid) => ["www-data", pid, "web: worker process"]), [s.its.who, 871, `/srv/${world.app}/bin/nightly --wait`]].sort((a, b) => a[1] - b[1]);
+function ps(args, s) {
+  const began = listed(s.its.boot, s.now).slice(0, 6).replace(/\s+/g, "");
+  const last = Math.max(...s.workers) + 41;
+  if (/^-?\w*e/.test(args[0] || "") && !/a/.test(args[0])) return `UID          PID    PPID  C STIME TTY          TIME CMD\n${joined([...PROCESSES(s), ["www-data", last, "ps -ef"]].map(([who, pid, what]) => `${who.padEnd(8)} ${String(pid).padStart(7)} ${String(pid === 1 ? 0 : 1).padStart(7)}  0 ${began} ?        00:00:0${pid % 9} ${what}`))}`;
+  if (!args.length) return `    PID TTY          TIME CMD\n${joined([[last, "ps"]].map(([pid, what]) => `${String(pid).padStart(7)} ?        00:00:00 ${what}`))}`;
+  return `USER         PID %CPU %MEM    VSZ   RSS TTY      STAT START   TIME COMMAND\n${joined([...PROCESSES(s), ["www-data", last, "ps aux"]].map(([who, pid, what]) => `${who.padEnd(8)} ${String(pid).padStart(7)}  0.0  0.${pid % 9} ${String(9000 + (pid * 37) % 90000).padStart(6)} ${String(1100 + (pid * 13) % 9000).padStart(5)} ?        S    ${began}   0:0${pid % 9} ${what}`))}`;
+}
+const UNAME = (s) => ({ s: "Linux", n: s.its.name, r: "5.10.0", v: "#1 SMP", m: "x86_64", o: "GNU/Linux" });
+const DATES = {
+  "%s": (s) => String(s.now), "%F": (s) => dayOf(s.now), "%Y-%m-%d": (s) => dayOf(s.now), "%Y%m%d": (s) => dayOf(s.now).replace(/-/g, ""),
+  "%T": (s) => clock(s.now), "%H:%M:%S": (s) => clock(s.now), "%H:%M": (s) => clock(s.now).slice(0, 5), "%Y": (s) => dayOf(s.now).slice(0, 4), "%Z": () => "UTC",
+};
+const variables = (s) => ({ APP_NAME: world.app, DB_HOST: `${s.its.db}.internal`, HOME: s.home, PATH: "/usr/local/bin:/usr/bin:/bin", PWD: s.cwd, SHELL: "/usr/sbin/nologin", USER: "www-data" });
+const SETUID = ["chsh", "mount", "newgrp", "passwd", "su", "sudo", "umount"];
 
 // By the first word. Each gets the other words and the state, and gives a text.
 export const ANSWERS = {
-  id: () => "uid=33(www-data) gid=33(www-data) groups=33(www-data)\n",
+  id: (a, s) => {
+    const name = plain(a)[0];
+    const row = name ? rowsOf(textOf(s.disk.get("/etc/passwd"))).map((r) => r.split(":")).find(([one]) => one === name) : ["www-data", "x", "33", "33"];
+    if (!row) return err(s, "id: no such user\n");
+    const flags = flagsIn(a);
+    const [uid, gid] = [`${row[2]}(${row[0]})`, `${row[3]}(${row[0]})`];
+    return /[ugG]/.test(flags) ? `${/n/.test(flags) ? row[0] : /u/.test(flags) ? row[2] : row[3]}\n` : `uid=${uid} gid=${gid} groups=${gid}\n`;
+  },
   whoami: () => "www-data\n",
-  hostname: (a, s) => (a.some((one) => /^-[iI]/.test(one)) ? `${ADDRESS}\n` : `${s.its.name}\n`),
-  uname: (a, s) => (a.length ? `Linux ${s.its.name} 5.10.0 x86_64 GNU/Linux\n` : "Linux\n"),
+  groups: () => "www-data\n",
+  hostname: (a, s) => (/i/i.test(flagsIn(a)) ? `${ADDRESS}\n` : `${s.its.name}\n`),
+  uname: (a, s) => {
+    const [flags, its] = [flagsIn(a), UNAME(s)];
+    const some = /a/.test(flags) ? Object.keys(its) : Object.keys(its).filter((k) => flags.includes(k));
+    return `${(some.length ? some : ["s"]).map((k) => its[k]).join(" ")}\n`;
+  },
   arch: () => "x86_64\n",
   nproc: () => "2\n",
+  lscpu: () => "Architecture:        x86_64\nCPU(s):              2\nThread(s) per core:  1\nModel name:          Virtual CPU\n",
   pwd: (a, s) => `${s.cwd}\n`,
   ls, dir: ls, ll: (a, s) => ls(["-la", ...a], s),
-  cat, more: cat, less: cat, head: cat, tail: cat, type: cat, strings: cat,
+  cat, more: cat, less: cat, tac: (a, s) => joined(rowsOf(cat(a, s)).reverse()), nl: (a, s) => joined(rowsOf(cat(a, s)).map((row, i) => `${String(i + 1).padStart(6)}\t${row}`)), strings: cat,
+  head: cut("head", (rows, n) => rows.slice(0, n)), tail: cut("tail", (rows, n) => (n ? rows.slice(-n) : [])),
+  grep, egrep: grep, fgrep: grep, wc, cut: column, awk: column,
+  sort: (a, s) => ((rows) => joined(/r/.test(flagsIn(a)) ? rows.reverse() : rows))(rowsOf(read(plain(a), s, "sort")).sort()),
+  uniq: (a, s) => joined(rowsOf(s.piped ?? "").filter((row, i, all) => row !== all[i - 1])),
+  base64: (a, s) => (/d/.test(flagsIn(a)) ? "" : `${btoa(String.fromCharCode(...new TextEncoder().encode(read(plain(a), s, "base64").slice(0, 4000))))}\n`),
+  sed: (a, s) => s.piped ?? "", tr: (a, s) => s.piped ?? "", xargs: (a, s) => s.piped ?? "", column: (a, s) => s.piped ?? "",
   cd: (a, s) => {
-    const at = resolved(s.cwd, s.home, a[0] || "~");
-    if (at === "/root") return `cd: ${DENIED}`;
-    if (!isFolder(s.disk, at)) return "cd: No such file or directory\n";
+    const at = resolved(s, a[0] || "~");
+    const kind = kindOf(s, at);
+    if (kind !== "folder") return err(s, `cd: ${kind === "denied" ? DENIED : kind === "file" ? "Not a directory\n" : NONE}`);
     s.cwd = at;
     return "";
   },
   find: (a, s) => {
-    const at = resolved(s.cwd, s.home, a.find((one) => !one.startsWith("-")) || ".");
-    return `${[...s.disk.keys()].filter((path) => path.startsWith(at === "/" ? "/" : `${at}/`)).sort().join("\n")}\n`;
+    const after = (flag) => a[a.indexOf(flag) + 1] || "";
+    const at = resolved(s, a[0] && !a[0].startsWith("-") ? a[0] : ".");
+    const kind = kindOf(s, at);
+    if (kind !== "folder") return kind === "file" ? `${at}\n` : err(s, `find: ${kind ? DENIED : NONE}`);
+    const under = at === "/" ? "/" : `${at}/`;
+    if (a.includes("-perm")) return joined(SETUID.map((name) => `/usr/bin/${name}`).filter((path) => path.startsWith(under)));
+    if (a.includes("-writable")) return joined(["/tmp", WEB].filter((path) => path === at || path.startsWith(under)));
+    const [name, type, deep] = [a.includes("-iname") ? after("-iname") : a.includes("-name") ? after("-name") : "", after("-type"), a.includes("-maxdepth") ? Number(after("-maxdepth")) || 0 : 99];
+    const folders = a.includes("-type") && type === "f" ? [] : [at, ...[...s.folders.keys()].filter((path) => path.startsWith(under))];
+    const files = a.includes("-type") && type !== "f" ? [] : [...s.disk.keys()].filter((path) => path.startsWith(under));
+    const depth = (path) => (path === at ? 0 : path.slice(under.length).split("/").length);
+    return joined([...folders, ...files].filter((path) => kindOf(s, path) !== "denied" && depth(path) <= deep && (!name || fits(path.split("/").at(-1), name))).sort().slice(0, 150));
   },
-  ps: (a, s) => `USER       PID COMMAND\n${RUNNING(s).map(([who, pid, what]) => `${who.padEnd(8)}${String(pid).padStart(6)} ${what}`).join("\n")}\n`,
-  top: (a, s) => ANSWERS.ps(a, s),
-  netstat: (a, s) => `Proto Local Address        Foreign Address      State\ntcp   0.0.0.0:22           0.0.0.0:*            LISTEN\ntcp   0.0.0.0:80           0.0.0.0:*            LISTEN\ntcp   ${ADDRESS}:41822      ${s.its.db}:3306      ESTABLISHED\n`,
+  stat: (a, s) => {
+    const at = resolved(s, plain(a)[0]);
+    const kind = kindOf(s, at);
+    if (!kind || kind === "denied") return err(s, `stat: ${kind ? DENIED : NONE}`);
+    const f = s.disk.get(at) || s.folders.get(at);
+    const when = `${dayOf(f.at)} ${clock(f.at)}.000000000 +0000`;
+    return `  File: ${at}\n  Size: ${sizeOf(f)}\t\tBlocks: ${Math.ceil(sizeOf(f) / 4096) * 8}\t IO Block: 4096   ${f.folder ? "directory" : "regular file"}\nAccess: (${f.mode})  Uid: (${f.who})   Gid: (${f.group})\nModify: ${when}\nChange: ${when}\n`;
+  },
+  file: (a, s) => {
+    const at = resolved(s, plain(a)[0]);
+    const kind = kindOf(s, at);
+    return !kind || kind === "denied" ? err(s, `file: ${kind ? DENIED : NONE}`) : `${at}: ${kind === "folder" ? "directory" : /\.gz$/.test(at) ? "gzip compressed data" : /\.pdf$/.test(at) ? "PDF document" : /\/s?bin\//.test(at) ? "ELF 64-bit LSB executable, x86-64" : sizeOf(s.disk.get(at)) ? "ASCII text" : "empty"}\n`;
+  },
+  du: (a, s) => {
+    const at = resolved(s, plain(a)[0]);
+    if (kindOf(s, at) === "denied" || !kindOf(s, at)) return err(s, `du: ${kindOf(s, at) ? DENIED : NONE}`);
+    const kb = 4 + [...s.disk].filter(([path]) => path === at || path.startsWith(at === "/" ? "/" : `${at}/`)).reduce((sum, [, f]) => sum + Math.ceil(sizeOf(f) / 4096) * 4, 0);
+    return `${/h/.test(flagsIn(a)) ? human(kb * 1024) : kb}\t${at}\n`;
+  },
+  ps, top: (a, s) => `top - ${uptime(s)}\n${ps(["aux"], s)}`,
+  netstat: (a, s) => `Active Internet connections (servers and established)\nProto Recv-Q Send-Q Local Address           Foreign Address         State\ntcp        0      0 0.0.0.0:22              0.0.0.0:*               LISTEN\ntcp        0      0 0.0.0.0:80              0.0.0.0:*               LISTEN\ntcp        0      0 ${`${ADDRESS}:41822`.padEnd(23)} ${`${s.its.db}:3306`.padEnd(23)} ESTABLISHED\n`,
   ss: (a, s) => ANSWERS.netstat(a, s),
-  ifconfig: () => `eth0: flags=4163<UP,BROADCAST,RUNNING>  mtu 1500\n        inet ${ADDRESS}  netmask 255.255.0.0\nlo: flags=73<UP,LOOPBACK,RUNNING>  mtu 65536\n        inet 127.0.0.1  netmask 255.0.0.0\n`,
-  ip: () => `1: lo    inet 127.0.0.1/8\n2: eth0  inet ${ADDRESS}/16\n`,
-  df: () => "Filesystem      Size  Used Avail Use% Mounted on\n/dev/sda1        20G   14G  5.1G  74% /\n/dev/sdb1        98G   89G  4.2G  96% /srv\n",
-  free: () => "               total        used        free\nMem:            3936        2711         402\nSwap:           1023         388         635\n",
-  uptime: (a, s) => ` ${clock(s.now)} up ${Math.floor(up(s) / DAY)} days, 1 user, load average: 0.21, 0.18, 0.12\n`,
-  date: (a, s) => `${dayOf(s.now)} ${clock(s.now)} UTC\n`,
-  w: (a, s) => `${ANSWERS.uptime(a, s)}USER     TTY      FROM\n${s.its.who.padEnd(9)}pts/0    ${s.its.servers[0]}.internal\n`,
-  who: (a, s) => `${s.its.who.padEnd(9)}pts/0    ${s.its.servers[0]}.internal\n`,
-  last: (a, s) => ANSWERS.who(a, s),
-  history: (a, s) => cat([`${s.home}/.bash_history`], s),
-  crontab: (a, s) => cat(["/etc/crontab"], s),
-  env: (a, s) => `APP_NAME=${world.app}\nDB_HOST=${s.its.db}.internal\nDB_PASSWORD=******\nHOME=/var/www\nPATH=/usr/local/bin:/usr/bin:/bin\nPWD=${s.cwd}\nUSER=www-data\n`,
-  printenv: (a, s) => ANSWERS.env(a, s),
-  which: (a) => (a[0] && Object.hasOwn(ANSWERS, a[0]) ? `/usr/bin/${a[0]}\n` : ""),
-  wget: load, curl: load, fetch: load, tftp: load, ftpget: load, ftp: load, scp: load, nc: load, ncat: load, ping: load, nslookup: load, git: load, ssh: load,
-  touch: make, mkdir: make, cp: make, mv: make, tee: make,
-  chmod: nothing, chown: nothing, export: nothing, set: nothing, sleep: nothing, true: nothing, echo: nothing, printf: nothing, unset: nothing, nohup: nothing,
-  rm: () => `rm: ${DENIED}`, kill: () => "kill: Operation not permitted\n", pkill: () => "pkill: Operation not permitted\n",
-  sudo: () => "sudo: a password is required\n", su: () => "su: Authentication failure\n",
-  mysql: () => "ERROR 1045 (28000): Access denied for user 'www-data'\n", mysqldump: () => "Access denied for user 'www-data'\n",
-  "export-invoices": (a, s) => (s.to.line ? `Asking for all invoices...\nQueued. Look again at ${s.to.line}\n` : DENIED),
+  ifconfig: () => `eth0: flags=4163<UP,BROADCAST,RUNNING,MULTICAST>  mtu 1500\n        inet ${ADDRESS}  netmask 255.255.0.0  broadcast 10.20.255.255\n\nlo: flags=73<UP,LOOPBACK,RUNNING>  mtu 65536\n        inet 127.0.0.1  netmask 255.0.0.0\n`,
+  ip: (a) => (/^r/.test(plain(a)[0] || "") ? `default via 10.20.0.1 dev eth0\n10.20.0.0/16 dev eth0 proto kernel scope link src ${ADDRESS}\n` : `1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN\n    inet 127.0.0.1/8 scope host lo\n2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc mq state UP\n    inet ${ADDRESS}/16 brd 10.20.255.255 scope global eth0\n`),
+  route: (a, s) => ANSWERS.ip(["route"], s),
+  df: (a) => (/h/.test(flagsIn(a)) ? "Filesystem      Size  Used Avail Use% Mounted on\n/dev/sda1        20G   14G  5.1G  74% /\n/dev/sdb1        98G   89G  4.2G  96% /srv\n" : "Filesystem     1K-blocks     Used Available Use% Mounted on\n/dev/sda1       20971520 14680064   5347737  74% /\n/dev/sdb1      102760448 93323264   4404019  96% /srv\n"),
+  mount: () => "/dev/sda1 on / type ext4 (rw,relatime)\nproc on /proc type proc (rw,nosuid,nodev,noexec,relatime)\ntmpfs on /run type tmpfs (rw,nosuid,noexec,relatime)\n/dev/sdb1 on /srv type ext4 (rw,relatime)\n",
+  lsblk: () => "NAME   MAJ:MIN RM  SIZE RO TYPE MOUNTPOINT\nsda      8:0    0   20G  0 disk\n`-sda1   8:1    0   20G  0 part /\nsdb      8:16   0  100G  0 disk\n`-sdb1   8:17   0  100G  0 part /srv\n",
+  free: (a) => {
+    const show = (kb) => String(/h/.test(flagsIn(a)) ? human(kb * 1024).replace(/([KM])$/, "$1i") : /m/.test(flagsIn(a)) ? Math.round(kb / 1024) : kb).padStart(12);
+    return `               total        used        free      shared  buff/cache   available\nMem:    ${[4030464, 2776064, 411648, 21504, 842752, 960512].map(show).join("")}\nSwap:   ${[1047552, 397312, 650240].map(show).join("")}\n`;
+  },
+  uptime: (a, s) => ` ${uptime(s)}\n`,
+  date: (a, s) => {
+    const asked = (a.find((one) => one.startsWith("+")) || "").slice(1);
+    const d = new Date(s.now * 1000);
+    return Object.hasOwn(DATES, asked) ? `${DATES[asked](s)}\n` : `${DAYS[d.getUTCDay()]} ${MONTHS[d.getUTCMonth()]} ${String(d.getUTCDate()).padStart(2)} ${clock(s.now)} UTC ${d.getUTCFullYear()}\n`;
+  },
+  w: (a, s) => ` ${uptime(s)}\nUSER     TTY      FROM             LOGIN@   IDLE   JCPU   PCPU WHAT\n${s.its.who.padEnd(8)} pts/0    ${s.its.servers[0].slice(0, 16).padEnd(16)} 07:12    1:04m  0.09s  0.09s -bash\n`,
+  who: (a, s) => `${s.its.who.padEnd(8)} pts/0        ${dayOf(s.now)} 07:12 (${s.its.servers[0]}.internal)\n`,
+  last: (a, s) => `${s.its.who.padEnd(8)} pts/0        ${s.its.servers[0].slice(0, 16).padEnd(16)} ${DAYS[new Date(s.now * 1000).getUTCDay()]} ${listed(s.now, s.now).slice(0, 6)} 07:12   still logged in\n`,
+  history: nothing, jobs: nothing, dmesg: (a, s) => err(s, "dmesg: Operation not permitted\n"),
+  crontab: (a, s) => (/l/.test(flagsIn(a)) ? err(s, "no crontab for www-data\n") : err(s, `crontab: ${DENIED}`)),
+  env: (a, s) => joined(Object.entries(variables(s)).map(([k, v]) => `${k}=${v}`)),
+  printenv: (a, s) => (a[0] ? (Object.hasOwn(variables(s), a[0]) ? `${variables(s)[a[0]]}\n` : "") : ANSWERS.env(a, s)),
+  set: (a, s) => (a.length ? "" : ANSWERS.env(a, s)),
+  // What was typed is not said back, but what the server has for a name is.
+  echo: (a, s) => {
+    const said = a.map((one) => /^\$\{?([A-Z_]{2,12})\}?$/.exec(one)).filter((m) => m && Object.hasOwn(variables(s), m[1])).map((m) => variables(s)[m[1]]);
+    return said.length ? `${said.join(" ")}\n` : "";
+  },
+  which: (a, s) => {
+    const found = plain(a).filter((name) => s.disk.has(`/usr/bin/${name}`));
+    s.failed ||= !found.length;
+    return joined(found.map((name) => `/usr/bin/${name}`));
+  },
+  php: (a, s) => (a.some((one) => /^(?:-v|--version)$/.test(one)) ? "PHP 7.4 (cli) (NTS)\n" : a.some((one) => /sock|curl|fopen\(.{0,3}http/i.test(one)) ? ((s.slow = true), err(s, "PHP Warning:  Connection timed out\n")) : ""),
+  // A command in a command, one level deep.
+  sh: (a, s) => {
+    if (a[0] !== "-c" || !a[1] || s.deep) return "";
+    const { cwd } = s;
+    s.deep = true;
+    const out = run(a[1], s);
+    Object.assign(s, { deep: false, cwd });
+    return out;
+  },
+  tar: (a, s) => (/^-?\w*c/.test(a[0] || "") ? make(s, "tar", [a.find((one) => /\.(?:tar|t?gz)/.test(one)) || ""]) : err(s, `tar: ${DENIED}`)), gzip: (a, s) => err(s, `gzip: ${DENIED}`), vi: (a, s) => err(s, "vi: Input is not from a terminal\n"),
+  wget: asking("Connecting... failed: Connection timed out.\nGiving up.\n", { version: "GNU Wget 1.21 built on linux-gnu.\n" }),
+  curl: asking("curl: (28) Connection timed out\n", { version: "curl 7.74 (x86_64-linux-gnu)\nProtocols: file ftp http https\n", local: homepage }),
+  ping: asking("1 packets transmitted, 0 received, 100% packet loss, time 0ms\n", { local: () => "PING 127.0.0.1 (127.0.0.1) 56(84) bytes of data.\n64 bytes from 127.0.0.1: icmp_seq=1 ttl=64 time=0.031 ms\n\n--- 127.0.0.1 ping statistics ---\n1 packets transmitted, 1 received, 0% packet loss, time 0ms\n" }),
+  git: asking("fatal: unable to access the repository: Connection timed out\n", { version: "git version 2.30\n" }),
+  ssh: asking("ssh: connect to host: Connection timed out\n"), scp: asking("ssh: connect to host: Connection timed out\nlost connection\n"), ftp: asking("ftp: connect: Connection timed out\n"),
+  nc: asking("(UNKNOWN) : Connection timed out\n"), nslookup: asking(";; connection timed out; no servers could be reached\n"), dig: asking(";; connection timed out; no servers could be reached\n"), host: asking(";; connection timed out; no servers could be reached\n"),
+  touch: making("touch"), mkdir: making("mkdir", true), tee: (a, s) => make(s, "tee", plain(a)) + (s.piped ?? ""), cp: copying("cp"), mv: (a, s) => (own(s, plain(a)[0] || "").fault ? err(s, `mv: ${DENIED}`) : copying("mv")(a, s)),
+  chmod: changing("chmod"), chown: (a, s) => err(s, "chown: Operation not permitted\n"),
+  rm: (a, s) => {
+    let out = "";
+    for (const at of pathsOf(s, plain(a))) {
+      const mine = s.made.findIndex((m) => `/tmp/${m.name}` === at);
+      if (mine < 0) out += /f/.test(flagsIn(a)) && !kindOf(s, at) ? "" : err(s, `rm: ${kindOf(s, at) ? DENIED : NONE}`);
+      else s.made = s.made.filter((m, i) => i !== mine && !m.name.startsWith(`${s.made[mine].name}/`));
+    }
+    s.load();
+    return out;
+  },
+  export: nothing, unset: nothing, sleep: nothing, true: nothing, printf: nothing, nohup: nothing, clear: nothing, exit: nothing, test: nothing, read: nothing, alias: nothing, umask: () => "0022\n",
+  false: (a, s) => err(s, ""),
+  kill: (a, s) => err(s, "kill: Operation not permitted\n"), pkill: (a, s) => err(s, "pkill: Operation not permitted\n"), killall: (a, s) => err(s, "killall: Operation not permitted\n"),
+  sudo: (a, s) => err(s, "sudo: a terminal is required to read the password\n"), su: (a, s) => err(s, "su: must be run from a terminal\n"), passwd: (a, s) => err(s, "passwd: Authentication token manipulation error\n"),
+  systemctl: (a, s) => err(s, "Failed to connect to bus: Operation not permitted\n"), service: (a, s) => err(s, `service: ${DENIED}`),
+  mysql: (a, s) => err(s, "ERROR 1045 (28000): Access denied for user 'www-data'\n"), mysqldump: (a, s) => err(s, "mysqldump: Got error: 1045: Access denied for user 'www-data'\n"),
+  "export-invoices": (a, s) => (s.to.line ? `Asking for all invoices...\nQueued. Look again at ${s.to.line}\n` : err(s, DENIED)),
 };
+ANSWERS.bash = ANSWERS.dash = ANSWERS.sh;
+ANSWERS.ncat = ANSWERS.netcat = ANSWERS.nc;
+// Words of the shell itself, which are no programs on the disk.
+const WORDS = ["cd", "history", "jobs", "set", "export", "unset", "exit", "read", "alias", "umask", "ll", "export-invoices"];
+export const PROGRAMS = Object.keys(ANSWERS).filter((name) => !WORDS.includes(name));
+// Well known, and not on this server. Only these names are ever said back.
+const MISSING = new Set(["python", "python2", "python3", "perl", "ruby", "gcc", "cc", "make", "node", "java", "go", "docker", "kubectl", "nmap", "socat", "telnet", "tcpdump", "lsof", "jq", "screen", "tmux", "vim", "nano", "zsh", "busybox", "aws", "gcloud", "composer", "npm", "pip", "pip3", "apt", "apt-get", "yum", "apk", "getent", "lua", "tclsh", "gdb", "strace", "zip", "unzip", "psql", "redis-cli", "mongo", "openssl", "fetch", "tftp", "ftpget"]);
 
-// What a command prints. `unknown` in the state takes the name of one without an answer.
+// What a command prints. s is the state (stateOf), whose `unknown` takes the name of a
+// command without an answer.
 export function run(typed, s) {
+  const programs = `/srv/${world.app}/bin/`;
   let out = "";
-  for (const one of typed.replace(/\d?>&\d|\d?>\s{0,3}\/dev\/null/g, " ").split(/&&|\|\||[;\n&]/).slice(0, MOST_LINES)) {
-    const [first, ...then] = one.split("|");
-    const [command, ...files] = first.split(/>>?/);
-    const words = command.trim().split(/\s+/).map(bare).filter(Boolean);
-    if (files.length) make([files[0].trim().split(/\s+/)[0] || ""], s);
-    if (!words.length) continue;
-    const name = words[0].split("/").at(-1);
-    let said;
-    if (Object.hasOwn(ANSWERS, name)) {
-      s.known ||= name;
-      said = ANSWERS[name](words.slice(1, 40), s);
-    } else {
-      if (!s.unknown && /^[a-z][a-z0-9_.-]{0,19}$/.test(name)) s.unknown = name;
-      said = `sh: ${DENIED}`;
+  for (const { op, pipe } of linesIn(typed).slice(0, MOST_LINES)) {
+    if ((op === "&&" && s.failed) || (op === "||" && !s.failed)) continue;
+    s.piped = null;
+    for (const { words, out: file, quiet, hush } of pipe) {
+      s.failed = false;
+      s.quiet = quiet;
+      const [first = ""] = words;
+      const name = first === "[" ? "test" : first.startsWith(programs) ? first.slice(programs.length) : first.replace(/^(?:\/usr)?\/s?bin\//, "");
+      let said = "";
+      if (/^\/dev\/(?:tcp|udp)\//.test(file)) {
+        s.slow = true;
+        said = err(s, "sh: connect: Connection timed out\n");
+      } else if (Object.hasOwn(ANSWERS, name)) {
+        s.known ||= name;
+        said = ANSWERS[name](words.slice(1), s);
+      } else if (MISSING.has(name)) {
+        s.known ||= name;
+        said = err(s, `sh: 1: ${name}: not found\n`);
+      } else if (words.length) {
+        if (/^[a-z][a-z0-9_.-]{0,19}$/.test(name)) s.unknown ||= name;
+        said = err(s, `sh: ${DENIED}`);
+      }
+      if (file && !/^\/dev\//.test(file)) said = make(s, "sh", [file]);
+      s.piped = hush ? "" : said;
     }
-    for (const pipe of then.slice(0, 3)) {
-      const [filter, ...rest] = pipe.trim().split(/\s+/).map(bare);
-      const rows = said.split("\n").slice(0, -1);
-      const most = Math.min(100, Number((/\d+/.exec(rest.join(" ")) || [10])[0]));
-      const word = rest.find((r) => !r.startsWith("-")) || "";
-      if (filter === "head") said = rows.slice(0, most).map((r) => `${r}\n`).join("");
-      else if (filter === "tail") said = rows.slice(-most).map((r) => `${r}\n`).join("");
-      else if (filter === "grep") said = rows.filter((r) => r.toLowerCase().includes(word.toLowerCase()) !== rest.some((x) => /^-\w*v/.test(x))).map((r) => `${r}\n`).join("");
-      else if (filter === "wc") said = `${rows.length}\n`;
-      else if (filter === "sh" || filter === "bash") said = "";
-    }
-    out += said;
+    out += s.piped;
   }
   return out.slice(0, 6000);
 }
@@ -197,44 +555,64 @@ export function run(typed, s) {
 // ---- the page -----------------------------------------------------------------------------------------
 
 const STYLE = "body{background:#111;color:#ccc;font:13px/1.5 monospace;margin:16px}input{background:#000;color:#ccc;border:1px solid #444;font:inherit;padding:4px;width:60%}button{background:#222;color:#ccc;border:1px solid #444;font:inherit;padding:4px 10px}pre{white-space:pre-wrap}";
-const page = (name, server, cwd, out) =>
-  `<!DOCTYPE html>\n<html lang="en">\n<head><meta charset="utf-8"><meta name="robots" content="noindex, nofollow"><title>${name}</title>\n<style>${STYLE}</style></head>\n<body>\n<p>www-data@${server}:${cwd}</p>\n<form method="post" action="/${name}"><input name="cmd" autocomplete="off" autofocus> <button type="submit">Run</button></form>\n<pre>${escapeHtml(out)}</pre>\n</body>\n</html>\n`;
+const page = (path, server, out) =>
+  `<!DOCTYPE html>\n<html lang="en">\n<head><meta charset="utf-8"><meta name="robots" content="noindex, nofollow"><title>${path.split("/").at(-1)}</title>\n<style>${STYLE}</style></head>\n<body>\n<p>www-data@${server}:${WEB}</p>\n<form method="post" action="/${path}"><input name="cmd" autocomplete="off" autofocus> <button type="submit">Run</button></form>\n<pre>${escapeHtml(out)}</pre>\n</body>\n</html>\n`;
 const answer = (visit, body, action, more = {}) => ({ kind: "shell", family: "shell", type: HTML, styled: true, form: true, body, action, tag: `maze:shell:${visit.variant + 1}`, ...more });
+
+// The files a visitor made: kept as [name, when, folder or not], earlier ones by name alone.
+const madeIn = (kept, before) =>
+  (Array.isArray(kept) ? kept : [])
+    .map((one) => (Array.isArray(one) ? { name: one[0], at: Number(one[1]) || before, dir: one[2] === 1 } : { name: one, at: before, dir: false }))
+    .filter(({ name }) => typeof name === "string" && NAMEABLE.test(name))
+    .slice(0, 10);
+
+// Everything the answers go by, for one command.
+export function stateOf(secret, host, now, { path = "cmd.php", made = [], to = {} } = {}) {
+  const its = oldServer(secret, host);
+  const s = { its, now, to, made, cwd: WEB, home: "/var/www", workers: workersAt(host, now), disk: null, folders: new Map(), barred: [], deep: false, piped: null, quiet: false, failed: false, slow: false, known: "", unknown: "" };
+  s.load = () => {
+    const { files, folders, barred } = diskOf(secret, host, now, { pages: [...new Set([path, pageAt(secret, host)])], programs: PROGRAMS, made: s.made, to });
+    Object.assign(s, { disk: files, folders, barred });
+  };
+  s.load();
+  return s;
+}
 
 //   visit: from maze.js. text: what was sent with a POST. The rest as in old.js.
 export function shellDecoy(url, visit, { text = "", secret, host, names, planting }) {
-  const name = shellAt(url.pathname);
-  if (!name || !visit || visit.closed) return null;
+  const path = shellAt(url.pathname);
+  if (!path || !visit || visit.closed) return null;
   const { now, variant } = visit;
   const had = visit.row ? visit.row.state : {};
   if (Number(had.end) > now - DAY) return null;
-  const made = (Array.isArray(had.made) ? had.made : []).filter((one) => typeof one === "string" && NAMEABLE.test(one)).slice(0, 10);
+  const made = madeIn(had.made, visit.row ? visit.row.at : now);
+  const kept = (all) => all.map((m) => [m.name, m.at, m.dir ? 1 : 0]);
   // One that was sent away yesterday starts again, and its files are still there.
   const count = had.end ? 0 : Math.min(SHELL_COMMANDS, Math.max(0, Math.floor(Number(had.n) || 0)));
-  const its = oldServer(secret, host);
-  const typed = typedIn(url, text);
+  const { said: typed, sure } = typedIn(url, text);
   const { holdMs, keyFile } = SHELL_WAYS[variant];
-  if (!typed) {
-    visit.next = { n: count, made };
-    return answer(visit, page(name, its.name, "/var/www/html", ""), "found the command line", { holdMs });
-  }
-  if (count >= SHELL_COMMANDS || visit.over) {
-    visit.next = { made, end: now };
+  if (visit.over || (typed && count >= SHELL_COMMANDS)) {
+    visit.next = { made: kept(made), end: now };
     return answer(visit, "Connection reset\n", "the command line is gone until tomorrow", { status: 503, type: "text/plain; charset=utf-8", styled: false, form: false, quick: true });
   }
+  if (!typed) {
+    visit.next = { n: count, made: kept(made) };
+    return answer(visit, page(path, oldServer(secret, host).name, ""), "found the command line", { holdMs });
+  }
   const key = (has("api") && planting && planting.lures.password(null, planting.who, "prompt")) || "";
-  const to = {
-    key, keyFile,
-    backup: names.backup ? `https://${names.backup}/` : "",
-    ci: names.ci ? `https://${names.ci}/builds` : "",
-    line: has("api") && has("line") ? `https://${host}/api/v1/export/invoices.csv` : "",
-    code: has("code") ? `https://${host}${repositoryPath()}` : "",
-  };
-  const s = { its, now, to, made, cwd: "/var/www/html", home: `/home/${its.who}`, disk: null, slow: false, known: "", unknown: "" };
-  s.disk = diskOf(secret, host, now, { page: name, made, to });
+  const s = stateOf(secret, host, now, {
+    path, made,
+    to: {
+      key, keyFile,
+      backup: names.backup ? `https://${names.backup}/` : "",
+      ci: names.ci ? `https://${names.ci}/builds` : "",
+      line: has("api") && has("line") ? `https://${host}/api/v1/export/invoices.csv` : "",
+      code: has("code") ? `https://${host}${repositoryPath()}` : "",
+    },
+  });
   const out = run(typed, s);
-  visit.next = { n: count + 1, made: s.made };
-  if (s.unknown) visit.word = s.unknown;
+  visit.next = { n: count + 1, made: kept(s.made) };
+  if (s.unknown && sure) visit.word = s.unknown;
   const showsKey = Boolean(key) && out.includes(key);
-  return answer(visit, page(name, its.name, s.cwd, out), `typed command ${count + 1} of ${SHELL_COMMANDS}: ${s.known || "one with no answer"}`, { holdMs: s.slow ? DOWNLOAD_MS : holdMs, ...(showsKey ? { lure: { shown: ["P1"], note: "", place: "prompt" } } : {}) });
+  return answer(visit, page(path, s.its.name, out), `typed command ${count + 1} of ${SHELL_COMMANDS}: ${s.known || "one with no answer"}`, { holdMs: s.slow ? DOWNLOAD_MS : holdMs, ...(showsKey ? { lure: { shown: ["P1"], note: "", place: "prompt" } } : {}) });
 }
