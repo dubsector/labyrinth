@@ -409,6 +409,8 @@ export async function dashboard(request, env) {
   // So does the one that says a site is on a list of dangerous ones (flags.js).
   const low = entry.refuse || !analyst ? 0 : await import("./usage.js").then(async ({ allowance, runningLow }) => (allowance(env) ? runningLow(await readDoc(env, KEYS.usage)) : 0));
   const danger = entry.refuse || !analyst || env.LABYRINTH_FLAG_CHECK_OFF ? [] : await import("./flags.js").then(async ({ flagged }) => flagged(await readDoc(env, KEYS.flags)));
+  // And how many things stopped working (health.js).
+  const wrong = entry.refuse || !owner || !env.LABYRINTH_DB ? 0 : await import("./runs.js").then(async ({ wrongNow }) => wrongNow(await readDoc(env, KEYS.health), Math.floor(Date.now() / 1000))).catch(() => 0);
   // And the typeface, what is left of the setup, and whether the key still works.
   let own = {};
   if (!entry.refuse) {
@@ -418,7 +420,7 @@ export async function dashboard(request, env) {
     // Nothing to show yet, so the way to get there instead.
     if (name === "home" && own.bare) return new Response(null, { status: 302, headers: { location: pages.setup, "cache-control": "no-store", "x-robots-tag": "noindex" } });
   }
-  const answer = await entry.show(request, env, { url, session: { ...session, role, name: who.name, newer, danger, low, ...own }, token, base: BASE, home: HOME, pages, form });
+  const answer = await entry.show(request, env, { url, session: { ...session, role, name: who.name, newer, danger, low, wrong, ...own }, token, base: BASE, home: HOME, pages, form });
   // The app's description and its icons, and no other file: Chrome loads them as the page would.
   const policy = answer.headers.get("content-security-policy") || "";
   if (policy.includes("img-src data:")) answer.headers.set("content-security-policy", policy.replace("img-src data:", `manifest-src ${url.origin}${pages.app}; img-src data: ${ICONS.map((name) => url.origin + pages[name]).join(" ")}`));

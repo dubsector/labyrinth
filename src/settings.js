@@ -15,6 +15,7 @@ import { FEED, FORMATS } from "./feed.js";
 import { setMine, mineCount } from "./mine.js";
 import { activity } from "./sites.js";
 import { countryName } from "./bot.js";
+import { drawHealth, healthNow } from "./health-page.js";
 import { ROLES, PEOPLE, REFUSED, closedFor, emailOf, mayBe, mayPress, readChanges, readNames, readPeople, readSignIns, setOwn, setPerson } from "./people.js";
 import { setupState, noteKey } from "./setup.js";
 import { DASHBOARD_VERSION, TRAP_VERSION } from "./version.js";
@@ -45,7 +46,7 @@ const flashOf = (failure, done) => (failure ? `<p class="flash bad">${esc(failur
 // The menu at the left. One section is shown at a time.
 const MENU = [
   ["You", [["appearance", "Appearance"], ["tables", "Tables"], ["signin", "Sign-in"]]],
-  ["Labyrinth", [["lookups", "Lookups"], ["claude", "Claude"], ["alerts", "Alerts"], ["sharing", "Sharing"], ["users", "Users"], ["signins", "Sign-in history"], ["changes", "Change log"], ["about", "About"]]],
+  ["Labyrinth", [["health", "Health"], ["lookups", "Lookups"], ["claude", "Claude"], ["alerts", "Alerts"], ["sharing", "Sharing"], ["users", "Users"], ["signins", "Sign-in history"], ["changes", "Change log"], ["about", "About"]]],
 ];
 // Only the first part is for everybody.
 const menuFor = (role) => (mayBe(role || "owner", "owner") ? MENU : MENU.slice(0, 1));
@@ -126,7 +127,7 @@ export async function settings(request, env, ctx) {
 
   // Only what the section shows is read.
   const on = (sections, read, none = null) => (sections.includes(show) ? read() : none);
-  const [optionsDoc, switches, alertsDoc, feedDoc, sharesDoc, asked, active, bots, names, spend, people, changes, signins, called] = await Promise.all([
+  const [optionsDoc, switches, alertsDoc, feedDoc, sharesDoc, asked, active, bots, names, spend, people, changes, signins, called, health] = await Promise.all([
     readDoc(env, KEYS.settings),
     on(["lookups", "claude", "sharing", "about"], () => readDoc(env, KEYS.outside)),
     on(["alerts"], () => readDoc(env, KEYS.alerts)),
@@ -141,12 +142,13 @@ export async function settings(request, env, ctx) {
     on(["changes"], () => readChanges(env).catch(() => null)),
     on(["signin", "signins"], () => readSignIns(env, show === "signin" ? ctx.session.email : "").catch(() => null)),
     on(["changes", "signins"], () => readNames(env).catch(() => new Map())),
+    on(["health"], () => healthNow(env).catch(() => null)),
   ]);
   const state = active && setupState(env, { email: ctx.session.name || ctx.session.email, host: ctx.url.host, active, switches });
-  const view = { show, email: ctx.session.email, spend, limits: limitsOf(optionsDoc, env), mine: { on: !env.LABYRINTH_MINE || env.LABYRINTH_MINE.on, count: mineCount(env, { email: ctx.session.email, all }) }, options: { ...normalizeOptions(optionsDoc), ...(ctx.session.theme ? { theme: ctx.session.theme } : {}), ...(ctx.session.font ? { font: ctx.session.font } : {}) }, role, people, changes, signins, called, name: ctx.session.name, on: switchesOf(switches, env), alerts: normalizeAlerts(alertsDoc), read: Number(feedDoc && feedDoc.at) || 0, asked, state, bots, names, shares: normalizeShares(sharesDoc), sharing: sharingOn(switches, normalizeShares(sharesDoc)), origin: ctx.url.origin };
+  const view = { show, email: ctx.session.email, spend, limits: limitsOf(optionsDoc, env), mine: { on: !env.LABYRINTH_MINE || env.LABYRINTH_MINE.on, count: mineCount(env, { email: ctx.session.email, all }) }, options: { ...normalizeOptions(optionsDoc), ...(ctx.session.theme ? { theme: ctx.session.theme } : {}), ...(ctx.session.font ? { font: ctx.session.font } : {}) }, role, people, changes, signins, called, health, name: ctx.session.name, on: switchesOf(switches, env), alerts: normalizeAlerts(alertsDoc), read: Number(feedDoc && feedDoc.at) || 0, asked, state, bots, names, shares: normalizeShares(sharesDoc), sharing: sharingOn(switches, normalizeShares(sharesDoc)), origin: ctx.url.origin };
   const body = heading({ ...ctx.session, font: view.options.font, theme: view.options.theme }, ctx.base, "settings") + flashOf(failure, ctx.url.searchParams.get("done")) + drawSettings(env, view, { here, token: ctx.token, pages: ctx.pages, newer: ctx.session.newer });
   const nonce = freshNonce();
-  return htmlResponse(page("Labyrinth: settings", body, { app: ctx.base, css: REPORT_CSS + SETTINGS_CSS, script: (show === "changes" || show === "signins" ? REPORT_JS : TIME_JS) + LOOK_JS + COPY_JS + COLUMNS_JS, nonce }), failure ? 400 : 200, [secure(nonce, true)]);
+  return htmlResponse(page("Labyrinth: settings", body, { app: ctx.base, css: REPORT_CSS + SETTINGS_CSS, script: (["changes", "signins", "health"].includes(show) ? REPORT_JS : TIME_JS) + LOOK_JS + COPY_JS + COLUMNS_JS, nonce }), failure ? 400 : 200, [secure(nonce, true)]);
 }
 
 // Colors and font are each person's own where there is a database to keep them in.
@@ -207,7 +209,7 @@ function ago(at, now = Math.floor(Date.now() / 1000)) {
   return minutes < 2880 ? `${Math.round(minutes / 60)} hours ago` : `${Math.round(minutes / 1440)} days ago`;
 }
 
-export function drawSettings(env, { show = SECTIONS[0], email = "", mine = { on: true, count: 1 }, options, on, alerts, read, asked, state, bots = 0, names = { waiting: 0 }, spend = null, limits = limitsOf(null, env), shares = [], sharing = false, origin = "", role = "owner", people = null, changes = [], signins = [], called = null, name = "" }, { here, token, pages, newer = "" }) {
+export function drawSettings(env, { show = SECTIONS[0], email = "", mine = { on: true, count: 1 }, options, on, alerts, read, asked, state, bots = 0, names = { waiting: 0 }, spend = null, limits = limitsOf(null, env), shares = [], sharing = false, origin = "", role = "owner", people = null, changes = [], signins = [], called = null, health = null, name = "" }, { here, token, pages, newer = "" }) {
   const hidden = (fields) => Object.entries({ token, ...fields }).map(([k, v]) => `<input type="hidden" name="${k}" value="${esc(v)}">`).join("");
   // Two buttons, of which one is pressed.
   const pick = (fields, name, choices, now, label) =>
@@ -276,6 +278,7 @@ export function drawSettings(env, { show = SECTIONS[0], email = "", mine = { on:
         // Only what the last ones were: a list to sort is the owner's.
         (!env.LABYRINTH_DB ? "" : !signins ? row("Your last sign-ins", "They could not be read just now. Try again in a moment.", "") : signins.length ? `<h2 class="own">Your last sign-ins</h2><p class="lead">One you do not know? Sign out, change your password at your login, and tell an owner.</p>` + signins.map((s) => row(when(s.at), signInWords(s), s.refused ? `<span class="wait">${REFUSED[s.refused] || "Refused"}</span>` : "")).join("") : row("Your last sign-ins", "None yet. They are written down from your next sign-in on.", ""))
     ),
+    health: () => drawHealth(env, health, { row, titled, phone: options.ntfy.on, alerts: `${here}?show=alerts` }),
     signins: () => card(
       "Sign-in history",
       !env.LABYRINTH_DB
@@ -355,7 +358,7 @@ export function drawSettings(env, { show = SECTIONS[0], email = "", mine = { on:
         "Alerts to your phone",
         (server ? `Through ntfy, to ${esc(topic)} on ${esc(server.replace("https://", ""))}. ${alerts.sent} of ${ALERTS.perDay} sent today.${alerts.last ? ` Last one ${when(alerts.last)}.` : ""}` : "Through ntfy. Fill in your server and a topic below.") + (failed ? ` <span class="warn">The last alert did not go out. ${esc(alerts.failed)}</span>` : ""),
         server ? onOff({ do: "ntfy" }, options.ntfy.on, "Alerts") : "",
-        `<details${server ? "" : " open"}><summary>Server, topic and test</summary>${address}<p class="note">Sends when a marked password is used, a new campaign turns up, an attack comes that never came before or a site is flagged as dangerous, and on Mondays how the week was. Never an IP address. ${tokenSet ? "Your access token is set, as a Worker secret." : "If your server wants an access token, put it in the secret <code>LABYRINTH_NTFY_TOKEN</code>."}</p>${server ? `<form method="post" action="${here}">${hidden({ do: "test" })}<button type="submit">Send a test</button></form>` : ""}</details>`
+        `<details${server ? "" : " open"}><summary>Server, topic and test</summary>${address}<p class="note">Sends when something of Labyrinth stops working, a marked password is used, a new campaign turns up, an attack comes that never came before or a site is flagged as dangerous, and on Mondays how the week was. Never an IP address. ${tokenSet ? "Your access token is set, as a Worker secret." : "If your server wants an access token, put it in the secret <code>LABYRINTH_NTFY_TOKEN</code>."}</p>${server ? `<form method="post" action="${here}">${hidden({ do: "test" })}<button type="submit">Send a test</button></form>` : ""}</details>`
       ) +
         row(
           "Data feed",
@@ -483,7 +486,7 @@ export function drawSetup(env, state, { pages, host }) {
 }
 
 export const SETTINGS_CSS =
-  `h2.own{margin-top:1.75rem}` +
+  `h2.own{margin-top:1.75rem}.sections .card+.card{margin-top:1.25rem}.raw .what b .wait{color:var(--warn);font-size:inherit}` +
   `.does{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:.5rem .75rem}.does form,.under form{margin:0}.under{flex-basis:100%}.under .note{margin:.75rem 0}h2+.raw{border-top:0;padding-top:0}.raw:last-child{padding-bottom:0}.setup{display:grid;gap:1.25rem;grid-template-columns:minmax(0,8fr) minmax(0,5fr);align-items:start}` +
   `.split{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:.1rem 1rem}.good{color:var(--green)}.wait{color:var(--warn)}.off{color:var(--dim)}.warn{color:var(--warn)}.quieter{color:var(--dim);font-size:14px}` +
   // The menu of the settings, at the left, and above on a phone.

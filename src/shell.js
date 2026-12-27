@@ -284,6 +284,9 @@ export function heading(session, base, current, counts = {}) {
     (session.low
       ? `<p class="newer">${session.low >= 1 ? "<b>Today's free Cloudflare requests are used up.</b> Labyrinth catches nothing more until midnight UTC." : `<b>Over ${Math.floor(session.low * 100)}% of today's free Cloudflare requests are gone.</b> When they run out, Labyrinth stops until midnight UTC.`} <a href="${pages.sites}">See the Sites page</a></p>`
       : "") +
+    (session.wrong && !session.refused
+      ? `<p class="newer"><b>${session.wrong === 1 ? "Something stopped working." : `${session.wrong} things stopped working.`}</b> Bots are still being trapped and recorded. <a href="${pages.settings}?show=health">See what it is</a></p>`
+      : "") +
     (session.newer ? `<p class="newer"><b>Version ${esc(session.newer)} is out.</b> This dashboard runs ${DASHBOARD_VERSION}. <a href="${HOW}" rel="noopener noreferrer" target="_blank">How to update</a></p>` : "")
   );
 }

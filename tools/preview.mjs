@@ -436,7 +436,16 @@ const changed = [
   [2, session.email, "turned the fake API on for example.com"], [3, session.email, "set Claude's limits to $20 a month and $2 a day"], [25, "maya@example.com", "shared a bot's page"], [26, "maya@example.com", "downloaded every probe"],
   [30, session.email, "added sam@example.com as Viewer"], [31, session.email, "added maya@example.com as Analyst"], [50, session.email, "turned Shodan on"],
 ].map(([h, who, what]) => ({ at: now - h * 3600, who, what }));
-const settingsPage = (show, role = "owner") => page("Labyrinth: settings", heading({ ...session, role, email: role === "owner" ? session.email : "maya@example.com", name: role === "owner" ? "daedalus" : "maya" }, "/lab", "settings") + drawSettings(teamEnv, { ...seen, show, role, people: team, changes: changed, called: new Map([[session.email, "daedalus"], ["maya@example.com", "maya"]]), name: role === "owner" ? "daedalus" : "maya", signins: show === "signin" ? cameIn.filter((s) => s.email === (role === "owner" ? session.email : "maya@example.com")) : cameIn, email: role === "owner" ? session.email : "maya@example.com", options: { ...seen.options, theme: session.theme || "system", font: session.font || "follow" } }, { here: pages.settings, token: "preview", pages }), { css: REPORT_CSS + SETTINGS_CSS, script: REPORT_JS, nonce: "preview" });
+// Health: one that keeps failing, one number that fell to nothing, and the rest well.
+const { CHECKS } = await import("../src/runs.js");
+const SAID = { "known bots": "15 bots, 102 addresses checked", campaigns: "25 campaigns, 212 addresses", "most wanted": "10 of 212 addresses ranked", allowance: "16204 of 100000 requests today", cisa: "1867 holes on the list, 48 of them known here", ipsum: "168204 addresses", "outside lookups": "12 looked up, 4 waiting", "the key": "works", maze: "nothing new", "newer version": "this is the newest", history: "saved 2026-12-26: 4579 probes", "hourly run": "bait: 12 paths worth trapping" };
+const runOf = (name) => ({ name, began: now - 1500, ended: now - 1500, good: now - 1500 - (CHECKS[name][2] > 1 ? 3600 : 0), bad: 0, state: "good", note: SAID[name] || "nothing new", error: "" });
+const health = {
+  now,
+  runs: new Map(Object.keys(CHECKS).map((name) => [name, name === "most wanted" ? { ...runOf(name), good: now - 7 * 3600, bad: 2, state: "bad", error: "The numbers could not be read: 422, the question is too long" } : name === "raw copy" ? { ...runOf(name), good: 0, state: "off", note: "skipped" } : name === "dangerous site lists" ? { ...runOf(name), good: now - 5400, bad: 1, state: "bad", error: "No answer within 10 seconds" } : runOf(name)])),
+  doc: { at: now, levels: { campaigns: [25, 25, 0], known: [15, 15, 0], wanted: [10, 10, 0] }, sites: [{ host: "example.com", day: 412, week: 2660 }, { host: "shop.example.com", day: 96, week: 742 }], open: [{ id: "empty", title: "13 campaigns show 0 probes", about: "Each was here in the last two weeks, so its count is wrong.", since: now - 9000 }] },
+};
+const settingsPage = (show, role = "owner") => page("Labyrinth: settings", heading({ ...session, role, email: role === "owner" ? session.email : "maya@example.com", name: role === "owner" ? "daedalus" : "maya", wrong: show === "health" ? 2 : 0 }, "/lab", "settings") + drawSettings(teamEnv, { ...seen, health, show, role, people: team, changes: changed, called: new Map([[session.email, "daedalus"], ["maya@example.com", "maya"]]), name: role === "owner" ? "daedalus" : "maya", signins: show === "signin" ? cameIn.filter((s) => s.email === (role === "owner" ? session.email : "maya@example.com")) : cameIn, email: role === "owner" ? session.email : "maya@example.com", options: { ...seen.options, theme: session.theme || "system", font: session.font || "follow" } }, { here: pages.settings, token: "preview", pages }), { css: REPORT_CSS + SETTINGS_CSS, script: REPORT_JS, nonce: "preview" });
 // History: thirty days of it, busier each week.
 const { draw: drawHistory } = await import("../src/history.js");
 const dayAt = (i) => new Date((now - (i + 1) * 86400) * 1000).toISOString().slice(0, 10);
@@ -475,6 +484,7 @@ const payloadsPage = page(
 );
 const files = {
   "settings.html": settingsPage("appearance"),
+  "settings-health.html": settingsPage("health"),
   "settings-lookups.html": settingsPage("lookups"),
   "settings-claude.html": settingsPage("claude"),
   "settings-users.html": settingsPage("users"),

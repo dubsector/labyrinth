@@ -1,7 +1,7 @@
 // A message to the owner's phone, through an ntfy server they chose, when
 // something happens that is worth one: a marked password was used, a new campaign
-// turned up, an attack came that never came before, or a site is on a list of
-// dangerous ones. Mondays it says how the week was. Off until switched on.
+// turned up, an attack came that never came before, a site is on a list of dangerous
+// ones, or something of Labyrinth's own stopped working (health.js). Mondays it says how the week was. Off until switched on.
 //
 // The message names no address and nothing a scanner sent. Whoever wants to
 // know more opens the dashboard. At most ALERTS.perDay go out in a day.
@@ -9,6 +9,7 @@ import { sql, canQuery, readDoc, readDocForChange, writeDoc, withoutIgnored, dat
 import { normalizeOptions } from "./options.js";
 import { normalizeGangs, gangName } from "./gangs.js";
 import { flagged } from "./flags.js";
+import { tellHealth } from "./health.js";
 import { mostSince, readNewer } from "./payloads.js";
 import { explain } from "./explain.js";
 import { KINDS } from "./attacks.js";
@@ -38,6 +39,8 @@ export function normalizeAlerts(doc, now = Date.now()) {
     // Whether it got to the end of what was there already: until then nothing is new.
     learned: had.learned === true,
     week: String(had.week || "").slice(0, 10),
+    // What stopped working and was told, by the names health.js gives it.
+    wrong: (Array.isArray(had.wrong) ? had.wrong : []).map((id) => String(id).slice(0, 120)).slice(0, 40),
     failed: String(had.failed || "").slice(0, 300),
   };
 }
@@ -117,11 +120,12 @@ export async function noteAlerts(env, { now = Date.now() } = {}) {
   if (!ntfy.on) return "off";
   const had = normalizeAlerts(await readDocForChange(env, KEYS.alerts), now);
   const seconds = Math.floor(now / 1000);
-  const [came, gangsDoc, flagsDoc, used] = await Promise.all([
+  const [came, gangsDoc, flagsDoc, healthDoc, used] = await Promise.all([
     // After a pause those of long ago are old news.
     readNewer(env, had.learned ? Math.max(had.through, seconds - 2 * 86400) : had.through, ALERTS.read),
     readDoc(env, KEYS.gangs),
     readDoc(env, KEYS.flags),
+    readDoc(env, KEYS.health),
     had.since
       ? sql(env, `SELECT blob9 AS site, sum(_sample_interval) AS n, max(toUnixTimestamp(timestamp)) AS last FROM ${datasetOf(env)} WHERE double6 = 20 AND toUnixTimestamp(timestamp) > ${Math.max(had.since, seconds - 2 * 86400)}${withoutIgnored(env)} GROUP BY site ORDER BY n DESC LIMIT 50`)
       : [],
@@ -143,6 +147,10 @@ export async function noteAlerts(env, { now = Date.now() } = {}) {
   }
   next.known = [...attacks.keys(), ...had.known].slice(0, 400);
   const out = [];
+  // What stopped working is told from the first run on.
+  const health = tellHealth(healthDoc, had.wrong, seconds);
+  next.wrong = health.told;
+  for (const message of health.messages) out.push({ settles: ["wrong"], ...message });
   if (had.since) {
     const bad = on.filter((site) => !had.flagged.includes(site));
     if (bad.length) out.push({ settles: ["flagged"], title: "Labyrinth: a site is flagged", message: `${names(bad)} is on a list of dangerous sites. Visitors may be warned away.`, tags: ["rotating_light"], priority: 5 });

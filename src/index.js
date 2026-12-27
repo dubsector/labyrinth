@@ -538,12 +538,12 @@ export const JOBS = [
   ["coming back", async (env) => (await import("./returning.js")).noteReturning(env)],
   ["known bots", async (env, now) => (await import("./known.js")).noteKnown(env, { now })],
   ["badges", async (env, now) => (await import("./badges.js")).noteBadges(env, { now })],
-  ["lists", async (env, now) => {
+  ["lists", async (env, now, step) => {
     const said = [];
     for (const [name, work] of [
       ["ipsum", async () => (await import("./ipsum.js")).noteIpsum(env, { now })],
       ["cisa", async () => (await import("./cisa.js")).noteCisa(env, { now })],
-    ]) said.push(`${name}: ${await work().catch((err) => `failed: ${String(err && err.message)}`)}`);
+    ]) said.push(`${name}: ${await step(name, work).catch((err) => `failed: ${String(err && err.message)}`)}`);
     return said.join("; ");
   }],
   ["the key", async (env, now) => (await import("./setup.js")).noteKey(env, { now })],
@@ -553,30 +553,40 @@ export const JOBS = [
   ["dangerous site lists", async (env, now) => (await import("./flags.js")).noteFlags(env, { now })],
   // Every three hours: who works together, and then who of them is wanted most. A page
   // that is still empty is tried every hour.
-  ["gangs", async (env, now) => (every3(now, 2) || (await recount(env)) ? (await import("./gangs.js")).noteGangs(env, { now }) : every3(now, 0) || !(await readDoc(env, KEYS.wanted)) ? `most wanted: ${await (await import("./wanted.js")).noteWanted(env, { now })}` : "not now")],
-  ["new this week", async (env, now) => (every3(now, 1) || !(await readDoc(env, KEYS.news)) ? (await import("./news.js")).noteNews(env, { now }) : every3(now, 0) || !(await readDoc(env, KEYS.way)) ? `through the maze: ${await (await import("./way.js")).noteWay(env, { now })}` : "not now")],
+  ["gangs", async (env, now, step) => {
+    if (every3(now, 2) || (await recount(env))) return step("campaigns", async () => (await import("./gangs.js")).noteGangs(env, { now }));
+    if (every3(now, 0) || !(await readDoc(env, KEYS.wanted))) return `most wanted: ${await step("most wanted", async () => (await import("./wanted.js")).noteWanted(env, { now }))}`;
+    return "not now";
+  }],
+  ["what is new", async (env, now, step) => {
+    // One that stays empty leaves the other its turn.
+    if (every3(now, 1) || (!every3(now, 0) && !(await readDoc(env, KEYS.news)))) return step("new this week", async () => (await import("./news.js")).noteNews(env, { now }));
+    if (every3(now, 0) || !(await readDoc(env, KEYS.way))) return `through the maze: ${await step("through the maze", async () => (await import("./way.js")).noteWay(env, { now }))}`;
+    return "not now";
+  }],
   ["maze", async (env, now) => (await import("./maze-day.js")).noteMaze(env, { now })],
   ["names bots go by", async (env, now) => (await import("./names.js")).noteSaid(env, { now })],
   ["sorted", async (env, now) => (await import("./sort.js")).noteSorts(env, { now })],
   ["new names", async (env, now) => (await import("./names.js")).noteNames(env, { now })],
   // Finished days are kept for good once the day's own steps are done: the sums first,
   // and when those are up to date, the raw copy.
-  ["history", async (env, now) => {
+  ["finished days", async (env, now, step) => {
     if (!(await idle(env, now))) return "not now";
-    const said = env.LABYRINTH_DB ? await (await import("./keep.js")).keepOneDay(env, { now }).catch((err) => `failed: ${String(err && err.message)}`) : "";
+    const said = env.LABYRINTH_DB ? await step("history", async () => (await import("./keep.js")).keepOneDay(env, { now })).catch((err) => `failed: ${String(err && err.message)}`) : "";
     if (!env.LABYRINTH_ARCHIVE || said.startsWith("saved")) return said || "nothing to keep it in";
-    return `${said ? `${said}; ` : ""}raw copy: ${await (await import("./archive.js")).archiveOneDay(env, { now })}`;
+    return `${said ? `${said}; ` : ""}raw copy: ${await step("raw copy", async () => (await import("./archive.js")).archiveOneDay(env, { now }))}`;
   }],
   // The day's own steps look at the same documents, so this comes after them.
-  ["new patterns", async (env, now) => ((await idle(env, now)) ? (await (await import("./daily.js")).tick(env, { now, check: true })).note : "not now")],
-  ["last checks", async (env, now) => {
+  ["new patterns", async (env, now) => ((await idle(env, now)) ? await (await import("./daily.js")).tick(env, { now, check: true }).then(({ ok, note }) => (ok ? note : `not done - ${note}`)) : "not now")],
+  ["last checks", async (env, now, step) => {
     const said = [];
     for (const [name, work] of [
       ["unknown attacks", async () => (await import("./unknown.js")).noteUnknown(env, { now })],
       ["unknown paths", async () => (await import("./looked.js")).notePaths(env, { now })],
+      ["health", async () => (await import("./health.js")).noteHealth(env, { now })],
       ["alerts", async () => (await import("./alerts.js")).noteAlerts(env, { now })],
       ["newer version", async () => (await import("./update.js")).checkRelease(env, { now })],
-    ]) said.push(`${name}: ${await work().catch((err) => `failed: ${String(err && err.message)}`)}`);
+    ]) said.push(`${name}: ${await step(name, work).catch((err) => `failed: ${String(err && err.message)}`)}`);
     return said.join("; ");
   }],
 ];
@@ -589,10 +599,13 @@ export async function labyrinthScheduled(controller, rawEnv, ctx) {
   const now = (controller && controller.scheduledTime) || Date.now();
   // An installation that still calls once an hour gets all of it in one go.
   const jobs = controller && controller.cron === OFTEN ? JOBS.slice(Math.floor(new Date(now).getUTCMinutes() / 3), Math.floor(new Date(now).getUTCMinutes() / 3) + 1) : JOBS;
-  // What each did goes to the log, so a job that cannot run is not silent.
+  const { watched } = await import("./runs.js");
+  const step = (name, work) => watched(env, name, work, now);
+  // What each did goes to the log and to the Health section (health.js), so a job that
+  // cannot run is not silent.
   for (const [name, work] of jobs) {
     try {
-      console.log("labyrinth", `${name}:`, await work(env, now));
+      console.log("labyrinth", `${name}:`, await step(name, () => work(env, now, step)));
     } catch (err) {
       console.log("labyrinth", `${name} failed:`, String(err && err.message));
     }
