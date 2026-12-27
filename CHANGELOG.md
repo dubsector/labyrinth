@@ -9,6 +9,13 @@ added at the end, never moved or reused. The one exception is `double1` of a
 probe, which was always 1 before Maze 0.43.0. Count probes with
 `sum(_sample_interval)`.
 
+## Dashboard 0.85.0 (dashboard-v0.85.0)
+
+- Fixed: on the Live page, a line on the globe no longer turns up all at once when its place comes to the front. It goes around the back of the globe and slides in at the edge, and so do the dots and the names of the countries.
+- The line of a bot that has left starts a bit thicker, and gets thinner and fainter over 10 minutes until nothing is left. Until now it went all at once at the end.
+
+Sites need to do nothing.
+
 ## Dashboard 0.84.0 (dashboard-v0.84.0)
 
 - New: Reports, next to Most wanted. It lists bots at six big hosting companies (Google Cloud, AWS, Microsoft Azure, DigitalOcean, OVHcloud and Hetzner) that asked one of your sites for files with passwords or settings at least ten times in three days, with a text ready to send to that company.
