@@ -11,6 +11,7 @@
 import { KINDS, actionKind, isLook, kindIn } from "./attacks.js";
 import { coreOf, wholeOf } from "./cut.js";
 import { explain, WOULD } from "./explain.js";
+import { cisaDates } from "./cisa.js";
 import { esc, page, htmlResponse, secure, heading, freshNonce } from "./shell.js";
 import { sql, canQuery, readDoc, withoutIgnored, datasetOf, dashboardPages, KEYS } from "./store.js";
 import { card, note, table, cell, numCell, when, fmt, duration, addressCell, REPORT_CSS, REPORT_JS } from "./report.js";
@@ -248,12 +249,12 @@ function guessLines(one, { here, token, id, why }) {
   return [[one.state === "right" ? "Looked up by Claude" : "A guess by Claude", `${said}${from ? ` Found at ${from}.` : " No source was found for it."}${one.sure ? ` How sure: ${one.sure}.` : ""}${one.state === "guess" ? `<div class="line">${press("right", "Mark as right")}${press("wrong", "Mark as wrong")}</div>` : ""}`]];
 }
 
-export function drawPayloads(groups, { here = "", token = "", unknown = {}, bot = "", marks = null, gangs = [], asking = false, whyOpen = () => "" } = {}) {
+export function drawPayloads(groups, { here = "", token = "", unknown = {}, bot = "", marks = null, gangs = [], asking = false, whyOpen = () => "", dates = null } = {}) {
   const lead = `<p class="lead">What bots sent, each different thing once, with what it means. It is kept as it came, with the passwords they tried. Press a row to read it.</p>`;
   const where = new Map(gangs.flatMap((g) => Object.keys(g.members).map((ip) => [ip, g])));
   const row = (g) => {
     const kind = KINDS[g.kind];
-    const it = explain({ kind: g.kind, text: g.core, inner: g.inner ? g.inner.text : "", fetches: g.fetches });
+    const it = explain({ kind: g.kind, text: g.core, inner: g.inner ? g.inner.text : "", fetches: g.fetches }, dates);
     const ips = [...g.ips].sort((a, b) => b[1] - a[1]).map(([ip]) => ip);
     const from = [...new Set(ips.map((ip) => where.get(ip)).filter(Boolean))];
     const lines = [
@@ -376,6 +377,7 @@ export async function payloads(request, env, ctx) {
     readDoc(env, KEYS.outside).catch(() => null),
   ]);
   const asking = Boolean(env.LABYRINTH_CLAUDE_KEY) && switchesOf(switches).unknown;
+  const dates = await cisaDates(env, switchesOf(switches, env));
   // Of one campaign only, from its row on the Campaigns page.
   const one = ctx.url && ctx.url.searchParams.has("campaign") ? gangs.find((g) => String(g.id) === ctx.url.searchParams.get("campaign")) || null : undefined;
   let groups = groupPayloads(rows, senders);
@@ -384,7 +386,7 @@ export async function payloads(request, env, ctx) {
     heading(ctx.session, ctx.base, "payloads") +
     (failure ? `<p class="flash">${failure}</p>` : "") +
     (one === undefined ? "" : `<p class="flash">${one ? `Only what ${esc(gangName(one))} sent, as far as it was kept.` : "That campaign is not on the list any more, so this is everything."} <a href="${ctx.base}/payloads">Show everything</a></p>`) +
-    (env.LABYRINTH_DB ? drawPayloads(groups, { here: `${ctx.base}/payloads`, token: ctx.token, unknown: normalizeUnknown(unknown, Date.now()).seen, bot: dashboardPages(ctx.base).bot, marks: badges && marksOf(badges), gangs, asking, whyOpen }) + (one ? "" : drawSources(sources, senders)) : card("Not set up", `<p>Bind a D1 database as <code>LABYRINTH_DB</code>, and what bots send is kept there.</p>`, "full")) +
+    (env.LABYRINTH_DB ? drawPayloads(groups, { here: `${ctx.base}/payloads`, token: ctx.token, unknown: normalizeUnknown(unknown, Date.now()).seen, bot: dashboardPages(ctx.base).bot, marks: badges && marksOf(badges), gangs, asking, whyOpen, dates }) + (one ? "" : drawSources(sources, senders)) : card("Not set up", `<p>Bind a D1 database as <code>LABYRINTH_DB</code>, and what bots send is kept there.</p>`, "full")) +
     `<div id="tip" hidden></div>`;
   const nonce = freshNonce();
   return htmlResponse(page("Labyrinth: payloads", body, { app: ctx.base, css: REPORT_CSS + GANGS_CSS + PAYLOADS_CSS, script: REPORT_JS + COPY_SENT_JS, nonce }), 200, [secure(nonce)]);

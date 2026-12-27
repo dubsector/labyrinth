@@ -6,8 +6,9 @@
 //   AbuseIPDB          how often others have reported the address. With the
 //                      owner's own free key, in the secret ABUSEIPDB_API_KEY.
 //
-// Three more are lists that are downloaded, so that no address is sent: those of
-// Tor and Spamhaus (badges.js), which are on, and IPsum (ipsum.js), which is off.
+// Four more are lists that are downloaded, so that no address is sent: those of
+// Tor and Spamhaus (badges.js) and CISA (cisa.js), which are on, and IPsum (ipsum.js),
+// which is off.
 //
 // Only an address that hit a trap is ever sent: when it first does (arrive.js),
 // by the hourly run for those that were missed, or when the owner presses "Look
@@ -44,14 +45,14 @@ const words = (list, shape) => (Array.isArray(list) ? list : []).map((w) => plai
 // Claude is asked about an unknown name (names.js): on, unless it was switched
 // off, because it already takes a key of the owner's. unknown is the same for attacks
 // that nothing here explains (unknown.js), and off until it is switched on. paths is for the
-// suggestions left on the Learning page (looked.js), and on like names. So are the lists of Tor and
-// Spamhaus.
+// suggestions left on the Learning page (looked.js), and on like names. So are the lists of Tor,
+// Spamhaus and CISA.
 export const hasKey = (env) => Boolean(String(env.ABUSEIPDB_API_KEY || "").trim());
 export function switchesOf(doc, env = {}) {
   const is = (what) => Boolean(doc && typeof doc === "object" && doc[what] === true);
   const unless = (what) => !(doc && doc[what] === false);
   const lists = !env.LABYRINTH_LISTS_OFF;
-  return { shodan: is("shodan"), abuse: is("abuse"), ipsum: is("ipsum"), drop: lists && unless("drop"), tor: lists && unless("tor"), names: unless("names"), unknown: is("unknown"), paths: unless("paths") };
+  return { shodan: is("shodan"), abuse: is("abuse"), ipsum: is("ipsum"), drop: lists && unless("drop"), tor: lists && unless("tor"), cisa: lists && unless("cisa"), names: unless("names"), unknown: is("unknown"), paths: unless("paths") };
 }
 // The services that are asked about an address, of those that are on.
 // `there`: the dashboard's Worker can be asked to ask, with its key.
@@ -67,6 +68,7 @@ export async function setSwitch(env, what, on) {
   // The lists come and go with their switch.
   try {
     if (what === "tor" || what === "drop") await (await import("./badges.js")).relist(env);
+    if (what === "cisa" && on) await (await import("./cisa.js")).fetchCisa(env);
     if (what === "ipsum") {
       const { fetchIpsum, dropIpsum } = await import("./ipsum.js");
       await (on ? fetchIpsum : dropIpsum)(env);

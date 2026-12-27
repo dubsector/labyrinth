@@ -30,6 +30,9 @@ import { marksOf, readBadges } from "./badges.js";
 import { networkOf } from "./budget.js";
 import { shownAs, isCrawler, serviceFor, targetFor, wantedAs } from "./classify.js";
 import { score } from "./score.js";
+import { switchesOf } from "./outside.js";
+import { BY_NAME } from "./explain.js";
+import { cisaDates, holesTried } from "./cisa.js";
 import { testerOf, TESTERS } from "./made-up.js";
 import { agentIn, cleanSigns, DESCRIBED, saysMore, signsOf } from "./signs.js";
 import { TOGETHER, namesSince, visitsOf, sameWave, meetingsOf, togetherness, cleanTies, pairOf } from "./together.js";
@@ -39,6 +42,8 @@ import { DATA, LOGIN_SQL, SECRETS, TOOK_PAGES } from "./aims.js";
 import { mayOpen, mayPress } from "./people.js";
 import { normalizeRules } from "./rules.js";
 import { withDecisions } from "./decide.js";
+
+const BREAK_INS = Object.keys(BY_NAME);
 
 const DAY = 86400;
 export const WINDOW = 14;
@@ -407,7 +412,7 @@ function wavesOf(times) {
 
 // The score of one address from what Labyrinth saw itself (score.js), as far as
 // these rows tell.
-function openScore({ mine = [], asked = [], used = [], all = null }, gang, now) {
+function openScore({ mine = [], asked = [], used = [], all = null }, gang, now, dates = null) {
   const last = Math.max(0, ...mine.map((r) => count(r.last)));
   const when = (is) => (is ? last : 0);
   return score(
@@ -417,7 +422,9 @@ function openScore({ mine = [], asked = [], used = [], all = null }, gang, now) 
         days: new Set(asked.flatMap((r) => [Math.floor(count(r.first) / DAY), Math.floor(count(r.last || r.first) / DAY)])).size,
         after: asked.map((r) => ({ what: targetFor(r.path, r.kind), last })),
         marked: when(used.some((r) => count(r.lure) === 20)), markedOther: gang.why.includes("marker"),
-        attack: when(asked.some((r) => r.kind === "exploit")), login: when(asked.some((r) => count(r.login))),
+        attack: when(asked.some((r) => r.kind === "exploit")),
+        holes: dates ? holesTried({ asked: asked.filter((r) => r.kind === "exploit").map((r) => ({ path: r.path, sent: BREAK_INS.filter((name, i) => count(r[`hole${i}`])).map((name) => `break-in ${name}`)[0], last: count(r.last) })) }, dates) : [],
+        login: when(asked.some((r) => count(r.login))),
         person: when(used.some((r) => count(r.flags) & 8)), followed: when(used.some((r) => count(r.flags) & 2)), browser: 0,
       },
       known: null, gang, tor: null, drop: null, abuse: null, shodan: null, network: "",
@@ -567,7 +574,7 @@ export function mergeGangs(before, found, rows, rules, now) {
         g.waves = wavesOf(asked.flatMap((r) => [count(r.first), count(r.last)]));
       }
       const here = new Set(mine.map((r) => String(r.ip)));
-      g.score = Math.max(...[...here].map((ip) => openScore(each.get(ip), g, now)));
+      g.score = Math.max(...[...here].map((ip) => openScore(each.get(ip), g, now, rows.dates)));
     }
     // No address is kept longer than the probes it came from.
     g.members = Object.fromEntries(Object.entries(g.members).filter(([, last]) => now - last < GANG_LIMITS.keepDays * DAY).sort((a, b) => b[1] - a[1]).slice(0, GANG_LIMITS.members));
@@ -626,7 +633,7 @@ export async function noteGangs(env, { now = Date.now() } = {}) {
   const ips = [...new Set(nets.map((r) => String(r.ip)))].filter((ip) => ADDRESS.test(ip) && !known.has(ip)).slice(0, GANG_LIMITS.addresses);
   const paths = ips.length
     ? await sql(env, `SELECT index1 AS ip, blob1 AS path, blob2 AS kind, ${n}, min(toUnixTimestamp(timestamp)) AS first, max(toUnixTimestamp(timestamp)) AS last, max(if(${LOGIN_SQL}, 1, 0)) AS login, max(double3) AS stayed, max(double20) AS payload, ` +
-        `max(if(blob20 LIKE '%|typed command%', 1, 0)) AS typed, max(if(blob20 LIKE '%|signed in%', 1, 0)) AS signed, max(double14) AS planted ${from} AND index1 IN (${ips.map((ip) => `'${ip}'`).join(", ")}) GROUP BY ip, path, kind ORDER BY ip LIMIT ${GANG_LIMITS.pathRows}`)
+        `max(if(blob20 LIKE '%|typed command%', 1, 0)) AS typed, max(if(blob20 LIKE '%|signed in%', 1, 0)) AS signed, max(double14) AS planted${BREAK_INS.map((name, i) => `, max(if(blob20 LIKE '%|break-in ${name}%', 1, 0)) AS hole${i}`).join("")} ${from} AND index1 IN (${ips.map((ip) => `'${ip}'`).join(", ")}) GROUP BY ip, path, kind ORDER BY ip LIMIT ${GANG_LIMITS.pathRows}`)
     : [];
   // A list that was cut short ends in the middle of an address: leave that one out.
   if (paths.length >= GANG_LIMITS.pathRows) {
@@ -637,7 +644,7 @@ export async function noteGangs(env, { now = Date.now() } = {}) {
   const steps = ips.length
     ? await sql(env, `SELECT index1 AS ip, blob9 AS site, blob1 AS path, intDiv(toUInt32(timestamp), 60) AS minute, min(toUnixTimestamp(timestamp)) AS at FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${TOGETHER.hours}' HOUR${withoutIgnored(env)} AND index1 IN (${ips.map((ip) => `'${ip}'`).join(", ")}) GROUP BY ip, site, path, minute ORDER BY at DESC LIMIT ${TOGETHER.rows}`).catch((err) => void console.log("labyrinth", "gangs: who was there together could not be read:", String(err && err.message)) || [])
     : [];
-  const [rules, decisions, sites] = await Promise.all([readDoc(env, KEYS.rules), readDoc(env, KEYS.decisions), readDoc(env, KEYS.sites)]);
+  const [rules, decisions, sites, dates] = await Promise.all([readDoc(env, KEYS.rules), readDoc(env, KEYS.decisions), readDoc(env, KEYS.sites), readDoc(env, KEYS.outside).then((doc) => cisaDates(env, switchesOf(doc, env)))]);
   const testers = testersIn([...tests, ...paths]);
   const signs = await signsNow(env, { nets, paths });
   const before = await readDocForChange(env, KEYS.gangs);
@@ -646,7 +653,7 @@ export async function noteGangs(env, { now = Date.now() } = {}) {
   if (!found.length && !Object.keys(testers).length && !Object.keys(signs).length && !normalizeGangs(before).gangs.length && !kitsIn(before && before.kits).length && !findKits({ nets, paths, known: (ip) => known.has(ip) }).length) return "none yet";
   const theirs = [...new Set([...normalizeGangs(before).gangs.flatMap((g) => Object.keys(g.members)), ...found.flatMap((g) => g.ips)])].filter((ip) => ADDRESS.test(ip));
   const sums = await sumsFor(env, theirs, { from, n, did });
-  const doc = mergeGangs(before, found, { nets, sums: sums.length || !theirs.length ? sums : null, paths, used, testers, signs, ties }, withDecisions(normalizeRules(rules), decisions), Math.floor(now / 1000));
+  const doc = mergeGangs(before, found, { nets, sums: sums.length || !theirs.length ? sums : null, paths, used, testers, signs, ties, dates }, withDecisions(normalizeRules(rules), decisions), Math.floor(now / 1000));
   await writeDoc(env, KEYS.gangs, doc);
   return `${doc.gangs.length} known, ${found.length} seen in ${WINDOW} days, ${ties.filter((t) => t.ok).length} pairs together among ${steps.length} rows, ${nets.length} kinds of visitors back to ${nets.length ? new Date(count(nets[nets.length - 1].last) * 1000).toISOString().slice(5, 16) : "nowhere"} (${loud ? loud.split(",").length : 0} loud), ${Object.keys(signs).length} known by what they do, ${doc.kits.list.length} kits`;
 }

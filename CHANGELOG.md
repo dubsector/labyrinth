@@ -9,6 +9,15 @@ added at the end, never moved or reused. The one exception is `double1` of a
 probe, which was always 1 before Maze 0.43.0. Count probes with
 `sum(_sample_interval)`.
 
+## Dashboard 0.80.0 (dashboard-v0.80.0)
+
+- New: the threat score goes by CISA's list of holes that are used in real attacks. A bot that tries one of them scores higher than with any other known attack, and highest while the hole has been on the list for less than 90 days. The reason names the product, the number of the hole and since when it is on the list.
+- The list is downloaded twice a day, so nothing about a bot is sent to anybody. It has its own switch under Lookups in the Settings, and is on. With the switch off, scores are what they were.
+- It only counts where Labyrinth knows which hole an attack is made for. For the rest nothing changes.
+- The Payloads page takes "Used in real attacks" from the same list, so a hole that is added later shows up by itself.
+
+Sites need to do nothing.
+
 ## Dashboard 0.79.1 (dashboard-v0.79.1)
 
 - Fixed: a campaign that had been quiet for some hours could show 0 probes, no time wasted and nothing in the last day. On a busy day only the newest visitors were counted. Every campaign is now counted by its own addresses over the full 14 days. No visit was lost, and the numbers are put right at the next hourly look.

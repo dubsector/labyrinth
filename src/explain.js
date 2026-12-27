@@ -150,13 +150,33 @@ const RULES = [
 const ONLY_ASKS = /^\w+ [^\n ?]{0,200}\?(cmd|c|exec|execute|command|shell)=(id|whoami|hostname|uname( -a)?|echo [\w-]{1,40})( http\/[\d.]+)?(\n|$)/;
 const words = (score) => (score >= 9 ? "Critical" : score >= 7 ? "High" : score >= 4 ? "Medium" : "Low");
 
-// row: { kind, text, inner, fetches }. Returns { is, goes, cves, did, serious, used }.
-export function explain({ kind, text = "", inner = "", fetches = [] }) {
+// The rule that fits a request in lower case, or null. Of several the first, and one
+// with a number before one without.
+function ruleFor(raw, plain) {
+  const fits = RULES.filter(([, , , shape]) => shape.test(raw) || shape.test(plain));
+  return fits.find((r) => r[2].length) || fits[0] || null;
+}
+
+// The attacks that do not show in the address alone, by the name they are recorded
+// under (exploits.js).
+export const BY_NAME = { "React server action": ["React and Next.js servers", ["CVE-2025-55182"]], Log4j: ["Apache Log4j 2", ["CVE-2021-44228"]], ThinkPHP: ["ThinkPHP", ["CVE-2018-20062", "CVE-2019-9082"]] };
+// { goes, cves }: the product and the hole a request is for, or null. text is all of what
+// was sent. Of a request that was only recorded, path is its address and name what
+// the trap took it for.
+export function holeOf({ text = "", path = "", name = "" }) {
+  const known = Object.keys(BY_NAME).find((word) => String(name).includes(`break-in ${word}`));
+  if (known) return { goes: BY_NAME[known][0], cves: BY_NAME[known][1] };
+  const raw = (text || `get ${path} `).toLowerCase();
+  const rule = ruleFor(raw, opened(raw));
+  return rule && rule[2].length ? { goes: rule[0], cves: rule[2] } : null;
+}
+
+// row: { kind, text, inner, fetches }. dates: CISA's list as it is now (cisa.js), if there
+// is one. Returns { is, goes, cves, did, serious, since }.
+export function explain({ kind, text = "", inner = "", fetches = [] }, dates = null) {
   const raw = `${text}\n${inner}`.slice(0, 12000).toLowerCase();
   const plain = opened(raw);
-  // Of several that fit, the first; one with a number before one without.
-  const fits = RULES.filter(([, , , shape]) => shape.test(raw) || shape.test(plain));
-  const rule = fits.find((r) => r[2].length) || fits[0] || null;
+  const rule = ruleFor(raw, plain);
   const known = Object.hasOwn(KINDS, kind) ? KINDS[kind] : KINDS.hole;
   let did = rule ? rule[4] : OF_KIND[kind] || "command";
   if (did === "command") {
@@ -171,7 +191,7 @@ export function explain({ kind, text = "", inner = "", fetches = [] }) {
   if (theirs) did = "test";
   const cves = rule ? rule[2] : [];
   const top = cves.map((id) => CVES[id]).filter(Boolean).sort((a, b) => b[0] - a[0])[0];
-  const since = cves.map((id) => (CVES[id] || [])[1]).filter(Boolean).sort()[0] || "";
+  const since = cves.map((id) => (dates ? dates[id] : (CVES[id] || [])[1])).filter(Boolean).sort()[0] || "";
   return {
     is: rule ? rule[1] : theirs ? "An address of the sender's own, to see whether the server opens it." : known.how,
     goes: rule ? rule[0] : "",

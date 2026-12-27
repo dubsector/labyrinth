@@ -182,7 +182,7 @@ function secretsIn(steps) {
   return [...out.values()];
 }
 
-function seenHere({ who, steps, did, totals }, clients) {
+function seenHere({ who, steps, did, totals, holes = [] }, clients) {
   const last = num(totals.last);
   const latest = (rows, is) => rows.reduce((most, r) => (is(r) ? Math.max(most, num(r.t) || num(r.last) || last) : most), 0);
   const after = new Map();
@@ -197,6 +197,7 @@ function seenHere({ who, steps, did, totals }, clients) {
     markedOther: steps.some((s) => marked(s) && !(num(s.flags) & 1)),
     secrets: secretsIn(steps),
     attack: latest(did, (r) => text(r.kind) === "exploit"),
+    holes,
     login: latest(steps, isLogin),
     followed: latest(steps, (s) => num(s.lure) && !marked(s) && num(s.flags) & 6),
     person: latest(steps, (s) => num(s.flags) & 8),
@@ -327,6 +328,7 @@ export async function factsNow(env, ip, { host, hosts = [] }) {
   if (!num(data.totals.n)) return null;
   const [gangsDoc, knownDoc, rulesDoc, decisions, sites, badges, switches, others, networks, names] = docs;
   const on = switchesOf(switches, env);
+  data.holes = await holesNow(env, data, on).catch(() => []);
   const said = saidOf(normalizeOutside(others).ips[ip], held[ip]);
   fillWho(data.who, networks, on.abuse && said ? said.abuse : null);
   nameTesters(data.who, gangsDoc);
@@ -557,6 +559,7 @@ async function peek(env, ip) {
     ]);
     if (!num(data.totals.n)) return piece("Nothing recorded.", 404);
     const on = switchesOf(switches, env);
+    data.holes = await holesNow(env, data, on).catch(() => []);
     const said = saidOf(normalizeOutside(others).ips[ip], held[ip]);
     fillWho(data.who, networks, on.abuse && said ? said.abuse : null);
     nameTesters(data.who, gangsDoc);
@@ -571,13 +574,29 @@ async function peek(env, ip) {
   }
 }
 
+// What was sent with its steps, where that was kept.
+async function sentWith(env, steps) {
+  const ids = [...new Set(steps.map((s) => num(s.payload)).filter(Boolean))];
+  return ids.length ? (await import("./payloads.js")).readPayloads(env, { ids }).catch(() => []) : [];
+}
+// Which of the holes on CISA's list it tried (cisa.js), for the score.
+async function holesNow(env, { steps, did, totals }, on, sent = null) {
+  if (!on.cisa) return [];
+  const { cisaDates, holesTried } = await import("./cisa.js");
+  const dates = await cisaDates(env, on);
+  if (!dates) return [];
+  const at = new Map();
+  for (const s of steps) at.set(num(s.payload), Math.max(at.get(num(s.payload)) || 0, num(s.t)));
+  const asked = [...did.map((r) => ({ kind: r.kind, path: text(r.path), last: num(r.last) || num(totals.last) })), ...steps.map((s) => ({ kind: s.kind, path: text(s.path), sent: text(s.sent), last: num(s.t) }))].filter((r) => text(r.kind) === "exploit");
+  return holesTried({ asked, payloads: (sent || (await sentWith(env, steps))).map((p) => ({ ...p, last: at.get(p.id) || 0 })) }, dates);
+}
 // The attacks among its steps, by kind, the most first. What was sent is on the
 // Payloads page.
-async function kindsSent(env, steps) {
+async function kindsSent(steps, sent) {
   const ids = steps.map((s) => num(s.payload)).filter(Boolean);
-  if (!ids.length) return [];
-  const [{ readPayloads }, { KINDS }] = await Promise.all([import("./payloads.js"), import("./attacks.js")]);
-  const kinds = new Map((await readPayloads(env, { ids: [...new Set(ids)] })).map((p) => [p.id, KINDS[p.kind].name]));
+  if (!sent.length) return [];
+  const { KINDS } = await import("./attacks.js");
+  const kinds = new Map(sent.map((p) => [p.id, KINDS[p.kind].name]));
   const counts = new Map();
   for (const id of ids) if (kinds.has(id)) counts.set(kinds.get(id), (counts.get(kinds.get(id)) || 0) + 1);
   return [...counts].sort((x, y) => y[1] - x[1]);
@@ -633,10 +652,12 @@ export async function bot(request, env, ctx) {
       gang ? {} : answersHeld(env, ip),
     ]);
     const role = ctx.session.role || "owner";
-    data.sentKinds = mayOpen(role, "payloads") ? await kindsSent(env, data.steps).catch(() => []) : [];
+    const on = switchesOf(switches, env);
+    const sent = await sentWith(env, data.steps);
+    data.sentKinds = mayOpen(role, "payloads") ? await kindsSent(data.steps, sent).catch(() => []) : [];
+    data.holes = gang ? [] : await holesNow(env, data, on, sent).catch(() => []);
     const inGang = gang ? null : gangs.find((g) => Object.hasOwn(g.members, ip)) || null;
     const rules = withDecisions(normalizeRules(rulesDoc), decisions);
-    const on = switchesOf(switches, env);
     const outside = { on, ipsum: on.ipsum && !gang ? await onIpsum(env, ip).catch(() => null) : null, said: saidOf(normalizeOutside(others).ips[ip], held[ip]) };
     const kit = gang ? null : kitOf(gangsDoc && gangsDoc.kits, rules).get(ip) || null;
     const sharing = sharingOn(switches, normalizeShares(sharesDoc));

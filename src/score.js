@@ -20,6 +20,8 @@ const AFTER = {
   "Passwords and keys": 0.35, "Backups and database dumps": 0.35, "Source code": 0.3, "AI tools and models": 0.3, "Admin logins": 0.25, "Config files": 0.25, "Planted backdoors": 0.25, WordPress: 0.2,
 };
 const ANYTHING = 0.15;
+// Days for which a hole counts as one that attackers have only just taken up.
+const FRESH = 90;
 const HACKED = ["compromised", "malware", "c2", "doublepulsar"];
 
 export const OWN = "Labyrinth saw";
@@ -36,7 +38,7 @@ export function sharedBy({ tor, shodan, abuse, network }) {
 
 // seen: what was recorded here, every time in unix seconds and 0 for never:
 //   { total, last, days, after: [{ what, last }], marked, markedOther, attack, login,
-//     followed, person, browser, took }
+//     followed, person, browser, took, holes: [{ name, since, last }] } (cisa.js)
 // known: { name, verdict, role, given } from the Known bots page. gang: null or { why }.
 // tor and drop: true, false or null for nobody looked. abuse and shodan: an
 // answer of outside.js, or null. ipsum: 5, 3, 0 or null (ipsum.js).
@@ -44,13 +46,17 @@ function reasonsFor({ seen, known, gang, tor, drop, abuse, shodan, ipsum, networ
   const out = [];
   // A home address changes hands, so what was seen here fades.
   // tell: how it is put on a shared page, where the words would give a trap away.
+  const fade = (last) => (!last || now - count(last) > 30 * DAY ? 0 : now - count(last) > 14 * DAY ? 0.5 : 1);
   const own = (w, last, text, tell = "") => {
-    const age = now - count(last);
-    const left = !last || age > 30 * DAY ? 0 : age > 14 * DAY ? w / 2 : w;
+    const left = w * fade(last);
     if (left) out.push({ w: left, from: OWN, text, tell, open: true });
   };
   own(0.85, seen.marked, seen.markedOther ? "Used a marked password that was shown to somebody else" : "Used a marked password it found here", "Used a stolen password");
-  own(0.7, seen.attack, "Tried a known attack");
+  // An attack on a hole that is on CISA's list says more than one on any other, and the
+  // most while it is new there. Of several attacks only the strongest counts.
+  const [hole] = (seen.holes || []).map((h) => ({ ...h, w: now - Date.parse(h.since) / 1000 <= FRESH * DAY ? 0.86 : 0.78 })).sort((a, b) => b.w * fade(b.last) - a.w * fade(a.last));
+  if (hole && hole.w * fade(hole.last) > 0.7 * fade(seen.attack)) own(hole.w, hole.last, `${hole.w > 0.8 ? "Tried a hole that attackers took up lately" : "Tried a hole used in real attacks"}: ${hole.name}, on CISA's list since ${hole.since}`);
+  else own(0.7, seen.attack, "Tried a known attack");
   own(0.5, seen.login, "Tried to log in at a fake login", "Tried to log in where it has no account");
   // The pages of the made-up company are ours: reading them says nothing about others.
   const after = (seen.after || []).filter((a) => a.what).map((a) => (UNSAID.has(a.what) ? { ...a, what: "Other" } : a));
@@ -94,7 +100,7 @@ function reasonsFor({ seen, known, gang, tor, drop, abuse, shodan, ipsum, networ
 // Only what goes around by itself is held low. Behind a client that fetches for a
 // person, or that comes from a company's network without a name, may be anybody.
 const crawler = (known) => Boolean(known && known.verdict === "real" && (known.role || "crawler") === "crawler");
-const crossedBy = (seen) => Boolean(seen.marked || seen.attack || seen.login);
+const crossedBy = (seen) => Boolean(seen.marked || seen.attack || seen.login || (seen.holes || []).length);
 // secrets: [{ path, what, last }], what it asked for that nothing links to and no crawler
 // needs. One may be an old link somewhere; two are no accident.
 const snoops = (seen, now) => new Set((seen.secrets || []).filter((s) => now - s.last <= 30 * DAY).map((s) => s.path)).size >= 2;
