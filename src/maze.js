@@ -24,19 +24,34 @@ import { FULL_AT, shareToday } from "./usage.js";
 
 const DAY = 86400;
 const FRESH_MS = 5 * 60 * 1000;
+
+// Where a cloud key lies, by what kind of file it is, and where the storage is that it opens
+// (cloud.js): any signed request on the name backup., and the one folder without a key.
+const KEY_FILE = /^\/(?:(?:root|home\/(?:ubuntu|ec2-user|admin|user|deploy)|app|api|www|web|admin|backend|var\/www(?:\/html)?)\/)?(?:\.?aws\/(credentials|config)|\.(s3cfg)|(?:\.boto|boto\.cfg))(?:\.(?:bak|old|backup|save|orig|txt))?$/;
+const STORE = /^\/[a-z]{2,12}-files(?:\/.{0,200})?$/;
+export const isSigned = (request) => /^AWS(?:4-[A-Z0-9-]{4,30})? /.test(request.headers.get("authorization") || "") || /[?&](?:X-Amz-Credential|AWSAccessKeyId)=/.test(request.url);
+export function cloudAt(pathname, part, request) {
+  const file = KEY_FILE.exec(pathname.toLowerCase());
+  if (file) return file[1] || file[2] || "boto";
+  return part === "backup" && (STORE.test(pathname) || isSigned(request)) ? "store" : "";
+}
+
 // By the name of its switch: which addresses it has, how many variants, and how many
 // answers a visitor gets in a day where that is less than all of them together.
-// `part` is for one that has a name of its own (parts.js).
+// `part` is for one that has a name of its own (parts.js), and `load` for one whose code is
+// only loaded when it is asked for: it gives { answer }, which trap.js calls. `together` is
+// for one that a visitor goes through with more than one program: they count as one.
 export const MODULES = {
   line: { at: (pathname) => /^\/(?:portal\/export|api\/v1\/(?:export\/invoices\.csv|queue))(?:\/[1-9]\d{3})?\/?$/.test(pathname), variants: LINE_WAYS.length },
   old: { part: "old", at: leftAt, variants: OLD_WAYS.length, perDay: OLD_PER_DAY },
   shell: { part: "old", at: shellAt, variants: SHELL_WAYS.length, perDay: 2 * SHELL_COMMANDS },
   map: { at: mapAt, variants: MAP_WAYS.length, perDay: MAP_PER_DAY },
   ask: { at: askAt, variants: ASK_WAYS.length, perDay: ASK_PER_DAY },
-  vite: { part: "staging", at: viteAt, variants: VITE_WAYS.length },
+  vite: { part: "staging", at: viteAt, variants: VITE_WAYS.length, together: true },
+  cloud: { at: cloudAt, variants: 3, perDay: 30, together: true, load: () => import("./cloud.js") },
 };
 export const MAZE = Object.keys(MODULES);
-export const moduleAt = (pathname, part = "") => MAZE.find((id) => (!MODULES[id].part || MODULES[id].part === part) && MODULES[id].at(pathname)) || "";
+export const moduleAt = (pathname, part = "", request = null) => MAZE.find((id) => (!MODULES[id].part || MODULES[id].part === part) && MODULES[id].at(pathname, part, request)) || "";
 
 // ---- what is known for all visitors --------------------------------------------------
 
@@ -72,19 +87,22 @@ async function known(env) {
 // Who asks a module and what it did before:
 //   { part, who, now, variant, row, over, closed, next, save() }
 // row is null for one that is new. A module puts what is to be remembered in
-// `next`, and save() writes it down.
+// `next`, and save() writes it down. With `same` only the request is counted.
 export async function openMaze(env, { part, secret, host, ip, client, bot = "", look = false, now = Date.now() }) {
   const seconds = Math.floor(now / 1000);
-  const who = whoIs(secret, host, ip, client);
+  const who = whoIs(secret, host, ip, MODULES[part].together ? {} : client);
   const [{ doc, usage }, rows] = await Promise.all([known(env), visitsOf(env, who)]);
   const row = rows.get(part) || null;
   const today = [...rows.values()].reduce((sum, r) => sum + (r.day === dayOf(seconds) ? r.today : 0), 0);
   const here = [...rows.values()].some((r) => r.at > seconds - DAY);
-  const visit = { part, who, now: seconds, row, variant: 0, over: today >= MEMORY.perDay || (row !== null && row.day === dayOf(seconds) && row.today >= (MODULES[part].perDay || Infinity)), closed: !here && shareToday(usage, now) >= FULL_AT, next: null, save: async () => "nothing to save" };
+  const visit = { part, who, now: seconds, row, variant: 0, over: today >= MEMORY.perDay || (row !== null && row.day === dayOf(seconds) && row.today >= (MODULES[part].perDay || Infinity)), closed: !here && shareToday(usage, now) >= FULL_AT, code: null, next: null, save: async () => "nothing to save" };
   if (visit.closed) return visit;
+  if (MODULES[part].load) visit.code = await MODULES[part].load();
   const count = MODULES[part].variants;
   const group = doc.groups[ip] || 0;
   visit.variant = row && row.variant < count ? row.variant : pickVariant({ part, count, who, bot, shares: doc.shares, group, turn: group && !look ? await turnOf(env, group, part, seconds) : null });
-  visit.save = () => (visit.next ? noteVisit(env, { who, part, bot, variant: visit.variant, state: visit.next, now: seconds, had: row }).then((said) => (visit.word ? noteWord(env, visit.word, seconds).then(() => said) : said)) : "nothing to save");
+  // Asking on after the end is not counted, or that would make for the next one.
+  const stays = () => visit.next.end > 0 && row !== null && JSON.stringify(row.state) === JSON.stringify(visit.next);
+  visit.save = () => (visit.next && !stays() ? noteVisit(env, { who, part, bot, variant: visit.variant, state: visit.same ? null : visit.next, now: seconds, had: row }).then((said) => (visit.word ? noteWord(env, visit.word, seconds).then(() => said) : said)) : "nothing to save");
   return visit;
 }

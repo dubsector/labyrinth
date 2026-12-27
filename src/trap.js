@@ -599,6 +599,11 @@ export function labyrinth(request, options = {}) {
       const left = askDecoy(request, url, visit, { secret });
       return left && serve(request, url, left, options, { planting });
     }
+    // A module whose code is only loaded where it is asked for (maze.js).
+    if (visit && visit.code && visit.code.answer) {
+      const made = visit.code.answer(request, url, visit, { secret, host: (options.home || url.hostname).toLowerCase().replace(/^www\./, ""), names: options.names || {}, part: options.part, planting });
+      if (made) return serve(request, url, made.decoy, options, { via: made.via, planting });
+    }
     const gone = world.story && options.part !== "old" ? sentToOld(pathname, options.names || {}) : null;
     if (gone) return serve(request, url, gone, options, { planting });
     const made = apiDecoy(request, url, { secret, now: options.now || Date.now(), planting, host: options.home, tag, visit });
@@ -692,7 +697,7 @@ export function labyrinth(request, options = {}) {
 // take its time.
 // Past what one network may see of a made-up company in a day (budget.js).
 const FULL = { status: 429, type: "text/plain; charset=utf-8", body: "Too many requests\n", quick: true, action: "past its limit for the day", headers: { "retry-after": "3600" } };
-const isDeep = (decoy) => decoy.kind === "rest" || decoy.kind === "trail" || decoy.family === "signin" || decoy.family === "portal" || decoy.family === "exchange" || decoy.family === "inside" || decoy.family === "registry" || decoy.family === "builds" || decoy.family === "line" || decoy.family === "old" || decoy.family === "shell" || decoy.family === "map" || decoy.family === "ask" || decoy.family === "vite";
+const isDeep = (decoy) => decoy.kind === "rest" || decoy.kind === "trail" || decoy.family === "signin" || decoy.family === "portal" || decoy.family === "exchange" || decoy.family === "inside" || decoy.family === "registry" || decoy.family === "builds" || decoy.family === "line" || decoy.family === "old" || decoy.family === "shell" || decoy.family === "map" || decoy.family === "ask" || decoy.family === "cloud" || decoy.family === "vite";
 export function serve(request, url, made, options = {}, { steps = 0, via = null, planting = null, unknown = false } = {}) {
   const { onHit, pace, allow } = options;
   const { method } = request;
@@ -828,7 +833,15 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
 
   // Nothing at first and then all of it: a refusal, whose status is what tells.
   if (decoy.late) return comesLate(new Response(bytes.length ? bytes : null, { status, headers: sent() }), plan.totalMs, stay);
-  if (!big) return new Response(trickle(bytes, plan, stay), { status, headers: sent() });
+  if (!big) {
+    // Programs that take files want to know how long one is before they read it.
+    if (decoy.family !== "cloud") return new Response(trickle(bytes, plan, stay), { status, headers: sent() });
+    headers["content-length"] = String(bytes.length);
+    if (typeof FixedLengthStream !== "function") return new Response(trickle(bytes, plan, stay), { status, headers: sent() });
+    const { readable, writable } = new FixedLengthStream(bytes.length);
+    trickle(bytes, plan, stay).pipeTo(writable).catch(() => {});
+    return new Response(readable, { status, headers: sent() });
+  }
   const breaks = bytes.length < big.promised;
   let body = trickle(bytes, plan, stay, breaks);
   // A Worker only sends a length it can vouch for. This is how one is

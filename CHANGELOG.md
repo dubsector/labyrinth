@@ -7,6 +7,26 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Maze 0.36.0 (trap-v0.36.0) and Dashboard 0.64.0 (dashboard-v0.64.0)
+
+- New module "Development server" for a made-up company with a staging address: a server for building websites that seems open to the attack scanners look for since November 2026 (CVE-2026-140097). It opens nothing and runs nothing. The keys in its made-up files lead on to the fake API and the fake storage. It is off until you switch it on, since it can get the domain listed as open to attack.
+- Payloads says whether such an attack opens the files or runs a command.
+
+## Maze 0.35.0 (trap-v0.35.0)
+
+- New in a made-up company: a cloud key that somebody left on the web server, and the storage it opens. The key lies where bots look for one, such as `/.aws/credentials` and `/.s3cfg`, and names the company's own address `backup.` as the place of the storage.
+- The storage answers the programs that are made for such storages: lists, five small files, parts of a file. The large file is always about to come back from the archive. Three looks a minute apart, then that has failed for a day.
+- Nothing can be put there. No signature is worked out, no large file is there, and after 30 answers in a day the key is disabled for 24 hours.
+- One of the small files holds the next key, for the company's API. All keys have a format of their own that no real provider uses.
+- In such a company `/.aws/credentials` now has the format of this storage. Other sites keep the file they had.
+
+Only a domain in Daedalus mode that has the name `backup` has it. Other sites need to do nothing.
+
+## Dashboard 0.63.0 (dashboard-v0.63.0)
+
+- A company has a 21st feature, "Cloud keys", with a switch like the others. It is on.
+- The record says which file was taken and which kind of program asked.
+
 ## Maze 0.34.0 (trap-v0.34.0) and Dashboard 0.62.0 (dashboard-v0.62.0)
 
 - New: Activity remembers the time range, the site and "Hide known bots" when you come back from another page.

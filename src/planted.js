@@ -24,6 +24,8 @@ export const PLACES = {
   map: [23, "the portal's source map"],
   vite: [30, "a file read through the development server"],
   prompt: [22, "a file read on the old server's command line"],
+  // 24 and 27 to 29 are taken by modules that are not in yet.
+  cloud: [25, "a cloud key file"], stored: [26, "a file in the storage, which is on the old server too"],
 };
 const NAMES = new Map(Object.values(PLACES));
 export const placeNumber = (key) => (Object.hasOwn(PLACES, key) ? PLACES[key][0] : 0);

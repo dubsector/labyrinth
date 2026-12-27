@@ -20,10 +20,10 @@ console.log = () => {};
 mock.timers.enable({ apis: ["Date"], now: START });
 test.beforeEach(() => (forget(), mock.timers.setTime(START)));
 
-function firm({ on = ["vite"], names = ["staging", "old", "ci"], ip = "203.0.113.9" } = {}) {
+function firm({ on = ["vite"], names = ["staging", "old", "ci", "backup"], ip = "203.0.113.9" } = {}) {
   const rows = [];
   const sites = { v: 1, sites: [{ host: "firm.test", name: "", at: 1, minotaur: true, api: true, names: names.map((name) => ({ name, at: 1 })) }] };
-  return async (path, { from = ip, body, host = "staging.firm.test", company = "firm.test" } = {}) => {
+  return async (path, { from = ip, body, host = "staging.firm.test", company = "firm.test", headers: more = {} } = {}) => {
     const waits = [];
     const env = {
       LABYRINTH_SEED: SEED, LABYRINTH_KEY: "k".repeat(40), LABYRINTH_COMPANY_HOSTS: company,
@@ -32,7 +32,7 @@ function firm({ on = ["vite"], names = ["staging", "old", "ci"], ip = "203.0.113
       LABYRINTH_KV: { get: async (key) => (key === KEYS.sites ? sites : null) },
     };
     const before = rows.length;
-    const headers = { "cf-connecting-ip": from, "user-agent": "x/1", ...(body ? { "content-length": String(body.length) } : {}) };
+    const headers = { "cf-connecting-ip": from, "user-agent": "x/1", ...more, ...(body ? { "content-length": String(body.length) } : {}) };
     const res = await withLabyrinth({ fetch: async () => new Response("the site", { status: 404 }) }, { story: story(on) }).fetch(new Request(`https://${host}${path}`, { method: body ? "POST" : "GET", body, headers }), env, { waitUntil: (p) => waits.push(p) });
     const text = await res.text();
     await Promise.all(waits);
@@ -61,6 +61,7 @@ test("a file is refused until the lock is open, and only for that visitor", asyn
   assert.match(file.text, /^root:x:0:0/);
   assert.match(file.said, /read a file, number 1/);
   assert.match(file.tag, /^maze:vite:\d$/);
+  assert.equal((await ask("/@fs/etc/hosts", { headers: { "user-agent": "y/2", accept: "*/*" } })).status, 200, "the next program of the same visitor");
   assert.equal((await ask("/@fs/etc/passwd", { from: "198.51.100.7" })).status, 403, "another visitor");
   assert.equal((await ask("/@fs/srv/floor/web/.env")).status, 403, "still on its list of what is never served");
   assert.equal((await ask("/@fs/nothing/here")).status, 404);
@@ -119,6 +120,10 @@ test("the keys are the visitor's own, and lead on", async () => {
   assert.equal(await key("203.0.113.9"), mine);
   assert.notEqual(await key("198.51.100.7"), mine);
   assert.ok((await ask("/@fs/root/.bash_history")).text.includes(mine), "the same one everywhere");
+  const cloud = await ask("/@fs/root/.aws/credentials");
+  assert.equal(cloud.place, 25);
+  const listed = await ask("/", { host: "backup.firm.test", headers: { authorization: `AWS4-HMAC-SHA256 Credential=${/key_id = (\S+)/.exec(cloud.text)[1]}/20261229/us-east-1/s3/aws4_request, SignedHeaders=host, Signature=0` } });
+  assert.match(listed.text, /floor-files/, "it opens the storage");
   const login = await ask("/@fs/home/dev/.claude/.credentials.json");
   assert.match(JSON.parse(login.text).claudeAiOauth.accessToken, /EXAMPLE/);
   assert.match((await ask("/@fs/Users/x/.codex/auth.json")).text, /EXAMPLE/);

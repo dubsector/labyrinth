@@ -104,8 +104,8 @@ const own = (secret, host) => ({
 const PLAIN = "";
 const EXAMPLE = "EXAMPLE";
 // What lies at a path, or null. Every home folder is that of the one developer.
-//   its: { secret, host, names, key, who }
-function fileOf(path, { secret, host, names, key, who }) {
+//   its: { secret, host, names, who }, and key and cloud, the planted keys, or "" for none
+function fileOf(path, { secret, host, names, key, cloud, who }) {
   const root = rootOf();
   const { staging } = settledInNotes();
   const api = `https://${host}/api/v1`;
@@ -131,6 +131,8 @@ function fileOf(path, { secret, host, names, key, who }) {
     case ".codex/auth.json":
       return [JSON_TYPE, () => `${JSON.stringify({ OPENAI_API_KEY: null, tokens: { access_token: `${EXAMPLE}.${token("o1")}`, refresh_token: `rt_${EXAMPLE}_${token("o2")}` } }, null, 2)}\n`];
     case ".aws/credentials":
+      // The one that opens the storage (cloud.js), where there is one. No signature is ever checked.
+      if (cloud) return [PLAIN, () => `[default]\naws_access_key_id = ${cloud}\naws_secret_access_key = ${hexOf(secret, `cloud|${cloud}`, 18)}\nregion = us-east-1\nendpoint_url = https://${names.backup}\n`, "cloud"];
       return [PLAIN, () => `[default]\naws_access_key_id = AKIAIOSFODNN7EXAMPLE\naws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY\n`];
     case ".ssh/id_ed25519":
     case ".ssh/id_rsa":
@@ -232,8 +234,10 @@ export function viteDecoy(url, visit, { secret, host, names, planting }) {
 
   // Any file of the machine: only once the lock is open, or by one of the older tricks.
   const path = opened(pathname).slice(4).replace(/::\$data$/i, "").replace(/\/{2,}/g, "/").split("?")[0];
-  const key = has("api") && planting ? planting.lures.password(null, planting.who, "vite") || "" : "";
-  const file = path.length > 300 ? null : fileOf(path, { secret, host, names, key, who: visit.who });
+  const keyAt = (place) => (planting && planting.lures.password(null, planting.who, place)) || "";
+  const key = has("api") ? keyAt("vite") : "";
+  const cloud = has("cloud") && names.backup ? keyAt("cloud") : "";
+  const file = path.length > 300 ? null : fileOf(path, { secret, host, names, key, cloud, who: visit.who });
   const trick = TRICK.test(`${pathname}${search}`);
   const inside = path.startsWith(`${rootOf()}/`);
   const isEnv = path === `${rootOf()}/.env`;
@@ -242,7 +246,7 @@ export function viteDecoy(url, visit, { secret, host, names, planting }) {
   if (state.files >= VITE_FILES) return say(visit, "", refused(path), "past its files for the day", REFUSED);
   visit.next = { ...state, files: state.files + 1 };
   const body = file[1]();
-  const more = { quick: false, holdMs: VITE_WAYS[variant].holdMs, ...(key && body.includes(key) ? { lure: { shown: ["P1"], note: "", place: "vite" } } : {}) };
+  const more = { quick: false, holdMs: VITE_WAYS[variant].holdMs, ...(file[2] || (key && body.includes(key)) ? { lure: { shown: ["P1"], note: "", place: file[2] || "vite" } } : {}) };
   const what = `${open && !trick ? "read a file" : "read a file by an older trick"}, number ${state.files + 1}`;
   // As the server wraps a file that it is asked to hand over as a module.
   if (/\.wasm\?init/i.test(`${pathname}${search}`)) return say(visit, SCRIPT, `import initWasm from "/@id/__x00__vite/wasm-helper.js"; export default opts => initWasm(opts, "data:application/octet-stream;base64,${base64(body)}")\n`, what, more);

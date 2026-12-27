@@ -63,7 +63,7 @@ function firm({ names = ["backup", "ci", "old"], on = ["shell"], off = [], api =
 }
 
 test("it is off until the owner asks for it, and nothing speaks of it before", async () => {
-  assert.deepEqual(ASKED, ["shell"]);
+  assert.ok(ASKED.includes("shell"));
   assert.equal(isOffIn({}, "shell"), true);
   assert.equal(isOffIn({ on: ["shell"] }, "shell"), false);
   assert.equal(isOffIn({ on: ["shell"], off: ["shell"] }, "shell"), true, "switched off by the watch for lists");
