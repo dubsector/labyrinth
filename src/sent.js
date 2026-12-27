@@ -12,7 +12,7 @@
 
 import { exchangeReply, EXCHANGE_SENDS } from "./exchange.js";
 import { isCompanyHost } from "./world.js";
-import { exploitOf, exploitDecoy } from "./exploits.js";
+import { exploitOf, exploitDecoy, SERVER_ACTION } from "./exploits.js";
 import { KINDS, kindIn } from "./attacks.js";
 import { turnWorld } from "./decoys.js";
 import { graphqlReply, GRAPHQL_PATHS } from "./graphql.js";
@@ -138,6 +138,17 @@ export function neverSent(request, url, env = {}) {
   return fromOwnPage(request, url.hostname);
 }
 
+// A known attack is no page's own request, whatever it says it comes from: tools set
+// the referer to the site itself. Only a server action may be a real page's.
+const isForged = (family, request, url) => family.name === "exploit" && exploitOf(request, url) !== SERVER_ACTION;
+function leaveAlone(family, request, url, env) {
+  if (family.company) return switchedOff(env, url) || isSigned(request);
+  // In a made-up company every page is ours, so there a referer counts for nothing.
+  const ours = isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname);
+  if (!ours && !isForged(family, request, url)) return neverSent(request, url, env);
+  return switchedOff(env, url) || isSigned(request) || (!ours && CALLED_BACK.test(url.pathname)) || /^same-(origin|site)$/i.test(request.headers.get("sec-fetch-site") || "");
+}
+
 // Before the site is asked: null for a request that is none of our business,
 // or { family, copy, length }. `copy` is null when the body is too long or
 // does not say how long it is; it is then never read, and the path and the
@@ -146,7 +157,7 @@ export function takeCopy(request, url, env = {}) {
   if (!SENDS.has(request.method) || env.LABYRINTH_OFF || url.pathname.length > 512) return null;
   const path = url.pathname.toLowerCase();
   const family = FAMILIES.find((one) => one.path.test(path) && (!one.company || isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname)) && (!one.only || one.only(url, request)));
-  if (!family || (family.company ? switchedOff(env, url) || isSigned(request) : neverSent(request, url, env))) return null;
+  if (!family || leaveAlone(family, request, url, env)) return null;
   const said = request.headers.get("content-length");
   const length = said !== null && /^\d{1,15}$/.test(said) ? Number(said) : -1;
   const readable = length > 0 && length <= MOST_COPIED && request.body && !request.bodyUsed;

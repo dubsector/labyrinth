@@ -21,6 +21,7 @@ export const PLACES = {
   backup: [16, "a sample of a backup"], log: [17, "the log of a build"],
   portal: [18, "the customer portal"],
   info: [19, "the old server's settings page"], errors: [20, "the old server's error log"], shell: [21, "the old server's command history"],
+  map: [23, "the portal's source map"],
   prompt: [22, "a file read on the old server's command line"],
 };
 const NAMES = new Map(Object.values(PLACES));

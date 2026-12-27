@@ -69,6 +69,7 @@ export const TRAPS = {
   store: "Fake backups",
   builds: "Fake build server",
   queue: "Fake waiting line",
+  map: "Fake source map",
   old: "Fake forgotten server",
   shell: "Fake command line",
   graphql: "Fake GraphQL server",

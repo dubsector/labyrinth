@@ -89,6 +89,7 @@ import { isInside, insideDecoy } from "./inside.js";
 import { customerLogin, isPortal, portalDecoy } from "./portal.js";
 import { isStore, storeDecoy } from "./stores.js";
 import { oldDecoy, sentToOld } from "./old.js";
+import { mapDecoy, readInMap } from "./portal-map.js";
 import { shellDecoy } from "./command-line.js";
 import { isFolder, isLeftover, isNamed, isOn, leftoverDecoy } from "./leftovers.js";
 import { isRepository, repositoryDecoy } from "./repository.js";
@@ -581,6 +582,11 @@ export function labyrinth(request, options = {}) {
       const left = oldDecoy(pathname, visit, { secret, host: (options.home || url.hostname).toLowerCase().replace(/^www\./, ""), names: options.names || {}, planting });
       return left && serve(request, url, left, options, { planting });
     }
+    // What the customer portal's script was made from (portal-map.js).
+    if (visit && visit.part === "map") {
+      const left = mapDecoy(pathname, visit, { host: (options.home || url.hostname).toLowerCase().replace(/^www\./, ""), names: options.names || {}, planting });
+      return left && serve(request, url, left, options, { planting });
+    }
     const gone = world.story && options.part !== "old" ? sentToOld(pathname, options.names || {}) : null;
     if (gone) return serve(request, url, gone, options, { planting });
     const made = apiDecoy(request, url, { secret, now: options.now || Date.now(), planting, host: options.home, tag, visit });
@@ -674,7 +680,7 @@ export function labyrinth(request, options = {}) {
 // take its time.
 // Past what one network may see of a made-up company in a day (budget.js).
 const FULL = { status: 429, type: "text/plain; charset=utf-8", body: "Too many requests\n", quick: true, action: "past its limit for the day", headers: { "retry-after": "3600" } };
-const isDeep = (decoy) => decoy.kind === "rest" || decoy.kind === "trail" || decoy.family === "signin" || decoy.family === "portal" || decoy.family === "exchange" || decoy.family === "inside" || decoy.family === "registry" || decoy.family === "builds" || decoy.family === "line" || decoy.family === "old" || decoy.family === "shell";
+const isDeep = (decoy) => decoy.kind === "rest" || decoy.kind === "trail" || decoy.family === "signin" || decoy.family === "portal" || decoy.family === "exchange" || decoy.family === "inside" || decoy.family === "registry" || decoy.family === "builds" || decoy.family === "line" || decoy.family === "old" || decoy.family === "shell" || decoy.family === "map";
 export function serve(request, url, made, options = {}, { steps = 0, via = null, planting = null, unknown = false } = {}) {
   const { onHit, pace, allow } = options;
   const { method } = request;
@@ -775,7 +781,9 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
   // How long the big download takes is its own business: the pacing picked
   // nothing here, and is not to learn from it.
   if (big && paced) paced = { ...paced, tag: "" };
-  const action = big ? `from ${big.share} of 100` : decoy.action;
+  const said = big ? `from ${big.share} of 100` : decoy.action;
+  // An address that stands in the source map, as it stands there.
+  const action = world.story && has("map") && readInMap(url) ? `${said || "asked"}, from the source map` : said;
 
   const stay = timeStay(request.signal, delayMs);
   if (typeof onHit === "function") {

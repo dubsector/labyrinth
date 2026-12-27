@@ -426,6 +426,7 @@ const FEATURES = [
   ["settings", "Settings page", "The application's own state and settings"],
   ["folders", "Folder index", "A forgotten file that names folders"],
   ["line", "Waiting line", "An export of all invoices that never gets ready"],
+  ["map", "Source map", "What the portal's script was made from, with a key in it"],
   ["shell", "Command line", "On the old server, as if an intruder had left it. This one can get the domain listed as hacked"],
 ];
 // Those that need an address of their own, which the owner adds on the Sites page.
