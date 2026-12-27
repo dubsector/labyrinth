@@ -7,6 +7,12 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Dashboard 0.52.1 (dashboard-v0.52.1)
+
+- The threat score of a campaign counts a login only when a password was sent, as the score of a single bot already did. Opening a login page no longer raises it.
+
+Sites need to do nothing.
+
 ## Dashboard 0.52.0 (dashboard-v0.52.0)
 
 - Users: an owner can add up to 20 people under Settings, each with a role. A Viewer sees what was caught, but not what bots sent, and downloads nothing. An Analyst sees everything, looks bots up, shares and downloads. An Owner can do everything. The server checks the role for every page, button, download and link.
