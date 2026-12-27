@@ -11,6 +11,7 @@ import { dayOf, escapeHtml } from "./decoys.js";
 import { placeNumber, plant, dig } from "./planted.js";
 import { busiest } from "./api.js";
 import { FRAME_MARK, has, numbers, world } from "./world.js";
+import { PORTAL_BOX, addressIn, boxDecoy, inBox } from "./fetch-box.js";
 import { inLine, lineDecoy } from "./line.js";
 import { PORTAL_SCRIPT } from "./portal-map.js";
 import { HTML_ANSWER, LOCKED, MOST_WRONG, fieldsOf, pass, readPass, sortOf, staffPage, wasWrong, wrongs } from "./signin.js";
@@ -20,7 +21,7 @@ const ROOM = /^\/portal\/(home|orders|invoices|tickets|keys)(?:\/([1-9]\d{0,7}))
 // All invoices at once, for which there is a line (line.js).
 const LINE = /^\/portal\/export(?:\/([1-9]\d{3}))?\/?$/;
 export const PORTAL_SENDS = DOOR;
-export const isPortal = (pathname) => DOOR.test(pathname) || ROOM.test(pathname) || LINE.test(pathname);
+export const isPortal = (pathname) => DOOR.test(pathname) || ROOM.test(pathname) || LINE.test(pathname) || PORTAL_BOX.test(pathname);
 
 const HOUR = 3600;
 const COOKIE = "portal_session";
@@ -28,6 +29,9 @@ const LOGIN = (host) => ({ family: "customer login", host, size: 8 });
 // For the settings file (trap.js), marked like every planted key.
 export const customerLogin = (secret, host, tag, now) => ({ test_customer: String(busiest(now).customer.id), test_password: `cust-${plant(secret, { ...LOGIN(host), place: placeNumber("json"), tag })}` });
 const readLogin = (secret, host, { username = "", password = "" }, id) => (username.trim() === String(id) && /^cust-/.test(password) ? dig(secret, LOGIN(host), password.slice(5)) : null);
+
+// Whether somebody is signed in.
+export const inPortal = (request, secret, home, now) => Boolean(readPass(secret, home.toLowerCase().replace(/^www\./, ""), "portal", (new RegExp(`(?:^|;\\s*)${COOKIE}=([^;\\s]{1,80})`).exec(request.headers.get("cookie") || "") || [])[1], Math.floor(now / 1000)));
 
 // In the frame of the site's own pages where the story has one.
 const drawn = (title, body) => {
@@ -79,8 +83,8 @@ function shelves(book) {
     tickets: { title: "Tickets", head: ["Ticket", "Date", "State", "About"], rows: () => tickets().map(ticket) },
   };
 }
-const NAV = `<p class="rooms"><a href="/portal/home">Start</a> <a href="/portal/orders">Orders</a> <a href="/portal/invoices">Invoices</a> <a href="/portal/tickets">Tickets</a> <a href="/portal/keys">API keys</a></p>\n`;
-const inside = (title, body, action, more = {}) => answer(drawn(title, `${NAV}${body}`), { leads: true, action, ...more });
+const NAV = () => `<p class="rooms"><a href="/portal/home">Start</a> <a href="/portal/orders">Orders</a> <a href="/portal/invoices">Invoices</a> <a href="/portal/tickets">Tickets</a> <a href="/portal/keys">API keys</a></p>\n`;
+const inside = (title, body, action, more = {}) => answer(drawn(title, `${NAV()}${body}`), { leads: true, action, ...more });
 
 // Where the export of all invoices is in the line.
 function exportPage(id, url, { secret, visit }) {
@@ -89,7 +93,27 @@ function exportPage(id, url, { secret, visit }) {
   const at = `/portal/export/${said.id}`;
   const then = !said.holdMs ? "" : said.asks ? `<p>${said.asks} <a href="/portal/export?again=1">Yes, queue it again</a></p>` : `<p><a href="${at}">Check again</a> in ${said.wait} seconds.</p>`;
   const headers = { ...(said.state === "none" ? {} : { "retry-after": String(said.wait) }), ...(then && !said.asks ? { refresh: `${said.wait}; url=${at}` } : {}) };
-  return answer(drawn("Export", `${NAV}<h1>${!said.holdMs ? "Export" : `Export ${said.id}`}</h1>\n<p>${said.say}</p>\n${then}`), { ...lineDecoy(visit, said), headers });
+  return answer(drawn("Export", `${NAV()}<h1>${!said.holdMs ? "Export" : `Export ${said.id}`}</h1>\n<p>${said.say}</p>\n${then}`), { ...lineDecoy(visit, said), headers });
+}
+
+const BOX = `<form class="card" method="post" action="/portal/import">\n<label for="a">Address of the file</label>\n<input id="a" name="url" autocomplete="off">\n<button type="submit">Import</button>\n<p class="small">A list of orders as CSV or JSON. Our server fetches it.</p>\n</form>`;
+// The box that takes an address, and where its job is (fetch-box.js).
+function importPage(id, address, { secret, host, visit }) {
+  const said = inBox(visit, { secret, host, id, address });
+  if (!said) return null;
+  const at = `/portal/import/${said.id}`;
+  const form = ["asks", "wrong", "blocked"].includes(said.state);
+  const then = form ? BOX : said.wait ? `<p><a href="${at}">Check again</a> in ${said.wait} seconds.</p>` : said.state === "failed" ? `<p><a href="/portal/import">Try another address</a></p>` : "";
+  const line = said.state === "asks" ? "" : `<p${form ? ' class="bad"' : ""}>${said.say}</p>\n`;
+  return answer(drawn("Import orders", `${NAV()}<h1>Import orders from an address</h1>\n${line}${then}`), { ...boxDecoy(visit, said), ...(said.state === "asks" && { status: 200 }), ...(form && { form: true }), headers: said.wait ? { "retry-after": String(said.wait), refresh: `${said.wait}; url=${at}` } : {} });
+}
+// The same for an address that was sent, for sent.js. `attack`: what it gets from there
+// where nobody is signed in and it is an attack.
+export function portalImport(sent, ctx, attack) {
+  if (!has("portal") || !has("import")) return attack();
+  const host = ctx.host.toLowerCase().replace(/^www\./, "");
+  if (!inPortal(ctx.request, ctx.secret, host, ctx.seconds * 1000)) return attack() || goTo(303, "/portal", "sent an address without signing in");
+  return importPage(0, addressIn(ctx.url, sent), { secret: ctx.secret, host, visit: ctx.visit });
 }
 
 // The answer to a GET, or null where there is nothing.
@@ -98,9 +122,10 @@ export function portalDecoy(request, url, { secret, host, now, planting, visit }
   if (DOOR.test(url.pathname)) return answer(door(), { form: true, leads: 0, action: "opened the customer sign-in" });
   const line = LINE.exec(url.pathname);
   const [, room, id] = ROOM.exec(url.pathname) || [];
-  if (line ? !has("line") : !room) return null;
-  const cookie = (new RegExp(`(?:^|;\\s*)${COOKIE}=([^;\\s]{1,80})`).exec(request.headers.get("cookie") || "") || [])[1];
-  if (!readPass(secret, host, "portal", cookie, Math.floor(now / 1000))) return goTo(302, "/portal", "the customer portal without signing in");
+  const box = PORTAL_BOX.exec(url.pathname);
+  if (line ? !has("line") : box ? !has("import") : !room) return null;
+  if (!inPortal(request, secret, host, now)) return goTo(302, "/portal", "the customer portal without signing in");
+  if (box) return importPage(Number(box[1] || 0), addressIn(url), { secret, host, visit });
   if (line) return exportPage(Number(line[1] || 0), url, { secret, visit });
   const book = busiest(now);
   if (room === "home" || room === "keys") {
@@ -118,7 +143,7 @@ export function portalDecoy(request, url, { secret, host, now, planting, visit }
     const one = shelf.rows().find((r) => r.id === Number(id));
     return one ? inside(shelf.title, one.page, `read one of the customer's ${room}`, { long: true }) : null;
   }
-  return inside(shelf.title, `<h1>${shelf.title}</h1>\n${table(shelf.head, shelf.rows().map((r) => [`<a href="/portal/${room}/${r.id}">${r.cells[0]}</a>`, ...r.cells.slice(1)]))}${room === "invoices" && has("line") ? `\n<p><a href="/portal/export">Export all invoices</a></p>` : ""}`, `opened the customer's ${room}`);
+  return inside(shelf.title, `<h1>${shelf.title}</h1>\n${table(shelf.head, shelf.rows().map((r) => [`<a href="/portal/${room}/${r.id}">${r.cells[0]}</a>`, ...r.cells.slice(1)]))}${room === "invoices" && has("line") ? `\n<p><a href="/portal/export">Export all invoices</a></p>` : ""}${room === "orders" && has("import") ? `\n<p><a href="/portal/import">Import orders from an address</a></p>` : ""}`, `opened the customer's ${room}`);
 }
 
 // The answer to something that was sent, for sent.js.

@@ -48,7 +48,7 @@ export function placesOf(secret, who, id, way, began) {
   return [start, ...first, ...second, 1, 3, 2];
 }
 
-const newId = (secret, who, now) => 1000 + (seedOf(secret, who, `new ${now}`) % 9000);
+export const newId = (secret, who, now) => 1000 + (seedOf(secret, who, `new ${now}`) % 9000);
 const sound = (s) => Boolean(s) && [s.id, s.step, s.began].every(Number.isInteger) && s.id >= 1000 && s.id <= 9999 && s.step >= 0 && s.step <= LINE_CHECKS && s.began > 0;
 
 // What to say, or null where there is nothing.

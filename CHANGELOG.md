@@ -7,6 +7,22 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Maze 0.38.0 (trap-v0.38.0)
+
+- New in a made-up company: a box in the customer portal, and a call of the API, that take the address of a file with orders, as if the server would fetch it. Bots put addresses in such boxes that only a server can reach.
+- An inner address is blocked by policy. One more spelling of the same address gets through, and then the import is a job in a line that ends with a refused connection. After 20 tries imports are disabled for 24 hours.
+- Nothing is ever opened or looked up. An address is only taken apart as a text.
+- What was typed into the box is never part of the optional daily lookup of unknown attacks.
+- With the API switched off, the settings pages of a made-up company no longer name its calls.
+
+Only a domain in Daedalus mode has it. Other sites need to do nothing.
+
+## Dashboard 0.66.0 (dashboard-v0.66.0)
+
+- A company has a 24th feature, "Import box", with a switch like the others. It is on.
+- "Malware sources" is now "Servers behind the attacks". It also lists servers of their own that bots typed into the box.
+- An address that leads to its sender is explained as what it is: a test whether the server opens addresses.
+
 ## Maze 0.37.0 (trap-v0.37.0)
 
 - New in a made-up company: a circle of keys. A key that was taken elsewhere is sent on from door to door: the API says it is for the staging API, there it was replaced, the repository wants the token from the backup notes, that token may only read, and the settings have the key for writing. That one is new, and starts at the first door again.

@@ -22,6 +22,7 @@ import { startJob, jobAt, COME_BACK } from "./jobs.js";
 import { accounts } from "./signin.js";
 import { adminKey } from "./repository.js";
 import { placeNumber } from "./planted.js";
+import { API_BOX, addressIn, boxDecoy, inBox } from "./fetch-box.js";
 import { inLine, lineDecoy, LOOK_AGAIN } from "./line.js";
 
 const JSON_TYPE = "application/json; charset=utf-8";
@@ -71,22 +72,26 @@ const CALLS = [
   { path: "/export/customers.csv", what: "export", title: "Export the customers, prepared as a job", shut: true, job: true },
   { path: "/export/invoices.csv", what: "line", title: "Export all invoices", part: "line", line: true },
   { path: "/queue/{id}", what: "line", title: "Where an export is in the line", part: "line" },
+  { path: "/import/{id}", what: "import", title: "Where an import is", part: "import", about: `Look again after ${LOOK_AGAIN} seconds.` },
   { path: "/payouts", what: "payouts", title: "List the payouts to customers", shut: true, part: "circle" },
   { path: "/admin/keys", what: "keys", title: "List the API keys", many: "Key", shut: true },
   { path: "/admin/accounts", what: "accounts", title: "List the service accounts", many: "Account", shut: true, company: true },
 ];
 // Some are only there where the whole company is (signin.js).
-const calls = () => CALLS.filter((c) => (!c.company || world.story) && (!c.part || has(c.part)));
+const isThere = (c) => (!c.company || world.story) && (!c.part || has(c.part));
+const calls = () => CALLS.filter(isThere);
 const SENDS = [
   { path: "/auth/login", method: "post", title: "Sign in and get a token" },
   { path: "/orders", method: "post", title: "Create an order", shut: true },
+  { path: "/import/orders", method: "post", title: "Import orders from an address", part: "import", line: true, sends: { type: "object", properties: { url: { type: "string" } } }, about: "Takes the address of a file with orders, which the server fetches. Answers with a job and where to look. No key is asked for yet." },
   { path: "/export", method: "post", title: "Start an export of the customers", shut: true, job: true },
   { path: "/customers/{id}", method: "put", title: "Change a customer", shut: true },
   { path: "/customers/{id}", method: "delete", title: "Delete a customer", shut: true },
 ];
+const sends = () => SENDS.filter(isThere);
 const BASE = "/api/v1";
 // The same calls as a list, for whoever else names them (leftovers.js).
-export const apiRoutes = () => [...calls().map((c) => ["GET", c]), ...SENDS.map((c) => [c.method.toUpperCase(), c])].map(([method, c]) => [method, `${BASE}${c.path}`, c.title]);
+export const apiRoutes = () => [...calls().map((c) => ["GET", c]), ...sends().map((c) => [c.method.toUpperCase(), c])].map(([method, c]) => [method, `${BASE}${c.path}`, c.title]);
 const ROUTE = /^\/api\/v1\/(?:(users|customers|orders|invoices)(?:\/([1-9]\d{0,7}))?|(customers)\/([1-9]\d{0,7})\/orders|(export\/customers\.csv)|(admin\/keys)|(admin\/accounts)|export\/([0-9a-f]{20})(\/customers\.csv)?|(admin\/export)(?:\/([0-9a-f]{20})(\/accounts\.csv)?)?)\/?$/;
 // The export of all invoices, which never gets ready (line.js).
 const LINE = /^\/api\/v1\/(?:export\/invoices\.csv|queue\/([1-9]\d{3}))\/?$/;
@@ -334,6 +339,21 @@ function lineAnswer(id, url, { secret, visit }) {
   return { decoy: say(id ? 200 : 202, { id: said.id, state: said.state, ...(said.progress ? { progress: said.progress } : { position: said.place }), message: said.say, status_url: at, retry_after: said.wait }, more), via: null };
 }
 
+// The box for an address (fetch-box.js).
+function importAnswer(id, url, { secret, host, visit }, sent) {
+  const said = has("import") && has("api") ? inBox(visit, { secret, host: ownHost(url, host), id, address: addressIn(url, sent) }) : null;
+  if (!said) return null;
+  const its = boxDecoy(visit, said);
+  const at = `${BASE}/import/${said.id}`;
+  if (its.status) return { decoy: say(its.status, { error: said.say }, its), via: null };
+  const headers = said.wait ? { "retry-after": String(said.wait), ...(id ? {} : { location: at }) } : {};
+  return { decoy: say(id ? 200 : 202, { id: said.id, state: said.state, ...(said.place ? { position: said.place } : {}), message: said.say, status_url: at, ...(said.wait ? { retry_after: said.wait } : {}) }, { ...its, headers }), via: null };
+}
+export function apiImport(sent, ctx) {
+  const made = importAnswer(0, ctx.url, ctx, sent);
+  return made && made.decoy;
+}
+
 // Everybody who works there and a job for each server. Nothing in it leads anywhere.
 const accountRows = () => [...world.staff, ...world.servers.map(([name]) => [`job-${name}`, "service"])].map(([name, role], i) => `${i + 1},${name},${role},${dayOf(world.cloned - (mix(i, 71) % 90) * 86400)}`);
 
@@ -357,6 +377,8 @@ function answered(request, url, ctx) {
   }
   const line = LINE.exec(pathname);
   if (line) return lineAnswer(Number(line[1] || 0), url, ctx);
+  const box = API_BOX.exec(pathname);
+  if (box) return importAnswer(Number(box[1] || 0), url, ctx);
   const route = routeOf(pathname);
   if (!route) return null;
   const { now } = ctx;
@@ -444,7 +466,7 @@ const JOB = "Answers with the address of a job. The file is ready after about te
 const KEY_IS = "Until each client has a key of its own, this is the value of APP_ADMIN_PASSWORD in the .env file of the app.";
 const LINED = "Puts the export in the line and answers with its place and where to look. No key is asked for yet.";
 const FORGOTTEN = "No key is asked for yet. To be closed with the next release.";
-const firstId = (path) => (path.startsWith("/users") ? 1 : path.startsWith("/queue") ? 1000 + (world.salt % 9000) : path.startsWith("/customers") ? FIRST_CUSTOMER : path.startsWith("/orders") ? world.order : world.invoice);
+const firstId = (path) => (path.startsWith("/users") ? 1 : path.startsWith("/queue") || path.startsWith("/import") ? 1000 + (world.salt % 9000) : path.startsWith("/customers") ? FIRST_CUSTOMER : path.startsWith("/orders") ? world.order : world.invoice);
 const titleOf = () => `${world.name} API`;
 
 function spec(three) {
@@ -464,10 +486,10 @@ function spec(three) {
     const inputs = [];
     if (call.path.includes("{id}")) inputs.push(input("id", "path", "integer", firstId(call.path)));
     if (call.many && call.what !== "keys" && call.what !== "accounts") inputs.push(input("page", "query", "integer", 1));
-    const op = { summary: call.title, ...(call.job ? { description: JOB } : call.what === "line" ? { description: call.line ? LINED : `Look again after ${LOOK_AGAIN} seconds.` } : method === "get" && !call.shut ? { description: FORGOTTEN } : {}), operationId: `${method}_${call.path.replace(".csv", "").replace(/[^a-z]+/g, "_").replace(/^_|_$/g, "")}` };
+    const op = { summary: call.title, ...(call.about ? { description: call.about } : call.job ? { description: JOB } : call.what === "line" ? { description: call.line ? LINED : `Look again after ${LOOK_AGAIN} seconds.` } : method === "get" && !call.shut ? { description: FORGOTTEN } : {}), operationId: `${method}_${call.path.replace(".csv", "").replace(/[^a-z]+/g, "_").replace(/^_|_$/g, "")}` };
     if (inputs.length) op.parameters = inputs;
     if ((method === "post" || method === "put") && !call.job) {
-      const schema = call.path === "/auth/login" ? { type: "object", properties: { username: { type: "string" }, password: { type: "string" } } } : ref(call.path === "/orders" ? "Order" : "Customer");
+      const schema = call.sends ? call.sends : call.path === "/auth/login" ? { type: "object", properties: { username: { type: "string" }, password: { type: "string" } } } : ref(call.path === "/orders" ? "Order" : "Customer");
       if (three) op.requestBody = { required: true, content: { "application/json": { schema } } };
       else op.parameters = [...inputs, { name: "body", in: "body", required: true, schema }];
     }
@@ -476,7 +498,7 @@ function spec(three) {
     (paths[call.path] ||= {})[method] = op;
   };
   for (const call of calls()) add(call, "get");
-  for (const call of SENDS) add(call, call.method);
+  for (const call of sends()) add(call, call.method);
   const schemas = Object.fromEntries(Object.entries(fields()).map(([name, fields]) => [name, { type: "object", properties: Object.fromEntries(Object.entries(fields).map(([one, type]) => [one, typed(type)])) }]));
   const info = { title: titleOf(), description: "Users, customers, orders and invoices. For our own programs only.", version: world.version };
   const key = { type: "apiKey", name: "X-API-Key", in: "header", description: KEY_IS };
@@ -497,7 +519,7 @@ function yaml(value, pad = "") {
 
 const COLORS = { get: ["#61affe", "#ebf3fb"], post: ["#49cc90", "#e8f6f0"], put: ["#fca130", "#fbf1e6"], delete: ["#f93e3e", "#fae7e7"] };
 function page() {
-  const all = [...calls().map((c) => ({ ...c, method: "get" })), ...SENDS];
+  const all = [...calls().map((c) => ({ ...c, method: "get" })), ...sends()];
   const groups = new Map();
   for (const call of all) {
     const name = call.path.split("/")[1];

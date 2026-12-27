@@ -17,8 +17,9 @@ import { exploitOf, exploitDecoy, SERVER_ACTION } from "./exploits.js";
 import { KINDS, kindIn } from "./attacks.js";
 import { turnWorld } from "./decoys.js";
 import { graphqlReply, GRAPHQL_PATHS } from "./graphql.js";
-import { apiReply, API_SENDS } from "./api.js";
-import { portalReply, PORTAL_SENDS } from "./portal.js";
+import { apiReply, apiImport, API_SENDS } from "./api.js";
+import { portalReply, portalImport, PORTAL_SENDS } from "./portal.js";
+import { PORTAL_BOX } from "./fetch-box.js";
 import { signinReply, SIGNIN_SENDS } from "./signin.js";
 import { askReply, ASK_SENDS } from "./ask.js";
 import { isViteHost, viteReply, VITE_SENDS } from "./vite.js";
@@ -32,12 +33,23 @@ import { mcpReply, modelReply, loginReply, MODEL_PATHS, LOGIN_PATHS } from "./re
 // readSent() made of the request and gives a decoy as decoys.js makes them
 // ({ kind, type, body } and, if needed, status and headers), or null.
 const SESSION = /^[0-9a-f]{16}$/;
+// An attack like any other, where the module it is sent to is not there.
+function attackReply(sent, ctx) {
+  const attack = exploitOf(ctx.request, ctx.url) || (kindIn(sent.text) && KINDS[kindIn(sent.text)].name);
+  return attack ? { ...exploitDecoy(attack), family: "exploit" } : null;
+}
 // A command for the page on the old server of a made-up company (command-line.js).
 // Where that is switched off, it is an attack like any other.
 function shellReply(sent, ctx) {
   if (ctx.visit && ctx.visit.part === "shell") return shellDecoy(ctx.url, ctx.visit, { text: sent.text, secret: ctx.secret, host: ctx.host.toLowerCase().replace(/^www\./, ""), names: ctx.names, planting: ctx.planting });
-  const attack = exploitOf(ctx.request, ctx.url) || (kindIn(sent.text) && KINDS[kindIn(sent.text)].name);
-  return attack ? { ...exploitDecoy(attack), family: "exploit" } : null;
+  return attackReply(sent, ctx);
+}
+// An address for the import box (fetch-box.js).
+function boxReply(sent, ctx) {
+  const { visit } = ctx;
+  if (!visit || visit.part !== "import" || visit.closed || sent.method !== "POST") return /^same-(origin|site)$/i.test(ctx.request.headers.get("sec-fetch-site") || "") && exploitOf(ctx.request, ctx.url) ? null : attackReply(sent, ctx);
+  if (!PORTAL_BOX.test(ctx.url.pathname)) return apiImport(sent, ctx);
+  return portalImport(sent, ctx, () => attackReply(sent, ctx));
 }
 // Something for the storage that the cloud key opens (cloud.js), which only gives, or for a
 // door in the circle of keys (circle.js).
@@ -61,6 +73,7 @@ export const FAMILIES = [
   { name: "shell", path: /\.php$/, company: true, only: (url) => /^old\./i.test(url.hostname) && shellAt(url.pathname) !== "", answer: shellReply },
   // The back door that an attack on the development server leaves behind (vite.js).
   { name: "vite", path: VITE_SENDS, company: true, blind: true, only: (url) => isViteHost(url.hostname), answer: viteReply },
+  { name: "import", path: /^\/(?:portal\/import|api\/v1\/import\/orders)\/?$/, api: true, company: true, answer: boxReply },
   // Known attacks, whatever they are aimed at (exploits.js). `blind`: the answer
   // does not depend on what was sent. It is only read to be kept (payloads.js).
   { name: "exploit", path: /^\//, only: (url, request) => exploitOf(request, url) !== "", blind: true, answer: (sent, ctx) => exploitDecoy(ctx.attack) },

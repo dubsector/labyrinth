@@ -314,7 +314,7 @@ export const isCompanyHost = (said, hostname) => {
 //     releases?: [{ version: "4.2.0", at }], the oldest first and `at` in seconds,
 //     incidents?: [{ at, what }], off?: [one of SWITCHED], on?: [one of ASKED], frame?: a page of the site with
 //     FRAME_MARK where its text goes }
-export const SWITCHED = ["website", "portal", "api", "signin", "files", "code", "registry", "settings", "folders", "line", "map", "ask", "mail", "docs", "staging", "backup", "ci", "status", "old", "shell", "cloud", "vite", "circle"];
+export const SWITCHED = ["website", "portal", "api", "signin", "files", "code", "registry", "settings", "folders", "line", "map", "ask", "mail", "docs", "staging", "backup", "ci", "status", "old", "shell", "cloud", "vite", "circle", "import"];
 // Those that are off until the owner asks for them, by name in `on`.
 export const ASKED = ["shell", "vite"];
 export const isOffIn = ({ off, on }, id) => (Array.isArray(off) && off.includes(id)) || (ASKED.includes(id) && !(Array.isArray(on) && on.includes(id)));

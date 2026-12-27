@@ -86,7 +86,7 @@ import { apiDecoy, isSettings } from "./api.js";
 import { trailDecoy } from "./trail.js";
 import { isSignin, signinDecoy, isEnvCopy, envLines } from "./signin.js";
 import { isInside, insideDecoy } from "./inside.js";
-import { customerLogin, isPortal, portalDecoy } from "./portal.js";
+import { customerLogin, inPortal, isPortal, portalDecoy } from "./portal.js";
 import { isStore, storeDecoy } from "./stores.js";
 import { oldDecoy, sentToOld } from "./old.js";
 import { viteDecoy } from "./vite.js";
@@ -573,7 +573,10 @@ export function labyrinth(request, options = {}) {
   // A known attack is answered as one, whatever else its address would get.
   // Not from a page of the site itself, which may only look like it.
   const ownPage = /^same-(origin|site)$/i.test(request.headers.get("sec-fetch-site") || "");
-  const attack = via || ownPage ? "" : exploitOf(request, url);
+  // An address in the import box is no attack to be recognized either. In the portal only
+  // for who is signed in, as nobody else gets to the box.
+  const boxed = options.maze && options.maze.part === "import" && !options.maze.closed && (!isPortal(pathname) || inPortal(request, options.api, options.home || url.hostname, options.now || Date.now()));
+  const attack = via || ownPage || boxed ? "" : exploitOf(request, url);
   if (attack) return serve(request, url, exploitDecoy(attack), options, { planting });
   if (!via && !ownPage && GRAPHQL_PATHS.test(pathname.toLowerCase()) && url.searchParams.get("query")) {
     return serve(request, url, { ...graphqlReply({ json: undefined, text: url.searchParams.get("query") }), family: "graphql" }, options, { planting });
@@ -697,7 +700,7 @@ export function labyrinth(request, options = {}) {
 // take its time.
 // Past what one network may see of a made-up company in a day (budget.js).
 const FULL = { status: 429, type: "text/plain; charset=utf-8", body: "Too many requests\n", quick: true, action: "past its limit for the day", headers: { "retry-after": "3600" } };
-const isDeep = (decoy) => decoy.kind === "rest" || decoy.kind === "trail" || decoy.family === "signin" || decoy.family === "portal" || decoy.family === "exchange" || decoy.family === "inside" || decoy.family === "registry" || decoy.family === "builds" || decoy.family === "line" || decoy.family === "old" || decoy.family === "shell" || decoy.family === "map" || decoy.family === "ask" || decoy.family === "cloud" || decoy.family === "vite" || decoy.family === "circle";
+const isDeep = (decoy) => decoy.kind === "rest" || decoy.kind === "trail" || decoy.family === "signin" || decoy.family === "portal" || decoy.family === "exchange" || decoy.family === "inside" || decoy.family === "registry" || decoy.family === "builds" || decoy.family === "line" || decoy.family === "old" || decoy.family === "shell" || decoy.family === "map" || decoy.family === "ask" || decoy.family === "cloud" || decoy.family === "vite" || decoy.family === "circle" || decoy.family === "import";
 export function serve(request, url, made, options = {}, { steps = 0, via = null, planting = null, unknown = false } = {}) {
   const { onHit, pace, allow } = options;
   const { method } = request;

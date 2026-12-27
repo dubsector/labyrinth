@@ -13,11 +13,14 @@ import { DEFAULT_MODEL, buildRequest, httpsUrl, research, sameSpot, searchedUrls
 import { canQuery, KEYS, readDocForChange, sql, writeDoc } from "./store.js";
 import { switchesOf } from "./outside.js";
 import { charge, roomFor } from "./spend.js";
+import { importAt } from "./fetch-box.js";
 
 export const UNKNOWN_LIMITS = { perDay: 6, kept: 1000, text: 2000, hour: 5, tries: 2, looked: 40, body: 65536 };
 // "known": the rules here explain it, so there is nothing to ask.
 const STATES = new Set(["known", "failed", "asking", "guess", "right", "wrong", "nothing", "steered"]);
 // Those there is nothing to look up about.
+// What was typed into the import box (fetch-box.js) is an address, and that is known.
+const inTheBox = (g) => importAt((/^\S+ ([^?\s]+)/.exec(g.core || "") || [])[1] || "");
 const PLAIN = new Set(["pair", "guess", "model", "look"]);
 const SOURCES = /^(nvd\.nist\.gov|(www\.)?cve\.org|github\.com|(www\.)?cisa\.gov|www\.exploit-db\.com)$/;
 const num = (v) => (Number(v) > 0 ? Number(v) : 0);
@@ -191,7 +194,7 @@ export async function noteUnknown(env, { now = Date.now(), send } = {}) {
   const [rows, senders] = await Promise.all([readPayloads(env, { limit: 100 }), sql(env, sendersQuery(env, 1000))]);
   // What has no mark of an attack may be somebody's lost form, unless several sent it.
   const waits = (one) => !one || ((one.state === "asking" || one.state === "failed") && num(one.tries) < UNKNOWN_LIMITS.tries);
-  const open = groupPayloads(rows, senders).filter((g) => !PLAIN.has(g.kind) && !(g.kind === "other" && (g.ips.size < 2 || g.got)) && waits(doc.seen[g.skeleton]));
+  const open = groupPayloads(rows, senders).filter((g) => !PLAIN.has(g.kind) && !inTheBox(g) && !(g.kind === "other" && (g.ips.size < 2 || g.got)) && waits(doc.seen[g.skeleton]));
   const asked = [];
   let known = 0;
   // Reading one is some work, so there is an end to it, and it is done once for each.

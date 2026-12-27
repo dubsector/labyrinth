@@ -5,7 +5,9 @@
 // in memory, before anything is stored, and only their kind and length stay. What
 // cannot be cut for sure is not kept at all.
 import { actionKind, isFactoryName, isFactoryPair, kindIn, opened } from "./attacks.js";
+import { addressIn, placeOf } from "./fetch-box.js";
 import { tokenless } from "./lures.js";
+import { homeOf } from "./sites-list.js";
 
 const MOST_TEXT = 4000;
 const SECRET = /pass|pwd|secret|token|^key$|key$|api[-_]?key|auth|credential|session|csrf|nonce|signature|^pin$|^otp$|cookie|bearer/i;
@@ -339,6 +341,9 @@ export async function wholeOf(request, url, { sent = null, family = "", attack =
   if (!kind && /packed Java|program/.test(is)) kind = /Java object/.test(is) ? "object" : "upload";
   if (!kind && call) kind = "tool";
   if (!kind && chat && bytes.length) kind = "model";
+  // What the import box was given, sorted by whose address it is.
+  const to = family === "import" ? placeOf(addressIn(url, sent || {}), homeOf(host).replace(/^www\./, "")) : null;
+  if (!kind && to) kind = "fetch";
   // Typed on the made-up command line. Without an address or a way to fetch something it
   // attacks nothing, and does not count as one.
   const typed = !kind && family === "shell" && !OUTWARD.test(`${line} ${start}`.replace(/%([2-7][0-9a-f])/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16))));
@@ -371,7 +376,7 @@ export async function wholeOf(request, url, { sent = null, family = "", attack =
     typed,
     head,
     body: bytes,
-    meta: { start: is ? "" : new TextDecoder().decode(bytes.subarray(0, MOST_TEXT)), odd: marks, pair: pair ? pair.map((p) => p.slice(0, 200)) : null, file: is ? { is, print } : null, fetches: chat ? [] : fetchesIn(`${core}\n${inner ? inner.text : ""}`, own), inner, length: Math.max(bytes.length, sent ? sent.length : 0) },
+    meta: { start: is ? "" : new TextDecoder().decode(bytes.subarray(0, MOST_TEXT)), odd: marks, pair: pair ? pair.map((p) => p.slice(0, 200)) : null, file: is ? { is, print } : null, fetches: to ? [{ host: to.host.slice(0, 253), port: to.port, path: to.path.slice(0, 120), role: to.sort === "cloud" ? "cloud" : to.sort === "inner" ? "inside" : TESTERS.test(to.host) ? "test" : "call" }] : chat ? [] : fetchesIn(`${core}\n${inner ? inner.text : ""}`, own), inner, length: Math.max(bytes.length, sent ? sent.length : 0) },
     id: await numberFor(same),
     skeleton: await numberFor(trick),
   };

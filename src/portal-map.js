@@ -38,10 +38,11 @@ function routes(first, host, names) {
   const at = (path, on = host) => `https://${on}${path}?${MARK}`;
   const line = has("line") ? [["exportInvoices", at("/api/v1/export/invoices.csv"), "all of them at once, can take a while"], ["exportPage", at("/portal/export"), ""]] : [];
   const api = has("api") ? [["customers", at("/api/v1/customers"), ""], ["invoices", at("/api/v1/invoices"), "a page at a time"], ["users", at("/api/v1/users"), "staff only"], ["description", at("/swagger/"), ""]] : [];
+  const box = has("import") ? [...(has("api") ? [["importOrders", at("/api/v1/import/orders"), "takes an address"]] : []), ...(has("portal") ? [["importPage", at("/portal/import"), ""]] : [])] : [];
   const others = [["backups", names.backup, "the nightly copies"], ["builds", names.ci, ""]].filter(([, on]) => on).map(([name, on, note]) => [name, at("/", on), note]);
   if (names.backup && has("cloud")) others.push(["storage", at(`/${world.app}-files`, names.backup), "read only"]);
   if (has("signin")) others.push(["files", at("/files/"), "after the staff sign-in"]);
-  const lists = { line, api, names: others };
+  const lists = { line: [...line, ...box], api, names: others };
   return [...lists[first], ...Object.keys(lists).filter((k) => k !== first).flatMap((k) => lists[k])];
 }
 
