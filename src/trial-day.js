@@ -17,6 +17,7 @@ import { networkOf } from "./budget.js";
 import { dayName } from "./keep.js";
 import { withoutKnown } from "./known.js";
 import { PARTS, PLACES, placeOf } from "./places.js";
+import { grouped } from "./shell.js";
 import { sha256, utf8 } from "./hmac.js";
 import { KEYS, canQuery, datasetOf, readDoc, readDocForChange, sql, withoutIgnored, writeDoc } from "./store.js";
 import { askTables, changeMaze, logLine, planLine, pressLines, pressedLately, putTables } from "./trial-tables.js";
@@ -540,7 +541,7 @@ function cvOf(sums) {
 // Why something happened, for the owner.
 export function whyOf({ what, numbers = {} }, entry) {
   const sure = `${Math.floor(1000 * (numbers.sure || 0)) / 10}%`;
-  const visitors = `${num(numbers.visitors)} visitors`;
+  const visitors = `${grouped(num(numbers.visitors))} visitors`;
   return {
     started: `About ${Math.round(entry.perDay)} new visitors a day come here, which is enough to learn from.`,
     won: `It holds bots longest with ${sure} certainty, after ${visitors}.`,

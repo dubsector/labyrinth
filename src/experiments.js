@@ -282,7 +282,7 @@ export function drawTrials({ board: boardDoc, plan: planDoc, missing = "", unrea
 }
 
 export const TRIALS_CSS =
-  `.top-card{margin:0 0 1.25rem}.two{margin-top:1.25rem}@media (min-width:900px){.two{grid-template-columns:1fr 1fr}}.lead{margin:0 0 1.25rem}.raw:first-of-type{border-top:0;padding-top:0}.raw:last-child{padding-bottom:0}.does{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem}.does form,td form,.back form{margin:0}` +
+  `.top-card{margin:0 0 1.25rem}.two{margin-top:1.25rem}@media (min-width:900px){.two{grid-template-columns:1fr 1fr}}.lead{margin:0 0 1.25rem}.raw:first-of-type{border-top:0;padding-top:0}.raw:last-child{padding-bottom:0}.does{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem;min-width:0}.does form,td form,.back form{margin:0}` +
   `.does label{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;max-width:100%;min-width:0;color:var(--dim)}.does select{color:var(--text);min-width:0;max-width:100%}` +
   `.good{color:var(--green)}.wait{color:var(--warn)}.off{color:var(--dim)}` +
   `.seg.pick{flex:none}.pick button{border:0;background:none;color:var(--dim)}.pick button:hover{color:var(--text)}.pick button[aria-pressed=true]{background:var(--lit,var(--raised));color:var(--green);font-weight:var(--on,inherit);box-shadow:var(--ring,none)}.pick button[name=on][value="0"][aria-pressed=true]{background:var(--raised);color:var(--off,var(--green));box-shadow:var(--rim,none)}` +
