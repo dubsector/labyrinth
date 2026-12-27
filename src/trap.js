@@ -90,6 +90,7 @@ import { customerLogin, isPortal, portalDecoy } from "./portal.js";
 import { isStore, storeDecoy } from "./stores.js";
 import { isFolder, isLeftover, isNamed, isOn, leftoverDecoy } from "./leftovers.js";
 import { isRepository, repositoryDecoy } from "./repository.js";
+import { featureOf, isOff, nameIsOff } from "./features.js";
 import { placeNumber, tagOf } from "./planted.js";
 import { isPart, noteDecoy, partDecoy, withTests } from "./reading.js";
 import { has, world } from "./world.js";
@@ -666,6 +667,8 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
   // On its own name a mail server is all there is.
   const asked = options.wild === true && options.mail && options.mail.here && made.kind !== "mail" ? NOT_ON_MAIL : made;
   const { kind } = asked;
+  // What the owner of a made-up company has switched off is not there.
+  if (world.story && (nameIsOff(options.part) || isOff(featureOf(asked, pathname, via ? !via.list : looksLikeFile(pathname))))) return null;
 
   if (typeof allow === "function") {
     let allowed = true;

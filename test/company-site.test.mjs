@@ -141,18 +141,19 @@ test("size, parts and texts can be changed before and after it is on", async () 
 
   // A part that is switched off is gone from the maze and from the pages.
   for (const path of ["/portal", "/v2/_catalog"]) assert.equal((await visit(env, path)).status, 200);
-  for (const what of ["portal", "registry"]) assert.match((await show(env, "", { do: "part", what })).to, /open=parts/);
+  for (const what of ["portal", "registry"]) assert.match((await show(env, "", { do: "part", what })).to, /#features$/);
   forget();
   for (const path of ["/portal", "/v2/_catalog"]) assert.equal((await visit(env, path)).status, 404);
   assert.ok(!Object.values(saved().pages).join().includes('href="/portal"'));
-  page = (await show(env, `?host=${HOST}&open=parts`)).text;
-  assert.deepEqual([page.match(/class="switch lit"/g).length, page.match(/class="switch"/g).length], [2, 2]);
+  page = (await show(env, `?host=${HOST}`)).text;
+  assert.deepEqual([page.match(/class="switch lit"/g).length, page.match(/class="switch"/g).length], [7, 2]);
+  assert.ok(page.includes("7 of 15 features on") && !page.includes("Change modules"));
   assert.match(page, /<code>backup\.example\.org<\/code>/);
   if (page.includes('<div class="step">')) assert.match(page, /\.daedalus div\.step\{display:block\}/, "the list has the whole width");
   assert.ok(!/nothing (typed|sent)[^.]*kept/i.test(page) && page.includes("is kept as it came"));
   for (const what of ["portal", "registry"]) await show(env, "", { do: "part", what });
   assert.deepEqual(saved(), before);
-  assert.match((await show(env, "", { do: "part", what: "constructor" })).failed, /no such module/);
+  assert.match((await show(env, "", { do: "part", what: "constructor" })).failed, /no such feature/);
 
   // Small and full again: the people and the numbers stay.
   assert.equal((await show(env, "", { do: "size", what: "small" })).status, 303);
@@ -205,4 +206,55 @@ test("the front page counts only what can be believed of a small company", () =>
     assert.ok(front.includes(`<div><strong>${one.products.length}</strong>`) && front.includes(`<div><strong>${one.people.length}</strong>`));
     assert.doesNotMatch(Object.values(makePages(one).pages).join(), /\d,\d{3} ?<\/strong>|\d,\d{3} customers/);
   }
+});
+
+test("each feature has a switch, and one that is off is nowhere to be found", async () => {
+  const { kv, env, saved } = await company();
+  const names = ["api", "staging", "docs", "mail", "backup", "ci", "status"];
+  await kv.put(KEYS.sites, JSON.stringify({ v: 1, sites: [{ host: HOST, name: "Example Co", at: 1, minotaur: true, api: true, daedalus: MADE * 1000, names: names.map((name) => ({ name, at: 1 })) }] }));
+  const ask = async (at, init = {}) => {
+    const [, name, path] = /^([a-z]*)(\/.*)$/.exec(at);
+    const waits = [];
+    const res = await handler.fetch(new Request(`https://${name ? `${name}.` : ""}${HOST}${path}`, { redirect: "manual", ...init, headers: { "cf-connecting-ip": "203.0.113.9", "user-agent": "x/1", ...(init.headers || {}) } }), env, { waitUntil: (p) => waits.push(p) });
+    const text = await res.text();
+    await Promise.all(waits);
+    return { status: res.status, text };
+  };
+  const app = saved().story.app;
+  const dev = Object.keys(saved().pages).find((path) => saved().pages[path].includes('href="/swagger/"'));
+  const where = {
+    website: ["/", dev, "staging/", "/sitemap.xml"], portal: ["/portal"], api: [dev, "/swagger/", "/openapi.json", "/api/v1/orders", "api/", "/graphql?query=%7Bme%7Bid%7D%7D"], signin: ["/login", "/sso/login"],
+    files: ["/.env", "/backup.sql", "/.env.bak", "staging/.env"], code: ["/.git/config", "/.git/HEAD", `/git/${app}.git/HEAD`], registry: ["/v2/_catalog"], settings: ["/actuator"], folders: ["/.DS_Store"],
+    mail: ["mail/", "mail/owa/", "/owa/"], docs: ["docs/", "/docs/overview.md", "/AGENTS.md"], staging: ["staging/", "staging/.env"], backup: ["backup/"], ci: ["ci/", "ci/builds"], status: ["status/"],
+  };
+  const all = [...new Set(Object.values(where).flat())];
+  const answers = async () => (forget(), Object.fromEntries(await Promise.all(all.map(async (at) => [at, (await ask(at)).status]))));
+  const before = await answers();
+  for (const [at, status] of Object.entries(before)) assert.ok(status !== 404, `${at} is there: ${status}`);
+  const first = saved();
+  const post = (at) => ask(at, { method: "POST", body: "username=1&password=2", headers: { "content-type": "application/x-www-form-urlencoded", "content-length": "21" } });
+  const sends = { portal: "/portal", signin: "/login", api: "/api/v1/auth/login", mail: "mail/owa/auth.owa" };
+  for (const [id, gone] of Object.entries(where)) {
+    if (sends[id]) assert.notEqual((await post(sends[id])).status, 404, id);
+    assert.equal((await show(env, "", { do: "part", what: id })).status, 303, id);
+    const now = await answers();
+    // The page for developers goes with the API, and the copy of the pages with the pages.
+    for (const at of all) assert.equal(now[at] === 404, gone.includes(at) || (id === "website" && at === "staging/"), `${id} off: ${at} says ${now[at]}`);
+    if (sends[id]) assert.equal((await post(sends[id])).status, 404, `${id} off, sent`);
+    // The pages that are left name nothing that is gone.
+    const said = saved();
+    if (id !== "website") for (const at of new Set(Object.values(said.pages).flatMap((html) => [...html.matchAll(/href="(\/[^"#]*)"/g)].map((m) => m[1])))) assert.notEqual((await ask(at)).status, 404, `${id} off: a link to ${at}`);
+    assert.equal((await ask("/.well-known/security.txt")).status, 200);
+    assert.equal((await show(env, "", { do: "part", what: id })).status, 303);
+    assert.deepEqual(saved(), first, `${id} on again`);
+  }
+});
+
+test("a feature without its name waits for it, and a company from before has all of them", async () => {
+  const { env, saved } = await company();
+  assert.match((await show(env, "", { do: "part", what: "mail" })).failed, /waits for the name mail\.example\.org/);
+  const page = (await show(env, `?host=${HOST}`)).text;
+  assert.ok(page.includes("9 of 15 features on") && page.includes("Waits for the name <code>status.example.org</code>"));
+  assert.equal(page.match(/class="switch lit"/g).length, 9);
+  assert.deepEqual(saved().story.off, []);
 });

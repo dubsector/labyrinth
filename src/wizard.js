@@ -217,7 +217,8 @@ export async function press(env, form, { now = Date.now(), dashboard = "", chose
       Object.assign(to, { site: form.get("what"), made: d.made || Math.floor(now / 1000) });
     } else if (act === "part") {
       const what = String(form.get("what"));
-      if (!SWITCHED.includes(what)) return refuse("There is no such module.");
+      if (!SWITCHED.includes(what)) return refuse("There is no such feature.");
+      if (NAMED.some(([id]) => id === what) && !namesAt(normalizeSites(sites).sites.find((s) => s.host === host)).has(what)) return refuse(`That waits for the name ${what}.${host}. Add it on the Sites page first.`);
       to.off = d.off.includes(what) ? d.off.filter((id) => id !== what) : [...d.off, what];
     } else if (act === "stock") to.texts = {};
     else {
@@ -241,7 +242,7 @@ export async function press(env, form, { now = Date.now(), dashboard = "", chose
       if (!saved) return refuse("The company's pages are not there. Start over.");
       await writeDoc(env, companyKey(host), savedAs(host, story, saved.contact));
     }
-    return { ...(await save({ made: to.made, site: to.site, off: to.off, texts: to.texts })), ...(live ? { done: "changed" } : {}), ...(act === "part" ? { open: "parts" } : {}) };
+    return { ...(await save({ made: to.made, site: to.site, off: to.off, texts: to.texts })), ...(live ? { done: "changed" } : {}), ...(act === "part" ? { at: "features" } : {}) };
   }
 
   if (act === "start" || act === "look" || (act === "domain" && !d)) {
@@ -356,7 +357,7 @@ export async function wizard(request, env, ctx) {
     try {
       const said = env.LABYRINTH_KV ? await press(env, ctx.form, { dashboard: ctx.url.hostname, chose: query.get("do") || "" }) : refuse("There is nowhere to save this: no LABYRINTH_KV namespace is bound.");
       if (!said.failure) {
-        const to = said.host ? `${here}?host=${encodeURIComponent(said.host)}${said.done ? `&done=${said.done}` : ""}${said.open ? `&open=${said.open}` : ""}` : `${ctx.pages.sites}?done=companyremoved`;
+        const to = said.host ? `${here}?host=${encodeURIComponent(said.host)}${said.done ? `&done=${said.done}` : ""}${said.at ? `#${said.at}` : ""}` : `${ctx.pages.sites}?done=companyremoved`;
         return new Response(null, { status: 303, headers: { location: to, "cache-control": "no-store", "x-robots-tag": "noindex" } });
       }
       failure = said.failure;
@@ -394,14 +395,29 @@ async function preview(env, d, path, here) {
   return htmlResponse(shown, 200, [["content-security-policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"]]);
 }
 
-// The parts that can be switched off, and the ones that need a name of their own.
-const PARTS = [
-  ["portal", "Customer portal", "Orders, invoices, tickets and a key behind a sign-in"],
+// What a company has, in the words of the page, one switch for each (features.js).
+const FEATURES = [
+  ["website", "Website", (d, made) => `${made ? `${Object.keys(made.pages).length} pages` : "Pages"} about the company`],
+  ["portal", "Customer portal", "Orders, invoices and a key behind a sign-in"],
+  ["api", "API", "Answers programs that ask for orders and invoices"],
+  ["signin", "Staff sign-in", "For employees, with mail and files behind it"],
+  ["files", "Files", "Forgotten files with planted keys"],
+  ["code", "Code", "A copy of the company's code"],
   ["registry", "Image registry", "The releases as container images"],
   ["settings", "Settings page", "The application's own state and settings"],
   ["folders", "Folder index", "A forgotten file that names folders"],
 ];
-const NAMED = [["backup", "Backups"], ["ci", "Builds"]];
+// Those that need a name of their own, which the owner adds on the Sites page.
+const NAMED = [
+  ["mail", "Mail", "A company mail sign-in"],
+  ["docs", "Docs", "The developer notes"],
+  ["staging", "Staging", "A copy of the pages"],
+  ["backup", "Backups", "The fake backups"],
+  ["ci", "Builds", "The fake build server"],
+  ["status", "Status page", "Says that everything works"],
+];
+// The names a site answers on.
+const namesAt = (site) => new Set(((site && site.names) || []).filter((n) => !n.gone).map((n) => n.name));
 const TITLES = ["Pick the domain", "Name the company", "Look at the company", "Add a security contact", "Add the DNS records and the route", "Switch it on"];
 const TIMES = ["about 1 minute", "about 2 minutes", "about 2 minutes", "about 1 minute", "about 5 minutes", "a moment"];
 
@@ -419,30 +435,38 @@ export function draw(env, { host, d, site, doors = [], typed = () => "", open = 
   const story = d && d.named && seeded && (at === 2 || (site && d.kept)) ? makeStory(env.LABYRINTH_SEED, d.host, d) : null;
   const made = story && makePages(story);
   const opened = (what) => esc(`${here}?host=${encodeURIComponent(d.host)}&open=${what}`);
-  // The two lists that open below the buttons: the parts of the maze, and the texts.
+  // The texts, which open below the buttons.
   const more = !story
     ? ""
-    : open === "parts"
-      ? `<dl class="facts parts">${PARTS.map(([id, name, about]) => {
-          const on = !d.off.includes(id);
-          return `<div><dt>${name}</dt><dd>${form(`<span class="switch${on ? " lit" : ""}" role="img" aria-label="${name}: ${on ? "on" : "off"}">${on ? "On" : "Off"}</span><button name="do" value="part" class="quiet" aria-label="Turn ${on ? "off" : "on"}: ${name}">Turn ${on ? "off" : "on"}</button><span class="quieter">${about}</span>`, { what: id }, ' class="line"')}</dd></div>`;
-        }).join("")}${NAMED.map(([id, name]) => `<div><dt>${name}</dt><dd>Waits for the name <code>${id}.${esc(d.host)}</code>. Add it on the Sites page once the company is on.</dd></div>`).join("")}</dl><p>The API, the staff sign-in, the files, the mail and the code are always there.</p>`
-      : open === "texts"
-        ? form(
+    : open === "texts"
+      ? form(
             `${TEXTS.filter(({ id }) => Object.hasOwn(made.words, id)).map(({ id, label, max }) => {
               const text = esc(sent && sent.has(`t-${id}`) ? cleanText(sent.get(`t-${id}`), max + 1) : made.words[id]);
               return `<p><label>${label} ${max < 100 ? `<input class="wide" name="t-${id}" value="${text}" maxlength="${max}">` : `<textarea name="t-${id}" rows="3" maxlength="${max}">${text}</textarea>`}</label></p>`;
             }).join("")}<p>Leave one empty to get the made-up text back. No real company, no address, no phone number and no price.</p><div class="acts">${button("texts", "Save the texts", true)}${button("stock", "Made-up texts again")}</div>`
-          )
-        : "";
+        )
+      : "";
   const size = story && (story.site === "full" ? ["small", "Small site"] : ["full", "Full site"]);
-  const changes = story ? `${form(button("size", size[1]), { what: size[0] })}<a class="btn" href="${opened("parts")}">Change modules</a><a class="btn" href="${opened("texts")}">Change texts</a>` : "";
+  const changes = story ? `${form(button("size", size[1]), { what: size[0] })}<a class="btn" href="${opened("texts")}">Change texts</a>` : "";
+
+  const added = namesAt(site);
+  const turn = (id, name, about) => {
+    const on = !d.off.includes(id);
+    return `<div><dt>${name}</dt><dd>${form(`<span class="switch${on ? " lit" : ""}" role="img" aria-label="${name}: ${on ? "on" : "off"}">${on ? "On" : "Off"}</span><button name="do" value="part" class="quiet" aria-label="Turn ${on ? "off" : "on"}: ${name}">Turn ${on ? "off" : "on"}</button><span class="quieter">${about}</span>`, { what: id }, ' class="line"')}</dd></div>`;
+  };
+  const running = d ? [...FEATURES, ...NAMED.filter(([id]) => added.has(id))].filter(([id]) => !d.off.includes(id)).length : 0;
+  const features = !story
+    ? ""
+    : `<div id="features" class="features"><p>Features. One switch each. A feature that is off answers "not found".</p>` +
+      (site && site.minotaur && !site.api ? `<p><b class="wait">The API is off on the Sites page.</b> Until it is on again, only the website and the files answer.</p>` : "") +
+      `<h4>On the domain</h4><dl class="facts parts">${FEATURES.map(([id, name, about]) => turn(id, name, typeof about === "function" ? about(d, made) : about)).join("")}</dl>` +
+      `<h4>Need a name of their own</h4><dl class="facts parts">${NAMED.map(([id, name, about]) => (added.has(id) ? turn(id, name, `${about}. Has ${id}.${esc(d.host)}`) : `<div><dt>${name}</dt><dd>Waits for the name <code>${id}.${esc(d.host)}</code>. Add it on the Sites page${site ? "" : " once the company is on"}.</dd></div>`)).join("")}</dl></div>`;
 
   const says = d
     ? [
         `${esc(d.host)} · empty, no site, ${d.mail === "forward" ? "no mail server" : "no mail"}`,
         `${esc(d.name)} · ${kindOf(d.kind).said.toLowerCase().replace(/^it /, "IT ")}`,
-        d.kept ? `${d.kept.people} people · ${d.kept.things} ${thingsOf(d.kind)} · look kept` : "",
+        d.kept ? `${d.kept.people} people · ${d.kept.things} ${thingsOf(d.kind)} · look kept${story ? ` · ${running} of ${FEATURES.length + NAMED.length} features on` : ""}` : "",
         esc(d.contact),
         "5 records and 1 route in place",
         site ? (site.minotaur ? `On since ${when(Math.floor(site.daedalus / 1000))}` : "Switched off") : "",
@@ -490,9 +514,8 @@ export function draw(env, { host, d, site, doors = [], typed = () => "", open = 
           fact("Servers", "", few(story.servers.slice(0, 3).map((s) => s.name), story.servers.length)) +
           fact("Look", "", esc(lookOf(story))) +
           fact("Site", "", `${story.site === "full" ? "Full" : "Small"}: ${made.titles.length} pages. ${cap(few(made.titles.slice(0, 7), made.titles.length))}`) +
-          fact("Maze", "", `API, staff sign-in, mail, files, code${PARTS.filter(([id]) => !d.off.includes(id)).map(([, name]) => `, ${name.toLowerCase()}`).join("")}. Backups and builds wait for the names <code>backup</code> and <code>ci</code>`) +
           (story.site === "full" ? fact("History", "", `Founded ${story.founded}, version ${story.releases.at(-1).version}, ${story.releases.length} releases, ${story.incidents.length} past incidents`) : "") +
-          `</dl><div class="acts">${[["people", "New people"], ["products", `New ${thingsOf(d.kind)}`], ["look", "New look"]].filter(([what]) => !d.given || (what === "look" && !d.given.look)).map(([what, label]) => form(button("draw", label), { what })).join("")}${changes}<a class="btn" href="${esc(`${here}?host=${encodeURIComponent(d.host)}&page=/`)}" target="_blank" rel="noopener">Open the pages</a></div>${more}` +
+          `</dl><div class="acts">${[["people", "New people"], ["products", `New ${thingsOf(d.kind)}`], ["look", "New look"]].filter(([what]) => !d.given || (what === "look" && !d.given.look)).map(([what, label]) => form(button("draw", label), { what })).join("")}${changes}<a class="btn" href="${esc(`${here}?host=${encodeURIComponent(d.host)}&page=/`)}" target="_blank" rel="noopener">Open the pages</a></div>${more}${features}` +
           `<p>The pages open here, behind your sign-in. They are not on the domain yet.</p><div class="acts">${form(button("keep", "Keep this one", true))}</div>`
         : "",
     () =>
@@ -527,7 +550,7 @@ export function draw(env, { host, d, site, doors = [], typed = () => "", open = 
   ];
 
   const row = (title, i) => {
-    if (done[i]) return `<li class="step"><span class="tick" role="img" aria-label="Done">✓</span><div><div class="split"><h3>${title}</h3><span class="quieter">${says[i]}</span></div></div></li>`;
+    if (done[i]) return `<li class="step"><span class="tick" role="img" aria-label="Done">✓</span><div><div class="split"><h3>${title}</h3><span class="quieter">${says[i]}</span></div>${i === 2 ? features : ""}</div></li>`;
     const next = i === at;
     return `<li class="step${next ? " next" : ""}"><span class="nr">${i + 1}</span><div><div class="split"><h3>${title}</h3><span class="quieter">${next ? `Next · ${TIMES[i]}` : `After step ${i}`}</span></div>${next ? (seeded ? todo[i]() : noSeed(here, host)) : ""}</div></li>`;
   };
@@ -567,6 +590,7 @@ const CSS =
   `.daedalus [hidden]{display:none}.daedalus .note+.acts{margin-top:.9rem}.daedalus .step form{margin:0}.daedalus .step p{margin:.6rem 0 0}.daedalus .step .facts{margin:.9rem 0 0}.daedalus .step .acts{margin-top:.9rem}.daedalus .step .pick{width:max-content;max-width:100%;margin:.75rem 0 0}.daedalus .step label{color:var(--text)}` +
   `.tickbox{display:flex;align-items:center;gap:.6rem;min-height:40px;margin-top:.6rem;cursor:pointer}.tickbox input{flex:none;width:1.1rem;height:1.1rem;min-height:0!important;margin:0;accent-color:var(--green)}.step p.passed{color:var(--link)}` +
   `.beware{margin:.9rem 0 0;padding:.6rem .9rem;border:1px solid var(--warn);border-left-width:3px;border-radius:4px}` +
+  `.features{padding-bottom:.5rem}.features h4{margin:1.1rem 0 .4rem;font-size:12.5px;font-weight:400;text-transform:uppercase;letter-spacing:.05em;color:var(--dim)}.daedalus .features .facts{margin:0}` +
   `.daedalus div.step{display:block}.daedalus .parts div{align-items:center;min-height:40px}.parts .line{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem .75rem}.step input.wide{width:100%}${SWITCH_CSS}`;
 
 // Runs in the browser. "Check again" first asks the domain itself, both with and

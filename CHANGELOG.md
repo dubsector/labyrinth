@@ -7,6 +7,19 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Maze 0.26.0 (trap-v0.26.0)
+
+- A made-up company can do without any of its 15 features: its website, customer portal, API, staff
+  sign-in, files, code, image registry, settings page, folder index, mail, docs, staging, backups, builds
+  and status page. One that is off answers "not found" everywhere, and the rest no longer points to it.
+
+Only a domain in Daedalus mode uses this. Other sites need to do nothing.
+
+## Dashboard 0.50.0 (dashboard-v0.50.0)
+
+- Daedalus mode: step 3, "Look at the company", holds every feature with a switch of its own. "Change modules", which had four of them, is gone. Nothing that was on goes off.
+- A feature that needs a name of its own, such as mail or backups, waits until that name is added on the Sites page.
+
 ## Maze 0.25.2 (trap-v0.25.2)
 
 - The `security.txt` of a made-up company said that nothing typed there is kept. Since requests are kept
