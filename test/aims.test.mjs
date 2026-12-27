@@ -26,17 +26,17 @@ const data = ({ did, steps = [step()], people = [who()] }) => ({ who: people, di
 test("one fake secret read to the end is a find, however few it asked for", () => {
   const did = [{ path: "/.env", kind: "env", stayed: 1, longest: 12000, n: 1 }];
   const { step: name, why } = reachOf({ did, steps: [step()] });
-  assert.equal(name, "Found something");
+  assert.equal(name, "Read a fake secret");
   assert.equal(why.path, "/.env");
-  assert.equal(stepOf({ paths: 1, found: 1 }), "Found something");
-  assert.equal(stepOf({ paths: 1 }), "Looked");
-  assert.equal(stepOf({ paths: 2 }), "Searched");
-  assert.equal(stepOf({ paths: 9, found: 1, pages: 5 }), "Took the data");
-  assert.equal(stepOf({ paths: 9, pages: 4 }), "Searched");
-  assert.equal(stepOf({ paths: 9, pages: 9, used: 1 }), "Used what it found");
-  assert.equal(stepOf({ paths: 1, used: 1, tried: 1 }), "Tried to get in");
+  assert.equal(stepOf({ paths: 1, found: 1 }), "Read a fake secret");
+  assert.equal(stepOf({ paths: 1 }), "Asked for one file");
+  assert.equal(stepOf({ paths: 2 }), "Asked for several");
+  assert.equal(stepOf({ paths: 9, found: 1, pages: 5 }), "Took fake data");
+  assert.equal(stepOf({ paths: 9, pages: 4 }), "Asked for several");
+  assert.equal(stepOf({ paths: 9, pages: 9, used: 1 }), "Used planted bait");
+  assert.equal(stepOf({ paths: 1, used: 1, tried: 1 }), "Used planted bait", "a break-in is no step of its own");
   const html = drawBot(data({ did }), { ip });
-  assert.match(html, /<b>Found something<\/b>: read <code>\/\.env<\/code> to the end, 12s\..*T1552\.001/s);
+  assert.match(html, /<b>Read a fake secret<\/b>: waited for all of <code>\/\.env<\/code>, 12s\..*T1552\.001/s);
 });
 
 test("a browser's name with three headers, and mostly after keys", () => {
@@ -56,7 +56,7 @@ test("the same name with all of its headers, walking the fake intranet", () => {
   assert.equal(names.dress(ip), DRIVEN);
   const model = data({ did: rows.map((r) => ({ ...r, stayed: 1, longest: 900 })), steps: [step({ path: "/intranet/page-1", kind: "company" })], people: [who({ headers: FULL })] });
   const html = drawBot(model, { ip });
-  assert.match(html, /<b>Took the data<\/b>: went through 20 different pages/);
+  assert.match(html, /<b>Took fake data<\/b>: went through 20 different pages/);
   assert.match(html, /Real browser, driven by a program \(says Chrome 131, sent 8 headers\)/);
   // None of what tells the trap apart goes on a shared page.
   const shared = factsToShare(model, { ip });
@@ -117,13 +117,17 @@ test("one that lies about its name is counted for that once", () => {
 
 test("a try to break in counts without a name, and a marked password is not a try", () => {
   const exploit = [{ path: "/x", kind: "exploit", stayed: 1, longest: 5, n: 1 }];
-  assert.match(reachOf({ did: exploit, steps: [step({ kind: "exploit", sent: "GET|exploit||exploit" })] }).why.say, /^sent a break-in attempt$/);
-  assert.match(reachOf({ did: exploit, steps: [step({ kind: "exploit", sent: "GET|exploit|break-in SharePoint|exploit" })] }).why.say, /\(SharePoint\)$/);
+  assert.match(reachOf({ did: exploit, steps: [step({ kind: "exploit", sent: "GET|exploit||exploit" })] }).tried.say, /^sent a known attack$/);
+  assert.match(reachOf({ did: exploit, steps: [step({ kind: "exploit", sent: "GET|exploit|break-in SharePoint|exploit" })] }).tried.say, /\(SharePoint\)$/);
   const login = [{ path: "/login", kind: "login", stayed: 1, longest: 5, n: 1 }];
   const tried = (lure) => reachOf({ did: login, steps: [step({ path: "/login", kind: "login", sent: "POST|signin|sign-in failed|login", lure })] });
-  assert.equal(tried(0).step, "Tried to get in");
-  assert.match(tried(0).attck, /T1110/);
-  assert.equal(tried(20).step, "Used what it found");
+  assert.equal(tried(0).step, "Asked for one file");
+  assert.match(tried(0).tried.attck, /T1110/);
+  assert.equal(tried(20).step, "Used planted bait");
+  assert.equal(tried(20).tried, null);
+  // The step stays what it was, and the page says both.
+  const both = [{ path: "/.env", kind: "env", stayed: 1, longest: 5000, n: 1 }, ...exploit];
+  assert.match(drawBot(data({ did: both, steps: [step({ path: "/x", kind: "exploit", sent: "GET|exploit||exploit" })] }), { ip }), /<b>Read a fake secret<\/b>.*?<br><b>Tried to break in<\/b>: sent a known attack\. .*?T1190/s);
   assert.equal(attackIn("GET|exploit||exploit"), "");
   assert.equal(attackIn("GET|exploit|break-in way out of the folder|exploit"), "Folder escape break-in");
 });
@@ -193,11 +197,17 @@ test("the page shows all three, and one failed question costs one card", async (
   assert.match(html, /New this week/);
   assert.ok(html.includes("&lt;b&gt;x&lt;/b&gt;") && !html.includes("<b>x</b>"));
   assert.ok(!html.includes(`>${BROWSER}<`));
-  const total = [...html.matchAll(/title="(Looked|Searched|Found something)".*?class="n">(\d+)/gs)].reduce((sum, m) => sum + Number(m[2]), 0);
+  const total = [...html.matchAll(/title="(One address on the site|Two or more|Stayed until)[^"]*".*?class="n">(\d+)/gs)].reduce((sum, m) => sum + Number(m[2]), 0);
   assert.equal(total, new Set(probes.map((p) => p.ip)).size, "every address has one step");
+  // Whoever tried to break in is in the steps too, and is counted once more apart from them.
+  const some = good.results.reach.rows.map((r, i) => ({ ...r, tried: i < 3 ? 1 : 0 }));
+  const broke = render({ ...good, results: { ...good.results, reach: { rows: some } } }, { base: "/lab", now: S, news });
+  assert.match(broke, /at the furthest step it reached\.<\/p><h2 class="next">At any step<\/h2><div class="rows"><div class="row"><span class="lbl" title="Sent a known attack[^"]*">Tried to break in<\/span>.*?class="n">3</s);
+  assert.equal([...broke.matchAll(/, tried to break in</g)].length, 3);
+  assert.ok(!render({ ...good, results: { ...good.results, reach: { rows: some.map((r) => ({ ...r, tried: 0 })) } } }, { base: "/lab", now: S, news }).includes("Tried to break in"));
   const bad = render({ ...good, results: { ...good.results, took: { rows: [], error: "no" } } }, { base: "/lab", now: S, news });
   assert.match(bad, /How far they got \(IPs\)<\/h2><p class="empty">Query failed: no/);
   assert.match(bad, /Latest probes/);
-  assert.equal(STEPS.length, 6);
+  assert.equal(STEPS.length, 5);
   assert.ok(Object.keys(TRAPS).length);
 });

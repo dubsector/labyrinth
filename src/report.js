@@ -21,7 +21,7 @@ import { esc, grouped, SEG_CSS } from "./shell.js";
 import { EXPORT_LIB, TABLE_JS, tableTools } from "./tables.js";
 import { providerFor } from "./providers.js";
 import { afterFor, shownAs } from "./classify.js";
-import { BROWSER, DRESS_SQL, DRIVEN, REACH_SQL, SCRIPT, STEPS, TOOK_SQL, TOOK_WHERE, namesFor, stepOf, verdictFor } from "./aims.js";
+import { BREAK_IN, BROWSER, DRESS_SQL, DRIVEN, REACH_SQL, SCRIPT, STEPS, TOOK_SQL, TOOK_WHERE, namesFor, stepOf, verdictFor } from "./aims.js";
 import { oneSite, nameOf, placeOf, isName, addressesOf } from "./sites-list.js";
 
 const HOUR = 3600;
@@ -186,13 +186,14 @@ function guarded(result, draw) {
   }
 }
 
-export function bars(rows, show = fmt) {
+// `most`: what a full bar stands for, where that is not the largest of these.
+export function bars(rows, show = fmt, most = 0) {
   if (!rows.length) return "";
-  const max = Math.max(...rows.map((r) => r.n)) || 1;
+  const max = Math.max(most, ...rows.map((r) => r.n)) || 1;
   const lines = rows
     .map(
       (r) =>
-        `<div class="row"><span class="lbl${String(r.label)[0] === "/" ? " m" : ""}" title="${esc(r.label)}">${esc(r.label)}</span>` +
+        `<div class="row"><span class="lbl${String(r.label)[0] === "/" ? " m" : ""}" title="${esc(r.about || r.label)}">${esc(r.label)}</span>` +
         `<span class="bar"><span style="width:${Math.max(1, (r.n / max) * 100).toFixed(1)}%"></span></span>` +
         `<span class="n">${show(r.n)}</span></div>`
     )
@@ -473,7 +474,7 @@ function luresCard(noted, followed, issued, keys, rules, file, bot, marks, verdi
   );
 }
 
-const sourceTable = (rows, file, bot, marks, cut, called, stepAt) =>
+const sourceTable = (rows, file, bot, marks, cut, called, stepAt, triedIn) =>
   table(
     "sources",
     `busiest-ips-${file}`,
@@ -498,7 +499,7 @@ const sourceTable = (rows, file, bot, marks, cut, called, stepAt) =>
       numCell(r.paths),
       cell(called.of(r.ip)),
       cell({ [SCRIPT]: "Browser, by a script", [DRIVEN]: "Browser, driven by a program" }[called.dress(r.ip)] || ""),
-      cell(stepAt.get(text(r.ip)) || ""),
+      cell([stepAt.get(text(r.ip)), triedIn.has(text(r.ip)) ? BREAK_IN[0].toLowerCase() : ""].filter(Boolean).join(", ")),
       ...networkCells(r),
       cell(r.country),
       timeCell(r.first),
@@ -692,6 +693,7 @@ export function render({ key, range, site, results }, { base, botPage = "", live
   const reach = piece === "first" || piece === "latest" ? null : results.reach.error ? results.reach : results.took.error ? results.took : results.reach;
   const pages = new Map(reach ? results.took.rows.map((r) => [text(r.ip), r.pages]) : []);
   const stepAt = new Map(reach ? results.reach.rows.map((r) => [text(r.ip), stepOf({ ...r, pages: pages.get(text(r.ip)) })]) : []);
+  const triedIn = new Set(reach ? results.reach.rows.filter((r) => Number(r.tried)).map((r) => text(r.ip)) : []);
   const ofBusiest = (rows, what) => (rows.length >= FOLD_LIMIT ? ` Covers the ${fmt(FOLD_LIMIT)} busiest ${what}.` : "");
   // One line in the box about behavior, until there is somebody to list.
   const visitors = draws("who") && results.noted && results.followed ? luresCard(results.noted, results.followed, results.issued, results.keys, rules, file, botPage, marks, verdicts) : "";
@@ -719,12 +721,15 @@ export function render({ key, range, site, results }, { base, botPage = "", live
     named(
       "far",
       "How far they got (IPs)",
-      guarded(reach, () =>
-        stepAt.size
-          ? bars(STEPS.map(([label]) => ({ label, n: [...stepAt.values()].filter((step) => step === label).length })).filter((r) => r.n)) +
-            note(`The furthest step each IP reached. Looked: asked for one address. Searched: went through a list. Found: read a fake secret to the end. Took: walked the fake API or intranet. Used: came back with something planted. Tried to get in: an attack or a password.`)
-          : empty
-      ) + newsPart(news) + (visitors && quiet ? `<h2 class="next">${VISITORS}</h2>${visitors}` : "")
+      guarded(reach, () => {
+        if (!stepAt.size) return empty;
+        const steps = STEPS.map(([label, , about]) => ({ label, about, n: [...stepAt.values()].filter((step) => step === label).length })).filter((r) => r.n);
+        const [label, about] = BREAK_IN;
+        return (
+          bars(steps) + note("Each IP counts once, at the furthest step it reached.") +
+          (triedIn.size ? '<h2 class="next">At any step</h2>' + bars([{ label, about, n: triedIn.size }], fmt, Math.max(...steps.map((r) => r.n))) + note("These IPs are in the steps above too.") : "")
+        );
+      }) + newsPart(news) + (visitors && quiet ? `<h2 class="next">${VISITORS}</h2>${visitors}` : "")
     );
   const topPaths = () => named("paths", "Top paths", guarded(results.paths, (rows) => bars(topRows(fold(rows, (r) => r.k).slice(0, 12).map((r) => ({ k: r.label, n: r.n })))) || empty));
   const visited = () => (visitors && !quiet ? named("visitors", VISITORS, visitors, "full") : "");
@@ -740,7 +745,8 @@ export function render({ key, range, site, results }, { base, botPage = "", live
           marks,
           rows.length > SOURCE_LIMIT ? `Only the ${fmt(SOURCE_LIMIT)} IPs with the most probes are listed here. The raw data below has every probe.` : "",
           called,
-          stepAt
+          stepAt,
+          triedIn
         )
       ),
       "full"
