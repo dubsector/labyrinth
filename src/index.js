@@ -76,7 +76,7 @@ import { isLeftover } from "./leftovers.js";
 import { isPortal } from "./portal.js";
 import { isStore } from "./stores.js";
 import { companyAt, answerFor, hidden, forgetCompanies } from "./daedalus.js";
-import { wildSites, apiSites, oneSite, homeOf, partOf, PARTS } from "./sites-list.js";
+import { wildSites, apiSites, bodySites, oneSite, homeOf, partOf, PARTS } from "./sites-list.js";
 import { worldOf, usableSeed, isCompanyHost } from "./world.js";
 import { mayBeExchange, isService, nothingHere, buildFrom } from "./exchange.js";
 import { turnWorld } from "./decoys.js";
@@ -110,7 +110,7 @@ export const bounds = (env) => ({
 // namespace, a daily limit reached, a damaged document) leaves the trap running
 // on what it had, or on nothing learned at all.
 const FRESH_MS = 5 * 60 * 1000;
-let held = { at: 0, kv: null, rules: null, policy: null, stages: new Map(), wild: new Set(), api: new Set() };
+let held = { at: 0, kv: null, rules: null, policy: null, stages: new Map(), wild: new Set(), api: new Set(), bodies: new Set() };
 
 let reading = null;
 export async function learned(env, { fresh = false, ctx = null } = {}) {
@@ -138,10 +138,10 @@ async function refresh(env, kv, fresh) {
   try {
     const options = fresh ? { type: "json" } : { type: "json", cacheTtl: 300 };
     const [rules, policy, decisions, returning, sites, mine] = await Promise.all([KEYS.rules, KEYS.pacing, KEYS.decisions, KEYS.returning, KEYS.sites, KEYS.mine].map((key) => kv.get(key, options)));
-    held = { at: now, kv, rules: withDecisions(normalizeRules(rules), decisions), policy: normalizePolicy(policy, bounds(env)), stages: stagesOf(returning), limits: limitsOf(returning), groups: groupsOf(returning), wild: wildSites(sites), api: apiSites(sites), mine: normalizeMine(mine) };
+    held = { at: now, kv, rules: withDecisions(normalizeRules(rules), decisions), policy: normalizePolicy(policy, bounds(env)), stages: stagesOf(returning), limits: limitsOf(returning), groups: groupsOf(returning), wild: wildSites(sites), api: apiSites(sites), bodies: bodySites(sites), mine: normalizeMine(mine) };
   } catch (err) {
     console.log("labyrinth", "could not read what was learned:", String(err && err.message));
-    if (held.kv !== kv || !held.rules) held = { at: now, kv, rules: emptyRules(), policy: null, stages: new Map(), wild: new Set(), api: new Set() };
+    if (held.kv !== kv || !held.rules) held = { at: now, kv, rules: emptyRules(), policy: null, stages: new Map(), wild: new Set(), api: new Set(), bodies: new Set() };
     else held = { ...held, at: now };
   }
   return held;
@@ -151,7 +151,7 @@ async function refresh(env, kv, fresh) {
 const isOwn = (env, request, ip) => isTest(request) || isIgnored({ LABYRINTH_IGNORE_IPS: env.LABYRINTH_IGNORE_IPS, LABYRINTH_MINE: held.mine }, ip);
 // After the dashboard changes the rules, this isolate should use them at once.
 export function forget() {
-  held = { at: 0, kv: null, rules: null, policy: null, stages: new Map(), wild: new Set(), api: new Set() };
+  held = { at: 0, kv: null, rules: null, policy: null, stages: new Map(), wild: new Set(), api: new Set(), bodies: new Set() };
   forgetCompanies();
   forgetJobs();
   deep = createBudget();
@@ -188,7 +188,7 @@ export async function labyrinthFetch(request, rawEnv, ctx) {
   if (visit) return visit;
   // The site has said already that nothing is there. If it read the body to
   // find that out, the address is all there is to go by.
-  const taken = takeCopy(request, url, env);
+  const taken = takeCopy(request, url, env, keepsBodies(env, url.hostname));
   return taken ? trapSent(request, env, url, ctx, taken) : trap(request, env, url, ctx);
 }
 
@@ -237,6 +237,9 @@ export async function partAt(rawEnv, hostname, ctx) {
 // "" on any other. It takes a seed: without one every Labyrinth would have the
 // same records.
 const apiOf = (env, hostname) => (belongs(held.api, hostname) && usableSeed(env.LABYRINTH_SEED) ? env.LABYRINTH_SEED : "");
+// Where what was sent is kept with an attack: on a made-up company's host, and on a site
+// where the owner switched that on (sites-list.js). Only ever of what was trapped.
+const keepsBodies = (env, hostname) => isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, hostname) || belongs(held.bodies, hostname);
 // The names on which it has its backups and its builds (stores.js), those there are.
 function namesOf(hostname) {
   const home = homeOf(hostname.toLowerCase()).replace(/^www\./, "");
@@ -423,9 +426,9 @@ function hooks(request, env, ctx, rules, policy, said, sent = null) {
       // Who else knows this one, if the owner has that switched on. Not only the
       // dashboard's Worker: a site with one of its own binds the same database.
       if (env.LABYRINTH_DB) ctx.waitUntil(import("./arrive.js").then(({ arrived }) => arrived(env, hit.ip, { ua: c.userAgent, org: (request.cf && request.cf.asOrganization) || "" })).catch((err) => console.log("labyrinth", "not looked up on arrival:", String(err && err.message).slice(0, 120))));
-      // A cleaned copy of an attack, each different one once (payloads.js). On a real
-      // site only of the address and the headers: what was sent stays unread.
-      const payload = env.LABYRINTH_DB && !head ? import("./payloads.js").then(({ keepPayload }) => keepPayload(env, request, { sent: isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, new URL(request.url).hostname) ? sent : null, family: (hit.sent && hit.sent.family) || "", attack: hit.kind === "exploit" })).catch((err) => (console.log("labyrinth", "payload not kept:", String(err && err.message).slice(0, 120)), 0)) : 0;
+      // A cleaned copy of an attack, each different one once (payloads.js). Of the
+      // address and the headers only, unless the owner wants what was sent as well.
+      const payload = env.LABYRINTH_DB && !head ? import("./payloads.js").then(({ keepPayload }) => keepPayload(env, request, { sent: keepsBodies(env, new URL(request.url).hostname) ? sent : null, family: (hit.sent && hit.sent.family) || "", attack: hit.kind === "exploit" })).catch((err) => (console.log("labyrinth", "payload not kept:", String(err && err.message).slice(0, 120)), 0)) : 0;
       // Stored once the scanner has left, so the row says how long it stayed.
       ctx.waitUntil(
         Promise.all([stay, payload]).then(([how, id]) => {
@@ -698,7 +701,7 @@ export function withLabyrinth(site, { story = null } = {}) {
 async function inFront(site, request, rawEnv, env, url, ctx) {
   // Nearly always null (sent.js): only a request that sends something, to
   // an address on its short list, is copied before the site is asked.
-  const taken = takeCopy(request, url, env);
+  const taken = takeCopy(request, url, env, keepsBodies(env, url.hostname));
   let response;
   try {
     response = await site.fetch(request, rawEnv, ctx);

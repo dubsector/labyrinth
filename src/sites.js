@@ -51,7 +51,7 @@ export async function activity(env) {
 // Where to check a site: where it has been reached before, as some have only www.
 const reachedAt = (s) => (!s.asked || !s.asked.length ? addressOf(s) : s.asked.includes(s.host) ? s.host : s.asked[0]);
 
-const DONE = { remove: "removed", pause: "paused", resume: "resumed", dropkey: "dropped", minotaur: "wild", calm: "calm", api: "api", noapi: "noapi", named: "named", retire: "retired" };
+const DONE = { remove: "removed", pause: "paused", resume: "resumed", dropkey: "dropped", minotaur: "wild", calm: "calm", api: "api", noapi: "noapi", named: "named", retire: "retired", bodies: "bodies", nobodies: "nobodies" };
 const MESSAGES = {
   paused: "Paused. Within a few minutes nothing from that site is trapped or saved.",
   resumed: "Switched on again. It takes a few minutes.",
@@ -61,6 +61,8 @@ const MESSAGES = {
   companyremoved: "Removed. Its pages and its story are deleted, and what it recorded is kept. Delete the domain's route and records at Cloudflare too.",
   api: "The fake API is on for that site. It takes up to five minutes to start.",
   noapi: "The fake API is off for that site. It takes up to five minutes to stop.",
+  bodies: "What attacks on that site contain is kept from now on. It takes up to five minutes to start.",
+  nobodies: "What attacks on that site contain is no longer kept. It takes up to five minutes to stop.",
   named: "Added. From now on it counts as part of its site.",
   retired: "Retired. It answers nothing within five minutes. Remove the custom domain at Cloudflare too. What it recorded is kept.",
   saved: "Saved.", removed: "Removed from the list. What it recorded is kept, and add it again to have it back. The site itself is still connected: to stop that, delete its route in Cloudflare, or take the Labyrinth lines out of its web server.",
@@ -138,7 +140,11 @@ export async function sites(request, env, ctx) {
             `<button type="submit" class="quiet" aria-label="Turn Minotaur mode ${s.minotaur ? "off" : "on"} for ${esc(s.host)}">Turn ${s.minotaur ? "off" : "on"}</button></form>` +
             (s.minotaur
               ? `<form method="post" action="${here}" class="line under wild">${hidden({ do: s.api ? "noapi" : "api", host: s.host })}<span class="switch${s.api ? " lit" : ""}" role="img" title="The fake API is ${s.api ? "on" : "off"}" aria-label="The fake API is ${s.api ? "on" : "off"}">API</span><button type="submit" class="quiet" aria-label="Turn the fake API ${s.api ? "off" : "on"} for ${esc(s.host)}">Turn ${s.api ? "off" : "on"}</button></form>`
-              : ""),
+              : "") +
+            // On a fake company nothing real can be sent, so there it always is.
+            (s.daedalus
+              ? `<div class="line under wild"><span class="switch lit">Keep</span><span class="quieter">Always</span></div>`
+              : `<form method="post" action="${here}" class="line under wild">${hidden({ do: s.bodies ? "nobodies" : "bodies", host: s.host })}<span class="switch${s.bodies ? " lit" : ""}" role="img" title="What attacks contain is ${s.bodies ? "kept" : "not kept"}" aria-label="What attacks contain is ${s.bodies ? "kept" : "not kept"}">Keep</span><button type="submit" class="quiet" aria-label="${s.bodies ? "Stop keeping" : "Keep"} what attacks contain on ${esc(s.host)}">Turn ${s.bodies ? "off" : "on"}</button></form>`),
           sort: s.minotaur ? "On" : "Off",
         },
         {
@@ -165,9 +171,10 @@ export async function sites(request, env, ctx) {
       `<p>Every site that sends its probes here. A name is only for you: it is shown instead of the address on the other pages. A domain and its www address count as one site.</p>` +
         (active.error ? `<p class="warn">When each site was last active could not be read: ${esc(active.error)}.</p>` : "") +
         (rows.length
-          ? table("sites", "sites", [{ name: "Name" }, { name: "Address" }, { name: "State" }, { name: "Last hit", key: "Last hit (UTC)", x: "t", desc: true }, { name: "Hits, 90 days", num: true, sorted: true }, { name: "Minotaur mode" }, { name: "Connection", x: "skip" }], rows) +
+          ? table("sites", "sites", [{ name: "Name" }, { name: "Address" }, { name: "State" }, { name: "Last hit", key: "Last hit (UTC)", x: "t", desc: true }, { name: "Hits, 90 days", num: true, sorted: true }, { name: "Switches", key: "Minotaur mode" }, { name: "Connection", x: "skip" }], rows) +
             (checking ? note(flagNote(flags, Boolean(env.LABYRINTH_SAFE_BROWSING_KEY))) : "") +
             `<div class="beware"><b>Minotaur mode</b> adds the traps that could get a site flagged as dangerous. Now: fake logins that seem to work, a zip that no password opens, and the intranet of a company that does not exist. Browsers and security companies look for fakes like these, and one that gets noticed can put a warning in front of the whole site. Leave it off for any site you cannot risk.</div>` +
+            `<div class="beware"><b>Keep what attacks contain</b> (Keep) also saves what is inside a trapped request, for the Payloads page. Only of requests the site itself answers with "not found", and never of what its own pages, payment services or webhooks send. Passwords, prompts and personal details are cut out first. When it is off, only the address and the headers are saved.</div>` +
             (added.some((s) => s.minotaur) ? `<div class="beware"><b>Fake API</b> gives a site in Minotaur mode a made-up API with documentation, customers and orders, and made-up notes for its developers that lead an AI bot through 22 documents. Only turn it on for a site that has no API of its own: an old copy of a real app could take the made-up records for real ones.</div>` : "")
           : `<p class="empty">None yet. Add the first one below.</p>`),
       "full"

@@ -41,7 +41,7 @@ export const FAMILIES = [
   { name: "graphql", path: GRAPHQL_PATHS, answer: graphqlReply },
   // Known attacks, whatever they are aimed at (exploits.js). `blind`: what was
   // sent is not even read. `open`: but on a host that is all made up it is, as
-  // nothing real can be sent there.
+  // nothing real can be sent there, and where the owner wants to see it.
   { name: "exploit", path: /^\//, only: (url, request) => exploitOf(request, url) !== "", blind: true, open: true, answer: (sent, ctx) => exploitDecoy(ctx.attack) },
   // The made-up company's API (api.js). `api`: only on a site where the owner
   // switched it on. What is sent is read for a sign-in and for nothing else.
@@ -126,17 +126,17 @@ export function neverSent(request, url, env = {}) {
 }
 
 // Before the site is asked: null for a request that is none of our business,
-// or { family, copy, length }. `copy` is null when the body is too long or
+// or { family, copy, length }. `wanted`: what attacks contain is kept on this site. `copy` is null when the body is too long or
 // does not say how long it is; it is then never read, and the path and the
 // headers are all there is to go by.
-export function takeCopy(request, url, env = {}) {
+export function takeCopy(request, url, env = {}, wanted = false) {
   if (!SENDS.has(request.method) || env.LABYRINTH_OFF || url.pathname.length > 512) return null;
   const path = url.pathname.toLowerCase();
   const family = FAMILIES.find((one) => one.path.test(path) && (!one.company || isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname)) && (!one.only || one.only(url, request)));
   if (!family || (family.company ? switchedOff(env, url) || isSigned(request) : neverSent(request, url, env))) return null;
   const said = request.headers.get("content-length");
   const length = said !== null && /^\d{1,15}$/.test(said) ? Number(said) : -1;
-  const closed = family.blind && !(family.open && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname));
+  const closed = family.blind && !(family.open && (wanted || isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname)));
   const readable = !closed && length > 0 && length <= MOST_BYTES && request.body && !request.bodyUsed;
   return { family, copy: readable ? request.clone() : null, length };
 }
