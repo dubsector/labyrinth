@@ -9,6 +9,15 @@ added at the end, never moved or reused. The one exception is `double1` of a
 probe, which was always 1 before Maze 0.43.0. Count probes with
 `sum(_sample_interval)`.
 
+## Dashboard 0.90.0 (dashboard-v0.90.0)
+
+- Click a name in any list on the Activity page, such as a provider, a country, a path, a tool or a step, and the whole page shows only the bots behind it, with everything else they did. "Everyone" at the top goes back. The choice stays when you change the range, and is not kept for the next visit.
+- New card: new and returning IPs. It says how many had been here before, and how long they stayed away.
+
+A page about one tool, path, trap, goal or step shows the 300 busiest of its bots, and says so when there are more.
+
+Sites need to do nothing.
+
 ## Dashboard 0.89.0 (dashboard-v0.89.0)
 
 - "How far they got" on the Activity page says what the bots did: asked for one file, asked for several, read a fake secret, took fake data, used planted bait. The same words are in the list of busiest IPs and on a bot's own page.

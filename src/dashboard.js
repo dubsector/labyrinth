@@ -485,9 +485,11 @@ async function activity(request, env, { url, session, base, home, pages }) {
   const asked = url.searchParams.get("piece") || "";
   // Without a choice in the address the last one counts, which the page's script wrote
   // down (report.js). It is checked like any other below.
-  const chosen = ["range", "site", "known"].some((name) => url.searchParams.has(name)) ? url.searchParams : new URLSearchParams((readCookie(request, VIEW_COOKIE) || "").slice(0, 300));
+  const chosen = ["range", "site", "known", "only"].some((name) => url.searchParams.has(name)) ? url.searchParams : new URLSearchParams((readCookie(request, VIEW_COOKIE) || "").slice(0, 300));
   const top = !["who", "latest", "busiest"].includes(asked);
   const piece = top ? "first" : asked;
+  // The bots of one tool are found by their names, which takes the campaigns' document.
+  const byTool = (chosen.get("only") || "").startsWith("tool:");
   const only = (needed, key) => (needed ? readDoc(env, key) : null);
   const [{ report, REPORT_CSS, REPORT_JS, PEEK_JS }, { RATED_CSS, PEEK_CSS }, { forOwner }, { siteNames, normalizeSites }, { withoutKnown, verdictsOf }, { marksOf }, { nameTesters, normalizeGangs }, { normalizeNews }, rulesDoc, inbox, networks, decisions, sites, knownBots, gangsDoc, badges, newsDoc, looked] = await Promise.all([
     import("./report.js"),
@@ -500,18 +502,18 @@ async function activity(request, env, { url, session, base, home, pages }) {
     import("./news.js"),
     readDoc(env, KEYS.rules),
     only(top, KEYS.inbox),
-    only(piece !== "who", KEYS.networks),
+    only(piece !== "who" || (chosen.get("only") || "").startsWith("provider:"), KEYS.networks),
     readDoc(env, KEYS.decisions),
     readDoc(env, KEYS.sites),
     import("./known.js").then(({ readKnown }) => readKnown(env)),
-    only(!top, KEYS.gangs),
+    only(!top || byTool, KEYS.gangs),
     top ? null : import("./badges.js").then(({ readBadges }) => readBadges(env)),
     only(piece === "who", KEYS.news),
     only(top, KEYS.looked),
   ]);
   const rules = withDecisions(normalizeRules(rulesDoc), decisions);
   const { kitOf, kitName } = await import("./kits.js");
-  const kits = top ? null : new Map([...kitOf(gangsDoc && gangsDoc.kits, rules)].map(([ip, kit]) => [ip, kitName(kit, rules)]));
+  const kits = top && !byTool ? null : new Map([...kitOf(gangsDoc && gangsDoc.kits, rules)].map(([ip, kit]) => [ip, kitName(kit, rules)]));
   const head = !top ? "" : heading(session, base, "home", { learn: mayBe(session.role, "owner") ? forOwner(inbox, rules, { research: Boolean(env.LABYRINTH_CLAUDE_KEY), paths: looked }).total : 0 });
 
   // Addresses recorded without a network are looked up at the public registry
@@ -532,7 +534,7 @@ async function activity(request, env, { url, session, base, home, pages }) {
   const hiding = chosen.get("known") === "hide";
   // A site that was taken off the list since is no choice any more.
   const site = chosen !== url.searchParams && normalizeSites(sites).gone.includes(chosen.get("site")) ? "" : chosen.get("site");
-  const body = head + (await report((text) => sql(env, text), { dataset: datasetOf(env), base: home, botPage: pages.bot, livePage: pages.live, marks: marksOf(badges), verdicts: verdictsOf(knownBots), exportBase: mayOpen(session.role, "export") ? pages.export : "", range: chosen.get("range"), site, rules, names: siteNames(sites), listed: normalizeSites(sites), except: withoutIgnored(env) + (hiding ? withoutKnown(knownBots) : ""), hiding, networks, lookup, remember: true, piece, kits, news: piece === "who" ? normalizeNews(newsDoc) : null, testers: (rows) => nameTesters(rows, gangsDoc), signs: top ? {} : normalizeGangs(gangsDoc).signs }));
+  const body = head + (await report((text) => sql(env, text), { dataset: datasetOf(env), base: home, botPage: pages.bot, livePage: pages.live, marks: marksOf(badges), verdicts: verdictsOf(knownBots), exportBase: mayOpen(session.role, "export") ? pages.export : "", range: chosen.get("range"), site, rules, names: siteNames(sites), listed: normalizeSites(sites), except: withoutIgnored(env) + (hiding ? withoutKnown(knownBots) : ""), hiding, only: chosen.get("only") || "", networks, lookup, remember: true, piece, kits, news: piece === "who" ? normalizeNews(newsDoc) : null, testers: (rows) => nameTesters(rows, gangsDoc), signs: top && !byTool ? {} : normalizeGangs(gangsDoc).signs }));
   // How long the page took to draw, nearly all of it waiting for answers.
   console.log("labyrinth", "activity drawn:", JSON.stringify({ piece, range: chosen.get("range") || "", ms: Date.now() - started }));
   if (!top) return htmlResponse(body, 200, [secure(randB64url(16))]);

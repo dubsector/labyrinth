@@ -20,9 +20,10 @@ import { placeName } from "./planted.js";
 import { esc, grouped, SEG_CSS } from "./shell.js";
 import { EXPORT_LIB, TABLE_JS, tableTools } from "./tables.js";
 import { providerFor } from "./providers.js";
+import { findPicked, pickOf, pickValue, PICK_LIMIT } from "./picked.js";
 import { isNewer } from "./update.js";
 import { afterFor, shownAs } from "./classify.js";
-import { BREAK_IN, BROWSER, DRESS_SQL, DRIVEN, REACH_SQL, SCRIPT, STEPS, TOOK_SQL, TOOK_WHERE, namesFor, stepOf, verdictFor } from "./aims.js";
+import { BACK, BREAK_IN, BROWSER, DRESS_SQL, DRIVEN, REACH_SQL, SCRIPT, STEPS, TOOK_SQL, TOOK_WHERE, backOf, namesFor, seenSql, stepOf, verdictFor } from "./aims.js";
 import { oneSite, nameOf, placeOf, isName, addressesOf } from "./sites-list.js";
 
 const HOUR = 3600;
@@ -113,13 +114,16 @@ export const when = (t, style) => `<time data-t="${Number(t)}"${style ? ` data-s
 // A site name that is safe to put in a query and in a link: a plain host name.
 const SITE = /^[a-z0-9][a-z0-9.-]{0,99}$/;
 
+// blob9 is the site the probe hit. Rows from before sites were recorded have none.
+const hereOf = (site) => (site ? ` AND blob9 IN (${addressesOf(site).map((host) => `'${host}'`).join(", ")})` : "");
+const fromOf = (dataset, range, site, except) => `FROM ${dataset} WHERE timestamp > NOW() - INTERVAL '${range.days}' DAY${except}${hereOf(site)}`;
+
 // except is a ready-made piece of WHERE clause from the caller (the owner's
 // own addresses to leave out), or nothing.
-function queries(dataset, range, site, except, only = null, busiest = FOLD_LIMIT, now = Math.floor(Date.now() / 1000)) {
+function queries(dataset, range, site, except, only = null, busiest = FOLD_LIMIT, now = 0) {
   const these = only ? ` AND index1 IN (${only.map((ip) => `'${ip}'`).join(", ")})` : "";
-  const recent = `FROM ${dataset} WHERE timestamp > NOW() - INTERVAL '${range.days}' DAY${except}${these}`;
-  // blob9 is the site the probe hit. Rows from before sites were recorded have none.
-  const here = site ? ` AND blob9 IN (${addressesOf(site).map((host) => `'${host}'`).join(", ")})` : "";
+  const recent = fromOf(dataset, range, "", except + these);
+  const here = hereOf(site);
   const from = recent + here;
   // As long a time once more, before it.
   const twice = `FROM ${dataset} WHERE timestamp > NOW() - INTERVAL '${range.days * 2}' DAY`;
@@ -158,6 +162,9 @@ function queries(dataset, range, site, except, only = null, busiest = FOLD_LIMIT
     asks: `SELECT index1 AS ip, blob1 AS path, blob2 AS kind, ${n} ${from} AND blob3 = '' AND blob10 = '${BROWSER}' GROUP BY ip, path, kind ORDER BY n DESC LIMIT ${EACH_LIMIT}`,
     reach: `SELECT index1 AS ip, ${REACH_SQL} ${from} GROUP BY ip LIMIT ${EACH_LIMIT}`,
     took: `SELECT index1 AS ip, ${TOOK_SQL} ${from} AND ${TOOK_WHERE} GROUP BY ip LIMIT ${EACH_LIMIT}`,
+    // When each address was here last, before this time and in it. Whoever was here most
+    // recently comes first, so those of this time are never the ones left out for others.
+    seen: `SELECT index1 AS ip, ${seenSql(since)} FROM ${dataset} WHERE timestamp > NOW() - INTERVAL '90' DAY${except}${here} GROUP BY ip ORDER BY last DESC LIMIT ${EACH_LIMIT}`,
     // One row per IP, as long as the IP stays on one network.
     sources:
       `SELECT index1 AS ip, blob5 AS asn, blob6 AS org, blob7 AS country, ${n}, ${ms}, count(DISTINCT blob1) AS paths, ` +
@@ -206,7 +213,7 @@ export function bars(rows, show = fmt, most = 0) {
   const lines = rows
     .map(
       (r) =>
-        `<div class="row"><span class="lbl${String(r.label)[0] === "/" ? " m" : ""}" title="${esc(r.about || r.label)}">${esc(r.label)}</span>` +
+        `<div class="row"><span class="lbl${String(r.label)[0] === "/" ? " m" : ""}" title="${esc(r.about || r.label)}">${r.href ? `<a href="${r.href}">${esc(r.label)}</a>` : esc(r.label)}</span>` +
         `<span class="bar"><span style="width:${Math.max(1, (r.n / max) * 100).toFixed(1)}%"></span></span>` +
         `<span class="n">${show(r.n)}</span></div>`
     )
@@ -301,9 +308,9 @@ function byProvider(rows) {
   }
   return { known, hosted, total, unknown };
 }
-function providerChart({ known, unknown }, field, show) {
+function providerChart({ known, unknown }, field, show, linked = (of, rows) => rows) {
   const list = fold(known, (r) => r.name, (r) => r[field]).filter((r) => r.n > 0);
-  const shown = list.slice(0, 10);
+  const shown = linked("provider", list.slice(0, 10));
   const rest = list.slice(10);
   if (rest.length) shown.push({ label: `Other (${rest.length} networks)`, n: rest.reduce((sum, r) => sum + r.n, 0) });
   if (!shown.length && !unknown) return empty;
@@ -604,16 +611,29 @@ async function backfill(run, dataset, results, lookedUp, lookup) {
 const PIECES = {
   first: { ask: ["totals", "was", "each", "versions", "blank", "sites", "time", "networks", "countries", "traps"] },
   who: { ask: ["paths", "clients", "asks", "reach", "took", "noted", "followed", "issued", "keys"] },
-  latest: { ask: ["recent", "sites"], by: "recent", then: ["asks"] },
+  latest: { ask: ["recent", "sites", "seen"], by: "recent", then: ["asks"] },
   busiest: { ask: ["sources"], by: "sources", then: ["clients", "asks", "reach", "took"] },
 };
 export const isPiece = (name) => Object.hasOwn(PIECES, name || "");
+
+// Who was found for a name, for a minute and by this copy of the Worker only.
+const found = new Map();
+function foundOnce(name, look) {
+  const had = found.get(name);
+  if (had && Date.now() - had.at < FRESH) return had.answer;
+  const one = { at: Date.now(), answer: look() };
+  found.delete(name);
+  if (found.size >= MOST_KEPT) found.delete(found.keys().next().value);
+  found.set(name, one);
+  one.answer.catch(() => { if (found.get(name) === one) found.delete(name); });
+  return one.answer;
+}
 
 // run(sql) resolves to an array of rows. Asks every question the page has, or those
 // of one piece, and returns the answers: { key, range, site, results }, where
 // results holds { rows, error? } under each query's name. A question that
 // fails leaves its own card saying so; the rest of the page is still drawn.
-export async function collect(run, { dataset, range: wanted, site: wantedSite, except = "", networks, lookup, piece = "" }) {
+export async function collect(run, { dataset, range: wanted, site: wantedSite, except = "", networks, lookup, piece = "", only = "", rules = null, kits = null, verdicts = null, signs = {}, remember = false, now = Math.floor(Date.now() / 1000) }) {
   const key = Object.hasOwn(RANGES, wanted || "") ? wanted : DEFAULT_RANGE;
   const range = RANGES[key];
   const site = SITE.test(wantedSite || "") ? oneSite(wantedSite) : "";
@@ -629,15 +649,27 @@ export async function collect(run, { dataset, range: wanted, site: wantedSite, e
         console.log("labyrinth", "activity, question failed:", name, String(err && err.message).slice(0, 200));
       }
     });
-  const all = queries(dataset, range, site, except, null, piece === "busiest" ? SOURCE_LIMIT + 1 : FOLD_LIMIT);
+  const chosen = pickOf(only);
+  // The longest time has nothing before it, so nobody in it is new or came back.
+  const pick = chosen && chosen.of === "back" && range.days >= 90 ? null : chosen;
+  let picked = null;
+  if (pick) {
+    // If they can't be found the page fails: with everyone on it, it would say what is not so.
+    // The pieces of a page are asked for at once, and look for the same bots.
+    const from = fromOf(dataset, range, site, except);
+    const look = () => findPicked(run, from, pick, { rules, kits, verdicts, signs, traps: TRAPS, networks, ever: fromOf(dataset, RANGES["90d"], site, except), since: now - range.days * DAY });
+    picked = { ...pick, ...(await (remember ? foundOnce(JSON.stringify([from, pick.of, pick.name]), look) : look())) };
+    except += picked.where;
+  }
+  const all = queries(dataset, range, site, except, null, piece === "busiest" ? SOURCE_LIMIT + 1 : FOLD_LIMIT, now);
   await Promise.all(answer(all, part ? part.ask : Object.keys(all)));
   if (part && part.then) {
     const ips = [...new Set(results[part.by].rows.map((r) => text(r.ip)).filter((ip) => ADDRESS.test(ip)))];
-    if (ips.length) await Promise.all(answer(queries(dataset, range, site, except, ips), part.then));
+    if (ips.length) await Promise.all(answer(queries(dataset, range, site, except, ips, FOLD_LIMIT, now), part.then));
     else for (const name of part.then) results[name] = { rows: [] };
   }
   if (part ? piece !== "who" : results.blank.rows.length) await backfill(run, dataset, results, networks, lookup);
-  return { key, range, site, results };
+  return { key, range, site, results, picked };
 }
 
 // One headline number. extra is markup of our own between the number and
@@ -729,7 +761,7 @@ function newsPart(news) {
 // page's own address, exportBase the export page's (leave it out and the raw
 // data card is left out), rules the owner's learned names (optional), and now
 // the time the page is drawn for, in unix seconds.
-export function render({ key, range, site, results }, { base, botPage = "", livePage = "", marks = null, verdicts = null, exportBase, rules, names = new Map(), listed = null, hiding, kits = null, news = null, signs = {}, now = Math.floor(Date.now() / 1000), piece = "" }) {
+export function render({ key, range, site, results, picked = null }, { base, botPage = "", livePage = "", marks = null, verdicts = null, exportBase, rules, names = new Map(), listed = null, hiding, kits = null, news = null, signs = {}, now = Math.floor(Date.now() / 1000), piece = "" }) {
   const file = `${key}${site ? `-${site}` : ""}`;
   // Whether this answer draws what belongs to that piece.
   const draws = (name) => !piece || piece === name;
@@ -750,12 +782,18 @@ export function render({ key, range, site, results }, { base, botPage = "", live
   const visitors = draws("who") && results.noted && results.followed ? luresCard(results.noted, results.followed, results.issued, results.keys, rules, file, botPage, marks, verdicts) : "";
   const quiet = visitors && !results.followed.rows.length;
 
+  // The address of this page with something about it changed, and rows that lead to the
+  // page for the bots behind their name.
+  const link = (rangeKey, siteName, hide = hiding, only = picked && pickValue(picked.of, picked.name)) =>
+    `${base}?range=${rangeKey}${siteName ? `&amp;site=${encodeURIComponent(siteName)}` : ""}${hide ? "&amp;known=hide" : ""}${only ? `&amp;only=${encodeURIComponent(only)}` : ""}`;
+  const linked = (of, rows) => rows.map((r) => (pickValue(of, r.label) ? { ...r, href: link(key, site, hiding, pickValue(of, r.label)) } : r));
+
   const whatFor = () =>
     named(
       "after",
       "What they were after",
       guarded(results.paths, (rows) =>
-        rows.length ? bars(fold(rows, (r) => after(r.k, text(r.kind)))) + note(`Judged by the path asked for, then by the trap that answered, then by what else the same bots were after.${ofBusiest(rows, "paths")}`) : empty
+        rows.length ? bars(linked("after", fold(rows, (r) => after(r.k, text(r.kind))))) + note(`Judged by the path asked for, then by the trap that answered, then by what else the same bots were after.${ofBusiest(rows, "paths")}`) : empty
       )
     );
   const tools = () =>
@@ -764,7 +802,7 @@ export function render({ key, range, site, results }, { base, botPage = "", live
       "Tools",
       guarded(results.clients, (rows) =>
         rows.length
-          ? bars(fold(rows, called.tool).slice(0, 16)) + note(`A tool is named only on a real match. A bot that only claims to be a browser is named by its kit, or by what it goes for. A kit is one program that strangers run: it connects the same way and asks for the same list.${dressed(rows, called)}`)
+          ? bars(linked("tool", fold(rows, called.tool).slice(0, 16))) + note(`A tool is named only on a real match. A bot that only claims to be a browser is named by its kit, or by what it goes for. A kit is one program that strangers run: it connects the same way and asks for the same list.${dressed(rows, called)}`)
           : empty
       )
     );
@@ -777,12 +815,26 @@ export function render({ key, range, site, results }, { base, botPage = "", live
         const steps = STEPS.map(([label, , about]) => ({ label, about, n: [...stepAt.values()].filter((step) => step === label).length })).filter((r) => r.n);
         const [label, about] = BREAK_IN;
         return (
-          bars(steps) + note("Each IP counts once, at the furthest step it reached.") +
-          (triedIn.size ? '<h2 class="next">At any step</h2>' + bars([{ label, about, n: triedIn.size }], fmt, Math.max(...steps.map((r) => r.n))) + note("These IPs are in the steps above too.") : "")
+          bars(linked("far", steps)) + note("Each IP counts once, at the furthest step it reached.") +
+          (triedIn.size ? '<h2 class="next">At any step</h2>' + bars(linked("far", [{ label, about, n: triedIn.size }]), fmt, Math.max(...steps.map((r) => r.n))) + note("These IPs are in the steps above too.") : "")
         );
       }) + newsPart(news) + (visitors && quiet ? `<h2 class="next">${VISITORS}</h2>${visitors}` : "")
     );
-  const topPaths = () => named("paths", "Top paths", guarded(results.paths, (rows) => bars(topRows(fold(rows, (r) => r.k).slice(0, 12).map((r) => ({ k: r.label, n: r.n })))) || empty));
+  // Whether they had been here before. The longest range has nothing before it.
+  const cameBack = () => {
+    const since = now - range.days * DAY;
+    const labels = results.seen && range.days < 90 ? results.seen.rows.filter((r) => Number(r.last) > since).map(backOf) : [];
+    const had = labels.filter((label) => label !== BACK[0][0]).length;
+    if (!results.seen || (!results.seen.error && !labels.length)) return "";
+    return named(
+      "back",
+      "New and returning (IPs)",
+      guarded(results.seen, () => `<p class="peak"><b>${percent(had, labels.length)}</b> had been here before</p>` +
+        bars(linked("back", BACK.map(([label, , about]) => ({ label, about, n: labels.filter((one) => one === label).length })).filter((r) => r.n))) +
+        note(`Before the last ${range.label}. A bot that comes back from another IP counts as new.`))
+    );
+  };
+  const topPaths = () => named("paths", "Top paths", guarded(results.paths, (rows) => bars(linked("path", topRows(fold(rows, (r) => r.k).slice(0, 12).map((r) => ({ k: r.label, n: r.n }))))) || empty));
   const visited = () => (visitors && !quiet ? named("visitors", VISITORS, visitors, "full") : "");
   const busiest = () =>
     named(
@@ -805,13 +857,16 @@ export function render({ key, range, site, results }, { base, botPage = "", live
   if (piece === "who") return whatFor() + tools() + howFar() + topPaths() + visited();
   if (piece === "busiest") return busiest();
 
-  const link = (rangeKey, siteName, hide = hiding) => `${base}?range=${rangeKey}${siteName ? `&amp;site=${encodeURIComponent(siteName)}` : ""}${hide ? "&amp;known=hide" : ""}`;
   const choice = (href, label, current) => `<a href="${href}"${current ? ` aria-current="true"` : ""}>${label}</a>`;
   const nav = Object.entries(RANGES)
-    .map(([k, r]) => choice(link(k, site), r.label, k === key))
+    .map(([k, r]) => choice(picked && picked.of === "back" && r.days >= 90 ? link(k, site, hiding, "") : link(k, site), r.label, k === key))
     .join("");
   // Whether bots that say who they are count (known.js).
   const knownNav = hiding === undefined ? "" : `<nav class="seg" aria-label="Known bots">${choice(link(key, site, false), "All bots", !hiding)}${choice(link(key, site, true), "Hide known bots", hiding)}</nav>`;
+  // Which bots the page is about, when a name in a list was pressed.
+  const pickedNav = picked
+    ? `<nav class="seg" aria-label="Only these bots">${choice(link(key, site, hiding, ""), "Everyone", false)}${choice(link(key, site), `Only ${esc(picked.name)}${picked.cut ? ` <span class="n">${PICK_LIMIT} busiest</span>` : ""}`, true)}</nav>`
+    : "";
   // Offer the site filter once more than one site has reported in.
   const caught = new Map();
   for (const r of results.sites.rows) caught.set(oneSite(text(r.k)), (caught.get(oneSite(text(r.k))) || 0) + (Number(r.n) || 0));
@@ -825,7 +880,7 @@ export function render({ key, range, site, results }, { base, botPage = "", live
   const manySites = sites.length > 1;
   const latest = () =>
     named("latest", "Latest probes", guarded(results.recent, (rows) => recentTable(rows, rules, (manySites && !site) || rows.some((r) => isName(text(r.site))), file, names, botPage, marks, verdicts, called.name, after)), "full");
-  if (piece === "latest") return latest();
+  if (piece === "latest") return cameBack() + latest();
   const providers = byProvider(results.networks.rows);
   const totals = results.totals.rows[0] || {};
   const count = (k) => Number(totals[k]) || 0;
@@ -842,7 +897,8 @@ export function render({ key, range, site, results }, { base, botPage = "", live
   const sum = (field) => then.reduce((all, r) => all + Number(r[field]), 0);
   const was = { n: sum("n"), ms: sum("ms"), ips: sum("ips"), countries: new Set(then.map((r) => text(r.country)).filter(Boolean)).size };
   const start = now - 2 * range.days * DAY;
-  const compared = was.n >= LEAST && Math.min(...then.map((r) => Number(r.began))) <= start + range.days * DAY * 0.1;
+  // Bots found by what they do now say nothing about the time before.
+  const compared = !(picked && picked.list) && was.n >= LEAST && Math.min(...then.map((r) => Number(r.began))) <= start + range.days * DAY * 0.1;
   const before = range.days === 1 ? "the day before" : `the ${range.days} days before`;
   const than = (value, had) => (compared ? against(value, had, before) : "");
   const hostedBefore = compared ? byProvider(then) : null;
@@ -860,7 +916,7 @@ export function render({ key, range, site, results }, { base, botPage = "", live
     ? `<div class="meter" role="img" aria-label="${stayed}% of timed probes stayed to the end"><span style="width:${stayed}%"></span></div>`
     : "";
   return (
-    `<div class="filters">${siteNav}<nav class="seg" aria-label="Time range">${nav}</nav>${knownNav}${livePage ? `<a class="btn watch" href="${livePage}">Watch live</a>` : ""}</div>` +
+    `<div class="filters">${siteNav}<nav class="seg" aria-label="Time range">${nav}</nav>${knownNav}${pickedNav}${livePage ? `<a class="btn watch" href="${livePage}">Watch live</a>` : ""}</div>` +
     `<div class="tiles">` +
     tile(
       "Bot time wasted",
@@ -889,15 +945,19 @@ export function render({ key, range, site, results }, { base, botPage = "", live
     card(
       "Time wasted by trap",
       guarded(results.traps, (rows) =>
-        bars(fold(rows.filter((r) => Number(r.ms)), (r) => trapName(text(r.k)), (r) => r.ms), duration) || empty
+        bars(linked("trap", fold(rows.filter((r) => Number(r.ms)), (r) => trapName(text(r.k)), (r) => r.ms)), duration) || empty
       )
     ) +
-    card("Time wasted by provider", guarded(results.networks, () => providerChart(providers, "ms", duration))) +
-    card("Probes by provider", guarded(results.networks, () => providerChart(providers, "n", fmt))) +
+    card("Time wasted by provider", guarded(results.networks, () => providerChart(providers, "ms", duration, linked))) +
+    card("Probes by provider", guarded(results.networks, () => providerChart(providers, "n", fmt, linked))) +
     later("who", "after", "What they were after", whatFor) +
     later("who", "tools", "Tools", tools) +
     later("who", "far", "How far they got (IPs)", howFar) +
-    card("Countries", guarded(results.countries, () => bars(topRows(countries.slice(0, 12))) || empty)) +
+    // Two short ones above each other, in the room of one.
+    '<div class="grid">' +
+    card("Countries", guarded(results.countries, () => bars(linked("country", topRows(countries.slice(0, 12)))) || empty)) +
+    (range.days < 90 ? later("latest", "back", "New and returning (IPs)", cameBack) : "") +
+    "</div>" +
     later("who", "paths", "Top paths", topPaths) +
     later("who", "visitors", "", visited, "full") +
     later("latest", "latest", "Latest probes", latest, "full") +
@@ -924,8 +984,8 @@ const MOST_KEPT = 16;
 const kept = new Map();
 async function remembered(run, options) {
   if (!options.remember) return collect(run, options);
-  const { dataset, range, site, except = "", piece = "" } = options;
-  const name = JSON.stringify([dataset, range, site, except, piece]);
+  const { dataset, range, site, except = "", piece = "", only = "" } = options;
+  const name = JSON.stringify([dataset, range, site, except, piece, only]);
   const had = kept.get(name);
   if (had && Date.now() - had.at < FRESH) return had.answers;
   const answers = await collect(run, options);
@@ -955,6 +1015,7 @@ export const REPORT_CSS =
   `.row .lbl{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}` +
   `.bar{flex:1;min-width:0;height:10px}.bar>span{display:block;height:100%;background:var(--mark);border-radius:0 4px 4px 0}` +
   `.row .n{min-width:3.2em;text-align:right;font-variant-numeric:tabular-nums}` +
+  `.row .lbl a{color:inherit;text-decoration:none}.row .lbl a:hover{color:var(--link);text-decoration:underline}` +
   // Probes over time: thin columns with a gap between them, on two hairlines.
   `.peak{color:var(--dim);margin:0 0 1rem}.peak b{color:var(--text);font-weight:600}` +
   `.plot{display:flex;gap:.6rem;height:200px}.ticks{display:flex;flex-direction:column;justify-content:space-between;` +
@@ -1033,6 +1094,7 @@ const KEEP = 60000;
 const pages = new Map();
 const wrap = document.querySelector(".wrap");
 const picks = () => (wrap ? [...wrap.querySelectorAll(".filters nav a")] : []);
+const PICK = ".filters nav a, .rows .lbl a";
 const nodesOf = (text) => new DOMParser().parseFromString(text, "text/html");
 async function textAt(href) {
   const res = await fetch(href, { credentials: "same-origin" });
@@ -1081,9 +1143,10 @@ let asked = 0;
 // What was chosen is there again after a look at another page.
 const remember = (href) => {
   const at = new URL(href, location.href);
+  at.searchParams.delete("only");
   document.cookie = "labyrinth_view=" + encodeURIComponent(at.search.slice(1)) + "; Path=" + at.pathname + "; Max-Age=31536000; Secure; SameSite=Lax";
 };
-async function go(href, push, quietly) {
+async function go(href, push, quietly, fromList) {
   const mine = ++asked;
   for (const link of picks()) {
     const nav = link.closest("nav");
@@ -1102,14 +1165,16 @@ async function go(href, push, quietly) {
   }
   // Pressed again in the meantime: only the last one counts.
   if (mine !== asked) return;
-  const label = document.activeElement && document.activeElement.closest(".filters nav") ? document.activeElement.closest("nav").getAttribute("aria-label") : "";
+  const label = !fromList && document.activeElement && document.activeElement.closest(".filters nav") ? document.activeElement.closest("nav").getAttribute("aria-label") : "";
   wrap.replaceChildren(...next.childNodes);
   wrap.removeAttribute("aria-busy");
   if (push) history.pushState(null, "", href);
   if (!quietly) remember(href);
   wire();
-  const back = label && wrap.querySelector('nav[aria-label="' + label + '"] [aria-current]');
+  const back = label && (wrap.querySelector('nav[aria-label="' + label + '"] [aria-current]') || wrap.querySelector('nav[aria-label="Time range"] [aria-current]'));
   if (back) back.focus({ preventScroll: true });
+  // A name in a list: what changed is said at the top.
+  else if (fromList) { scrollTo(0, 0); const chosen = wrap.querySelector('nav[aria-label="Only these bots"] [aria-current]'); if (chosen) chosen.focus({ preventScroll: true }); }
 }
 if (picks().length) {
   // The address says what is shown, also where the last choice was taken up.
@@ -1122,10 +1187,10 @@ if (picks().length) {
   const page = keepPage(href, whole(wrap.cloneNode(true), href));
   if (wrap.querySelector("[data-piece]")) page.then(() => { if (first === asked) go(href, false, true); });
   wrap.addEventListener("click", (e) => {
-    const link = e.target.closest(".filters nav a");
+    const link = e.target.closest(PICK);
     if (!link || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
-    go(link.href, link.href !== location.href);
+    go(link.href, link.href !== location.href, false, Boolean(link.closest(".lbl")));
   });
   // A moment's head start, for a button that is rested on and not only passed.
   let resting = 0;
