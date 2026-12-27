@@ -18,7 +18,7 @@ export const UNKNOWN_LIMITS = { perDay: 6, kept: 1000, text: 2000, hour: 5, trie
 // "known": the rules here explain it, so there is nothing to ask.
 const STATES = new Set(["known", "failed", "asking", "guess", "right", "wrong", "nothing", "steered"]);
 // Those there is nothing to look up about.
-const PLAIN = new Set(["pair", "guess", "model"]);
+const PLAIN = new Set(["pair", "guess", "model", "look"]);
 const SOURCES = /^(nvd\.nist\.gov|(www\.)?cve\.org|github\.com|(www\.)?cisa\.gov|www\.exploit-db\.com)$/;
 const num = (v) => (Number(v) > 0 ? Number(v) : 0);
 const plain = (value, max) => String(value ?? "").replace(/[^\x20-\x7e]/g, " ").replace(/[<>]/g, "").trim().slice(0, max);
@@ -124,7 +124,7 @@ const SCHEMA = {
           request_id: { type: "string" },
           kind: { type: "string", enum: [...Object.keys(KINDS).filter((k) => !PLAIN.has(k) && k !== "other"), "unknown"] },
           product: { ...nullable, description: "The product or kind of device it is aimed at, in at most 80 plain characters" },
-          would_have_done: { type: "string", enum: [...Object.keys(WOULD).filter((k) => k !== "guess" && k !== "other"), "unknown"] },
+          would_have_done: { type: "string", enum: [...Object.keys(WOULD).filter((k) => k !== "guess" && k !== "look" && k !== "other"), "unknown"] },
           cve: nullable,
           source_urls: { type: "array", items: { type: "string" } },
           injection_suspected: { type: "boolean" },

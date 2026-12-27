@@ -8,7 +8,7 @@
 //
 // Nothing here ever opens an address that a payload names, or runs any of it. Files
 // leave this page only as a download without a type.
-import { KINDS, actionKind, kindIn } from "./attacks.js";
+import { KINDS, actionKind, isLook, kindIn } from "./attacks.js";
 import { coreOf, wholeOf } from "./cut.js";
 import { explain, WOULD } from "./explain.js";
 import { esc, page, htmlResponse, secure, heading, freshNonce } from "./shell.js";
@@ -123,7 +123,7 @@ function readRow(row) {
   const head = String(row.head);
   // A server action says so in a header, which is short and was not among the odd ones.
   const action = /\nnext-action: [^\n]*/i.exec(head);
-  const kind = action && row.kind === "object" && !kindIn(start) ? actionKind(start) : row.kind;
+  const kind = action && row.kind === "object" && !kindIn(start) ? actionKind(start) : row.kind === "other" && isLook(`${head.split("\n")[0]}\n${start}`) ? "look" : row.kind;
   return {
     id: num(row.id), skeleton: num(row.skeleton), first: num(row.first), last: num(row.last), kind: Object.hasOwn(KINDS, kind) ? kind : "other",
     text: head + (file ? `\n\n[${file.is}, ${length.toLocaleString("en-US")} bytes]` : plain ? `\n\n${plain}${more}` : ""),
@@ -306,7 +306,7 @@ export function drawPayloads(groups, { here = "", token = "", unknown = {}, bot 
               { name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true, sorted: true },
             ],
             groups.map(row)
-          ) + note(`A CVE is the public number of a known hole. It is only shown when the payload matches the exploit for it. How serious a hole is comes from the U.S. National Vulnerability Database, and which are used in real attacks from the U.S. agency CISA. Kept for ${PAYLOADS.days} days after it was last sent, the oldest for less once all of them take ${PAYLOADS.bytes / 1e6} MB. Of one request, the first 64 KB are kept. A file that a bot sent may be a real virus: it only leaves this page as a download that does not open by itself.`),
+          ) + note(`A CVE is the public number of a known hole. It is only shown when the payload matches the exploit for it. How serious a hole is comes from the U.S. National Vulnerability Database or from the maker's own notice, and which are used in real attacks from the U.S. agency CISA. Kept for ${PAYLOADS.days} days after it was last sent, the oldest for less once all of them take ${PAYLOADS.bytes / 1e6} MB. Of one request, the first 64 KB are kept. A file that a bot sent may be a real virus: it only leaves this page as a download that does not open by itself.`),
           "full"
         )
       : card("Nothing yet", `<p>As soon as a bot sends an attack, a copy of it is here. Older visits were recorded without one.</p>`, "full")) +

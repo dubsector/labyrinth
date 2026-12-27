@@ -36,6 +36,7 @@ export const KINDS = {
   pair: { name: "Factory sign-in", to: "Get in", attck: "T1078.001", how: "A name and password a product is delivered with. It works wherever nobody changed them." },
   guess: { name: "Password guess", to: "Get in", attck: "T1110", how: "A name and password tried on a login, usually one of a long list." },
   test: { name: "Test for a hole", to: "Find a weak server", attck: "T1595.002", how: "A harmless request that only a weak server answers in a certain way. The attack itself goes to those that do." },
+  look: { name: "Look around", to: "See what is there", attck: "T1595", how: "A question that any visitor may ask, about what a server offers. No attack by itself." },
   other: { name: "Something else", to: "Not clear", attck: "T1595", how: "Sent to a trap, without the marks of an attack that is known here." },
   hole: { name: "Known weak spot", to: "Get in", attck: "T1190", how: "A request to an address where a certain product is known to have a hole." },
 };
@@ -56,6 +57,8 @@ const SHAPES = [
   ["script", /<script\b|\bonerror\s?=|<svg[^>\n]{0,60}\bonload|javascript:[^\s"']{0,20}\(/i],
 ];
 const MOST = 12000;
+// What was sent without the marks of an attack, and only asks what there is.
+export const isLook = (text) => /\b__schema\b|\b__type\s{0,3}\(/i.test(String(text || "").slice(0, MOST));
 
 // A server action (exploits.js) carries an attack or only asks who would answer one.
 export const actionKind = (text) => (/_prefix|_response|\bconstructor\b|\$[0-9a-f]*:/i.test(text) ? "object" : "test");

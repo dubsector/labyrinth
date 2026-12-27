@@ -44,14 +44,18 @@ export function programOf(r) {
 // between them, and acts on what it read, all within an hour. An address where
 // a person seems to have looked is left alone.
 //   rows { t, tool, ua, headers, path, kind, lure, flags, stayed }
-export const AGENT = { within: 3600, routes: 5, minutes: 10 };
+// So is one that looks like many different programs in that hour and used a password
+// or key it had found here, or went straight for the API it had read about: scripts
+// written on the spot each come with a fingerprint of their own.
+export const AGENT = { within: 3600, routes: 5, minutes: 10, prints: 4 };
 const isDescribed = (r) => /openapi|swagger|api-docs/i.test(text(r.path));
 export function agentIn(rows) {
   const list = [...rows].sort((a, b) => num(a.t) - num(b.t));
-  if (list.some((r) => num(r.flags) & 8 || isCrawler(r.ua) || serviceFor(r.ua))) return null;
+  if (list.some((r) => isCrawler(r.ua) || serviceFor(r.ua))) return null;
+  const looked = list.some((r) => num(r.flags) & 8);
   const acts = [];
   for (const [i, r] of list.entries()) {
-    if (num(r.lure) === 20) acts.push([num(r.t), "password"]);
+    if (num(r.lure) === 20 || num(r.used)) acts.push([num(r.t), "password"]);
     else if (num(r.lure) && num(r.flags) & 2) acts.push([num(r.t), "note"]);
     else if (isDescribed(r) && num(r.stayed)) {
       const next = list.slice(i + 1).filter((s) => s.kind === "rest" && !isDescribed(s) && num(s.t) - num(r.t) <= AGENT.minutes * 60);
@@ -59,8 +63,20 @@ export function agentIn(rows) {
     }
   }
   for (const [at, act] of acts) {
-    const near = new Set(list.filter((r) => Math.abs(num(r.t) - at) <= AGENT.within).map(programOf).filter(Boolean));
-    if (near.size > 1) return { act, programs: [...near].slice(0, 4) };
+    const near = list.filter((r) => Math.abs(num(r.t) - at) <= AGENT.within);
+    const programs = new Set(near.map(programOf).filter(Boolean));
+    if (!looked && programs.size > 1) return { act, programs: [...programs].slice(0, 4) };
+  }
+  // An hour from any request on, with what it did in it.
+  for (const [at, act] of acts.filter(([, what]) => what !== "note")) {
+    const near = list.filter((r) => text(r.sig) && Math.abs(num(r.t) - at) <= AGENT.within);
+    let most = 0;
+    for (const from of near) {
+      const hour = near.filter((r) => num(r.t) >= num(from.t) && num(r.t) - num(from.t) <= AGENT.within);
+      if (at >= num(from.t) && at - num(from.t) <= AGENT.within) most = Math.max(most, new Set(hour.map((r) => text(r.sig))).size);
+      if (most >= 40) break;
+    }
+    if (most >= AGENT.prints) return { act, programs: [...new Set(near.map(programOf).filter(Boolean))].slice(0, 4), prints: most };
   }
   return null;
 }
@@ -93,7 +109,7 @@ export function cleanSigns(value, isAddress, most) {
     const why = (Array.isArray(s.why) ? s.why : []).filter((w) => WHY.includes(w));
     if (!why.length) continue;
     out[ip] = { tool: s.tool, why, n: Math.min(DESCRIBED.length, num(s.n)) };
-    if (Object.hasOwn(ACTS, text(s.act))) Object.assign(out[ip], { act: s.act, programs: (Array.isArray(s.programs) ? s.programs : []).slice(0, 4).map((p) => text(p).slice(0, 60)) });
+    if (Object.hasOwn(ACTS, text(s.act))) Object.assign(out[ip], { act: s.act, programs: (Array.isArray(s.programs) ? s.programs : []).slice(0, 4).map((p) => text(p).slice(0, 60)), ...(num(s.prints) >= AGENT.prints ? { prints: Math.min(999, num(s.prints)) } : {}) });
   }
   return out;
 }
@@ -112,7 +128,8 @@ export function knownBy(who, sign = null) {
     if (why === "names") add("OpenHack: it asked for made-up addresses of the kind only OpenHack makes");
     if (why === "order") add(`OpenHack: it asked for ${sign.n} of the ten API addresses OpenHack looks for, in the same order`);
     if (why === "words") add("OpenHack: its user agent says security-assessment, as OpenHack's does");
-    if (why === "agent" && ACTS[sign.act]) add(`AI pentest agent: within an hour it used ${listed(sign.programs.map((p) => (/ (script|program)$/.test(p) ? `a ${p}` : p)))}, and it ${ACTS[sign.act]}`);
+    if (why === "agent" && ACTS[sign.act] && num(sign.prints)) add(`AI pentest agent: within an hour it looked like ${num(sign.prints)} different programs, and it ${ACTS[sign.act]}. A person with a professional testing tool can look the same`);
+    else if (why === "agent" && ACTS[sign.act]) add(`AI pentest agent: within an hour it used ${listed(sign.programs.map((p) => (/ (script|program)$/.test(p) ? `a ${p}` : p)))}, and it ${ACTS[sign.act]}`);
   }
   for (const r of who) {
     if (r.tester && r.tool !== r.was) continue;

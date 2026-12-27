@@ -456,11 +456,15 @@ const PAGES = {
 
 const FILES = { probes: "every probe", misses: "every miss", addresses: "the list of addresses", columns: "the list of columns" };
 
+const VIEW_COOKIE = "labyrinth_view";
 async function activity(request, env, { url, session, base, home, pages }) {
   const started = Date.now();
   // The page's own address answers with its top, and the browser asks for the rest in
   // pieces (report.js). Each reads only the documents it needs.
   const asked = url.searchParams.get("piece") || "";
+  // Without a choice in the address the last one counts, which the page's script wrote
+  // down (report.js). It is checked like any other below.
+  const chosen = ["range", "site", "known"].some((name) => url.searchParams.has(name)) ? url.searchParams : new URLSearchParams((readCookie(request, VIEW_COOKIE) || "").slice(0, 300));
   const top = !["who", "latest", "busiest"].includes(asked);
   const piece = top ? "first" : asked;
   const only = (needed, key) => (needed ? readDoc(env, key) : null);
@@ -503,10 +507,12 @@ async function activity(request, env, { url, session, base, home, pages }) {
           }
           return found;
         };
-  const hiding = url.searchParams.get("known") === "hide";
-  const body = head + (await report((text) => sql(env, text), { dataset: datasetOf(env), base: home, botPage: pages.bot, marks: marksOf(badges), verdicts: verdictsOf(knownBots), exportBase: mayOpen(session.role, "export") ? pages.export : "", range: url.searchParams.get("range"), site: url.searchParams.get("site"), rules, names: siteNames(sites), listed: normalizeSites(sites), except: withoutIgnored(env) + (hiding ? withoutKnown(knownBots) : ""), hiding, networks, lookup, remember: true, piece, kits, news: piece === "who" ? normalizeNews(newsDoc) : null, testers: (rows) => nameTesters(rows, gangsDoc), signs: top ? {} : normalizeGangs(gangsDoc).signs }));
+  const hiding = chosen.get("known") === "hide";
+  // A site that was taken off the list since is no choice any more.
+  const site = chosen !== url.searchParams && normalizeSites(sites).gone.includes(chosen.get("site")) ? "" : chosen.get("site");
+  const body = head + (await report((text) => sql(env, text), { dataset: datasetOf(env), base: home, botPage: pages.bot, marks: marksOf(badges), verdicts: verdictsOf(knownBots), exportBase: mayOpen(session.role, "export") ? pages.export : "", range: chosen.get("range"), site, rules, names: siteNames(sites), listed: normalizeSites(sites), except: withoutIgnored(env) + (hiding ? withoutKnown(knownBots) : ""), hiding, networks, lookup, remember: true, piece, kits, news: piece === "who" ? normalizeNews(newsDoc) : null, testers: (rows) => nameTesters(rows, gangsDoc), signs: top ? {} : normalizeGangs(gangsDoc).signs }));
   // How long the page took to draw, nearly all of it waiting for answers.
-  console.log("labyrinth", "activity drawn:", JSON.stringify({ piece, range: url.searchParams.get("range") || "", ms: Date.now() - started }));
+  console.log("labyrinth", "activity drawn:", JSON.stringify({ piece, range: chosen.get("range") || "", ms: Date.now() - started }));
   if (!top) return htmlResponse(body, 200, [secure(randB64url(16))]);
   const nonce = randB64url(16);
   return htmlResponse(page("Labyrinth", body, { css: REPORT_CSS + RATED_CSS + PEEK_CSS, script: REPORT_JS + PEEK_JS, nonce }), 200, [secure(nonce, true)]);

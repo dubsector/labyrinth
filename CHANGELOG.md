@@ -7,6 +7,13 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Maze 0.34.0 (trap-v0.34.0) and Dashboard 0.62.0 (dashboard-v0.62.0)
+
+- New: Activity remembers the time range, the site and "Hide known bots" when you come back from another page.
+- New: the attack on Vite's development server (CVE-2026-140097) is recognized, kept and explained.
+- Better: "Looks like an AI pentest agent" is also given to an address that looks like four or more different programs within an hour and acts on what it found here.
+- Better: a scanner that only asks what a GraphQL server offers is shown as a look around, not as something unknown.
+
 ## Maze 0.33.0 (trap-v0.33.0)
 
 - A new address of a made-up company answers from its first minute. Before, a copy of the Worker could take up to five minutes to hear of it, and the first bots came sooner than that.

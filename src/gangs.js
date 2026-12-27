@@ -31,7 +31,7 @@ import { networkOf } from "./budget.js";
 import { shownAs, isCrawler, serviceFor, targetFor } from "./classify.js";
 import { score } from "./score.js";
 import { testerOf, TESTERS } from "./made-up.js";
-import { agentIn, cleanSigns, DESCRIBED, programOf, saysMore, signsOf } from "./signs.js";
+import { AGENT, agentIn, cleanSigns, DESCRIBED, programOf, saysMore, signsOf } from "./signs.js";
 import { TOGETHER, namesSince, visitsOf, sameWave, meetingsOf, togetherness, cleanTies, pairOf } from "./together.js";
 import { findKits, kitsIn, mergeKits, normalizeKits } from "./kits.js";
 import { providerFor } from "./providers.js";
@@ -124,20 +124,26 @@ async function signsNow(env, { nets, paths, used }) {
     `SELECT index1 AS ip, blob1 AS path, min(toUnixTimestamp(timestamp)) AS first FROM ${missesOf(env)} WHERE timestamp > NOW() - INTERVAL '${WINDOW}' DAY${withoutIgnored(env)} ` +
       `AND (blob1 LIKE '%/ph4-%' OR blob1 IN (${DESCRIBED.map((path) => `'${path}'`).join(", ")})) GROUP BY ip, path ORDER BY first DESC LIMIT 2000`
   ).catch((err) => void console.log("labyrinth", "gangs: the signs of tools could not be read:", String(err && err.message)) || []);
-  // Only one that ran two programs and may have acted on what it read is looked at closely.
+  // Whoever came with something that had been planted here, wherever it was used.
+  const keys = await sql(env, `SELECT index1 AS ip, count() AS n FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${WINDOW}' DAY${withoutIgnored(env)} AND (double6 = 20 OR double14 > 0) GROUP BY ip LIMIT 300`).catch(() => []);
+  // Only one that seems to be several programs and may have acted on what it read is
+  // looked at closely.
   const programs = new Map();
+  const prints = new Map();
   for (const r of nets) {
+    if (r.sig) (prints.get(String(r.ip)) || prints.set(String(r.ip), new Set()).get(String(r.ip))).add(r.sig);
     const program = programOf({ ...r, headers: r.names });
     if (program) (programs.get(String(r.ip)) || programs.set(String(r.ip), new Set()).get(String(r.ip))).add(program);
   }
-  const acted = new Set(used.filter((r) => count(r.lure) === 20 || count(r.flags) & 2).map((r) => String(r.ip)));
+  const acted = new Set(used.filter((r) => count(r.lure) === 20 || count(r.flags) & 2).map((r) => String(r.ip)).concat(keys.map((r) => String(r.ip))));
   for (const r of paths) if (r.kind === "rest" && /openapi|swagger|api-docs/i.test(String(r.path))) acted.add(String(r.ip));
-  const close = [...acted].filter((ip) => ADDRESS.test(ip) && (programs.get(ip) || new Set()).size > 1).slice(0, 20);
+  const printsOf = (ip) => (prints.get(ip) || new Set()).size;
+  const close = [...acted].filter((ip) => ADDRESS.test(ip) && ((programs.get(ip) || new Set()).size > 1 || printsOf(ip) >= AGENT.prints)).sort((a, b) => printsOf(b) - printsOf(a)).slice(0, 20);
   const agents = new Map();
   if (close.length) {
     const rows = await sql(
       env,
-      `SELECT index1 AS ip, toUnixTimestamp(timestamp) AS t, blob3 AS tool, blob4 AS ua, blob14 AS headers, blob1 AS path, blob2 AS kind, double6 AS lure, double7 AS flags, double3 AS stayed FROM ${datasetOf(env)} ` +
+      `SELECT index1 AS ip, toUnixTimestamp(timestamp) AS t, blob3 AS tool, blob4 AS ua, blob14 AS headers, blob1 AS path, blob2 AS kind, blob12 AS sig, double14 AS used, double6 AS lure, double7 AS flags, double3 AS stayed FROM ${datasetOf(env)} ` +
         `WHERE timestamp > NOW() - INTERVAL '${WINDOW}' DAY${withoutIgnored(env)} AND index1 IN (${close.map((ip) => `'${ip}'`).join(", ")}) ORDER BY t DESC LIMIT 4000`
     ).catch((err) => void console.log("labyrinth", "gangs: what each one did could not be read:", String(err && err.message)) || []);
     for (const ip of close) {

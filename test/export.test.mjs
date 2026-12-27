@@ -405,3 +405,25 @@ test("the two small files come from what is stored, to the owner only", async ()
     if (what === "addresses") assert.ok(text.includes("192.0.2.1"));
   }
 });
+
+test("what was chosen on Activity last counts where the address says nothing", async () => {
+  const env = { ...login, CF_ACCOUNT_ID: "acct", LABYRINTH_AE_TOKEN: "token" };
+  const show = async (query, view) => {
+    const cookie = [sessionCookie(), ...(view === undefined ? [] : [`labyrinth_view=${encodeURIComponent(view)}`])].join("; ");
+    const [res, sent] = await withSqlApi(() => Response.json({ data: [] }), () => dashboard(new Request(`https://s.test/lab${query}`, { headers: { cookie } }), env));
+    assert.equal(res.status, 200);
+    return { html: await res.text(), asked: sent.map((s) => String(s.body)).join("\n") };
+  };
+  const range = (html) => (html.match(/aria-label="Time range">.*?<\/nav>/s)[0].match(/range=(\w+)[^>]*aria-current/) || [])[1];
+  assert.equal(range((await show("")).html), "7d", "nothing chosen yet");
+  assert.equal(range((await show("", "range=24h")).html), "24h");
+  assert.equal(range((await show("?range=30d", "range=24h")).html), "30d", "an address that names one wins");
+  const both = await show("", "range=24h&site=shop.example&known=hide");
+  assert.match(both.html, /range=24h&amp;site=shop\.example&amp;known=hide" aria-current/);
+  assert.ok(!(await show("?range=24h", "range=30d&site=shop.example")).asked.includes("shop.example"), "and wins as a whole");
+  for (const bad of ["range=<script>&site=x'%20OR%201", "%", "=".repeat(5000), "range=constructor"]) {
+    const { html, asked } = await show("", bad);
+    assert.equal(range(html), "7d", bad.slice(0, 20));
+    assert.ok(!asked.includes(" OR 1"));
+  }
+});

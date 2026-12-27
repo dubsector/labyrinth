@@ -987,6 +987,11 @@ function keepPage(href, page) {
   return page;
 }
 let asked = 0;
+// What was chosen is there again after a look at another page.
+const remember = (href) => {
+  const at = new URL(href, location.href);
+  document.cookie = "labyrinth_view=" + encodeURIComponent(at.search.slice(1)) + "; Path=" + at.pathname + "; Max-Age=31536000; Secure; SameSite=Lax";
+};
 async function go(href, push, quietly) {
   const mine = ++asked;
   for (const link of picks()) {
@@ -1010,11 +1015,17 @@ async function go(href, push, quietly) {
   wrap.replaceChildren(...next.childNodes);
   wrap.removeAttribute("aria-busy");
   if (push) history.pushState(null, "", href);
+  if (!quietly) remember(href);
   wire();
   const back = label && wrap.querySelector('nav[aria-label="' + label + '"] [aria-current]');
   if (back) back.focus({ preventScroll: true });
 }
 if (picks().length) {
+  // The address says what is shown, also where the last choice was taken up.
+  if (!location.search) {
+    const shown = wrap.querySelector('.filters nav[aria-label="Time range"] a[aria-current]');
+    if (shown) history.replaceState(null, "", shown.href);
+  } else remember(location.href);
   const href = location.href;
   const first = asked;
   const page = keepPage(href, whole(wrap.cloneNode(true), href));
