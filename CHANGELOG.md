@@ -7,6 +7,13 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Dashboard 0.55.0 (dashboard-v0.55.0)
+
+- Set up a dashboard with one command: `npx --allow-git=root github:dubsector/labyrinth`. It makes the folder with the settings, signs you in to Cloudflare, deploys, makes the secret that signs the login, and says what is left to do. Run again, it moves your dashboard to the newest release and keeps your settings and secrets. It asks before it replaces a Worker that is not Labyrinth. Tried on npm 11 and 12.
+- No key goes through that program: Cloudflare's own tool asks for the one there is. Scripts that other packages bring along are not run.
+
+Sites need to do nothing.
+
 ## Maze 0.27.0 (trap-v0.27.0)
 
 - New in a made-up company: the waiting line. The API and the customer portal offer an export of all invoices, and whoever asks for it is told its place in a line and to look again in 30 seconds. The place gets better, a restart puts it far back, and after 20 looks the exports are down until tomorrow. Whoever comes back after that hears what became of its export and may queue again.
