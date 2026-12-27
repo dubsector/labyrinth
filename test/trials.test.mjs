@@ -58,7 +58,7 @@ test("the same visitor gets the same choice, and two places have nothing to do w
     const got = choose(plan, "old", { ip: ipOf(i), now: NOW });
     if (i % 50 === 0) assert.deepEqual(choose(plan, "old", { ip: ipOf(i).replace(/\d+$/, "254"), now: NOW + 9e8 }), got);
     if (got.group === 1) {
-      assert.deepEqual(got.choice, { wait: 0, names: 0, lead: 0 });
+      assert.deepEqual(got.choice, { wait: 0, names: 0, lead: 0, note: 0 });
       continue;
     }
     n++;
@@ -146,21 +146,23 @@ test("the chance is how often it really happens", () => {
 });
 
 test("without a plan, before the part is in it, and turned off, it is choice 0 for whoever is new and nobody counts", () => {
-  const zeros = { wait: 0, names: 0, lead: 0 };
-  const on = { wait: true, names: true, lead: true };
+  const zeros = { wait: 0, names: 0, lead: 0, note: 0 };
+  // The slot is only recorded where it is in the plan.
+  const on = { wait: true, names: true, lead: true, note: false };
+  const texts = { note: "" };
   const ready = normalizePlan({ salt: SALT, on: true });
   const off = planOf({ "old.wait": { "*": [0, 0, 1] } }, { on: false });
   const starts = planOf({ "old.wait": { "*": [0, 0, 1] } }, { from: NOW + 1, was: { research: 2, now: {} } });
   for (const plan of [null, ready, off, starts, planOf({ "map.wait": EVEN })]) {
-    for (let i = 0; i < 50; i++) assert.deepEqual(choose(plan, "old", { ip: ipOf(i), now: NOW }), { group: 0, choice: zeros, on, old: null, pack: 2 ** 40 });
+    for (let i = 0; i < 50; i++) assert.deepEqual(choose(plan, "old", { ip: ipOf(i), now: NOW }), { group: 0, choice: zeros, on, texts, old: null, pack: 2 ** 40 });
     // Whoever has something written down keeps it, also where the plan was lost. Turned off, that is how it was for all,
     // and is written down, as it is what they saw last.
     const stored = pack(3, [2, 1, 1]);
-    const holds = { group: 3, choice: { wait: 2, names: 1, lead: 1 }, on, old: null, pack: stored };
-    assert.deepEqual(choose(plan, "old", { ip: ipOf(1), stored, now: NOW }), plan === off ? { group: 0, choice: zeros, on, old: null, pack: pack(3, [0, 0, 0]) } : holds);
+    const holds = { group: 3, choice: { wait: 2, names: 1, lead: 1, note: 0 }, on, texts, old: null, pack: stored };
+    assert.deepEqual(choose(plan, "old", { ip: ipOf(1), stored, now: NOW }), plan === off ? { group: 0, choice: zeros, on, texts, old: null, pack: pack(3, [0, 0, 0]) } : holds);
   }
   assert.equal(choose(starts, "old", { ip: inGroup(3), now: NOW + 1 }).choice.wait, 2);
-  assert.deepEqual(choose(starts, "nothing", { ip: ipOf(1), now: NOW }), { group: 0, choice: {}, on: {}, old: null, pack: 2 ** 40 });
+  assert.deepEqual(choose(starts, "nothing", { ip: ipOf(1), now: NOW }), { group: 0, choice: {}, on: {}, texts: {}, old: null, pack: 2 ** 40 });
   // Somebody without an address cannot be told from anybody else.
   for (const ip of ["", null, undefined]) assert.deepEqual(choose(planOf({ "old.wait": { "*": [0, 0, 1] } }), "old", { ip, now: NOW }).choice, zeros);
 });
@@ -168,7 +170,7 @@ test("without a plan, before the part is in it, and turned off, it is choice 0 f
 test("a row from before keeps its way until it is gone, unless the owner turned it off", () => {
   const plan = planOf({ "old.wait": { "*": [0, 0, 1] }, "old.names": THIRDS, "old.lead": EVEN });
   for (const its of [plan, null, normalizePlan({ salt: SALT, on: true })]) {
-    for (const stored of [0, 1, 2]) assert.deepEqual(choose(its, "old", { ip: inGroup(3), stored, now: NOW }), { group: 0, choice: { wait: 0, names: 0, lead: 0 }, on: { wait: false, names: false, lead: false }, old: stored, pack: stored });
+    for (const stored of [0, 1, 2]) assert.deepEqual(choose(its, "old", { ip: inGroup(3), stored, now: NOW }), { group: 0, choice: { wait: 0, names: 0, lead: 0, note: 0 }, on: { wait: false, names: false, lead: false, note: false }, texts: { note: "" }, old: stored, pack: stored });
   }
   const { old, choice, pack: kept } = choose({ ...plan, on: false }, "old", { ip: inGroup(3), stored: 2, now: NOW });
   assert.deepEqual([old, choice.wait, kept], [null, 0, pack(0, [0, 0, 0])]);
@@ -177,7 +179,7 @@ test("a row from before keeps its way until it is gone, unless the owner turned 
 test("what is in a visitor's row holds, whatever the lists say by then", () => {
   const plan = planOf({ "old.wait": { "*": [1, 0, 0] }, "old.names": { "*": [1, 0, 0] }, "old.lead": { "*": [1, 0] } });
   const stored = pack(3, [2, 1, 1]);
-  assert.deepEqual(choose(plan, "old", { ip: inGroup(1), stored, now: NOW }), { group: 3, choice: { wait: 2, names: 1, lead: 1 }, on: { wait: true, names: true, lead: true }, old: null, pack: stored });
+  assert.deepEqual(choose(plan, "old", { ip: inGroup(1), stored, now: NOW }), { group: 3, choice: { wait: 2, names: 1, lead: 1, note: 0 }, on: { wait: true, names: true, lead: true, note: false }, texts: { note: "" }, old: null, pack: stored });
   // A choice of a later version, after going back to this one.
   const later = pack(2, [9, 1, 0]);
   const got = choose(plan, "old", { ip: inGroup(2), stored: later, now: NOW });
@@ -192,8 +194,8 @@ test("a place that was put back is choice 0 at once, also with a row, and resear
   // Its time is long over: only the daily step ends it.
   const plan = planOf(now, { pins: { "old.wait": 5 } });
   const learned = inGroup(3);
-  assert.deepEqual(choose(planOf(now), "old", { ip: learned, now: NOW }).choice, { wait: 2, names: 0, lead: 1 });
-  assert.deepEqual(choose(plan, "old", { ip: learned, now: NOW }).choice, { wait: 0, names: 0, lead: 1 });
+  assert.deepEqual(choose(planOf(now), "old", { ip: learned, now: NOW }).choice, { wait: 2, names: 0, lead: 1, note: 0 });
+  assert.deepEqual(choose(plan, "old", { ip: learned, now: NOW }).choice, { wait: 0, names: 0, lead: 1, note: 0 });
   const stored = pack(3, [2, 0, 1]);
   const got = choose(plan, "old", { ip: learned, stored, now: NOW });
   // It is written down, so once the time for that is over it does not change a second time.
@@ -283,7 +285,7 @@ test("a fingerprint is of what a choice is", () => {
 
 test("a damaged plan becomes a safe one, or none", () => {
   for (const bad of [null, undefined, 7, "x", [], {}, { salt: "short" }, { salt: SALT.toUpperCase() }, { salt: 7 }]) assert.equal(normalizePlan(bad), null);
-  const empty = { v: 1, salt: SALT, on: false, asOf: "", research: 2, now: {}, from: 0, was: null, pins: {}, kept: { sent: {}, files: {}, onward: {} }, want: { on: false, research: 2 }, pressed: null };
+  const empty = { v: 1, salt: SALT, on: false, texts: false, asOf: "", research: 2, now: {}, from: 0, was: null, pins: {}, kept: { sent: {}, files: {}, onward: {} }, want: { on: false, research: 2 }, pressed: null };
   assert.deepEqual(normalizePlan({ salt: SALT }), empty);
   for (const asOf of ["2026-02-30", "2026-13-01", "9999-99-99", "2027-02-29", "2026-00-10", "2026-04-31"]) assert.equal(normalizePlan({ salt: SALT, asOf }).asOf, "", asOf);
   for (const asOf of ["2028-02-29", "2026-12-31", "2026-04-30"]) assert.equal(normalizePlan({ salt: SALT, asOf }).asOf, asOf);
@@ -299,7 +301,7 @@ test("a damaged plan becomes a safe one, or none", () => {
   const plan = normalizePlan(damaged);
   const third = 1 / 3;
   assert.deepEqual(plan, {
-    v: 1, salt: SALT, on: true, asOf: "", research: 3, from: 5,
+    v: 1, salt: SALT, on: true, texts: false, asOf: "", research: 3, from: 5,
     now: { "old.wait": { "*": [third, third, third], Nmap: [0.2, 0.3, 0.5] }, "map.lead": { "*": [1, 0] }, "sent.wait": { "*": [0.5, 0.5] } },
     was: { research: 2, now: { "sent.wait": { "*": [1, 0] } } }, pins: { "old.wait": 7 }, kept: { sent: {}, files: { a1b2c3d4e5f6: 1 }, onward: {} }, want: { on: true, research: 3 }, pressed: null,
   });
@@ -1000,11 +1002,12 @@ test("the same days give the same verdicts, and what is handed in is not changed
 });
 
 test("nothing here asks for the time, throws dice or reads anything", () => {
-  for (const file of ["trials.js", "places.js"]) {
+  for (const file of ["trials.js", "places.js", "texts.js"]) {
     const code = readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8").replace(/^\s*\/\/.*$/gm, "");
-    assert.doesNotMatch(code, /Date|Math\.random|fetch|LABYRINTH_|Intl|crypto/, file);
+    assert.doesNotMatch(code, /Date|Math\.random|\bfetch\b|LABYRINTH_|Intl|crypto/, file);
   }
-  const imports = [...readFileSync(new URL("../src/trials.js", import.meta.url), "utf8").matchAll(/^import .* from "(.+)";$/gm)].map((m) => m[1]);
-  assert.deepEqual(imports, ["./budget.js", "./hmac.js", "./pacing.js", "./places.js"]);
+  const imports = (file) => [...readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8").matchAll(/^import .* from "(.+)";$/gm)].map((m) => m[1]);
+  assert.deepEqual(imports("trials.js"), ["./budget.js", "./hmac.js", "./pacing.js", "./places.js", "./texts.js"]);
+  assert.deepEqual(imports("texts.js"), ["./places.js"]);
   assert.doesNotMatch(readFileSync(new URL("../src/places.js", import.meta.url), "utf8"), /^import /m);
 });

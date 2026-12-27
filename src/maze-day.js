@@ -1,7 +1,8 @@
 // What the hourly run does for the maze (maze.js). Once a day it clears old visitors
 // away. When a company's domain turns up on a list of dangerous sites (flags.js), its
 // modules are switched off there, and only the owner switches them back on. In every hour
-// that has nothing of that, it does the next step of the experiments (trial-day.js).
+// that has nothing of that, it does the next step of the experiments (trial-day.js), and where none is
+// due the next one for the lines that Claude writes, or the weekly note (text-day.js).
 import { KEYS, readDoc, readDocForChange, writeDoc } from "./store.js";
 import { clearOld, dayOf } from "./memory.js";
 import { MAZE, normalizeMaze } from "./maze.js";
@@ -9,18 +10,38 @@ import { changeMaze, pressedLately } from "./trial-tables.js";
 import { flagged } from "./flags.js";
 import { companyKey } from "./daedalus.js";
 import { normalizeSites } from "./sites-list.js";
+import { judge } from "./runs.js";
 
 // step: writes down how a piece went (watched in runs.js). It is only given where this run has nothing
 // else to do. An installation that still calls once an hour does everything in one run, which leaves no
 // room for the experiments.
 export async function noteMaze(env, { now = Date.now(), step = null } = {}) {
   if (!env.LABYRINTH_KV) return "skipped";
-  const companies = normalizeSites(await readDocForChange(env, KEYS.sites)).sites.filter((s) => s.daedalus).map((s) => s.host);
+  const sites = normalizeSites(await readDocForChange(env, KEYS.sites));
+  const companies = sites.sites.filter((s) => s.daedalus).map((s) => s.host);
   const done = companies.length ? await daily(env, companies, now) : "no company";
   if (!step) return done || "nothing new";
   // It has a line of its own under Health, so one that fails does not make this one fail too.
   const said = await step("experiments", async () => (done && companies.length ? "not now" : (await import("./trial-day.js")).noteTrials(env, { now }))).catch((err) => void console.log("labyrinth", "experiments failed:", String(err && err.message)));
-  return done || (said && !["nothing new", "skipped"].includes(said) ? `experiments: ${said}` : "nothing new");
+  // The lines that Claude writes wait until the experiments have done all of the day, and the weekly note until the lines have. Each
+  // may ask Claude, and a run has time for one of them only. One that has to wait says so all the same: Health takes a piece that is
+  // silent for over two hours for one that does not run any more.
+  const wait = async (...names) => {
+    for (const name of names) await step(name, async () => "not now");
+  };
+  if (companies.length && (done || said !== "nothing new")) {
+    await wait("new versions", "weekly note");
+    return done || (said && said !== "skipped" ? `experiments: ${said}` : "nothing new");
+  }
+  const { isIdle, noteTexts, noteWeek } = await import("./text-day.js");
+  for (const [name, work] of [["new versions", noteTexts], ["weekly note", noteWeek]]) {
+    const did = await step(name, async () => (companies.length ? work(env, { now, sites }) : "no company")).catch((err) => `failed: ${String(err && err.message).slice(0, 80)}`);
+    if (isIdle(did)) continue;
+    if (work === noteTexts) await wait("weekly note");
+    // What went wrong there is no fault of this one, whose own line would say so for a day.
+    return judge(did) === "bad" ? `${name} went wrong, as its own line says` : `${name}: ${did}`;
+  }
+  return done || "nothing new";
 }
 
 // What was done, or "" where nothing was due.

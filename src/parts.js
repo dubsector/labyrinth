@@ -24,14 +24,15 @@ const status = (now) => {
   );
 };
 
-// The front page of a name, or null for one that shows the company's own pages.
-export function frontPage(part, now = Date.now()) {
+// The front page of a name, or null for one that shows the company's own pages. `notice` is the
+// line that Claude wrote for that of the API, or "" (places.js).
+export function frontPage(part, now = Date.now(), notice = "") {
   if (part === "docs") return docsPage();
   if (part === "intranet") return companyDecoy("/intranet", now);
   // Its front page is the sign-in for customers (portal.js), which only a made-up company has.
   if (part === "portal" && world.story) return { kind: "front", leads: 0, type: HTML, status: 302, body: '<a href="/portal">Continue</a>\n', quick: true, headers: { location: "/portal" } };
   if (part === "status") return { kind: "front", leads: 0, type: HTML, body: status(now) };
-  if (part === "api") return { kind: "front", leads: 0, type: "application/json; charset=utf-8", body: `${JSON.stringify({ name: `${world.name} API`, version: world.version, base: "/api/v1", documentation: "/swagger/" }, null, 1)}\n` };
+  if (part === "api") return { kind: "front", leads: 0, type: "application/json; charset=utf-8", body: `${JSON.stringify({ name: `${world.name} API`, version: world.version, base: "/api/v1", documentation: "/swagger/", ...(notice && { notice }) }, null, 1)}\n`, trial: { part: "api", shows: ["notice"] } };
   return null;
 }
 

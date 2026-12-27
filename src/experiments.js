@@ -4,13 +4,16 @@
 // it asks Analytics Engine nothing.
 //
 // The names and the ways are our own words (places.js). What can come from a bot is only the
-// name of a kind of bot in the log, and all of it goes through esc().
+// name of a kind of bot in the log, and all of it goes through esc(). The lines that Claude writes and the
+// weekly note have cards of their own (text-page.js).
 import { esc, page, htmlResponse, secure, heading, freshNonce, views, VIEWS_CSS } from "./shell.js";
 import { canQuery, readDoc, KEYS } from "./store.js";
 import { bigTile, card, cell, duration, fmt, note, numCell, table, when, REPORT_CSS, REPORT_JS } from "./report.js";
-import { PARTS, PLACES, placeOf } from "./places.js";
+import { PARTS, WAYS, placeOf } from "./places.js";
 import { TRIALS, normalizeBoard, normalizePlan, whenSure } from "./trials.js";
-import { askTables, changeMaze, logLine, pressLines, putTables } from "./trial-tables.js";
+import { askTables, changeMaze, isLiving, lineRemoved, logLine, pressLines, putTables, takeOut } from "./trial-tables.js";
+import { TEXTS_CSS, linesCard, notesCard, readTexts } from "./text-page.js";
+import { switchesOf } from "./outside.js";
 import { companiesIn } from "./way.js";
 import { mayBe, mayOpen, placeInWords } from "./people.js";
 import { forget } from "./index.js";
@@ -70,7 +73,7 @@ function givenOf(plan, place) {
   return place.choices.map((one, c) => 100 * ((c ? 0 : TRIALS.asItWas) + (one.gone ? 0 : plan.research / 10 / alive) + (1 - TRIALS.asItWas - plan.research / 10) * (learned[c] || 0)));
 }
 // Whether anybody but the research group gets something other than how it was.
-const isMoved = (plan, key) => Boolean(plan && plan.on && Object.hasOwn(plan.now, key) && Object.values(plan.now[key]).some((list) => list.slice(1).some((share) => share > 0)));
+const isMoved = (plan, key) => Boolean(plan && plan.on && !placeOf(key).slot && Object.hasOwn(plan.now, key) && Object.values(plan.now[key]).some((list) => list.slice(1).some((share) => share > 0)));
 
 // "2 weeks if one is twice as good, 10 weeks if it is a third better."
 export function expectInWords({ twice, third }) {
@@ -84,6 +87,7 @@ export function expectInWords({ twice, third }) {
 const WHAT = {
   started: "Started", share: "Gave more to", won: "Won", confirmed: "Confirmed", unconfirmed: "Did not hold up", open: "Open again", dropped: "Dropped", ended: "Ended", taken: "Taken over",
   crowd: "New crowd", new: "New way", back: "Put back", cut: "Too many visitors", switch: "Switched", research: "Research group", uneven: "On hold", gap: "Days missing",
+  text: "New line", textlead: "Took the lead", textproved: "Proved better", textout: "Left", textfailed: "Did not pass", textremoved: "Taken out", textpaused: "Rests", textswitch: "Lines that Claude writes",
 };
 const ITSELF = "itself";
 
@@ -141,7 +145,7 @@ function choicesOf(place, entry, plan) {
 
 function placesTable({ board, plan }, ctx) {
   const pins = plan ? plan.pins : {};
-  const all = Object.values(PLACES).map((place) => {
+  const all = WAYS.map((place) => {
     const entry = Object.hasOwn(board.places, place.key) ? board.places[place.key] : null;
     return { place, entry, how: standingOf(place, entry, Object.hasOwn(pins, place.key) ? pins[place.key] : 0, plan ? plan.research : TRIALS.research) };
   });
@@ -187,7 +191,7 @@ function placesTable({ board, plan }, ctx) {
 
 function expectCard({ board, plan }, sure) {
   const isTried = ({ key }) => Object.hasOwn(board.places, key) && board.places[key].state === "running" && !board.places[key].uneven && !Object.hasOwn(plan.pins, key);
-  const running = plan.on ? Object.values(PLACES).filter(isTried) : [];
+  const running = plan.on ? WAYS.filter(isTried) : [];
   const rows = running.map((place) => {
     const { perDay, cv, choices, dropped, visitors } = board.places[place.key];
     return row(esc(placeInWords(place.key)), !perDay && !visitors ? "Not in sight: nobody has come to this yet." : expectInWords(sure({ perDay, cv, count: Math.max(2, (choices.length || place.choices.length) - dropped.length) })));
@@ -202,7 +206,8 @@ function logTable({ log, plan }, ctx) {
     const place = placeOf(`${l.part}.${l.place}`);
     const newest = place && !seen.has(place.key);
     if (place) seen.add(place.key);
-    const choice = place && Number.isInteger(l.choice) ? place.choices[l.choice] : null;
+    // Of a line only the number is told here. It stands in the card of the lines.
+    const choice = place && Number.isInteger(l.choice) ? (place.slot && l.choice ? { say: `line ${l.choice}` } : place.choices[l.choice]) : null;
     const back = !newest ? "" : Object.hasOwn(pins, place.key) ? `Until ${when(pins[place.key], "minute")}` : ctx.owner && isMoved(plan, place.key) ? putBack(ctx, place.key) : "";
     return [
       { html: when(l.at, "minute"), sort: Number(l.at) },
@@ -229,9 +234,9 @@ export function monthsOf(first, last) {
   if (!(b >= a)) return [];
   return Array.from({ length: Math.min(60, b - a + 1) }, (_, i) => `${Math.floor((b - i) / 12)}-${String(((b - i) % 12) + 1).padStart(2, "0")}`);
 }
-const DATA = [["experiment-visitors", "Visitors, a line for each day and module"], ["experiment-days", "Sums of each day"], ["experiment-plans", "Who got what, and when that changed"], ["experiment-log", "What was changed, and why"], ["experiment-choices", "All ways there are"]];
+const DATA = [["experiment-visitors", "Visitors, a line for each day and module"], ["experiment-days", "Sums of each day"], ["experiment-plans", "Who got what, and when that changed"], ["experiment-log", "What was changed, and why"], ["experiment-choices", "All ways there are"], ["experiment-texts", "Lines that Claude wrote"], ["experiment-notes", "The weekly notes"]];
 
-function researchCard({ plan, months }, ctx) {
+function researchCard({ plan, months, inUse = false }, ctx) {
   const { research } = plan.want;
   const later = research !== plan.research ? ` From the next daily step on. Now it is ${plan.research} in 10.` : "";
   const size =
@@ -240,12 +245,16 @@ function researchCard({ plan, months }, ctx) {
       `Of 10 visitors this many get every way evenly, whatever is ahead. The others are held against them, and that shows how much the learning gains. ${research ? "" : "With 0 nothing measures the gain. Nor is a winner checked again with new visitors. "}${ctx.owner ? "" : `<b>${research} in 10.</b>`}${later}`,
       ctx.owner ? pick(ctx, "research", "size", [0, 1, 2, 3].map((n) => [n, n === TRIALS.researchMost ? `${n} in 10` : String(n)]), research, "Size of the research group") : ""
     );
+  const month = `<label>Month <select name="month">${months.map((m) => `<option>${m}</option>`).join("")}</select></label>`;
+  const buttons = `<button type="button" class="btn" data-get="csv">CSV</button><button type="button" class="btn" data-get="json">JSON</button>`;
   const download = !ctx.exportAt
     ? ""
     : months.length
-      ? `<div class="raw" data-research="${ctx.exportAt}"><div class="what"><b>Download the research data</b><span>One month at a time. It holds no address of a visitor.</span></div>` +
-        `<div class="does"><label>Month <select name="month">${months.map((m) => `<option>${m}</option>`).join("")}</select></label><label>What <select name="what">${DATA.map(([what, text]) => `<option value="${what}">${text}</option>`).join("")}</select></label>` +
-        `<button type="button" class="btn" data-get="csv">CSV</button><button type="button" class="btn" data-get="json">JSON</button><a class="btn" href="${ctx.exportAt}?what=experiment-columns" download>What each column means</a></div><span class="status" role="status"></span></div>`
+      ? `<div class="raw" data-research="${ctx.exportAt}"><div class="what"><b>Download the research data</b><span>One month at a time. It holds no address of a visitor, and no line that Claude wrote while bots get it.</span></div>` +
+        `<div class="does">${month}<label>What <select name="what">${DATA.map(([what, text]) => `<option value="${what}">${text}</option>`).join("")}</select></label>` +
+        `${buttons}<a class="btn" href="${ctx.exportAt}?what=experiment-columns" download>What each column means</a></div><span class="status" role="status"></span></div>` +
+        // Whoever publishes the other file does not tell bots what to look for. This one would.
+        (ctx.owner && inUse ? `<div class="raw" data-research="${ctx.exportAt}" data-what="experiment-texts" data-all><div class="what"><b>Lines that Claude wrote, with those in use</b><span>Not for publishing: it tells bots what to look for.</span></div><div class="does">${month}${buttons}</div><span class="status" role="status"></span></div>` : "")
       : row("Download the research data", "There is none yet.");
   return card("Research", size + download);
 }
@@ -257,11 +266,12 @@ function researchCard({ plan, months }, ctx) {
 //   days      how many days are written down, while there is no board
 //   today     "2026-12-27"
 //   log       lines of experiment_log, the newest first
+//   texts     from readTexts() of text-page.js, or null where that could not be read
 //   sure      whenSure() of trials.js
-export function drawTrials({ board: boardDoc, plan: planDoc, missing = "", unread = false, start = "", days = 0, today = "", log = [], months = [] }, { here, token, owner = false, exportAt = "", sure = whenSure }) {
+export function drawTrials({ board: boardDoc, plan: planDoc, missing = "", unread = false, start = "", days = 0, today = "", log = [], months = [], texts = null }, { here, token, owner = false, exportAt = "", settings = "", sure = whenSure }) {
   const lead = `<p class="lead">The maze tries small differences and keeps what holds bots longest.</p>`;
   if (unread) return lead;
-  const ctx = { here, token, owner, exportAt };
+  const ctx = { here, token, owner, exportAt, settings };
   const plan = normalizePlan(planDoc);
   // The sites go on with a plan that is there, whatever is missing here.
   if (missing && plan && plan.on) return `${lead}<div class="grid top-card">${card("Not learning", `<p>${missing}</p><p>The maze goes on with its last plan.${owner ? " Turn it off here if you do not want that." : ""}</p>`, "full")}${switchCard({ plan, ready: true }, ctx)}</div>`;
@@ -278,7 +288,7 @@ export function drawTrials({ board: boardDoc, plan: planDoc, missing = "", unrea
       : "<p>It needs one whole day to begin with, and today is the first. Until then everything stays as it was.</p>";
     return `${top}<div class="grid two">${card("Getting ready", progress)}${researchCard({ plan, months }, ctx)}</div>`;
   }
-  return `${top}${tilesOf(board.tiles, plan.on)}<div class="grid">${placesTable({ board, plan }, ctx)}${logTable({ log, plan }, ctx)}</div><div class="grid two">${expectCard({ board, plan }, sure)}${researchCard({ plan, months }, ctx)}</div>`;
+  return `${top}${tilesOf(board.tiles, plan.on)}<div class="grid">${notesCard({ texts }, ctx)}${placesTable({ board, plan }, ctx)}${linesCard({ texts, plan, board }, ctx)}${logTable({ log, plan }, ctx)}</div><div class="grid two">${expectCard({ board, plan }, sure)}${researchCard({ plan, months, inUse: Boolean(texts && texts.rows.some(({ choice }) => choice)) }, ctx)}</div>`;
 }
 
 export const TRIALS_CSS =
@@ -340,16 +350,17 @@ function saveResearch(name, type, text) {
 for (const box of document.querySelectorAll("[data-research]")) {
   const status = box.querySelector(".status");
   const buttons = [...box.querySelectorAll("button[data-get]")];
-  const value = (name) => box.querySelector('select[name="' + name + '"]').value;
+  const value = (name) => box.dataset[name] || box.querySelector('select[name="' + name + '"]').value;
+  const more = "all" in box.dataset ? { all: 1 } : {};
   for (const button of buttons) button.addEventListener("click", async () => {
     const what = value("what");
     const month = value("month");
     for (const one of buttons) one.disabled = true;
     status.textContent = "Fetching...";
     try {
-      const text = await researchText((at) => fetch(box.dataset.research + "?" + new URLSearchParams({ what, month, page: at }), { credentials: "same-origin" }), (at) => { status.textContent = "Fetching, page " + (at + 1) + "..."; });
+      const text = await researchText((at) => fetch(box.dataset.research + "?" + new URLSearchParams({ what, month, page: at, ...more }), { credentials: "same-origin" }), (at) => { status.textContent = "Fetching, page " + (at + 1) + "..."; });
       const [headers, ...rows] = researchRows(text);
-      const name = "labyrinth-" + what + (what === "experiment-choices" ? "" : "-" + month);
+      const name = "labyrinth-" + what + (more.all ? "-all" : "") + (what === "experiment-choices" ? "" : "-" + month);
       if (!rows.length) status.textContent = "There is nothing in that month.";
       else {
         if (button.dataset.get === "csv") saveResearch(name + ".csv", "text/csv;charset=utf-8", text);
@@ -371,6 +382,7 @@ const MESSAGES = {
   off: "The experiments are off. It takes up to ten minutes to reach everywhere.",
   research: "Saved. It counts from the next daily step on.",
   back: `Put back for ${TRIALS.pinDays} days. It takes up to ten minutes to reach everywhere.`,
+  taken: "Taken out, for good. It takes up to ten minutes to reach everywhere.",
   unwritten: "Done, but it could not be written into the list of changes.",
 };
 
@@ -383,6 +395,7 @@ async function press(env, ctx, now) {
   let entry = null; //  of the log
   let why = ""; //      for a change that holds at once
   let change;
+  let more = []; //     further changes for the tables
   let isSo = () => false; // whether it is that way already, so that nothing is written twice
   if (act === "switch" && ["0", "1"].includes(said("on"))) {
     const on = said("on") === "1";
@@ -397,26 +410,60 @@ async function press(env, ctx, now) {
     entry = { what: "research", note: `Set to ${research} in 10, from the next daily step.`, numbers: { research } };
     isSo = (plan) => plan.want.research === research;
     change = (plan) => Object.assign(plan, { want: { ...plan.want, research } });
-  } else if (act === "putback" && placeOf(said("place"))) {
+  } else if (act === "putback" && placeOf(said("place")) && !placeOf(said("place")).slot) {
     const { key, part, id } = placeOf(said("place"));
     const until = seconds + TRIALS.pinDays * DAY;
     done = "back";
     why = "back";
     entry = { what: "back", part, place: id, choice: 0, note: `For ${TRIALS.pinDays} days.`, numbers: { until } };
     change = (plan) => Object.assign(plan, { pins: { ...plan.pins, [key]: until }, pressed: { at: seconds, why, key } });
+  } else if (act === "takeout" && placeOf(said("place")) && placeOf(said("place")).slot && /^[1-9]\d{0,2}$/.test(said("choice"))) {
+    const { key, part, id } = placeOf(said("place"));
+    const choice = Number(said("choice"));
+    done = "taken";
+    why = "text";
+    entry = { what: "textremoved", part, place: id, choice, note: "It does not come back." };
+    more = [lineRemoved(key, choice, new Date(now).toISOString().slice(0, 10))];
+    change = async (plan) => {
+      if (!takeOut(plan, key, choice)) return (gone = true), false;
+      // With the lines off nobody gets it, so there is time to have the table first. A plan without any line can look like one that was lost, and
+      // then the table alone says which lines there are (apart in text-day.js). If this fails, nothing has changed.
+      if (!plan.texts && !logged) await putTables(env, [...more.splice(0), log()]);
+      logged = logged || !plan.texts;
+      return Object.assign(plan, { pressed: { at: seconds, why, key } });
+    };
   } else return { error: "There is no such button." };
 
+  let gone = false;
   let same = false;
-  const { trials: plan } = await changeMaze(env, (doc) => {
-    same = Boolean(doc.trials) && isSo(doc.trials);
-    return doc.trials && !same ? change(doc.trials) : false;
-  });
+  let logged = false;
+  const log = () => logLine({ ...entry, key: `${entry.what}|${entry.part || ""}.${entry.place || ""}|${now}`, at: seconds, who: ctx.session.email || "an owner" });
+  let plan;
+  try {
+    ({ trials: plan } = await changeMaze(env, (doc) => {
+      same = Boolean(doc.trials) && isSo(doc.trials);
+      return doc.trials && !same ? change(doc.trials) : false;
+    }));
+  } catch (err) {
+    // The table has it already, and the hourly run goes by the table.
+    if (!logged) throw err;
+    console.log("labyrinth", "a line that was taken out is still in the plan:", String(err && err.message).slice(0, 120));
+    return { error: "The line is written down as taken out, but the maze could not be saved just now. It leaves the maze with the next hourly run." };
+  }
   if (!plan) return { error: "The experiments are not ready yet. Try again in a few hours." };
   if (same) return { done };
-  forget();
+  // The line may have left by itself since the page was drawn, or is not in the maze yet. Then the table alone says it is there.
+  if (gone) {
+    const { part, place, choice } = entry;
+    const [row] = await askTables(env, "SELECT state FROM experiment_texts WHERE part = ?1 AND place = ?2 AND slot = ?3 AND choice = ?4", part, place, placeOf(said("place")).slot.v, choice);
+    if (!row || !isLiving(row.state)) return { error: "That line is not in use any more." };
+    why = "";
+  } else forget();
   try {
-    await putTables(env, [...(why ? pressLines(plan, now, why) : []), logLine({ ...entry, key: `${entry.what}|${entry.part || ""}.${entry.place || ""}|${now}`, at: seconds, who: ctx.session.email || "an owner" })]);
+    await putTables(env, [...(why ? pressLines(plan, now, why) : []), ...more, ...(logged ? [] : [log()])]);
   } catch (err) {
+    // It was only in the table, so nothing is done.
+    if (gone) throw err;
     console.log("labyrinth", "a change of the experiments was not written down:", String(err && err.message).slice(0, 120));
     return { done: "unwritten" };
   }
@@ -445,12 +492,12 @@ export async function trials(request, env, ctx) {
   }
 
   const unread = [];
-  const [board, maze, sites] = await Promise.all([KEYS.trials, KEYS.maze, KEYS.sites].map((key) => readDoc(env, key, unread)));
+  const [board, maze, sites, outside] = await Promise.all([KEYS.trials, KEYS.maze, KEYS.sites, KEYS.outside].map((key) => readDoc(env, key, unread)));
   // A list that could not be read says nothing about the companies.
   const its = unread.includes(KEYS.sites) || Boolean(companiesIn(sites).length);
   const nothing = [[], [], [], []];
   let unknown = false;
-  const [[log, span, steps, first], runs] =
+  const [[log, span, steps, first], runs, texts] =
     env.LABYRINTH_DB && its
       ? await Promise.all([
           Promise.all([
@@ -460,8 +507,9 @@ export async function trials(request, env, ctx) {
             askTables(env, "SELECT day FROM experiment_steps WHERE step = 'start'"),
           ]).catch(() => ((unknown = true), nothing)),
           import("./health.js").then(({ readRuns }) => readRuns(env)).catch(() => null),
+          readTexts(env, { on: switchesOf(outside), last: String((board && board.day) || "") }).catch((err) => (console.log("labyrinth", "the lines that Claude wrote could not be read:", String(err && err.message).slice(0, 120)), null)),
         ])
-      : [nothing, null];
+      : [nothing, null, null];
   const started = Boolean(board && board.day);
   const missing = !env.LABYRINTH_DB
     ? "This needs a database: bind one as <code>LABYRINTH_DB</code>."
@@ -482,9 +530,9 @@ export async function trials(request, env, ctx) {
     flash +
     (unread.length || unknown ? `<p class="flash bad">Not everything could be read just now, so this page may be missing things. Reload it in a minute.</p>` : "") +
     drawTrials(
-      { board, plan: its && maze ? maze.trials : null, missing, unread: unread.includes(KEYS.maze), start: String((first[0] && first[0].day) || ""), days: Number(steps[0] && steps[0].n) || 0, today: new Date().toISOString().slice(0, 10), log, months: span[0] ? monthsOf(span[0].first, span[0].last) : [] },
-      { here, token: ctx.token, owner: mayBe(role, "owner"), exportAt: mayOpen(role, "export") ? ctx.pages.export : "" }
+      { board, plan: its && maze ? maze.trials : null, missing, unread: unread.includes(KEYS.maze), start: String((first[0] && first[0].day) || ""), days: Number(steps[0] && steps[0].n) || 0, today: new Date().toISOString().slice(0, 10), log, months: span[0] ? monthsOf(span[0].first, span[0].last) : [], texts },
+      { here, token: ctx.token, owner: mayBe(role, "owner"), exportAt: mayOpen(role, "export") ? ctx.pages.export : "", settings: ctx.pages.settings }
     ) +
     `<div id="tip" hidden></div>`;
-  return htmlResponse(page("Labyrinth: experiments", body, { app: ctx.base, css: REPORT_CSS + VIEWS_CSS + TRIALS_CSS, script: REPORT_JS + RESEARCH_JS, nonce }), failure ? 400 : 200, [secure(nonce, true)]);
+  return htmlResponse(page("Labyrinth: experiments", body, { app: ctx.base, css: REPORT_CSS + VIEWS_CSS + TRIALS_CSS + TEXTS_CSS, script: REPORT_JS + RESEARCH_JS, nonce }), failure ? 400 : 200, [secure(nonce, true)]);
 }

@@ -11,6 +11,27 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
+## Dashboard 0.95.0 (dashboard-v0.95.0)
+
+- It carries Maze 0.49.0.
+- New: **Claude can write for the maze.** Once a day at the most, Claude Fable writes one new line for one of five places of your made-up company, such as a remark on the old server's front page. A program checks it against fixed rules, and Claude Opus checks it as well. One that passes goes to one visitor in ten who gets what was learned, and evenly to the research group. The numbers decide whether it stays.
+- This is off until you turn it on, under Settings, Claude. It needs your own Claude key. Nobody reads a line before bots get it. Claude is sent only numbers and the earlier lines, and nothing that a visitor sent.
+- The Experiments page shows each line with its visitors, how long they stayed and how sure that is, and whose turn is next. A line that leads is not called better until it is proved better than no line at all. Most never will be, as one sentence changes little.
+- "Take out" removes one line for good, and Off in the settings removes all of them. Both work within ten minutes.
+- New: **the week in words.** On Mondays Claude can sum up what the experiments showed, from numbers only. The page names the numbers in the note that Claude did not get. This has a switch of its own, and is off as well.
+- A line never holds a name of your sites or of whoever may sign in. Other names that must not be in one, such as that of your employer, can go into the new secret `LABYRINTH_NEVER`, separated by commas. They are only compared, and sent nowhere.
+- Both have a limit a month of their own, $8 and $2 until you change them. They also count toward the limits there were, of which the lookups have the first $2 a month and $0.50 a day. In return the lookups leave enough of the day to them until they had their turn.
+- The lines and the notes are in the research data. A line that is in use or still being checked is left out of the file, so that you can publish it without telling bots what to look for. While there is one, so are the drafts that did not pass and what was thought about each line, as these can repeat it. An owner can download those too.
+
+Sites with a made-up company need Maze 0.49.0 to show the lines. The others need to do nothing.
+
+## Maze 0.49.0 (trap-v0.49.0)
+
+- New for a made-up company: five places can show one more line, which Claude wrote and the dashboard hands out. They are the front page of the old server, the planted settings files, the front door of the API, and the pages of the backups and the builds. Until you turn that on in the dashboard, everything stays as it was.
+- Visitors of the group that gets the maze as it was never get a line. Neither does anybody on a domain that is listed as dangerous.
+
+Sites without a made-up company need to do nothing. The others: update them and the dashboard at about the same time. With an older dashboard everything stays as it was.
+
 ## Dashboard 0.94.0 (dashboard-v0.94.0)
 
 - It carries Maze 0.48.0. The Experiments page says "about" where a number now differs between installations.

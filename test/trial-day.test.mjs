@@ -7,10 +7,10 @@ import { DatabaseSync } from "node:sqlite";
 import { networkOf } from "../src/budget.js";
 import { noteMaze } from "../src/maze-day.js";
 import { normalizeMaze } from "../src/maze.js";
-import { PARTS, PLACES } from "../src/places.js";
+import { PARTS, PLACES, SLOTS } from "../src/places.js";
 import { KEYS } from "../src/store.js";
-import { SCORES, WORK, noteTrials, sliceSql } from "../src/trial-day.js";
-import { COLUMNS, askTables, changeMaze, planLine, pressLines, putTables } from "../src/trial-tables.js";
+import { SCORES, WORK, linesOf, noteTrials, sliceSql } from "../src/trial-day.js";
+import { COLUMNS, askTables, changeMaze, planLine, pressLines, putTables, takeOut } from "../src/trial-tables.js";
 import { TRIALS, choose, codeOf, groupOf, namer, normalizeBoard, normalizePlan } from "../src/trials.js";
 import { TRAP_VERSION } from "../src/version.js";
 
@@ -711,7 +711,8 @@ test("the experiments wait for what else the run has to do, and one that fails d
   // The first run of a day looks after the old visitors.
   its.now = at("2027-01-07T00:10:00Z") - HOUR;
   assert.match(await go(), /cleared away/);
-  assert.deepEqual(heard.at(-1), ["experiments", "not now"]);
+  // So do the lines that Claude writes and the weekly note, which come after them.
+  assert.deepEqual(heard.slice(-3), [["experiments", "not now"], ["new versions", "not now"], ["weekly note", "not now"]]);
   assert.ok(its.plan(), "and leaves the plan as it is");
   const lines = [];
   console.log = (...parts) => lines.push(parts.join(" "));
@@ -722,7 +723,7 @@ test("the experiments wait for what else the run has to do, and one that fails d
     console.log = log;
     globalThis.fetch = real;
   }
-  assert.deepEqual(heard.at(-1), ["experiments", "failed"]);
+  assert.deepEqual(heard.slice(-3), [["experiments", "failed"], ["new versions", "not now"], ["weekly note", "not now"]]);
   assert.equal(lines.length, 1);
   assert.deepEqual(normalizeMaze(its.doc(KEYS.maze)).shares, {});
 });
@@ -832,6 +833,39 @@ test("each if() that is asked of the numbers has two answers of one kind", async
   // The outside numbers do not mix whole ones with others: a whole one stands alone, or next to another whole one.
   assert.match(text, /if\([^\n]*?, 1, 0\) \* _sample_interval\) AS hangups/);
   assert.match(text, /\(double2 \* 0 \+ toUnixTimestamp\(timestamp\)\) \* 1000000 \+ double2, \(double2 \* 0 \+ 1000000000\) \* 9000000\)\) AS firstQuit/);
+});
+
+test("a visitor of the API's front page has not gone on into the maze by that, as before there were lines on it", () => {
+  const day = "2027-01-10";
+  const row = (decoy, code, first) => ({ ip: "10.1.1.7", decoy, portal: 0, code: 4 * code, kind: "Nmap", stack: "s1", version: "0.49.0", asn: 64500, country: "US", n: 1, ms: 5000, planned: 5000, hangups: 0, least: 1e9, firstQuit: 9e15, stayed: 5000, shown: 0, net: 0, used: 0, flags: 0, first, last: first + 5 });
+  const old = codeOf("old", { group: 2, choice: { wait: 1 } }, ["wait"]);
+  const api = codeOf("api", { group: 2, choice: { notice: 0 } }, ["notice"]);
+  const onwardOf = (rows, part) => {
+    // Whether somebody is new is only found out in the database.
+    const names = COLUMNS.experiment_visitors.map(([name]) => name).filter((name) => name !== "fresh");
+    const line = linesOf(rows, { day, name: namer(SALT), plans: [], campaigns: new Map(), kits: new Map() }).find((one) => one[names.indexOf("part")] === part);
+    return line[names.indexOf("onward")];
+  };
+  assert.equal(onwardOf([row("old", old, 100), row("front", api, 200)], "old"), 0);
+  assert.equal(onwardOf([row("old", old, 100), row("rest", api, 200)], "old"), 1, "its other pages are a module");
+  assert.equal(onwardOf([row("old", old, 100), row("env", codeOf("files", { group: 2, choice: { beside: 0 } }, ["beside"]), 200)], "old"), 1);
+});
+
+test("who only saw a line takes no room from those who have something to keep", async () => {
+  const its = world(UPDATE);
+  before(its, { each: 24 });
+  await its.until((said) => said.startsWith("new plan"));
+  const asks = its.queries.filter((text) => /double16 AS code, max\(/.test(text));
+  assert.ok(asks.length > 0);
+  its.ae.raw.exec("DELETE FROM labyrinth");
+  const [part, t] = ["files", its.now + 30 * DAY];
+  its.ae.hit({ ip: "10.3.1.7", t, kind: "env", code: codeOf(part, { group: 2, choice: { beside: 1 } }, ["beside"]) });
+  for (const [kind, where, id] of [["front", "api", "notice"], ["rest", "api", "notice"], ["store", "backup", "line"], ["builds", "ci", "line"]]) its.ae.hit({ ip: "10.3.2.7", t, kind, host: `${where}.firm.test`, code: codeOf(where, { group: 2, choice: { [id]: 1 } }, [id]) });
+  // The same decoy shows a line, and with the API off nothing that is kept.
+  its.ae.hit({ ip: "10.3.3.7", t, kind: "env", code: codeOf(part, { group: 2, choice: { note: 1 } }, ["note"]) });
+  its.ae.hit({ ip: "10.3.4.7", t, kind: "env", tests: 3, code: codeOf(part, { group: 3, choice: { beside: 0, note: 200 } }, ["beside", "note"]) });
+  assert.deepEqual(its.ae.ask(asks.at(-1)).map(({ ip }) => ip).sort(), ["10.3.1.7", "10.3.4.7"]);
+  assert.doesNotMatch(asks.at(-1), /[\w)] % /, "a remainder is asked for nowhere else, so it may not be known there");
 });
 
 // ---- who keeps what ------------------------------------------------------------------------------------------
@@ -965,4 +999,98 @@ test("what nobody has come to for a week has no visitors a day, and a day withou
   assert.equal(places["map.wait"].state, "running");
   assert.equal(its.board().tiles.running, Object.values(places).filter((one) => one.state === "running").length - 1, "what is put back does not run");
   assert.equal(places["line.way"].low.length, 3, "nobody was there to say that all copies have the fourth way");
+});
+
+// ---- the lines that Claude writes -------------------------------------------------------------------------
+
+const LINES = { "old.note": { v: 1, list: [[0, 0], [3, 0.9, "The older half of the list was never moved."], [5, 0.1, "Two of the folders are still missing here."]] } };
+
+test("a new plan carries the lines and their switch over, and gives every other slot one without a line", async () => {
+  const its = await settled(NIGHT, WORKED, [{ ...PLAN, texts: true, now: { ...PLAN.now, ...LINES } }]);
+  worked(its);
+  await allDone(its);
+  const plan = its.plan();
+  assert.equal(plan.asOf, WORKED);
+  assert.equal(plan.texts, true);
+  assert.deepEqual([plan.now["old.note"], plan.was.now["old.note"]], [LINES["old.note"], LINES["old.note"]]);
+  assert.deepEqual(SLOTS.filter(({ key }) => key !== "old.note").map(({ key }) => plan.now[key]), Array(4).fill({ v: 1, list: [[0, 1]] }));
+  const { lists } = its.rows("SELECT lists FROM experiment_plans ORDER BY at DESC LIMIT 1")[0];
+  assert.deepEqual([JSON.parse(lists)["old.note"], lists.includes("never moved")], [{ 0: 0, 3: 0.9, 5: 0.1 }, false]);
+  // Off, they stay in the plan and are given to nobody.
+  const off = await settled(NIGHT, WORKED, [{ ...PLAN, now: { ...PLAN.now, ...LINES } }]);
+  worked(off);
+  await allDone(off);
+  assert.deepEqual([off.plan().texts, off.plan().now["old.note"]], [false, LINES["old.note"]]);
+  assert.deepEqual(JSON.parse(off.rows("SELECT lists FROM experiment_plans ORDER BY at DESC LIMIT 1")[0].lists)["old.note"], { 0: 1 });
+});
+
+test("a line that is taken out, or all of them, while a new plan is being made, stays out", async () => {
+  for (const press of [(trials) => void takeOut(trials, "old.note", 3), (trials) => void Object.assign(trials, { texts: false })]) {
+    const its = await settled(NIGHT, WORKED, [{ ...PLAN, texts: true, now: { ...PLAN.now, ...LINES } }]);
+    worked(its);
+    await its.until((said) => said.startsWith("added up"));
+    // It is pressed between the first look at the plan and the last one, and the database does not hear of it.
+    const { get } = its.env.LABYRINTH_KV;
+    let looks = 0;
+    let pressed = null;
+    its.env.LABYRINTH_KV.get = async (key, how) => {
+      if (key === KEYS.maze && ++looks === 2) {
+        const doc = its.doc(KEYS.maze);
+        press(doc.trials);
+        doc.trials.pressed = { at: its.now, why: "text", key: doc.trials.texts ? "old.note" : "" };
+        pressed = [doc.trials.texts, doc.trials.now["old.note"]];
+        its.store.set(KEYS.maze, JSON.stringify(doc));
+      }
+      return get(key, how);
+    };
+    await its.until((said) => said.startsWith("new plan from"));
+    assert.deepEqual([its.plan().texts, its.plan().now["old.note"]], pressed);
+    // The next run writes down what the database did not hear of.
+    await its.run();
+    const [line] = its.rows("SELECT what, choice, part, who FROM experiment_log WHERE note LIKE 'Written down later%'");
+    assert.deepEqual(line, pressed[0] ? { what: "textremoved", choice: null, part: "old", who: "an owner" } : { what: "textswitch", choice: null, part: "", who: "an owner" });
+    assert.equal(its.rows("SELECT count(*) AS n FROM experiment_plans WHERE why = 'text'")[0].n >= 1, true);
+  }
+});
+
+test("visitors of a slot are written down with their chance, and never weighed for a verdict on the ways", async () => {
+  const its = await settled(NIGHT, WORKED, [{ ...PLAN, texts: true, now: { ...PLAN.now, ...LINES } }]);
+  const t = at(`${WORKED}T09:00:00Z`);
+  for (const [i, group, note, chance] of [[1, 2, 3, 1 / 3], [2, 3, 3, 0.9], [3, 3, 5, 0.1], [4, 2, 0, 1 / 3], [5, 1, 0, 1]]) {
+    its.ae.hit({ ip: netIp(i), t, kind: "old", host: "old.firm.test", code: codeOf("old", { group, choice: { note } }, ["note"]) });
+    const visitor = namer(SALT)(netIp(i));
+    if (i === 1) await its.run();
+    else its.db.raw.exec("DELETE FROM experiment_steps WHERE step = 'rows'"), await its.run();
+    const [row] = its.rows("SELECT c4, p4 FROM experiment_visitors WHERE visitor = ? AND part = 'old'", visitor);
+    assert.equal(row.c4, note);
+    near(row.p4, chance, "the chance within its group");
+  }
+  assert.deepEqual(await askTables(its.env, SCORES, WORKED, "2026-12-01", "{}"), []);
+});
+
+test("a line has the chance it had when it was seen, and a way the one of the first request of the day", async () => {
+  const first = { ...PLAN, texts: true, now: { ...PLAN.now, ...LINES } };
+  const list = [[0, 0], [3, 0.8, LINES["old.note"].list[1][2]], [5, 0.1, LINES["old.note"].list[2][2]], [7, 0.1, "The inventory below was never finished."]];
+  const second = { ...first, from: at(`${WORKED}T12:00:00Z`) * 1000, now: { ...first.now, "old.wait": { "*": [0.6, 0.3, 0.1] }, "old.note": { v: 1, list } } };
+  const its = await settled(NIGHT, WORKED, [first, second]);
+  const both = { group: 3, choice: { wait: 2, note: 7 } };
+  its.ae.hit({ ip: netIp(1), t: at(`${WORKED}T09:00:00Z`), kind: "old", host: "old.firm.test", code: codeOf("old", both, ["wait"]) });
+  its.ae.hit({ ip: netIp(1), t: at(`${WORKED}T15:00:00Z`), kind: "old", host: "old.firm.test", code: codeOf("old", both, ["wait", "note"]) });
+  await its.run();
+  const [row] = its.rows("SELECT c1, p1, c4, p4 FROM experiment_visitors WHERE part = 'old'");
+  assert.deepEqual([row.c1, row.c4], [2, 7]);
+  // Two of ten groups of visitors are dealt evenly, and seven by the shares.
+  near(row.p1, (2 / 3 + 7 * 0.7) / 9, "the way");
+  near(row.p4, 0.1, "the line, which was not in the plan of the morning");
+});
+
+test("a press before the first daily plan is not taken for one that the database lost", async () => {
+  const its = world(at("2027-01-06T09:10:00Z"));
+  await its.run();
+  await changeMaze(its.env, (doc) => Object.assign(doc.trials, { pressed: { at: its.now + 60, why: "text", key: "" } }));
+  for (let hour = 0; hour < 30; hour++) await its.run();
+  const plans = its.rows("SELECT at, why FROM experiment_plans ORDER BY at");
+  assert.ok(plans.length > 0);
+  assert.deepEqual([...new Set(plans.map(({ why }) => why))], ["daily"]);
+  assert.deepEqual(its.rows("SELECT * FROM experiment_log WHERE note LIKE 'Written down later%'"), []);
 });

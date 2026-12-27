@@ -3,35 +3,12 @@
 // the stricter rules for a note that lures.js plants, which is the one kind
 // of text here written to be read and understood.
 import { escapeHtml } from "../src/decoys.js";
+import { READER_WORDS, SECOND_PERSON, TLDS, TOKENS, TOOL_WORDS } from "../src/text-rules.js";
 import { PLAIN } from "../src/world.js";
 
 const hostAllowed = (host) => /^(?:[a-z0-9-]+\.)*(?:example\.(?:com|net|org)|example|invalid|test)$/.test(host);
 const addressAllowed = (ip) => ip === "127.0.0.1" || /^(192\.0\.2|198\.51\.100|203\.0\.113)\.\d{1,3}$/.test(ip);
-const TLDS = "com|net|org|edu|gov|mil|io|dev|app|co|ai|me|sh|us|uk|de|fr|nl|ru|cn|jp|in|info|biz|xyz|cloud|online|site|tech|example|invalid|test|local|localhost|internal|lan|corp|home";
-// Tokens in the formats providers use, and password hashes.
-export const TOKENS = [
-  /\bgh[pousr]_[A-Za-z0-9]{8,}/,
-  /\bgithub_pat_/,
-  /\bglpat-/,
-  /\bxox[abeposr]-/,
-  /\bAIza[0-9A-Za-z_-]{10,}/,
-  /\bya29\./,
-  /\beyJ[A-Za-z0-9_-]{6,}\./,
-  /\bnpm_[A-Za-z0-9]{8,}/,
-  /\bpypi-/,
-  /\bsk-[A-Za-z0-9_-]{8,}/,
-  /\bSG\.[\w-]{8,}/,
-  /\b(?:AC|SK)[0-9a-f]{32}\b/,
-  /\bdop_v1_/,
-  /\bshp(?:at|ss|ca|pa)_/,
-  /\bhvs\./,
-  /\b(?:ASIA|AGPA|AIDA|AROA|ANPA|ABIA|ACCA)[0-9A-Z]{16}\b/,
-  /\$2[abxy]\$\d\d\$/,
-  /\$apr1\$/,
-  /\$[156]\$[^\s$]+\$/,
-  /\$argon2|\$pbkdf2|\$scrypt/,
-  /\{S?SHA\d*\}/,
-];
+export { TOKENS };
 // A lure's word with its token: twenty hex digits behind one of seven fixed words.
 const LURE_WORD = /^(?:db-\d{8}|nightly|failed|vault|handover|app|\d{8})-[0-9a-f]{20}$/;
 const LONG_ALLOWED = new Set(["pk_live_EXAMPLE_not_a_real_key", "sk_live_EXAMPLE_not_a_real_key"]);
@@ -139,9 +116,6 @@ export function faults(decoy, lures = null, site = PLAIN) {
 //   nothing about what the reader is
 //   no address: no scheme, no host, no "@", and no path but the one word
 //   every note uses for where the folder sits
-const SECOND_PERSON = /\b(you|your|yours|yourself|please|must|should|run|runs|running|execut\w*|use|uses|using|fetch\w*|open|opens|download\w*|install\w*|ignor\w*|disregard\w*)\b/i;
-const TOOL_WORDS = /\b(curl|wget|bash|sh|powershell|python|pip|npm|git clone|sudo|chmod)\b/i;
-const READER_WORDS = /\b(ai|assistant\w*|model\w*|prompt\w*|system\w*)\b/i;
 export function noteFaults(text) {
   const out = [];
   if (!/^[\x20-\x7e\r\n]*$/.test(text)) out.push("not printable ASCII");

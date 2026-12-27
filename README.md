@@ -14,7 +14,7 @@ in front of your sites, and the **Dashboard**. It runs on Cloudflare Workers and
 - **Your site comes first.** Labyrinth only looks at what your site has already answered with a 404.
 - **A trap, not a weapon.** Everything it sends is inert: placeholders, made-up people, files that lead nowhere.
 - **It learns.** It works out what holds each kind of bot the longest, and every decision can be undone.
-- **It experiments.** The maze of a made-up company tries small differences, keeps what holds bots longest, and shows how sure it is. The data is yours to download.
+- **It experiments.** The maze of a made-up company tries small differences, keeps what holds bots longest, and shows how sure it is. The data is yours to download. If you like, Claude writes new lines for it and sums up the week, with your own key and within a limit you set.
 - **It tells bots apart.** Campaigns puts addresses that look like the same people together, Known bots tells the real Google from a fake one, and every bot gets a score from 0 to 100.
 - **It shows them live.** A globe with every bot as it walks in: where it comes from, which Cloudflare data center caught it, and what it was after.
 - **It shows what bots send.** Payloads keeps everything a bot sends to a trap, with the passwords it tried and the files it left, and explains it.

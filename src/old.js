@@ -59,7 +59,7 @@ const left = (visit, body, action, { shows = [], ...more } = {}) => ({ kind: "ol
 export function oldDecoy(pathname, visit, { secret, host, names, planting }) {
   const what = leftAt(pathname);
   if (!what || !visit || visit.closed) return null;
-  const { now, old = null, choice = {} } = visit;
+  const { now, old = null, choice = {}, texts = {} } = visit;
   const had = visit.row ? visit.row.state : {};
   const ended = Number(had.end) > now - DAY ? Number(had.end) : visit.over ? now : 0;
   const read = typeof had.read === "string" && /^[iseh]{0,4}$/.test(had.read) ? had.read : "";
@@ -72,7 +72,7 @@ export function oldDecoy(pathname, visit, { secret, host, names, planting }) {
   const next = read.includes(letter) ? read : read + letter;
   visit.next = { read: next };
   const its = oldServer(secret, host);
-  if (what === "front") return left(visit, frontPage(its, host), "found the old server", { type: HTML, styled: true, holdMs: 5000 });
+  if (what === "front") return left(visit, frontPage(its, host, texts.note), "found the old server", { type: HTML, styled: true, holdMs: 5000, shows: ["note"] });
   const action = `read ${SAID[what]} of the old server, ${read.includes(letter) ? "again" : `number ${next.length} of 4`}`;
   const more = { holdMs: old === null ? valueOf("old", "wait", choice.wait) : OLD_WAYS[old].holdMs, shows: ["wait", "lead"] };
   if (what === "status") return left(visit, status(its, host, now), action, { ...more, type: HTML, styled: true });

@@ -60,15 +60,16 @@ const account = (host, key) =>
   )}\n`;
 
 // The answer to a GET, or null for any other name. `dress` plants in a file, as
-// fileDecoy() in decoys.js takes it.
-export function moreDecoy(url, { host, planting, dress }) {
+// fileDecoy() in decoys.js takes it. `notice` is the line in what the API says of itself (parts.js).
+export function moreDecoy(url, { host, planting, dress, notice = "" }) {
+  const front = () => ({ ...frontPage("api", undefined, notice), kind: "rest", family: "api" });
   const { pathname } = url;
   if (!world.story) return null;
   const lower = pathname.toLowerCase();
   if (has("api")) {
     const json = graphqlAsked(url);
-    if (API.test(lower)) return json && isQuery(json.query) ? { ...graphqlReply({ json }), family: "graphql" } : { ...frontPage("api"), kind: "rest", family: "api" };
-    if (BASE.test(lower)) return { ...frontPage("api"), kind: "rest", family: "api" };
+    if (API.test(lower)) return json && isQuery(json.query) ? { ...graphqlReply({ json }), family: "graphql" } : front();
+    if (BASE.test(lower)) return front();
     if (GQL.test(lower) || (GRAPHQL_PATHS.test(lower) && !isServerPath(lower))) return { ...(json ? graphqlReply({ json }) : serverDecoy("/graphql")), family: "graphql" };
   }
   if (!has("files")) return null;

@@ -315,7 +315,7 @@ function settledBait(rules, pathname, host) {
 // and null on any other: nothing is read for one that is real.
 async function trialsAt(request, env, url) {
   if (!env[STORY] || !apiOf(env, url.hostname) || !isWild(url.hostname) || !isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname)) return null;
-  return trialsOf(env, { ip: request.headers.get("cf-connecting-ip") || "", can: (need) => (need === "backup" || need === "ci" ? Boolean(namesOf(env, url.hostname)[need]) : !offIn(env, need)) });
+  return trialsOf(env, { ip: request.headers.get("cf-connecting-ip") || "", host: url.hostname.toLowerCase(), can: (need) => (need === "backup" || need === "ci" ? Boolean(namesOf(env, url.hostname)[need]) : !offIn(env, need)) });
 }
 // Who asks a module of the maze (maze.js), and what it did there before. Looked up here,
 // as nothing is waited for once an answer is made. null for any other address.

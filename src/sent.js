@@ -267,11 +267,12 @@ export function presented(request) {
   return out.join("\n");
 }
 
-// What stands next to the key in a file, for dress() in lures.js: "" where nothing is tried.
+// What stands next to the key in a file, for dress() in lures.js: { beside, remark }. `beside` is "" where nothing is tried.
+// `remark` is the line that Claude wrote for the place below that, "" for who gets none, and null where none is tried.
 // All that show such a file ask here, so that a visitor sees the same one everywhere.
 export function besideOf(trials) {
   const files = trials && trials("files");
-  return files && files.on.beside ? valueOf("files", "beside", files.choice.beside) : "";
+  return { beside: files && files.on.beside ? valueOf("files", "beside", files.choice.beside) : "", remark: files && files.on.note ? files.texts.note : null };
 }
 
 // The decoy for a request that sent something, once the site has said that
@@ -284,7 +285,7 @@ export async function sentDecoy(taken, request, url, { bait, lures = null, voice
   // From here on nothing is waited for, so the site stays the one in force.
   turnWorld(now, wild, site);
   const session = request.headers.get("mcp-session-id") || "";
-  const planting = lures && { lures, who: { host: home || url.hostname, ip: request.headers.get("cf-connecting-ip") || "", now, beside: besideOf(trials) } };
+  const planting = lures && { lures, who: { host: home || url.hostname, ip: request.headers.get("cf-connecting-ip") || "", now, ...besideOf(trials) } };
   const via = planting && lures.marked(`${presented(request)}\n${sent.text}`, planting.who);
   const made = family.answer(family.blind ? { ...sent, read: false, text: "", json: undefined } : sent, {
     who: `${url.hostname}|${request.headers.get("cf-connecting-ip") || ""}`,

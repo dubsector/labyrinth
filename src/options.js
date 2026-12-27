@@ -28,7 +28,7 @@ export function normalizeOptions(doc) {
   const ntfy = had.ntfy && typeof had.ntfy === "object" ? had.ntfy : {};
   const server = serverOf(ntfy.server);
   const topic = topicOf(ntfy.topic);
-  const [month, day] = ["month", "day"].map((key) => (had.claude && typeof had.claude === "object" ? dollarsOf(had.claude[key]) : null));
+  const [month, day, texts, note] = ["month", "day", "texts", "note"].map((key) => (had.claude && typeof had.claude === "object" ? dollarsOf(had.claude[key]) : null));
   return {
     v: 1,
     // The setup was seen finished once, and is not looked at again on every page.
@@ -37,8 +37,9 @@ export function normalizeOptions(doc) {
     theme: Object.hasOwn(THEMES, had.theme || "") ? had.theme : had.theme === "light" ? "paper" : "system",
     ntfy: { on: ntfy.on === true && Boolean(server && topic), server, topic },
     feed: { on: Boolean(had.feed && had.feed.on === true) },
-    // What Claude may cost, once the owner has said so (spend.js).
-    claude: month === null || day === null ? null : { month, day },
+    // What Claude may cost, once the owner has said so (spend.js). texts and note are the limits of their own that the lines for the
+    // maze and the weekly note have, each null until it was said: whoever saved limits before there were those has only two.
+    claude: month === null || day === null ? null : { month, day, texts, note },
   };
 }
 export const readOptions = async (env) => normalizeOptions(await readDoc(env, KEYS.settings));
@@ -69,8 +70,10 @@ export async function setOption(env, what, value) {
     now.ntfy = { ...now.ntfy, server, topic };
   } else if (what === "claude") {
     const [month, day] = [dollarsOf(value.month), dollarsOf(value.day)];
-    if (month === null || day === null) return "A limit is an amount in dollars, such as 20 or 0.50, up to 1000.";
-    now.claude = { month, day };
+    // One that is not in the form stays as it was.
+    const own = ["texts", "note"].filter((key) => value[key] !== undefined && value[key] !== null);
+    if ([month, day, ...own.map((key) => dollarsOf(value[key]))].includes(null)) return "A limit is an amount in dollars, such as 20 or 0.50, up to 1000.";
+    now.claude = { texts: null, note: null, ...now.claude, month, day, ...Object.fromEntries(own.map((key) => [key, dollarsOf(value[key])])) };
   } else return "There is no such setting.";
   await writeDoc(env, KEYS.settings, now);
   return "";

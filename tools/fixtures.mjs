@@ -5,6 +5,7 @@
 // of the same page can be compared.
 import { whyOf } from "../src/trial-day.js";
 import { listsFor } from "../src/trials.js";
+import { sharesOf, turnsOf } from "../src/texts.js";
 
 // A small generator of numbers that only depends on its seed.
 export function rng(seed) {
@@ -253,6 +254,69 @@ export function runner(results) {
   };
 }
 
+// ---- the lines that Claude writes ----------------------------------------------
+
+// Rows of experiment_texts as some weeks would leave them, the newest first. All lines here are made up, and no other file of the repository has
+// one of them (test/text-page.test.mjs looks), as what is written here can be read by whoever runs a scanner.
+export function textRows(now) {
+  const day = (back) => new Date((now - back * DAY) * 1000).toISOString().slice(0, 10);
+  const row = (back, key, choice, state, text, { idea = "", lever = "unfinished", why = "", from = null, led = null, proved = null, ended = null, numbers = {}, checked = true, usd = 0.21 } = {}) => ({
+    day: day(back), at: now - back * DAY, part: key.split(".")[0], place: key.split(".")[1], slot: 1, choice, text, print: String(back).padStart(16, "0"), idea, lever,
+    written_by: "claude-fable-5-2", checked_by: checked ? "claude-opus-5-6" : "", ask: 1, rules: 1, shown: "[]", faults: checked ? "[]" : JSON.stringify([why]), answers: checked ? '{"fits_place":true}' : "", state,
+    counts_from: from === null ? "" : day(from), led: led === null ? "" : day(led), proved: proved === null ? "" : day(proved), ended: ended === null ? "" : day(ended), why, numbers: JSON.stringify(numbers), usd,
+  });
+  // As text-day.js writes them once a day: number is what it was held against, and from and to are seconds.
+  const did = (what, n, seconds, whole, nLead, sure, number, theirs, from = null, to = null) => ({ what, day: day(1), days: 15, n, seconds, whole, nLead, sure, against: { number, seconds: theirs, whole: 2 * theirs }, from, to });
+  return [
+    row(2, "backup.line", 2, "in", "The copies from the old warehouse system are listed on a page of their own. Nobody has moved them over so far.", { idea: "It hints at a second list that is not linked here.", lever: "kept_elsewhere", from: 1, numbers: did("", 2, 26, 41, 10, null, 0, 22) }),
+    row(3, "ci.line", null, "failed", "The nightly job was moved on 4 March and has been slower since then.", { why: "It names a date.", checked: false, usd: 0.16 }),
+    row(6, "old.note", 9, "in", "Two of the invoice jobs still write their results here, as the new server has no room for them yet.", { idea: "It gives a reason why fresh files keep turning up on this server.", lever: "left_behind", from: 5, numbers: did("", 35, 36, 93.6, 45, 0.68, 7, 31, -8.2, 12.9) }),
+    row(8, "ci.line", null, "failed", "Ask the platform team before a build is started again.", { why: "It tells the reader to do something.", checked: false, usd: 0.15 }),
+    row(12, "api.notice", 4, "in", "The order numbers from before the move are answered by the old service, which is slower.", { idea: "It explains a delay before anybody notices it.", lever: "delay_explained", from: 11, numbers: did("", 44, 18, 31, 88, 0.31, 0, 21, -7.4, 3.2) }),
+    row(14, "ci.line", null, "declined", "", { why: "Claude declined to answer.", checked: false, usd: 0.02 }),
+    row(17, "old.note", 7, "lead", "A few of the old report folders were never copied over. They stay here until somebody has sorted them.", { idea: "It names a kind of folder that is still to be found here.", lever: "left_behind", from: 16, led: 1, numbers: did("lead", 3, 31, 70, 4, null, 0, 25) }),
+    row(24, "api.notice", 3, "out", "The invoices are counted anew every night, so totals may differ for a while.", { from: 23, ended: 4, why: "The line before it was probably better.", numbers: did("out", 96, 17, 30, 104, 0.28, 0, 20, -8.8, 2.9) }),
+    row(33, "backup.line", 1, "removed", "The copies of the customer pictures are missing here because of their size.", { from: 32, ended: 20, why: "An owner took it out.", numbers: did("", 51, 23, 40, 61, 0.55, 0, 22, -5.1, 7.3) }),
+    row(39, "files.note", 3, "lead", "The settings for the second warehouse are not in this copy. They were never merged.", { idea: "It says that another file like this one exists.", lever: "incomplete_here", from: 38, led: 22, proved: 1, numbers: did("lead", 118, 29, 61, 121, 0.964, 0, 23, 0.8, 11.2) }),
+    row(46, "old.note", 4, "out", "The printer queue is the last thing that has not been moved.", { from: 45, led: 30, ended: 1, why: "Line 7 did better.", numbers: did("lead", 88, 28, 55, 92, 0.71, 0, 25, -4.4, 10.1) }),
+    row(61, "files.note", 1, "out", "A few of these values are out of date, but nobody knows which ones.", { from: 60, ended: 32, why: "No difference was seen in 28 days.", numbers: did("end", 74, 24, 44, 80, 0.52, 0, 23, -6.3, 7.1) }),
+  ];
+}
+// What those in use look like in the plan, by slot.
+const LIVING = ["in", "lead"];
+export function slotsOf(rows) {
+  return Object.fromEntries(["old.note", "files.note", "api.notice", "backup.line", "ci.line"].map((key) => {
+    const mine = rows.filter((r) => `${r.part}.${r.place}` === key && LIVING.includes(r.state));
+    const lead = mine.find(({ state }) => state === "lead");
+    return [key, { v: 1, list: sharesOf(mine.map(({ choice }) => choice), lead ? lead.choice : 0).map(([number, share]) => (number ? [number, share, mine.find(({ choice }) => choice === number).text] : [number, share])) }];
+  }));
+}
+// Rows of experiment_notes. "kind 1" is a name that a bot gave itself.
+export function noteRows(now) {
+  const monday = (weeks) => { const date = new Date(now * 1000); return new Date((now - (((date.getUTCDay() + 6) % 7) + 7 * weeks) * DAY) * 1000).toISOString().slice(0, 10); };
+  const row = (weeks, note, unsure = []) => ({ week: monday(weeks), at: now - weeks * 7 * DAY, written_by: "claude-fable-5-2", ask: 1, state: "done", note: JSON.stringify(note), numbers: "{}", names: JSON.stringify({ "kind 1": "Nuclei-style fake browser", "kind 2": "Python script" }), unsure: JSON.stringify(unsure), usd: 0.18 });
+  return [
+    row(1, {
+      headline: "One line in the files is now proved better than none, and the other places are still open.",
+      changed: ["Line 3 below the key was proved better than no line. That rests on 118 research visitors.", "On the front page of the old server line 7 took the lead with 142 visitors. That is no proof yet.", "Most of the visitors were kind 1, with 214 of 431."],
+      worth_trying: ["Leave the redirect to the old server alone for two more weeks, as it has too few visitors to say anything.", "Look at whether kind 2 leaves earlier since it came back 37 times."],
+      doubt: "The numbers do not show whether a bot stayed because of the line, or because it was slower that week.",
+    }, ["37"]),
+    row(2, { headline: "Nothing can be said about this week, which is normal.", changed: ["No place changed. There were 164 counted visitors."], worth_trying: [], doubt: "With so few visitors, chance is larger than any difference." }),
+    row(3, { headline: "The longer wait on the old server was confirmed.", changed: ["It rests on 903 visitors."], worth_trying: ["Try the same wait at the backups."], doubt: "" }),
+  ];
+}
+// What readTexts() of text-page.js would give for all of that.
+export function textsRead(now) {
+  const rows = textRows(now);
+  const today = new Date(now * 1000).toISOString().slice(0, 10);
+  const all = rows.map(({ day, part, place, slot, choice, state, proved, numbers }) => ({ day, part, place, slot, choice, state, proved, end: JSON.parse(numbers).what === "end" ? 1 : 0 }));
+  return {
+    on: true, noteOn: true, today: false, all, rows, notes: noteRows(now),
+    turns: turnsOf(all, { "old.note": 36, "files.note": 14.2, "api.notice": 12.1, "backup.line": 11, "ci.line": 6.4 }, today),
+  };
+}
+
 // ---- the experiments of the maze ----------------------------------------------
 
 // A board, a plan and a log as the daily work would leave them after some weeks, with every
@@ -286,7 +350,7 @@ export function trialDocs(now, places) {
     "line.way": made("line.way", "running", { n: 95, chances: [0.1, 0.7, 0.1, 0.1], times: [30, 41, 29, 31], uneven: true, since: day(36), looks: 5, perDay: 11 }),
     "ask.way": made("ask.way", "ended", { n: 40, chances: [0.2, 0.5, 0.3], times: [28, 33, 30], ending: "unclear", since: day(95), looks: 12, perDay: 5 }),
   };
-  for (const key of Object.keys(places)) states[key] ||= made(key, "quiet", { perDay: 0.4 });
+  for (const key of Object.keys(places)) if (!places[key].slot) states[key] ||= made(key, "quiet", { perDay: 0.4 });
   const pins = { "sent.wait": now + 21 * DAY };
   const list = Object.entries(states);
   const line = (back, key, what, choice, note, who = "itself") => ({ at: now - Math.round(back * DAY), part: places[key] ? places[key].part : "", place: places[key] ? places[key].id : "", what, choice, note, who });
@@ -299,8 +363,10 @@ export function trialDocs(now, places) {
         won: list.filter(([, one]) => one.wonDay > day(31)).length, dropped: list.reduce((sum, [, one]) => sum + one.dropped.length, 0), visitors: 6120,
       },
     },
-    plan: { v: 1, salt, on: true, asOf: day(1), research: 2, now: Object.fromEntries(list.map(([key, one]) => [key, one.next])), from: (now - 3 * HOUR) * 1000, was: null, pins, kept: {}, want: { on: true, research: 2 }, pressed: null },
+    plan: { v: 1, salt, on: true, asOf: day(1), research: 2, now: { ...Object.fromEntries(list.map(([key, one]) => [key, one.next])), ...slotsOf(textRows(now)) }, texts: true, from: (now - 3 * HOUR) * 1000, was: null, pins, kept: {}, want: { on: true, research: 2 }, pressed: null },
     log: [
+      line(0.4, "files.note", "textproved", 3, "Better than no line, 96.4% sure. 118 visitors, among research visitors only."),
+      line(1.1, "old.note", "textlead", 7, "Ahead of line 4, 91% sure. 142 visitors."),
       line(1.2, "map.wait", "share", 1, "Its visitors stayed longer so far. From 50 to 58 in 100."),
       by(5.1, "old.wait", "confirmed", { sure: 0.97, visitors: 903 }),
       by(6.1, "files.beside", "won", { sure: 0.996, visitors: 431 }),

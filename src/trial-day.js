@@ -10,17 +10,20 @@
 //   plan       from the board into KEYS.maze, so that nothing changes for those
 //   week       what became of the visitors of a day in the 7 days after it
 //
+// The lines that Claude writes for the slots have work of their own (text-day.js), in the hours in which nothing of this is due. Here
+// their visitors are written down like all others, and a new plan carries them over as they are.
+//
 // It begins with the 31 days before it was there, or as many as there are. Until those are written down there is
 // no plan, and everything stays as it was. Each step can be stopped at any point and done again: what is
 // written together is written in one go, and nothing is written twice.
 import { networkOf } from "./budget.js";
 import { dayName } from "./keep.js";
 import { withoutKnown } from "./known.js";
-import { PARTS, PLACES, placeOf } from "./places.js";
+import { PARTS, ROWLESS, SLOTS, WAYS, placeOf } from "./places.js";
 import { grouped } from "./shell.js";
 import { sha256, utf8 } from "./hmac.js";
 import { KEYS, canQuery, datasetOf, readDoc, readDocForChange, sql, withoutIgnored, writeDoc } from "./store.js";
-import { askTables, changeMaze, logLine, planLine, pressLines, pressedLately, putTables } from "./trial-tables.js";
+import { askTables, changeMaze, entryOf, logLine, planLine, pressLines, pressedLately, putTables } from "./trial-tables.js";
 import { TRIALS, beliefsOf, chanceOf, chancesAt, crowdOf, gainOf, groupOf, judge, keptFor, kindOf, listsFor, namer, normalizeBoard, normalizePlan, printOf, readCode, tileOf } from "./trials.js";
 import { TRAP_VERSION } from "./version.js";
 import { PORTAL_SQL, ROOMS, companiesIn, hostsSql, roomFor } from "./way.js";
@@ -37,10 +40,9 @@ export const WORK = { settle: 3 * HOUR, oldest: 89, aim: 400, most: 600, rows: 5
 
 const num = (value) => Math.max(0, Math.round(Number(value) || 0));
 const sum = (list) => list.reduce((a, b) => a + b, 0);
-const startOf = (day) => Date.parse(`${day}T00:00:00Z`) / 1000;
-const later = (day, days) => dayName(startOf(day) + days * DAY);
+export const startOf = (day) => Date.parse(`${day}T00:00:00Z`) / 1000;
+export const later = (day, days) => dayName(startOf(day) + days * DAY);
 const hex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-const ALL = Object.values(PLACES);
 const lower = (name) => `${name[0].toLowerCase()}${name.slice(1)}`;
 // Who is in which campaign or kit, the newest first: [{ id, last, ips }]. The document is cleaned where it is
 // written and where a page shows it (normalizeGangs), which takes too long to do here once more. An
@@ -48,16 +50,16 @@ const lower = (name) => `${name[0].toLowerCase()}${name.slice(1)}`;
 const membersOf = (list) => (Array.isArray(list) ? list : []).filter((g) => g && num(g.id) && g.members && typeof g.members === "object").map((g) => ({ id: num(g.id), last: num(g.last), ips: Object.keys(g.members) })).sort((a, b) => b.last - a.last);
 const groupsIn = (doc) => ({ campaigns: membersOf(doc && doc.gangs), kits: membersOf(doc && doc.kits && doc.kits.list) });
 const numbersOf = (groups) => new Map([...groups].reverse().flatMap(({ id, ips }) => ips.map((ip) => [ip, id])));
-const placeInWords = (key) => `${PARTS[placeOf(key).part].name}, ${lower(placeOf(key).name)}`;
+export const placeInWords = (key) => `${PARTS[placeOf(key).part].name}, ${lower(placeOf(key).name)}`;
 
 // Notes that a step, or a slice of one, is done. marks: [[day, step, slice, slices, n, done], ...]
-const markLine = (marks, at) => [
+export const markLine = (marks, at) => [
   "INSERT OR REPLACE INTO experiment_steps (day, step, slice, slices, n, done, at) SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]'), json_extract(value, '$[3]'), json_extract(value, '$[4]'), json_extract(value, '$[5]'), ?2 FROM json_each(?1)",
   JSON.stringify(marks), at,
 ];
 
 // Any number of lines for the log as one statement, as the free plan has a limit of 50 of those in a run.
-const logAll = (lines) => [
+export const logAll = (lines) => [
   `INSERT OR IGNORE INTO experiment_log (key, at, part, place, what, choice, kind, note, numbers, who) SELECT ${Array.from({ length: 10 }, (_, i) => `json_extract(value, '$[${i}]')`).join(", ")} FROM json_each(?1)`,
   JSON.stringify(lines.map((one) => logLine(one).slice(1))),
 ];
@@ -65,9 +67,9 @@ const logAll = (lines) => [
 // Cloudflare ends a run that computes for too long, without a word to it, and the next one would do the same again for
 // ever. So each of the larger steps writes down that it begins. `work` gets how often in a row it did not come to
 // its end, and does less from the second time on. A step that says what went wrong had no need of that.
-const CUT = 2;
-const NOT_NOW = "not now";
-async function trying({ env, at, marks }, step, day, slice, work) {
+export const CUT = 2;
+export const NOT_NOW = "not now";
+export async function trying({ env, at, marks }, step, day, slice, work) {
   const { n: cut } = marks.find((m) => m.step === `try ${step}` && m.day === day && m.slice === slice) || { n: 0 };
   const note = (n) => putTables(env, [markLine([[day, `try ${step}`, slice, 1, n, 1]], at)]);
   await note(cut + 1);
@@ -81,7 +83,7 @@ async function trying({ env, at, marks }, step, day, slice, work) {
   }
 }
 // What a step that can come again for the same day writes with its last lines.
-const ended = (step, day, slice) => [day, `try ${step}`, slice, 1, 0, 1];
+export const ended = (step, day, slice) => [day, `try ${step}`, slice, 1, 0, 1];
 // Half as many after two of those runs, a quarter after four.
 const fewer = (many, cut) => Math.max(50, Math.round(many / 2 ** Math.floor(cut / CUT)));
 
@@ -108,7 +110,7 @@ export async function noteTrials(env, { now = Date.now() } = {}) {
   const board = normalizeBoard(trials);
   const its = { env, now, at, today, last, companies, marks, plan, board };
 
-  const version = `${TRAP_VERSION} ${hex(sha256(utf8(JSON.stringify(ALL.map(({ key, choices }) => [key, choices])))).subarray(0, 8))}`;
+  const version = `${TRAP_VERSION} ${hex(sha256(utf8(JSON.stringify(WAYS.map(({ key, choices }) => [key, choices])))).subarray(0, 8))}`;
   const start = marks.find((m) => m.step === "start");
   if (!plan || !board || !board.salt || !start || !marks.some((m) => m.step === "register" && m.day === version)) return register(its, { version, started: Boolean(start) });
   await mendPlan(its);
@@ -158,7 +160,7 @@ async function register({ env, at, today, companies, plan, board }, { version, s
     salt = doc.trials.salt;
   }
   if (!board || !board.salt) await writeDoc(env, KEYS.trials, { ...normalizeBoard(board || {}), salt });
-  const choices = ALL.flatMap(({ key, part, id, choices: list }) => list.map((one, c) => ({ key, part, id, c, one, print: printOf(part, id, c) })));
+  const choices = WAYS.flatMap(({ key, part, id, choices: list }) => list.map((one, c) => ({ key, part, id, c, one, print: printOf(part, id, c) })));
   // Choice 0 is how it was, which is no news.
   const news = choices.filter(({ c }) => c > 0).map(({ key, part, id, c, one, print }) => ({ key: `new|${key}|${c}|${print}`, at, part, place: id, what: "new", choice: c, note: `It came with version ${one.since}.`, numbers: { print, version: one.since } }));
   await putTables(env, [
@@ -180,10 +182,14 @@ async function mendPlan({ env, plan }) {
   if (!from && !pressed) return;
   const there = (await askTables(env, "SELECT at FROM experiment_plans WHERE at IN (?1, ?2)", beginOf(plan), pressed ? pressed.at : 0)).map((r) => r.at);
   const lines = [];
-  if (pressed && !there.includes(pressed.at)) {
+  // Before the first daily plan nothing is written of a press (pressLines), so nothing is missing then either.
+  const [before] = pressed && plan.on && !there.includes(pressed.at) ? await askTables(env, "SELECT 1 FROM experiment_plans WHERE at <= ?1 LIMIT 1", pressed.at) : [];
+  if (pressed && !there.includes(pressed.at) && (before || !plan.on)) {
     const { part = "", id = "" } = placeOf(pressed.key) || {};
+    // Which line it was that an owner took out, the plan does not say any more. text-day.js finds that out.
+    const isText = pressed.why === "text";
     lines.push(...pressLines(plan, pressed.at * 1000, pressed.why));
-    lines.push(logLine({ key: `${pressed.why}|${pressed.key}|${pressed.at}|later`, at: pressed.at, part, place: id, what: pressed.why, choice: id ? 0 : null, note: "Written down later, as the database gave no answer.", numbers: id ? { until: plan.pins[pressed.key] || 0 } : { on: false }, who: "an owner" }));
+    lines.push(logLine({ key: `${pressed.why}|${pressed.key}|${pressed.at}|later`, at: pressed.at, part, place: id, what: isText ? (id ? "textremoved" : "textswitch") : pressed.why, choice: id && !isText ? 0 : null, note: "Written down later, as the database gave no answer.", numbers: !id ? { on: false } : isText ? {} : { until: plan.pins[pressed.key] || 0 }, who: "an owner" }));
   }
   if (from && !there.includes(beginOf(plan)) && !(lines.length && pressed.at * 1000 < from)) lines.push(planLine(plan, plan, beginOf(plan), "daily"));
   if (lines.length) await putTables(env, lines);
@@ -293,7 +299,7 @@ function fromBefore(r) {
   return part && isBefore(versionOf(String(r.version)), PARTS[part].places[0].choices[0].since) ? { part, group: 0, choices } : null;
 }
 
-const tally = (group, first) => ({ group, first, n: 0, ms: 0, planned: 0, hangups: 0, least: 1e9, quit: 9e15, stayed: 0, ips: new Set(), stacks: new Set(), kinds: new Map(), choices: [null, null, null, null], last: [null, null, null, null], until: [0, 0, 0, 0], mixed: 0, answers: 0 });
+const tally = (group, first) => ({ group, first, n: 0, ms: 0, planned: 0, hangups: 0, least: 1e9, quit: 9e15, stayed: 0, ips: new Set(), stacks: new Set(), kinds: new Map(), choices: [null, null, null, null], since: [0, 0, 0, 0], last: [null, null, null, null], until: [0, 0, 0, 0], mixed: 0, answers: 0 });
 function add(t, r, choices) {
   t.n += r.n;
   t.ms += r.ms;
@@ -309,7 +315,7 @@ function add(t, r, choices) {
   for (let i = 0; i < 4; i++) {
     if (choices[i] === null) continue;
     shows = true;
-    if (t.choices[i] === null) t.choices[i] = choices[i];
+    if (t.choices[i] === null) [t.choices[i], t.since[i]] = [choices[i], r.first];
     else if (t.choices[i] !== choices[i]) t.mixed = 1;
     if (r.last >= t.until[i]) [t.last[i], t.until[i]] = [choices[i], r.last];
   }
@@ -341,8 +347,9 @@ export function linesOf(got, { day, name, plans, campaigns, kits }) {
   for (const r of all) {
     const seen = r.code < 4 ? fromBefore(r) : readCode(Math.floor(r.code / 4));
     const room = roomFor(r.decoy, r.portal);
-    // A redirect is no module, and the company's own pages are no step into the maze.
-    const module = seen ? (seen.part === "sent" || seen.part === "onward" ? "" : seen.part) : room === "website" ? "" : room;
+    // A redirect is no module, and the company's own pages are no step into the maze. The front page of the API is one of those, although
+    // a line is tried on it.
+    const module = seen && seen.part !== "api" ? (seen.part === "sent" || seen.part === "onward" ? "" : seen.part) : room === "website" ? "" : room;
     let v = people.get(r.visitor);
     if (!v) people.set(r.visitor, (v = { whole: tally(0, r), parts: new Map(), modules: new Map(), net: 0, used: 0, person: 0, campaign: 0, kit: 0 }));
     add(v.whole, r, NOTHING);
@@ -372,7 +379,12 @@ export function linesOf(got, { day, name, plans, campaigns, kits }) {
     for (const [part, t] of [["maze", whole], ...[...v.parts].sort(byName)]) {
       const { first } = t;
       const under = inForce(plans, first.first);
-      const chances = t.choices.map((c, i) => (c === null || !t.group ? null : t.group === 1 ? 1 : under && PARTS[part].places[i] ? chanceOf(under, `${part}.${PARTS[part].places[i].id}`, first.kind, c) : null));
+      // A way is kept from the first request on. A line is dealt anew each time, so it is the plan of the moment it was seen that counts.
+      const chances = t.choices.map((c, i) => {
+        const place = PARTS[part] && PARTS[part].places[i] ? placeOf(`${part}.${PARTS[part].places[i].id}`) : null;
+        const force = place && place.slot ? inForce(plans, t.since[i]) : under;
+        return c === null || !t.group ? null : t.group === 1 ? 1 : force && place ? chanceOf(force, place.key, first.kind, c, t.group) : null;
+      });
       const onward = part === "maze" ? v.modules.size > 1 : [...v.modules].some(([module, until]) => module !== part && until > first.first);
       lines.push([
         day, part, visitor, versionOf(String(first.version)), t.group, first.first, ...t.choices, ...t.last, ...chances, t.mixed, first.bot, most(t.kinds), v.kit, v.campaign, v.net, num(first.asn), /^[A-Z0-9]{2}$/.test(first.country) ? first.country : "", t.ips.size, t.stacks.size,
@@ -396,8 +408,9 @@ const DAYS =
 
 // Everybody on their first day with a part, a campaign once for each choice, weighed by 1 / their chance. ?1 the
 // newest day, ?2 the oldest, ?3 { "old.1": the first day that counts for the verdict }. f forgets: half after 14 days. g does not.
+// The slots are left out, as nothing of theirs is decided here.
 const WEIGHED =
-  `WITH seen AS (SELECT v.part, n.n AS pos, v.day, v.grp, v.kind_first AS kind, v.visitor, v.campaign, v.all_capped AS x, ${nth("c")} AS choice, ${nth("p")} AS p FROM experiment_visitors v JOIN ${FOUR} WHERE v.day BETWEEN ?2 AND ?1 AND v.part != 'maze' AND v.fresh = 1 AND v.grp IN (2, 3)), ` +
+  `WITH seen AS (SELECT v.part, n.n AS pos, v.day, v.grp, v.kind_first AS kind, v.visitor, v.campaign, v.all_capped AS x, ${nth("c")} AS choice, ${nth("p")} AS p FROM experiment_visitors v JOIN ${FOUR} WHERE v.day BETWEEN ?2 AND ?1 AND v.part != 'maze' AND v.fresh = 1 AND v.grp IN (2, 3) AND v.part || n.n NOT IN (${SLOTS.map((slot) => `'${slot.part}${slot.at + 1}'`).join(", ")})), ` +
   "whole AS (SELECT *, min(day) OVER (PARTITION BY part, pos, campaign) AS began FROM seen WHERE choice IS NOT NULL AND p > 0), " +
   // Of a campaign only its first day, and there it has the chance that at least one of its members got the choice.
   "sized AS (SELECT *, count(*) OVER (PARTITION BY part, pos, campaign) AS members FROM whole WHERE campaign = 0 OR day = began), " +
@@ -433,8 +446,8 @@ async function scores({ env, now, at, last, plan, board }, { start, cut }) {
   const recent = later(last, 1 - RECENT);
   const had = board.places;
   const named = Object.fromEntries(Object.entries(PARTS).map(([part, { places }]) => [part, places.map(({ id }) => id)]));
-  const began = Object.fromEntries(ALL.filter(({ key }) => had[key] && countsFrom(had[key])).map((place) => [posOf(place), countsFrom(had[place.key])]));
-  const states = Object.fromEntries(ALL.filter(({ key }) => had[key]).map((place) => [posOf(place), had[place.key].state]));
+  const began = Object.fromEntries(WAYS.filter(({ key }) => had[key] && countsFrom(had[key])).map((place) => [posOf(place), countsFrom(had[place.key])]));
+  const states = Object.fromEntries(WAYS.filter(({ key }) => had[key]).map((place) => [posOf(place), had[place.key].state]));
   const passed = board.day && board.day < last ? Math.round((startOf(last) - startOf(board.day)) / DAY) : 1;
   await putTables(env, [[DAYS, board.sums && board.sums <= last ? later(board.sums, 1) : start, last, JSON.stringify(named), JSON.stringify(states)]]);
   const [all, kinds, crowd, each, groups, told, versions] = await Promise.all([
@@ -454,7 +467,7 @@ async function scores({ env, now, at, last, plan, board }, { start, cut }) {
   const lines = [];
   // A line about a place: the day, what and where it is about make it the only one of its kind.
   const tell = ({ part, id = "", what, choice = null, kind = "", note, numbers = {} }) => lines.push({ key: `${last}|${what}|${part}.${id}|${choice ?? ""}|${kind}`, at, part, place: id, what, choice, kind, note, numbers });
-  for (const place of ALL) {
+  for (const place of WAYS) {
     const { key, part, id } = place;
     const mine = (r) => r.part === part && r.pos === place.at + 1;
     const before = Object.hasOwn(had, key) ? had[key] : null;
@@ -497,14 +510,14 @@ async function scores({ env, now, at, last, plan, board }, { start, cut }) {
     }
   }
   for (const { part, kind, kit, n, share, was } of crowds) {
-    if (!ALL.some((place) => place.part === part && places[place.key].state === "running" && !isHeld(plan, place.key))) continue;
+    if (!WAYS.some((place) => place.part === part && places[place.key].state === "running" && !isHeld(plan, place.key))) continue;
     tell({ part, what: "crowd", kind, note: `${kind} was ${percent(share)} of 100 new visitors, and ${percent(was)} of 100 before. For one day it gets a more even mix.`, numbers: { kit, visitors: n, share, was } });
   }
   if (lines.length) await putTables(env, [logAll(lines)]);
 
-  const list = ALL.map(({ key }) => places[key]);
+  const list = WAYS.map(({ key }) => places[key]);
   const tiles = {
-    ...tileOf(groups), running: ALL.filter(({ key }) => places[key].state === "running" && !isHeld(plan, key)).length, won: list.filter((entry) => entry.state === "won" && entry.wonDay > later(last, -30)).length,
+    ...tileOf(groups), running: WAYS.filter(({ key }) => places[key].state === "running" && !isHeld(plan, key)).length, won: list.filter((entry) => entry.state === "won" && entry.wonDay > later(last, -30)).length,
     dropped: sum(list.map((entry) => entry.dropped.length)), visitors: sum(groups.map((r) => r.n)),
   };
   await writeDoc(env, KEYS.trials, normalizeBoard({ v: 1, salt: plan.salt, at, day: last, sums: last, places, tiles }));
@@ -557,8 +570,7 @@ export function whyOf({ what, numbers = {} }, entry) {
 
 // ---- plan ------------------------------------------------------------------------------------
 
-// The parts without a row in the database. What their visitors saw has to be named in the plan where it would change.
-const ROWLESS = Object.keys(PARTS).filter((part) => !PARTS[part].row);
+// What the visitors of the parts in ROWLESS saw has to be named in the plan where it would change.
 const placeIn = (part) => `${part}.${PARTS[part].places[0].id}`;
 const listed = (names) => names.map((one) => `'${one}'`).join(", ");
 const HERE = `FROM experiment_visitors WHERE day >= ?1 AND part IN (${listed(ROWLESS)}) AND l1 IS NOT NULL`;
@@ -573,7 +585,7 @@ const pageEdge = (page, pages) => (page === pages ? "g" : Math.ceil((4096 * page
 // of today, and the new lists.
 async function makePlan(its) {
   const { env, now, at, today, marks, plan, board } = its;
-  const lists = Object.fromEntries(ALL.map(({ key }) => [key, (Object.hasOwn(board.places, key) && board.places[key].next) || plan.now[key]]).filter(([, one]) => one));
+  const lists = Object.fromEntries(WAYS.map(({ key }) => [key, (Object.hasOwn(board.places, key) && board.places[key].next) || plan.now[key]]).filter(([, one]) => one));
   const { on, research } = plan.want;
   const over = Object.keys(plan.pins).filter((key) => plan.pins[key] <= at);
   // What everybody got until now. After an "Off", and at the very first, that is choice 0.
@@ -591,6 +603,11 @@ async function makePlan(its) {
   }
   return trying(its, "plan", board.day, 0, (cut) => take(its, next, { over, cut }));
 }
+
+// What the slots have in a plan. One that is not there yet begins without a line, also while the lines are off: so its visitors are counted
+// from the first day on, and it is known by then which slots are busy.
+const slotsIn = (now) => Object.fromEntries(SLOTS.filter(({ key }) => Object.hasOwn(now, key)).map(({ key }) => [key, now[key]]));
+const NO_LINES = Object.fromEntries(SLOTS.map((slot) => [slot.key, entryOf(slot, {}, 0)]));
 
 const GONE = "nothing new, as the plan is not there any more";
 // More than the plan has room for. Once a month is enough to know.
@@ -642,7 +659,10 @@ async function take(its, next, { over, cut }) {
     if (!trials || trials.salt !== plan.salt) return false;
     taken = true;
     const pins = Object.fromEntries(Object.entries(trials.pins).filter(([key, until]) => !(over.includes(key) && until === plan.pins[key])));
-    one.trials = { ...next, on: next.on && trials.want.on && (trials.on || !plan.on), pins, want: trials.want, pressed: trials.pressed };
+    // So do the lines and their switch, which are not for this work to decide.
+    const slots = slotsIn(trials.now);
+    const was = next.was && plan.on ? { ...next.was, now: { ...next.was.now, ...slots } } : next.was;
+    one.trials = { ...next, now: { ...next.now, ...NO_LINES, ...slots }, was, texts: trials.texts, on: next.on && trials.want.on && (trials.on || !plan.on), pins, want: trials.want, pressed: trials.pressed };
   });
   if (!taken) return GONE;
   if (next.was) await putTables(env, [planLine(doc.trials, doc.trials, beginOf(next), why)]);
@@ -651,12 +671,14 @@ async function take(its, next, { over, cut }) {
 }
 
 // Who saw which choice last since the days that are written down, the newest first. Answers that belong to a part with a row
-// are not asked for.
+// are not asked for, and neither are those that only show a line, which nobody keeps. Only the first place of a part is kept, so an answer that did not show it
+// is left out as well: floor(double16 / 512) % 256 is 0 then (codeOf in trials.js). It is written with a minus here, as nothing else asks
+// Analytics Engine for a remainder, and nobody knows whether it takes one.
 async function seenToday({ env, companies, plan, board }, most) {
-  const others = listed([...byKind.keys()].filter((kind) => kind !== "old"));
+  const others = listed([...[...byKind.keys()].filter((kind) => kind !== "old"), "front", "rest", "store", "builds"]);
   const since = startOf(later(board.day, 1));
   const [got, plans] = await Promise.all([
-    sql(env, `SELECT index1 AS ip, double16 AS code, max(${TIME}) AS last FROM ${datasetOf(env)} WHERE ${TIME} >= ${since} AND double16 >= 4 AND ${hostsSql(companies)}${withoutIgnored(env)} AND NOT (blob2 IN (${others})) AND NOT (blob9 LIKE 'old.%') GROUP BY ip, code ORDER BY last DESC LIMIT ${most}`),
+    sql(env, `SELECT index1 AS ip, double16 AS code, max(${TIME}) AS last FROM ${datasetOf(env)} WHERE ${TIME} >= ${since} AND double16 >= 4 AND floor(double16 / 512) - floor(double16 / 131072) * 256 > 0 AND ${hostsSql(companies)}${withoutIgnored(env)} AND NOT (blob2 IN (${others})) AND NOT (blob9 LIKE 'old.%') GROUP BY ip, code ORDER BY last DESC LIMIT ${most}`),
     askTables(env, SIZES_OF, since),
   ]);
   const sizes = plans.map(readPlan);

@@ -21,7 +21,8 @@ import { setupState, noteKey } from "./setup.js";
 import { DASHBOARD_VERSION, TRAP_VERSION } from "./version.js";
 import { HOW } from "./update.js";
 import { lookUpNames, namesWaiting } from "./names.js";
-import { dollars, eachOf, limitsOf, PAID, readSpend, totalsOf } from "./spend.js";
+import { dollars, eachOf, limitsOf, PAID, readSpend, SPEND, totalsOf } from "./spend.js";
+import { MODELS } from "./text-ask.js";
 import { DEFAULT_MODEL } from "./research.js";
 import { normalizeShares, sharingOn, stopSharing, stopTheirs, linkOf, copyButton, COPY_JS } from "./share.js";
 
@@ -38,6 +39,8 @@ const MESSAGES = {
   tested: "Sent. The test should be on your phone now.",
   looked: "Looked up. The answers are on each bot's page.",
   none: "Nothing is waiting: everything has been looked up.",
+  begins: "Saved. The first line comes within a day, and you will find it on the Experiments page.",
+  gone: "Saved. All lines that Claude wrote are out of your fake company within ten minutes.",
 };
 const flashOf = (failure, done) => (failure ? `<p class="flash bad">${esc(failure)}</p>` : Object.hasOwn(MESSAGES, done || "") ? `<p class="flash">${MESSAGES[done]}</p>` : "");
 
@@ -52,7 +55,7 @@ const MENU = [
 const menuFor = (role) => (mayBe(role || "owner", "owner") ? MENU : MENU.slice(0, 1));
 const SECTIONS = MENU.flatMap(([, list]) => list.map(([id]) => id));
 // Where the switch that was just pressed is, to come back to.
-const ASKS_CLAUDE = ["names", "unknown", "paths"];
+const ASKS_CLAUDE = ["names", "unknown", "paths", "texts", "note"];
 const AT = { font: "appearance", theme: "appearance", mine: "users", add: "users", role: "users", remove: "users", others: "signin", look: "lookups", claude: "claude", feed: "alerts", ntfy: "alerts", server: "alerts", test: "alerts", unshare: "sharing" };
 function sectionOf(form) {
   const [act, what] = [form.get("do"), form.get("what")];
@@ -73,7 +76,10 @@ export async function settings(request, env, ctx) {
     let done = "saved";
     try {
       if (!env.LABYRINTH_KV) failure = "There is nowhere to save this: no LABYRINTH_KV namespace is bound.";
-      else if (act === "outside") failure = await setSwitch(env, ctx.form.get("what"), on);
+      else if (act === "outside") {
+        failure = await setSwitch(env, ctx.form.get("what"), on, ctx.session.email);
+        if (ctx.form.get("what") === "texts") done = on ? "begins" : "gone";
+      }
       else if (act === "font" || act === "theme") failure = await setLook(env, ctx.session.email, act, ctx.form.get(act));
       else if (act === "add" || act === "role" || act === "remove") {
         const [email, role] = [ctx.form.get("email"), ctx.form.get("role")];
@@ -83,7 +89,7 @@ export async function settings(request, env, ctx) {
       }
       else if (act === "feed" || act === "ntfy") failure = await setOption(env, act, on);
       else if (act === "server") failure = await setOption(env, "server", { server: ctx.form.get("server"), topic: ctx.form.get("topic") });
-      else if (act === "claude") failure = await setOption(env, "claude", { month: ctx.form.get("month"), day: ctx.form.get("day") });
+      else if (act === "claude") failure = await setOption(env, "claude", Object.fromEntries(["month", "day", "texts", "note"].map((name) => [name, ctx.form.get(name)])));
       else if (act === "unshare") failure = await stopSharing(env, String(ctx.form.get("key") || ""));
       else if (act === "mine") failure = await setMine(env, { on });
       else if (act === "others") failure = await setMine(env, { only: request.headers.get("cf-connecting-ip") || "", email: ctx.session.email, all });
@@ -241,17 +247,19 @@ export function drawSettings(env, { show = SECTIONS[0], email = "", mine = { on:
   const key = "Needs your own key, in the secret <code>LABYRINTH_CLAUDE_KEY</code>.";
   const asks = (name, what, about) => row(name, claude ? about : `${about} ${key}`, claude ? onOff({ do: "outside", what }, on[what], name) : out(workerPage(env), "Open the Worker's settings"));
   const spent = spend && totalsOf(spend);
-  const each = spend && Object.keys(PAID).map((kind) => `${PAID[kind].name}: ${spend.kinds[kind].n ? `${fmt(spend.kinds[kind].n)} so far, about ${dollars(spend.kinds[kind].usd / spend.kinds[kind].n)} each` : "none so far"}.`).join("<br>");
+  const each = spend && Object.keys(PAID).map((kind) => `${PAID[kind].name}: ${spend.kinds[kind].n ? `${fmt(spend.kinds[kind].n)} so far, about ${dollars(spend.kinds[kind].usd / spend.kinds[kind].n)} each` : "none so far"}.${PAID[kind].own ? ` This month ${dollars(spend.kinds[kind].month)} of ${dollars(limits[kind])}.` : ""}`).join("<br>");
   const amount = (name, label) => `<label>${label} <input name="${name}" value="${limits[name].toFixed(2)}" inputmode="decimal" maxlength="8" required></label>`;
   const claudeCard = () => card(
     "Claude",
     asks("Unknown names", "names", "When a bot goes by a name Labyrinth does not know, Claude looks up what it is, within the hour.") +
       asks("Unknown attacks", "unknown", "When nothing here explains an attack, Claude looks up what it does and what it is aimed at, within the hour. It gets a copy without passwords, prompts or addresses.") +
       asks("Unknown paths", "paths", "When a path on the Learning page is left to you, Claude looks up what it belongs to, within the hour. Only the path is sent. If it is highly certain that only scanners ask for it, the path is trapped, and you can undo that on Learning.") +
+      asks("New versions for the maze", "texts", `Once a day, Claude Fable may write one new line for one place of your fake company. A program and Claude Opus check it, and nobody reads it before bots get it. Only numbers and earlier lines are sent. Off takes all of its lines out within ten minutes.${on.texts ? ` <a href="${pages.trials}">See the lines</a>.` : ""}`) +
+      asks("The weekly note", "note", `On Mondays, Claude sums up in words what the experiments showed. Only numbers are sent.${on.note ? ` <a href="${pages.trials}">Read it on the Experiments page</a>.` : ""}`) +
       (claude
         ? row("Spent", spent ? `This month ${dollars(spent.month)} of ${dollars(limits.month)}. Today ${dollars(spent.day)} of ${dollars(limits.day)}.${spent.month >= limits.month || spent.day >= limits.day ? ` <span class="wait">The limit is reached.</span>` : ""} An estimate, from what each answer used.` : "It could not be read just now.", "", each ? `<p class="note">${each}</p>` : "") +
-          row("Limits", "In dollars. At either one Claude stops, until the next day or month. Days start at midnight UTC.", "", `<form method="post" action="${here}" class="where">${hidden({ do: "claude" })}${amount("month", "A month")}${amount("day", "A day")}<button type="submit">Save</button></form>`) +
-          row("Model", `<code>${esc(String(env.LABYRINTH_CLAUDE_MODEL || DEFAULT_MODEL))}</code>`, "")
+          row("Limits", "In dollars. At either one Claude stops, until the next day or month. Days start at midnight UTC.", "", `<form method="post" action="${here}" class="where">${hidden({ do: "claude" })}${amount("month", "A month")}${amount("day", "A day")}${amount("texts", "New versions, a month")}${amount("note", "Weekly note, a month")}<button type="submit">Save</button></form><p class="note">New versions and the weekly note have a limit of their own. Both also count toward the first two limits, of which they leave ${dollars(SPEND.keep.month)} a month and ${dollars(SPEND.keep.day)} a day to the lookups. Until they had their turn, the lookups leave enough of the day to them. A new version is only begun while ${dollars(PAID.texts.worst)} is left, and a note while ${dollars(PAID.note.worst)} is, as that is the most one can cost.</p>`) +
+          row("Model", `<code>${esc(String(env.LABYRINTH_CLAUDE_MODEL || DEFAULT_MODEL))}</code> looks things up. <code>${MODELS.writer}</code> writes the lines and the note, and <code>${MODELS.checker}</code> checks each line.`, "")
         : "")
   );
 

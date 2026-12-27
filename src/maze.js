@@ -115,42 +115,64 @@ async function known(env) {
 // not say who it is. For a part with rows only openMaze() knows what is stored, and gives it
 // along as `its`: { stored, bot, unseen }. Until then, and for all others, it is null.
 //   can: (need) => whether that is there at this host, as in trials.js
-export async function trialsOf(env, { ip, can, now = Date.now() }) {
+//   host: the name that was asked. One that is on a list of dangerous sites, or under one that is, has no line that Claude
+//     wrote, and nothing is written down of it, as it had no chance of one either
+export async function trialsOf(env, { ip, can, host = "", now = Date.now() }) {
   const { doc, read } = await known(env);
   const fresh = Date.now() - read <= TRIALS.maxAgeMs;
+  const isListed = Object.keys(doc.flagged).some((name) => host === name || host.endsWith(`.${name}`));
   const made = new Map();
   return (part, its = null) => {
-    if (!made.has(part) && Object.hasOwn(PARTS, part) && (its || !PARTS[part].row)) made.set(part, { ...choose(doc.trials, part, { ip, can, now, ...its }), counts: fresh && !(its && its.unseen) });
+    if (!made.has(part) && Object.hasOwn(PARTS, part) && (its || !PARTS[part].row)) {
+      const given = choose(doc.trials, part, { ip, can, now, ...its });
+      made.set(part, { ...(isListed ? withoutLines(part, given) : given), counts: fresh && !(its && its.unseen) });
+    }
     return made.get(part) || null;
   };
 }
+function withoutLines(part, given) {
+  const slots = PARTS[part].places.filter(({ slot }) => slot);
+  const all = (value) => Object.fromEntries(slots.map(({ id }) => [id, value]));
+  return { ...given, choice: { ...given.choice, ...all(0) }, on: { ...given.on, ...all(false) }, texts: all("") };
+}
 
 // Who asks a module and what it did before:
-//   { part, who, now, variant, choice, on, old, group, row, over, closed, next, save() }
+//   { part, who, now, variant, choice, on, texts, old, group, row, over, closed, next, save() }
 // row is null for one that is new. A module puts what is to be remembered in
 // `next`, and save() writes it down. With `same` only the request is counted.
 // `old` is the way of a visitor from before there were places, or null, and then `choice` holds
 // (places.js). `variant` is one of the two, for modules with a single place and for the tag.
+// `texts` are the lines that Claude wrote, as choose() gives them. The command line has those of the old server, as
+// it shows the front page of that one as a file.
 export async function openMaze(env, { part, secret, host, ip, client, bot = "", trials = null, now = Date.now() }) {
   const seconds = Math.floor(now / 1000);
   const { together, moved, variants } = MODULES[part];
   const who = whoIs(secret, host, ip, together ? {} : client);
   const network = networkOf(ip);
   const net = network ? whoIs(secret, "network", network) : "";
-  const [{ usage }, rows] = await Promise.all([known(env), visitsOf(env, who, moved ? whoIs(secret, host, ip, client) : "", net)]);
+  // The command line shows the front page of the old server as a file, so it has to know what its visitor has there. That lies under the
+  // name for all programs, and is not counted here.
+  const [{ usage }, rows] = await Promise.all([known(env), visitsOf(env, who, moved ? whoIs(secret, host, ip, client) : part === "shell" ? whoIs(secret, host, ip) : "", net)]);
+  const atOld = rows.get("old") || null;
+  if (part === "shell" && atOld && atOld.moved) rows.delete("old");
   const row = rows.get(part) || null;
   const today = [...rows.values()].reduce((sum, r) => sum + (r.day === dayOf(seconds) ? r.today : 0), 0);
   const here = [...rows.values()].some((r) => r.at > seconds - DAY);
-  const visit = { part, who, now: seconds, row, variant: 0, over: today >= MEMORY.perDay || (row !== null && row.day === dayOf(seconds) && row.today >= (MODULES[part].perDay || Infinity)), closed: !here && shareToday(usage, now) >= FULL_AT, code: null, next: null, choice: {}, on: {}, old: null, group: 0, save: async () => "nothing to save" };
+  const visit = { part, who, now: seconds, row, variant: 0, over: today >= MEMORY.perDay || (row !== null && row.day === dayOf(seconds) && row.today >= (MODULES[part].perDay || Infinity)), closed: !here && shareToday(usage, now) >= FULL_AT, code: null, next: null, choice: {}, on: {}, texts: {}, old: null, group: 0, save: async () => "nothing to save" };
   if (visit.closed) return visit;
   if (MODULES[part].load) visit.code = await MODULES[part].load();
   // What its network has comes first, but for a visitor from before there were places: that one keeps its way.
+  const storedOf = (its, own) => (its && !(own && unpack(own.variant).old !== null) ? its.variant : own && own.variant);
   const shared = rows.networks.get(part) || null;
-  const stored = shared && !(row && unpack(row.variant).old !== null) ? shared.variant : row && row.variant;
+  const stored = storedOf(shared, row);
   const unseen = rows.unseen === true;
-  const { choice, on, old, group, pack } = (trials || (await trialsOf(env, { ip, now })))(part, { stored, bot, unseen });
+  const deal = trials || (await trialsOf(env, { ip, host, now }));
+  const { choice, on, texts, old, group, pack } = deal(part, { stored, bot, unseen });
   const isNews = !unseen && old === null && (!shared || shared.variant !== pack || shared.at < seconds - DAY);
-  Object.assign(visit, { choice, on, group, old: old === null || old < variants ? old : 0 });
+  Object.assign(visit, { choice, on, texts, group, old: old === null || old < variants ? old : 0 });
+  // The group that is written down for the network counts there, and not the one of its address: they differ once the owner
+  // changed how many are for research, and the page and the file have to say the same.
+  if (part === "shell") visit.texts = deal("old", { stored: storedOf(rows.networks.get("old") || null, atOld), bot, unseen }).texts;
   visit.variant = visit.old ?? Object.values(choice)[0];
   // Asking on after the end is not counted, or that would make for the next one.
   const stays = () => visit.next.end > 0 && row !== null && JSON.stringify(row.state) === JSON.stringify(visit.next);

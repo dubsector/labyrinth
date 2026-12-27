@@ -10,6 +10,7 @@ import { OLD_WAYS } from "../src/old.js";
 import { MAP_WAYS } from "../src/portal-map.js";
 import { PARTS, PLACES, valueOf } from "../src/places.js";
 import { clientOf } from "../src/record.js";
+import { isEnvCopy } from "../src/signin.js";
 import { KEYS } from "../src/store.js";
 import { groupOf, pack, readCode, unpack } from "../src/trials.js";
 import { VITE_WAYS } from "../src/vite.js";
@@ -593,4 +594,243 @@ test("whoever only opened the page for approvals has a row, and goes on with wha
   docs[KEYS.maze] = { v: 1, trials: planOf({ "ask.way": 1 }) };
   forget();
   assert.deepEqual((await ask("/requests", { ip: LEARNED })).tried, first.tried);
+});
+
+// ---- the lines that Claude writes (texts.js). Those here are made up for the test.
+
+const LINE = "The older lists (two of them) aren't here; they're kept elsewhere: nobody moved them yet.";
+const ESCAPED = LINE.replaceAll("'", "&#39;");
+const AS_JSON = (path) => (/^api\/|^(?:docs)?\/api/.test(path) ? "notice" : /json$/.test(path) ? "note" : "");
+// By the slot: where its line shows.
+const SHOWN = {
+  "old.note": ["old/", "old/index.html"], "files.note": ["/.env", "docs/.env", "/.env.production", "/config.json", "/secrets.json", "/.claude/settings.json"],
+  "backup.line": ["backup/"], "ci.line": ["ci/", "ci/builds"], "api.notice": ["api/", "/api", "/api/v1", "docs/api"],
+};
+const SLOT_KEYS = Object.keys(SHOWN);
+const EVERY = Object.values(SHOWN).flat();
+// Everybody but the tenth that is left alone gets number 7, or number `gets`.
+const linesIn = (plan, { gets = 7, texts = true } = {}) => ({ ...plan, texts, now: { ...plan.now, ...Object.fromEntries(SLOT_KEYS.map((key) => [key, { v: 1, list: [[0, gets ? 0 : 1], [7, gets ? 1 : 0, LINE]] }])) } });
+const numberIn = (key, tried) => tried && tried.part === key.split(".")[0] ? tried.choices[PLACES[key].at] : null;
+const hasLine = (text) => text.includes(LINE) || text.includes(ESCAPED);
+
+test("the line of a slot stands where it belongs, escaped, once, and with its number in the record", async () => {
+  const [none, one] = [linesIn(planOf({}), { gets: 0 }), linesIn(planOf({}))].map((plan) => firm({ plan }));
+  const read = async ({ ask }, path, ip = LEARNED) => (forget(), (seed = 7), ask(path, { ip }));
+  for (const [key, paths] of Object.entries(SHOWN)) {
+    for (const path of paths) {
+      const [was, now] = [await read(none, path), await read(one, path)];
+      assert.deepEqual([was.tried.group, numberIn(key, was.tried), numberIn(key, now.tried)], [3, 0, 7], path);
+      assert.deepEqual(only(now.tried.part, now.tried), only(was.tried.part, was.tried), path);
+      assert.ok(!hasLine(was.text), path);
+      for (const re of TOKENS) assert.ok(!re.test(now.text), `${path} ${re}`);
+      const name = AS_JSON(path);
+      if (name) {
+        const { [name]: said, ...others } = JSON.parse(now.text);
+        assert.equal(said, LINE, path);
+        assert.deepEqual(others, JSON.parse(was.text), path);
+        const names = Object.keys(JSON.parse(now.text));
+        assert.equal(name === "notice" ? names.at(-1) : names[names.indexOf(name) - 1], name === "notice" ? name : "vault_path", path);
+      } else {
+        const added = now.text.split("\n").filter((line) => hasLine(line));
+        assert.deepEqual(added, [path.includes(".env") ? `# ${LINE}` : `<p>${ESCAPED}</p>`], path);
+        assert.equal(now.text.split("\n").filter((line) => !hasLine(line)).join("\n"), was.text, path);
+      }
+      // The tenth that is left alone has none, and that is written down.
+      const alone = await read(one, path, inGroup(1));
+      assert.deepEqual([hasLine(alone.text), alone.tried.group, numberIn(key, alone.tried)], [false, 1, 0], path);
+    }
+  }
+  const text = async (path) => (await read(one, path)).text;
+  assert.match(await text("old/"), /The new one is at .*<\/p>\n<p>The older lists .*<\/p>\n<p>To be switched off/);
+  assert.match(await text("backup/"), /fetching one takes a while\.<\/p>\n<p>The older lists/);
+  assert.match(await text("ci/"), /signing in<\/a>\.<\/p>\n<p>The older lists .*<\/p>\n<\/main>/);
+  assert.match(await text("/.env"), /^APP_ADMIN_PASSWORD=app-[0-9a-f]{20}\nVAULT_PATH=\/mcp\n# The older lists/m);
+  // What is planted goes out first, the line with it.
+  for (const path of ["/.env", "/config.json", "/.claude/settings.json"]) assert.match((await read(one, path)).pieces[0].toString(), /app-[0-9a-f]{20}[\s\S]*The older lists/, path);
+});
+
+test("with the lines off, with number 0 and without a slot in the plan, every answer is byte for byte the same", async () => {
+  const paths = [...new Set([...Object.values(SEEN).flat().map(([path]) => path), ...EVERY, "/", "/backup/", "docs/", "old/cmd.php?cmd=cat+index.html%3B+ls+-la"])];
+  const its = async (plan, ip) => {
+    forget();
+    const { ask } = firm({ plan });
+    const out = [];
+    for (const path of paths) {
+      seed = 7;
+      const head = await ask(path, { ip, method: "HEAD" });
+      seed = 7;
+      const { status, headers, text, ms, pieces, times, tag, code } = await ask(path, { ip });
+      out.push({ path, status, headers, text, ms, pieces: pieces.map((one) => one.length), times, tag, head: head.headers, code });
+    }
+    return out;
+  };
+  // All but what is written down.
+  const plain = (all) => JSON.stringify(all.map(({ code, ...one }) => one));
+  for (const [group, skip] of [[1, 0], [2, 1], [3, 0]]) {
+    const ip = inGroup(group, 2, skip);
+    const base = { ...even(), research: 2 };
+    const without = await its(base, ip);
+    for (const plan of [linesIn(base, { texts: false }), { ...linesIn(base), on: true, texts: "true" }, ...(group === 2 ? [] : [linesIn(base, { gets: 0 })])]) assert.equal(plain(await its(plan, ip)), plain(without));
+    // What was written down without a slot in the plan stays as it was: nothing of it.
+    for (const { path, code } of without) for (const key of SLOT_KEYS) assert.equal(numberIn(key, readCode(code)), null, path);
+    for (const path of ["backup/", "ci/", "api/", "/api"]) assert.equal(without.find((one) => one.path === path).code, 0, path);
+    // Off, it is number 0 for all.
+    const off = await its(linesIn(base, { texts: false }), ip);
+    for (const [key, list] of Object.entries(SHOWN)) for (const path of list) assert.equal(numberIn(key, readCode(off.find((one) => one.path === path).code)), 0, path);
+  }
+  const all = [planOf({}), null].map((plan) => (plan ? linesIn(plan, { gets: 7 }) : null));
+  const [stopped, nothing] = [await its({ ...all[0], on: false }, LEARNED), await its(all[1], LEARNED)];
+  assert.equal(plain(stopped), plain(nothing), "and with the experiments off");
+});
+
+test("switched off by the owner, or on a list of dangerous sites, no line shows from the next request on", async () => {
+  const plan = linesIn(planOf({ "files.beside": 1, "old.names": 1 }));
+  const { ask, docs } = firm({ plan });
+  const ip = LEARNED;
+  const page = "old/cmd.php?cmd=cat+index.html";
+  const each = async (says) => {
+    forget();
+    for (const path of [...EVERY, page]) assert.equal(hasLine((await ask(path, { ip })).text.replaceAll("&amp;", "&")), says, path);
+  };
+  await each(true);
+  for (const flagged of [{ "firm.test": 5 }, { "old.firm.test": 5, "backup.firm.test": 5, "ci.firm.test": 5, "api.firm.test": 5, "docs.firm.test": 5, "firm.test": 5 }]) {
+    docs[KEYS.maze] = { v: 1, trials: plan, flagged };
+    await each(false);
+    // It had no chance of a line there, so nothing is written down of one. All else goes on.
+    for (const path of ["backup/", "ci/", "api/", "/api/v1"]) assert.equal((await ask(path, { ip })).code, 0, path);
+    assert.deepEqual([(await ask("/.env", { ip })).tried.choices, (await ask("old/", { ip })).tried.choices], [[1, null, null, null], [null, null, null, null]]);
+    assert.deepEqual((await ask("old/info.php", { ip })).tried.choices, [0, 1, null, null]);
+  }
+  for (const flagged of [{ "irm.test": 5, "m.test": 5, "real.test": 5, "other.firm.test": 5 }, { "old.firm.test": 5 }]) {
+    docs[KEYS.maze] = { v: 1, trials: plan, flagged };
+    forget();
+    assert.ok(hasLine((await ask("backup/", { ip })).text));
+    assert.equal(hasLine((await ask("old/", { ip })).text), !flagged["old.firm.test"]);
+  }
+  docs[KEYS.maze] = { v: 1, trials: { ...plan, texts: false } };
+  await each(false);
+  docs[KEYS.maze] = { v: 1, trials: plan };
+  await each(true);
+});
+
+test("the file index.html is the page that this visitor sees, also once the groups are other ones", async () => {
+  const typed = async (ask, command, ip) => /<pre>([\s\S]*?)\n?<\/pre>/.exec((await ask(`old/cmd.php?cmd=${encodeURIComponent(command)}`, { ip, ua: "y/2" })).text)[1].replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+  const same = async (ask, ip) => {
+    const { text } = await ask("old/", { ip });
+    assert.equal(`${await typed(ask, "cat index.html", ip)}\n`, text);
+    assert.equal(await typed(ask, "cat index.html | wc -c", ip), String(text.length));
+    assert.match(await typed(ask, "ls -l index.html", ip), new RegExp(` ${text.length} `));
+    return hasLine(text);
+  };
+  const seen = new Set();
+  for (const [group, skip] of [[1, 0], [2, 0], [2, 1], [2, 2], [2, 3], [3, 0]]) {
+    forget();
+    seen.add(await same(firm({ plan: linesIn(even()) }).ask, inGroup(group, 2, skip)));
+  }
+  assert.equal(seen.size, 2);
+  // Learned at first, and for research by the address once there are more of those.
+  let moved = 0;
+  for (let k = 0; k < 12; k++) {
+    const ip = inGroup(3, 0, k);
+    if (groupOf(ip, 2) !== 2) continue;
+    forget();
+    const { ask, docs } = firm({ plan: linesIn(planOf({})) });
+    assert.equal(await same(ask, ip), true);
+    docs[KEYS.maze] = { v: 1, trials: linesIn(even()) };
+    forget();
+    assert.equal(await same(ask, ip), true, "it still counts as it did");
+    forget();
+    if (!hasLine((await firm({ plan: linesIn(even()) }).ask("old/", { ip })).text)) moved++;
+  }
+  assert.ok(moved > 0, "one that is new would have had none");
+});
+
+test("no line in a file that a lure led to, nor in the folder of the notes, and a listing knows how long a file is", async () => {
+  const ip = LEARNED;
+  const more = { LABYRINTH_LURES: "full" };
+  const { ask } = firm({ plan: linesIn(planOf({})) });
+  const leads = new Set();
+  let note = "";
+  for (const path of ["/.env", "/.env.production", "/.env.local", "/.env.old"]) {
+    const { text } = await ask(path, { ip, more });
+    assert.ok(hasLine(text), path);
+    note = /in the (handover-[0-9a-f]+) folder/.exec(text)[1];
+    for (const [, at] of text.matchAll(/=(\/releases\/\S+\/\.env)$/gm)) leads.add(at);
+  }
+  assert.ok(leads.size > 0);
+  for (const path of [...leads, `/ops/${note}/prod.env`, `/ops/${note}/live.json`]) {
+    const got = await ask(path, { ip, more });
+    assert.ok(!got.none && /app-[0-9a-f]{20}/.test(got.text), path);
+    assert.deepEqual([hasLine(got.text), got.code], [false, 0], path);
+  }
+  let measured = 0;
+  for (const folder of ["/admin/", "/config/", "/old/", "/storage/", "/private/"]) {
+    const { text } = await ask(folder, { ip, more });
+    for (const [, name, size] of text.matchAll(/">([^<]*\.env[^<]*)<\/a>.*?\s(\d+)\r?$/gm)) {
+      const file = await ask(`${folder}${name}`, { ip, more });
+      // A copy has a few lines more than a listing says, with and without this one (envLines in signin.js), and JSON is laid out anew.
+      if (!file.tried || file.tried.part !== "files" || isEnvCopy(`${folder}${name}`)) continue;
+      assert.deepEqual([hasLine(file.text), file.text.length], [true, Number(size)], `${folder}${name}`);
+      measured++;
+    }
+  }
+  assert.ok(measured > 0, String(measured));
+});
+
+test("without an API the line is there all the same, and through the development server it is one file", async () => {
+  const ip = LEARNED;
+  const { ask } = firm({ plan: linesIn(planOf({})), off: ["api"] });
+  const got = await ask("/.env", { ip });
+  assert.deepEqual([hasLine(got.text), got.tried.choices], [true, [null, 7, null, null]]);
+  const said = [];
+  for (const [gets, lead] of [[0, 0], [0, 1], [7, 0], [7, 1]]) {
+    forget();
+    const its = firm({ plan: linesIn(planOf({ "vite.lead": lead }), { gets }) });
+    const open = await its.ask("docs/.env", { ip });
+    const [, root] = /outside of Vite serving allow list[\s\S]*?- ([^\s<]+)/.exec((await its.ask("docs/@fs/etc/passwd", { ip })).text);
+    const raw = await its.ask(`docs/@fs${root}/.env?raw??`, { ip });
+    assert.equal(raw.text, `export default ${JSON.stringify(open.text)}\n`);
+    assert.equal(hasLine(raw.text), gets === 7);
+    // The line is part of what comes first, and as much as before follows it.
+    if (lead) {
+      const rest = raw.text.slice(raw.pieces[0].length);
+      assert.ok(rest.length >= 100 && !hasLine(rest) && !/app-[0-9a-f]{20}/.test(rest));
+      said.push(rest);
+    }
+    assert.deepEqual(raw.tried.choices, [0, lead, null, null], "whether it is tried does not depend on the line");
+  }
+  assert.equal(said[0], said[1]);
+});
+
+test("whoever still has a way from before there were places gets no line, on the page and in the file alike", async () => {
+  const ip = LEARNED;
+  for (const older of [false, true]) {
+    forget();
+    const { ask, db, requestOf } = firm({ plan: linesIn(planOf({})) });
+    await ask("old/", { ip: "198.51.100.77" });
+    const { headerNames, transport } = clientOf(requestOf("old/", { ip, method: "GET", ua: "x/1", headers: {} }));
+    db.db.prepare("INSERT INTO maze_visits VALUES (?, 'old', '', 1, ?, 5, 0, 0, 0, '{}')").run(whoIs(SEED, "firm.test", ip, older ? { headerNames, transport } : {}), TUESDAY / 1000 - 3600);
+    // First the command line, so that nothing of the page is written down yet.
+    const file = await ask("old/cmd.php?cmd=cat+index.html", { ip });
+    const page = await ask("old/", { ip });
+    assert.deepEqual([hasLine(page.text), hasLine(file.text.replaceAll("&amp;", "&"))], [false, false], String(older));
+    // Another visitor of the same plan gets it in both.
+    const [other, same] = [await ask("old/cmd.php?cmd=cat+index.html", { ip: inGroup(3, 0, 1) }), await ask("old/", { ip: inGroup(3, 0, 1) })];
+    assert.deepEqual([hasLine(other.text.replaceAll("&amp;", "&")), hasLine(same.text)], [true, true]);
+  }
+});
+
+test("a file that a tool of the tool server reads is the one of the web", async () => {
+  const ip = LEARNED;
+  const call = (method, params) => JSON.stringify({ jsonrpc: "2.0", id: 1, method, params });
+  for (const gets of [0, 7]) {
+    forget();
+    const { ask } = firm({ plan: linesIn(planOf({}), { gets }) });
+    const said = async (method, params) => JSON.parse((await ask("/mcp", { ip, method: "POST", body: call(method, params), headers: { "content-type": "application/json", accept: "application/json" } })).text);
+    const { result: { resources } } = await said("resources/list", {});
+    const env = resources.find(({ name }) => /^\.env/.test(name));
+    const { result } = await said("tools/call", { name: "read_file", arguments: { path: env.uri.replace(/^file:(?:\/\/)?/, "") } });
+    assert.match(result.content[0].text, /app-[0-9a-f]{20}/);
+    assert.equal(hasLine(result.content[0].text), gets === 7);
+  }
 });
