@@ -250,7 +250,7 @@ const say = (id, said) => { if ($(id).textContent !== said) $(id).textContent = 
 
 // ---- the arcs ----
 // A bot is one arc, however many requests it sends: the arc flies up once, stays with its name
-// for as long as the bot is there, and fades once. One that asks again within STAY is still there.
+// for as long as the bot is there, and fades once. A dot runs along it all the while. One that asks again within STAY is still there.
 const arcs = new Map();
 const LEAST = 2500, STAY = 4000, FADE = 5000;
 function fly(b, now, fresh) {
@@ -359,7 +359,9 @@ function draw(now) {
       for (let k = 1; k <= 25; k++) g.lineTo(...point(begin + ((reach - begin) * k) / 25));
       for (const [width, alpha] of [[22, 0.1], [12, 0.16], [6.5, 0.95]]) { g.globalAlpha = alpha * a.glow * (0.45 + 0.55 * front); g.lineWidth = width; g.stroke(); }
     }
-    if (reach < 1) flying.push([...point(reach), color]);
+    // The dot draws the arc, and then runs along it again and again. It comes and goes softly at both ends.
+    const run = (Math.max(0, age) % 1900) / 1300;
+    if (!still.matches && run >= begin && run < 1) flying.push([...point(run), color, a.glow * within(Math.min(reach < 1 ? 1 : (run - begin) * 8, (1 - run) * 8)) * (0.45 + 0.55 * front)]);
     names.push([a, ...point(0.45)]);
     const mine = own ? side(own[2]) : 0;
     if (mine > 0) {
@@ -383,7 +385,8 @@ function draw(now) {
     taken.push([x - 12, y - 12, x + 12, y + 12]);
   }
   g.globalAlpha = 1;
-  for (const [x, y, color] of flying) { g.fillStyle = color; g.beginPath(); g.arc(x, y, 10, 0, 7); g.fill(); }
+  for (const [x, y, color, bright] of flying) { g.globalAlpha = bright; g.fillStyle = color; g.beginPath(); g.arc(x, y, 10, 0, 7); g.fill(); g.fillStyle = colors.text; g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); }
+  g.globalAlpha = 1;
   const said = [];
   for (const [a, x, y] of names) {
     if (said.some(([what, sx, sy]) => what === a.what && Math.hypot(sx - x, sy - y) < 220)) { a.named = 0; continue; }
