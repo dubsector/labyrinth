@@ -9,6 +9,9 @@ files that should not be there: it answers them slowly, with decoys, and shows
 how much of their time that took. It has two parts: the **Maze**, which stands
 in front of your sites, and the **Dashboard**. It runs on Cloudflare Workers and fits the free plan.
 
+Labyrinth is still before version 1.0. It runs every day on real sites, but settings and
+pages can change between versions, and the [changelog](CHANGELOG.md) says when you need to do something.
+
 ![The dashboard, with made-up data](assets/dashboard.png)
 
 - **Your site comes first.** Labyrinth only looks at what your site has already answered with a 404.
