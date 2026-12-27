@@ -24,7 +24,7 @@ export const oneSite = (host) => under.get(bare(host)) || bare(host);
 export const homeOf = (host) => under.get(host) || host;
 // What a host shows: "main", or one of PARTS, or "" for a name that may not answer.
 export const partOf = (host) => (under.has(host) ? open.get(host) || "" : "main");
-// Whether the owner has added a name. The next one on offer answers before that, but
+// Whether the owner has added a name. Some answer before that, but
 // nothing may point to it, as it need not exist yet.
 export const isAdded = (host) => added.has(host);
 // Every address that counts as this site, for a query.
@@ -41,8 +41,10 @@ const cleanNames = (names) => {
   }
   return out;
 };
-// The next name on offer may answer already, so that whoever comes in the first
-// minutes, before the owner is back on the page, finds something.
+// A name may answer before it is on the list, so that whoever comes in the first
+// minutes, before the owner is back on the page and every copy of the Worker has read
+// the list again, finds something. For a made-up company that is every name it could
+// have, as the owner may add them in any order, and for another site the next on offer.
 function learnNames(sites) {
   under.clear();
   open.clear();
@@ -51,13 +53,13 @@ function learnNames(sites) {
   for (const s of sites) {
     const on = s.minotaur && s.api;
     if (!on && !s.names) continue;
-    const next = on ? nextPart(s) : "";
-    for (const { name, gone } of [...(s.names || []), ...(next ? [{ name: next }] : [])]) {
+    const early = on ? PARTS.filter((name) => (s.daedalus ? !(s.names || []).some((n) => n.name === name) : name === nextPart(s))) : [];
+    for (const { name, gone } of [...(s.names || []), ...early.map((name) => ({ name }))]) {
       const host = `${name}.${s.host}`;
       if (own.has(host)) continue;
       under.set(host, s.host);
       if (on && !gone) open.set(host, name);
-      if (on && !gone && name !== next) added.add(host);
+      if (on && !gone && !early.includes(name)) added.add(host);
     }
   }
 }
