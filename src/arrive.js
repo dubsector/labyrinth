@@ -160,10 +160,10 @@ const read = (body) => {
   }
 };
 
-// The answers nobody has put away yet, by address; or the one of a single bot.
+// The answers nobody has put away yet, by address; or those of one bot, or of a list.
 export async function answersHeld(env, ip = "") {
   if (!env.LABYRINTH_DB) return {};
-  const query = ip ? env.LABYRINTH_DB.prepare("SELECT ip, body FROM arrived WHERE ip = ? AND body LIKE '{%'").bind(ip) : env.LABYRINTH_DB.prepare("SELECT ip, body FROM arrived WHERE body LIKE '{%' LIMIT 400");
+  const query = ip ? env.LABYRINTH_DB.prepare("SELECT ip, body FROM arrived WHERE ip IN (SELECT value FROM json_each(?)) AND body LIKE '{%'").bind(JSON.stringify([ip].flat())) : env.LABYRINTH_DB.prepare("SELECT ip, body FROM arrived WHERE body LIKE '{%' LIMIT 400");
   const { results = [] } = await query.all().catch(() => ({}));
   return Object.fromEntries(results.map((r) => [String(r.ip), read(r.body)]));
 }

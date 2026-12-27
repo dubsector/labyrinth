@@ -19,7 +19,7 @@ import { learn } from "../src/learn.js";
 import { drawGangs, GANGS_CSS, RENAME_JS } from "../src/gangs.js";
 import { drawWay, WAY_CSS } from "../src/way.js";
 import { decisionOf, drawWanted, WANTED_CSS, WANTED_JS } from "../src/wanted.js";
-import { drawKnown, KNOWN_CSS } from "../src/known.js";
+import { drawKnown, KNOWN_CSS, SCORES_JS as KNOWN_JS } from "../src/known.js";
 import { drawBot, factsToShare, BOT_CSS } from "../src/bot.js";
 import { normalizeRules } from "../src/rules.js";
 import { forOwner } from "../src/suggest.js";
@@ -362,6 +362,7 @@ const livePage = await (async () => {
   const said = JSON.stringify({ bots: drawnFrom(rows), hour: { n: 1214, ms: 6720000 } });
   return html.replace("const HAS =", () => `window.fetch = async () => ({ ok: true, status: 200, json: async () => ({ now: Date.now(), ...${said} }) });const HAS =`);
 })();
+const KNOWN_SCORES = Object.fromEntries([...[31, 32, 33, 34, 62, 63].map((n) => [`192.0.2.${n}`, [15, ""]]), ["192.0.2.61", [99, "tried a known attack"]], ["198.51.100.21", [15, ""]], ["203.0.113.50", [98, ""]], ["203.0.113.51", [91, ""]], ["203.0.113.77", [94, ""]], ["198.51.100.90", [41, ""]], ["198.51.100.91", [36, ""]]]);
 const knownPage = page(
   "Labyrinth: known bots",
   heading(session, "/lab", "known", { learn: waitingCount }) +
@@ -375,7 +376,7 @@ const knownPage = page(
         { name: "scanner.example", kind: "Gives its own address", about: "", addresses: 2, probes: 12, ms: 410000, last: ago(31), ips: { "198.51.100.90": ["open", 1], "198.51.100.91": ["open", 1] } },
       ],
     }, "/lab/bot", marks),
-  { css: REPORT_CSS + KNOWN_CSS, script: REPORT_JS, nonce: "preview" }
+  { css: REPORT_CSS + GANGS_CSS + KNOWN_CSS, script: REPORT_JS + `window.fetch = async () => ({ ok: true, json: async () => (${JSON.stringify({ next: 0, scores: KNOWN_SCORES })}) });` + KNOWN_JS, nonce: "preview" }
 );
 // One bot: it read a file, talked to the tool server, gave up on a download,
 // and came back with what it had found. Then somebody had a look.

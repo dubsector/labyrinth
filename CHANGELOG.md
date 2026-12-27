@@ -9,6 +9,14 @@ added at the end, never moved or reused. The one exception is `double1` of a
 probe, which was always 1 before Maze 0.43.0. Count probes with
 `sum(_sample_interval)`.
 
+## Dashboard 0.88.0 (dashboard-v0.88.0)
+
+- Known bots shows the real threat score, the same number as on the bot's own page, instead of "Capped at 15". It is the highest among the bot's addresses. Open a bot to see the score of each one, the highest first.
+- A verified crawler is still held at 15 or less. If it did what no crawler does, the score says how many of its addresses did what, such as "3 of 55 tried a known attack".
+- Fixed: a crawler that followed the links on a fake page of backups counted as one that went looking for backups, which gave honest crawlers a high score.
+
+Sites need to do nothing.
+
 ## Maze 0.46.0 (trap-v0.46.0)
 
 - Reads far less from the store (Workers KV). Every new copy of the Worker used to read all that was learned by itself, about ten reads each. Now the copies in one data center share what the first of them read, in Cloudflare's own cache, which is free. Nothing is older than it was before.
