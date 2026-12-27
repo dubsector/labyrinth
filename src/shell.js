@@ -4,6 +4,7 @@
 import { DASHBOARD_VERSION } from "./version.js";
 import { dashboardPages } from "./store.js";
 import { HOW } from "./update.js";
+import { mayOpen } from "./people.js";
 
 // Most values need no escaping, and this runs for every cell on a page, so
 // look before replacing.
@@ -237,7 +238,7 @@ const GEAR = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke
 // dashboardPages(); counts gives a tab a number to show, as in { learn: 3 }.
 export function heading(session, base, current, counts = {}) {
   const pages = dashboardPages(base);
-  const tabs = [...(session.bare ? [] : NAV), ...(session.setup ? [["setup", "Setup"]] : [])];
+  const tabs = [...(session.bare ? [] : NAV.filter(([name]) => mayOpen(session.role || "owner", name))), ...(session.setup ? [["setup", "Setup"]] : [])];
   const numbers = { ...counts, setup: session.setup };
   return (
     (Object.hasOwn(FIXED, session.theme || "") ? FIXED[session.theme] : "") +

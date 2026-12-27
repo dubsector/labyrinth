@@ -7,6 +7,18 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Dashboard 0.52.0 (dashboard-v0.52.0)
+
+- Users: an owner can add up to 20 people under Settings, each with a role. A Viewer sees what was caught, but not what bots sent, and downloads nothing. An Analyst sees everything, looks bots up, shares and downloads. An Owner can do everything. The server checks the role for every page, button, download and link.
+- Everybody on `LABYRINTH_ALLOWED_EMAILS` is an owner, as before, and can only be changed there. Nobody can be added while that list is empty, or without a `LABYRINTH_DB` database.
+- Whoever is removed is out at their next click. Signing out now ends the session itself, not only the cookie in that browser. A person is tied to the account they first signed in with: another one with the same e-mail address is refused.
+- Sign-in history: who signed in, when, from which address and country, and with which browser, for 90 days. Refused ones are listed too. Owners see everybody's, everybody else their own.
+- Change log: who changed what, the newest 200 changes, without keys, passwords or IP addresses.
+- Colors and font are now each person's own. A shared link can be turned off by an owner or by whoever made it.
+- The new tables in `LABYRINTH_DB` are made by themselves.
+
+Sites need to do nothing.
+
 ## Dashboard 0.51.1 (dashboard-v0.51.1)
 
 - The dashboard is only ever answered encrypted. Asked for over plain http, it sends you to https first, also for the data feed and shared links.

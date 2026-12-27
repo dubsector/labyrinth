@@ -147,6 +147,8 @@ export function normalizeMine(doc) {
     v: 1,
     on: had.on !== false,
     nets: Object.fromEntries(nets.slice(0, 50).map(([net, seen]) => [net, Number(seen)])),
+    // Whose each of them is, for the Settings page.
+    ...(had.who && typeof had.who === "object" ? { who: Object.fromEntries(Object.entries(had.who).filter(([net, email]) => NET.test(net) && typeof email === "string").slice(0, 50)) } : {}),
     ...(tests.length ? { tests: tests.slice(0, 10).map(({ ip, ua, from, to }) => ({ ip, ua, from: Math.floor(from), to: Math.floor(to) })) } : {}),
   };
 }

@@ -5,7 +5,8 @@
 // presses the button, the services switched on (outside.js).
 import { BROWSER, DRIVEN, SCRIPT, SWEEP, TOOK_PAGES, aimOf, browserIn, dressOf, isLogin, reachOf, wornIn } from "./aims.js";
 import { esc, page, htmlResponse, secure, heading, freshNonce, BUSY_JS } from "./shell.js";
-import { sql, canQuery, readDoc, withoutIgnored, isIgnored, ignoredIps, datasetOf, KEYS } from "./store.js";
+import { mayBe, mayOpen, mayPress } from "./people.js";
+import { sql, canQuery, readDoc, readDocForChange, withoutIgnored, isIgnored, ignoredIps, datasetOf, KEYS } from "./store.js";
 import { card, note, table, cell, numCell, when, fmt, duration, trapName, lureText, addressCell, badges, REPORT_CSS, REPORT_JS } from "./report.js";
 import { targetFor, afterFor, wantedAs, UNSAID, shownAs, isScript } from "./classify.js";
 import { providerFor } from "./providers.js";
@@ -23,7 +24,7 @@ import { score } from "./score.js";
 import { farInWords, judge } from "./distance.js";
 import { knownAs, readKnown, numberOf, hostNames, knownBot } from "./known.js";
 import { nameIn, normalizeNames } from "./names.js";
-import { shareMenu, sharingOn, normalizeShares, shareBot, stopSharing, ledTo, ownWords, mentions, COPY_JS } from "./share.js";
+import { shareMenu, sharingOn, normalizeShares, shareBot, stopSharing, makerOf, ledTo, ownWords, mentions, COPY_JS } from "./share.js";
 import { answersHeld } from "./arrive.js";
 import { normalizeOutside, switchesOf, askingOf, lookUp } from "./outside.js";
 import { onIpsum } from "./ipsum.js";
@@ -99,7 +100,7 @@ export function fillWho(who, networks, abuse = null) {
 // ---- words ------------------------------------------------------------------
 
 const COUNTRIES = new Intl.DisplayNames(["en"], { type: "region" });
-function countryName(code) {
+export function countryName(code) {
   try {
     return /^[A-Z]{2}$/.test(code) && code !== "XX" ? COUNTRIES.of(code) : "";
   } catch {
@@ -580,6 +581,7 @@ async function kindsSent(env, steps) {
   return [...counts].sort((x, y) => y[1] - x[1]);
 }
 
+const madeBy = (link, session) => Boolean(link.by) && link.by === makerOf(session.email);
 const LOOKED = { looked: "Looked up just now.", fresh: "That is less than an hour ago, so nobody was asked again." };
 
 export async function bot(request, env, ctx) {
@@ -595,7 +597,10 @@ export async function bot(request, env, ctx) {
   const act = ctx.form ? ctx.form.get("do") : "";
   const again = (done = "") => new Response(null, { status: 303, headers: { location: `${pages.bot}?ip=${encodeURIComponent(ip)}${done}`, "cache-control": "no-store", "x-robots-tag": "noindex" } });
   if (act === "unshare") {
-    await stopSharing(env, text(ctx.form.get("key")));
+    // An owner turns off any link, others only one they made.
+    const key = text(ctx.form.get("key"));
+    if (!mayBe(ctx.session.role || "owner", "owner") && !normalizeShares(await readDocForChange(env, KEYS.shares)).some((l) => l.key === key && madeBy(l, ctx.session))) return show(card("Not your link", `<p>Only an owner, or whoever made it, can turn off a shared link. ${back}</p>`, "full"), 403);
+    await stopSharing(env, key);
     return again();
   }
   if (ctx.form && act !== "share") {
@@ -625,7 +630,8 @@ export async function bot(request, env, ctx) {
       gang || env.LABYRINTH_LOOKUP_OFF ? null : hostNames(ip).catch(() => null),
       gang ? {} : answersHeld(env, ip),
     ]);
-    data.sentKinds = await kindsSent(env, data.steps).catch(() => []);
+    const role = ctx.session.role || "owner";
+    data.sentKinds = mayOpen(role, "payloads") ? await kindsSent(env, data.steps).catch(() => []) : [];
     const inGang = gang ? null : gangs.find((g) => Object.hasOwn(g.members, ip)) || null;
     const rules = withDecisions(normalizeRules(rulesDoc), decisions);
     const on = switchesOf(switches, env);
@@ -639,7 +645,8 @@ export async function bot(request, env, ctx) {
       unshared = await shareBot(env, factsToShare(data, { ip, known, inGang, rules, words, worn, outside, hosts, whatItIs: foundOf(namesDoc, rulesDoc) }), ctx.form.get("days"), { email: ctx.session.email }).catch(() => "The link could not be saved just now. Try again in a moment.");
       if (!unshared) return again("&done=shared");
     }
-    const share = gang || !sharing || !env.LABYRINTH_KV || !num(data.totals.n) ? "" : shareMenu({ link: normalizeShares(sharesDoc).find((l) => l.bot.ip === ip), origin: url.origin, pages, ip, token: ctx.token, failure: unshared, made: url.searchParams.get("done") === "shared" });
+    const link = normalizeShares(sharesDoc).find((l) => l.bot.ip === ip);
+    const share = gang || !sharing || !mayPress(role, "bot", "share") || !env.LABYRINTH_KV || !num(data.totals.n) ? "" : shareMenu({ link, stop: mayBe(role, "owner") || Boolean(link && madeBy(link, ctx.session)), origin: url.origin, pages, ip, token: ctx.token, failure: unshared, made: url.searchParams.get("done") === "shared" });
     const done = text(url.searchParams.get("done"));
     // When it was last asked says that it worked, so a word of its own is only
     // for when that is not shown, or when nobody was asked again. `last` comes
