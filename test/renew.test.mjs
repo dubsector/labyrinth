@@ -7,7 +7,9 @@ import { withLabyrinth, forget } from "../src/index.js";
 import { MODULES, moduleAt } from "../src/maze.js";
 import { noteVisit } from "../src/memory.js";
 import { placeNumber } from "../src/planted.js";
-import { RENEW_PAGES, RENEW_PER_DAY, RENEW_WAYS } from "../src/renew.js";
+import { RENEW_PAGES, RENEW_PER_DAY, RENEW_WAYS, RENEW_TEXTS } from "../src/renew.js";
+import { PAGE_SIZES } from "../src/wording.js";
+import { plainWords } from "./plain-words.mjs";
 import { KEYS } from "../src/store.js";
 import { TOKENS } from "./lint.mjs";
 
@@ -20,6 +22,8 @@ const STORY = {
   servers: [{ name: "floor-db-1", use: "Main database" }, { name: "floor-web-1", use: "Website" }],
 };
 console.log = () => {};
+plainWords(RENEW_TEXTS, { PAGE_SIZES });
+const [SIZE] = PAGE_SIZES;
 mock.timers.enable({ apis: ["Date"], now: TUESDAY });
 const later = (ms) => mock.timers.setTime(Date.now() + ms);
 test.beforeEach(() => (forget(), mock.timers.setTime(TUESDAY)));
@@ -63,7 +67,7 @@ function firm({ off = [], db = d1(), host = "firm.test", env: more = {} } = {}) 
 const first = async (ask, more) => (await ask("/.env", "", more)).key;
 const stateOf = (db) => JSON.parse(db.db.prepare("SELECT state FROM maze_visits WHERE part = 'renew'").get().state);
 
-test("a program that renews by itself: 25 a page, the place lost once, and locked after 60 pages", async () => {
+test("a program that renews by itself: page by page, the place lost once, and locked after 60 pages", async () => {
   const ask = firm();
   let key = await first(ask);
   const [keys, seen, ends] = [[key], [], []];
@@ -87,7 +91,7 @@ test("a program that renews by itself: 25 a page, the place lost once, and locke
       url = got.json.next;
     } else if (got.status === 429) end = got;
     else {
-      assert.deepEqual([got.status, got.json.data.length, got.json.per_page], [200, 25, 25]);
+      assert.deepEqual([got.status, got.json.data.length, got.json.per_page], [200, SIZE, SIZE]);
       seen.push(got.json.page);
       ends.push(got.json.data[0].id);
       url = got.json.next;
@@ -146,7 +150,7 @@ test("without a key nothing changes, a wrong one is refused, and neither is reme
   // One record, the open lists, the export and a change are as they were.
   const { json } = await ask(ORDERS, key);
   assert.equal((await ask(`${ORDERS}/${json.data[0].id}`, key)).json.id, json.data[0].id);
-  assert.equal((await ask("/api/v1/customers", key)).json.per_page, 20);
+  assert.equal((await ask("/api/v1/customers", key)).json.per_page, SIZE);
   assert.equal((await ask("/api/v1/export/customers.csv", key)).status, 202);
   assert.match((await ask(ORDERS, key, { method: "POST", body: "{}" })).text, /read only/);
   assert.equal((await ask(RENEW, key, { method: "POST" })).json.error, "not expired");
@@ -161,8 +165,8 @@ test("the key it gave opens the rest, and says where it came from", async () => 
   assert.match(json.renew_url, /^https:\/\/api\.firm\.test\//);
   const used = await ask("/api/v1/admin/keys", json.key);
   assert.deepEqual([used.status, used.places[1]], [200, placeNumber("renewed")]);
-  for (const how of [{ headers: { authorization: `Bearer ${json.key}` } }, { headers: { "x-auth-token": json.key } }]) assert.equal((await ask(ORDERS, "", how)).json.per_page, 25);
-  assert.equal((await ask(`${ORDERS}?api_key=${json.key}`)).json.per_page, 25);
+  for (const how of [{ headers: { authorization: `Bearer ${json.key}` } }, { headers: { "x-auth-token": json.key } }]) assert.ok((await ask(ORDERS, "", how)).json.key_expires_in);
+  assert.ok((await ask(`${ORDERS}?api_key=${json.key}`)).json.key_expires_in);
 });
 
 test("switched off the lists are what they were, and nothing speaks of it", async () => {
@@ -172,7 +176,8 @@ test("switched off the lists are what they were, and nothing speaks of it", asyn
   const ask = firm({ off: ["renew"] });
   const key = await first(ask);
   assert.deepEqual(await speaks(ask), [false, false]);
-  assert.equal((await ask(ORDERS, key)).json.per_page, 20);
+  const { json } = await ask(ORDERS, key);
+  assert.deepEqual([json.per_page, json.key_expires_in], [SIZE, undefined]);
   assert.ok((await ask(RENEW, key)).none);
   forget();
   const bare = firm({ env: { LABYRINTH_LURES: "off" } });

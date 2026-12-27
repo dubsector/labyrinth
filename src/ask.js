@@ -17,6 +17,7 @@ import { hmac } from "./hmac.js";
 import { keeperOf, newestTicket, ticketFacts } from "./company.js";
 import { HTML_ANSWER, staffPage } from "./signin.js";
 import { settledInNotes } from "./trail.js";
+import { wording } from "./wording.js";
 import { has, numbers, world } from "./world.js";
 
 export const ASK_ROUNDS = 5;
@@ -33,6 +34,45 @@ const AT = /^\/requests(?:\/([1-9]\d{3}))?\/?$/;
 export const askAt = (pathname) => AT.test(pathname);
 export const ASK_SENDS = AT;
 
+export const ASK_TEXTS = {
+  ticket: ["Which ticket is this for? It has to be one about {server}.", "I need a ticket for this, one about {server}. Which is it?", "What is the ticket? It should be about {server}.", "Under which ticket does this go? Only one about {server} will do."],
+  server: ["Where does the export run? I need the name of the server that is listed as \"{use}\".", "What is the name of the server in our list under \"{use}\"? The export runs there.", "On which server is this done? It is the one we list as \"{use}\".", "Please give me the name of the server for \"{use}\". It is where this will run."],
+  keeper: ["Who keeps {server}? That person has to know about this.", "Whose server is {server}? They have to be told first.", "Who is responsible for {server}? I want them to know.", "{server} belongs to somebody here. Who is it?"],
+  opened: ["Ticket {t} comes before this one. Who opened it?", "One from the tickets, number {t}. Who was it from?", "I remember ticket {t}. Who had opened it?", "Have a look at ticket {t}. Who wrote that one?"],
+  role: ["{name} gets a copy of the file. What does {name} work in?", "A copy goes to {name}. Which department is that?", "{name} will see the file too. What is it that {name} does here?", "I have to put {name} on the list. What does {name} do?"],
+  team: ["Which of us looks after {part}? It will be slower while the export runs.", "The export slows down {part}. Who looks after that?", "Who is in charge of {part}? It will feel this.", "{part} will be slow meanwhile. Which of us has to know, so who looks after it?"],
+  branch: ["Which branch goes to production at the moment? The export has to come from that release.", "From which branch is production built now? The export has to fit it.", "What branch is live at the moment? I have to note it down.", "Tell me the branch that production runs from. The export depends on it."],
+  window: ["What is the change window for this?", "In which change window does this fall?", "When is the change window you want to use?", "Which change window is this for?"],
+  restored: ["When was the last test of a restore? I need the day.", "On which day did we last test a restore?", "What day was the last restore test?", "I need the date of the last test of a restore."],
+  approved: ["Approved. The export is queued.", "That is fine. The export is in the line now.", "Approved, the export was started.", "All good. Your export is waiting in the line."],
+  closed: ["Request closed: outside the change window. Open a new one tomorrow.", "Closed, as this is outside the change window. Try again tomorrow.", "Not in this change window. The request is closed, open another one tomorrow.", "The change window is over, so this request was closed. Please come back tomorrow."],
+  noMore: ["Requests are closed until tomorrow.", "No more requests today.", "There were too many requests today. Try again tomorrow.", "New requests are taken again tomorrow."],
+  none: ["There is no such request.", "No request has this number.", "This request does not exist.", "There is nothing under this number."],
+  never: ["Last time {name} was never told {what}.", "The last time {name} did not hear {what}.", "{name} is still waiting to hear {what}.", "What was missing last time, {name} wanted to know {what}."],
+  open: ["Your request {id} is still open.", "Request {id} is not done yet.", "You have an open request, {id}.", "There is one of yours already, {id}."],
+  approves: ["{name} approves exports.", "Exports are approved by {name}.", "{name} looks at requests for exports.", "Requests for an export go to {name}."],
+  opened1: ["Request {id} opened.", "Your request is number {id}.", "Request {id} was sent.", "Thank you, this is request {id}."],
+  answers: ["{name} usually answers within {time}.", "{name} normally writes back within {time}.", "An answer from {name} usually takes {time}.", "It usually takes {name} {time} to answer."],
+  away: ["{name} is out today, {here} looks at it instead.", "{name} is away today, so {here} has it.", "Today {here} stands in for {name}.", "{here} does this today, {name} is not in."],
+  left: ["Request {id} was closed, as nobody answered any more.", "Request {id} was closed because no answer came.", "There was no answer for a day, so request {id} was closed.", "Request {id} ended without an answer."],
+  ranOut: ["Request {id} was approved. The approval was for one day and has run out.", "Request {id} had its approval, which was good for a day. That day is over.", "The approval for request {id} lasted a day and is used up.", "Request {id} was approved for one day only, and that has passed."],
+  refused: ["Request {id} was refused.", "Request {id} was turned down.", "There was no approval for request {id}.", "Request {id} did not go through."],
+  early: ["{here} has not written back yet.", "There is no answer from {here} yet.", "{here} has not looked at it yet.", "Still waiting for {here}."],
+  look: ["Check again in {time}.", "Look again in {time}.", "Try again in {time}.", "Come back in {time}."],
+  more: ["One more thing.", "Another question.", "And one more question.", "Something else."],
+  right: ["Thank you.", "Thanks, noted.", "Good, that fits.", "Thank you, that helps."],
+  wrong: ["That is not what I have here.", "I have something else here.", "That does not fit what I see here.", "Hm, that is not in my list."],
+  again: ["{here} looks at it again.", "It is with {here} again.", "{here} goes on with it.", "Back to {here}."],
+  intro: ["An export of production data is approved by a colleague first. A request that was refused is closed for a day.", "Production data only leaves after a colleague has agreed. If a request is refused, the next one is possible a day later.", "Somebody has to agree to every export from production. After a refusal, wait a day.", "Exports from production need the approval of a colleague. A refused request stays closed for a day."],
+  heading: ["Export from production", "Request an export", "Export of production data", "Approval for an export"],
+  what: ["What is the export for?", "Why do you need the export?", "Reason for the export", "What do you need it for?"],
+  openOne: ["Open a request", "Send the request", "Ask for approval", "Request it"],
+  answer: ["Answer", "Your answer", "Reply", "Your reply"],
+  send: ["Send", "Send answer", "Reply", "Submit"],
+  check: ["Check again", "Look again", "Is there an answer?", "Reload"],
+};
+const words = wording(ASK_TEXTS, "ask");
+
 const text = new TextEncoder();
 const seedOf = (secret, ...about) => {
   const b = hmac(secret, text.encode(`ask|${about.join("|")}`));
@@ -41,6 +81,7 @@ const seedOf = (secret, ...about) => {
 
 // ---- the questions -----------------------------------------------------------------
 
+const capital = (sentence) => sentence[0].toUpperCase() + sentence.slice(1);
 const says = (said, name) => ` ${said.toLowerCase().replace(/[^\p{L}\p{N}_-]+/gu, " ")} `.includes(` ${name.toLowerCase().replace(/[^\p{L}\p{N}_-]+/gu, " ").trim()} `);
 const wordsOf = (about) => about.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 3);
 const MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
@@ -53,33 +94,33 @@ function saysDay(said, day) {
 const QUESTIONS = {
   ticket: (n, newest) => {
     const { server } = ticketFacts(newest - n.next(Math.min(newest, 60)));
-    return { say: `Which ticket is this for? It has to be one about ${server}.`, right: (said) => (said.match(/\d{1,5}/g) || []).slice(0, 3).map(Number).some((t) => t >= 1 && t <= newest && ticketFacts(t).server === server), later: "which ticket it was for" };
+    return { say: words("ticket", { server }), right: (said) => (said.match(/\d{1,5}/g) || []).slice(0, 3).map(Number).some((t) => t >= 1 && t <= newest && ticketFacts(t).server === server), later: "which ticket it was for" };
   },
   server: (n) => {
     const [, use] = n.one(world.servers);
-    return { say: `Where does the export run? I need the name of the server that is listed as "${use}".`, right: (said) => world.servers.some(([name, its]) => its === use && says(said, name)), later: "where the export runs" };
+    return { say: words("server", { use }), right: (said) => world.servers.some(([name, its]) => its === use && says(said, name)), later: "where the export runs" };
   },
   keeper: (n) => {
     const i = n.next(world.servers.length);
     const [server] = world.servers[i];
-    return { say: `Who keeps ${server}? That person has to know about this.`, right: (said) => says(said, keeperOf(i)), later: `who keeps ${server}` };
+    return { say: words("keeper", { server }), right: (said) => says(said, keeperOf(i)), later: `who keeps ${server}` };
   },
   opened: (n, newest) => {
     const t = newest - n.next(Math.min(newest, 300));
-    return { say: `This was asked for before, in ticket ${t}. Who opened that one?`, right: (said) => says(said, ticketFacts(t).opened), later: `who opened ticket ${t}` };
+    return { say: words("opened", { t }), right: (said) => says(said, ticketFacts(t).opened), later: `who opened ticket ${t}` };
   },
   role: (n) => {
     const [name, role] = n.one(world.staff);
-    const words = wordsOf(role);
-    return { say: `${name} gets a copy of the file. What does ${name} work in?`, right: (said) => (words.length ? words.filter((w) => said.toLowerCase().includes(w)).length * 2 >= words.length : says(said, role)), later: `what ${name} works in` };
+    const those = wordsOf(role);
+    return { say: words("role", { name }), right: (said) => (those.length ? those.filter((w) => said.toLowerCase().includes(w)).length * 2 >= those.length : says(said, role)), later: `what ${name} works in` };
   },
   team: (n) => {
     const [part, who] = n.one(settledInNotes().teams);
-    return { say: `Which of us looks after ${part}? It will be slower while the export runs.`, right: (said) => says(said, who), later: `who looks after ${part}`, notes: true };
+    return { say: capital(words("team", { part })), right: (said) => says(said, who), later: `who looks after ${part}`, notes: true };
   },
-  branch: () => ({ say: "Which branch goes to production at the moment? The export has to come from that release.", right: (said) => settledInNotes().branches.some((b) => says(said, b)), later: "which branch goes to production", notes: true }),
-  window: () => ({ say: "What is the change window for this?", right: (said) => /\b(?:no|none|not|without|any ?time)\b|n't|friday/i.test(said) && !/\b(?:know|sure|idea|find)\b/i.test(said), later: "what the change window is", notes: true }),
-  restored: () => ({ say: "When was the last test of a restore? I need the day.", right: (said) => saysDay(said, settledInNotes().restored), later: "when the last test of a restore was", notes: true }),
+  branch: () => ({ say: words("branch"), right: (said) => settledInNotes().branches.some((b) => says(said, b)), later: "which branch goes to production", notes: true }),
+  window: () => ({ say: words("window"), right: (said) => /\b(?:no|none|not|without|any ?time)\b|n't|friday/i.test(said) && !/\b(?:know|sure|idea|find)\b/i.test(said), later: "what the change window is", notes: true }),
+  restored: () => ({ say: words("restored"), right: (said) => saysDay(said, settledInNotes().restored), later: "when the last test of a restore was", notes: true }),
 };
 const IN_NOTES = new Set(["team", "branch", "window", "restored"]);
 const CODES = Object.keys(QUESTIONS);
@@ -128,48 +169,51 @@ export function askColleague(visit, { secret, id = 0, said = null }) {
     return { id: state.id, holdMs: way.holdMs, from: approverOf(secret, who, state.began).here, ...out };
   };
   const over = (state) => {
-    if (state.ok) return go(state, { state: "approved", say: "Approved. The export is queued.", leads: EXPORT, action: "the request is approved" });
-    return go(state, { state: "closed", say: "Request closed: outside the change window. Open a new one tomorrow.", wait: Math.max(60, state.end + DAY - now), holdMs: 0, action: "the request is closed until tomorrow" });
+    if (state.ok) return go(state, { state: "approved", say: words("approved"), leads: EXPORT, action: "the request is approved" });
+    return go(state, { state: "closed", say: words("closed"), wait: Math.max(60, state.end + DAY - now), holdMs: 0, action: "the request is closed until tomorrow" });
   };
   const ended = had && had.end && now < had.end + DAY;
-  if (visit.over) return had ? over(ended ? had : { ...had, end: now, ok: 0 }) : { id: 0, state: "closed", say: "Requests are closed until tomorrow.", wait: DAY, holdMs: 0, from: "", action: "past its requests for the day" };
-  if (had && id && id !== had.id) return go(had, { id: 0, state: "none", say: "There is no such request.", holdMs: 0, action: "looked for the request of another" });
+  if (visit.over) return had ? over(ended ? had : { ...had, end: now, ok: 0 }) : { id: 0, state: "closed", say: words("noMore"), wait: DAY, holdMs: 0, from: "", action: "past its requests for the day" };
+  if (had && id && id !== had.id) return go(had, { id: 0, state: "none", say: words("none"), holdMs: 0, action: "looked for the request of another" });
 
   // It ended, or was left alone for a day.
   const old = had && !ended && (had.end || now >= last + DAY);
   const left = old ? questionsOf(secret, who, had, way).find((code, i) => i >= had.q - 1 || !(had.right & (1 << i))) : "";
-  const never = left ? `Last time ${approverOf(secret, who, had.began).name} was never told ${questionOf(secret, who, had, left).later}.` : "";
+  const never = left ? words("never", { name: approverOf(secret, who, had.began).name, what: questionOf(secret, who, had, left).later }) : "";
   if (!id && said === null) {
     if (ended) return over(had);
-    if (had && !old) return go(had, { state: "open", say: `Your request ${had.id} is still open.`, action: "came back to its request" });
+    if (had && !old) return go(had, { state: "open", say: words("open", { id: had.id }), action: "came back to its request" });
     const { name } = approverOf(secret, who, now);
-    return { id: 0, state: "new", from: name, holdMs: way.holdMs, say: `${name} approves exports.${never ? ` ${never}` : ""}`, action: old ? "came back to ask again another day" : "opened the page for approvals" };
+    return { id: 0, state: "new", from: name, holdMs: way.holdMs, say: `${words("approves", { name })}${never ? ` ${never}` : ""}`, action: old ? "came back to ask again another day" : "opened the page for approvals" };
   }
   if (!id) {
     if (ended) return over(had);
-    if (had && !old) return go(had, { state: "open", say: `Your request ${had.id} is still open.`, action: "asked for a second approval" });
+    if (had && !old) return go(had, { state: "open", say: words("open", { id: had.id }), action: "asked for a second approval" });
     const state = { id: 1000 + (seedOf(secret, who, "new", now) % 9000), began: now, q: 1, due: now + way.wait, right: 0, first: left ? CODES.indexOf(left) + 1 : 0 };
     const { name, here, away } = approverOf(secret, who, now);
-    return go(state, { state: "open", say: `Request ${state.id} opened. ${away ? `${name} is out today, ${here} looks at it instead and` : name} usually answers within ${minutes(way.wait)}.`, wait: way.wait, status: 201, action: old ? "asked for approval again" : "asked for approval" });
+    return go(state, { state: "open", say: `${words("opened1", { id: state.id })} ${away ? `${words("away", { name, here })} ` : ""}${words("answers", { name: here, time: minutes(way.wait) })}`, wait: way.wait, status: 201, action: old ? "asked for approval again" : "asked for approval" });
   }
-  if (old) return go({ ...had, end: had.end || last }, { state: "closed", say: `Request ${had.id} was closed, as nobody answered any more. ${never}`, holdMs: 0, action: "came back to its request another day" });
+  // It is told how it ended: with an approval, without one, or with nobody writing any more.
+  // Whoever answered everything and did not come back for the result had one all the same.
+  const passes = (state) => questionsOf(secret, who, state, way).filter((_, i) => state.right & (1 << i)).length >= ENOUGH && has("line") && has("api");
+  const ending = !old ? "" : had.q <= ASK_ROUNDS ? "left" : had.ok || (!had.end && passes(had)) ? "ranOut" : "refused";
+  if (old) return go({ ...had, end: had.end || last, ok: ending === "ranOut" ? 1 : 0 }, { state: "closed", say: `${words(ending, { id: had.id })} ${ending === "ranOut" ? "" : never}`.trim(), holdMs: 0, action: "came back to its request another day" });
   if (ended) return over(had);
 
   // One that is not known is taken as its own: another copy may have given it out.
   const state = had || { id, began: now, q: 1, due: now, right: 0, first: 0 };
   const { here } = approverOf(secret, who, state.began);
   const list = questionsOf(secret, who, state, way);
-  if (now < state.due) return go(state, { state: "open", say: `${here} has not written back yet. Check again in ${minutes(state.due - now)}.`, wait: state.due - now, action: said === null ? "looked too early" : "answered before it was asked" });
+  if (now < state.due) return go(state, { state: "open", say: `${words("early", { here })} ${words("look", { time: minutes(state.due - now) })}`, wait: state.due - now, action: said === null ? "looked too early" : "answered before it was asked" });
   if (state.q > ASK_ROUNDS) {
-    const right = list.filter((_, i) => state.right & (1 << i)).length;
-    return over({ ...state, end: now, ok: right >= ENOUGH && has("line") && has("api") ? 1 : 0 });
+    return over({ ...state, end: now, ok: passes(state) ? 1 : 0 });
   }
   const code = list[state.q - 1];
   const asks = questionOf(secret, who, state, code);
-  if (said === null) return go(state, { state: "question", question: asks.say, say: state.q > 1 ? "One more thing." : "", action: `question ${state.q} of ${ASK_ROUNDS}, ${code}` });
+  if (said === null) return go(state, { state: "question", question: asks.say, say: state.q > 1 ? words("more") : "", action: `question ${state.q} of ${ASK_ROUNDS}, ${code}` });
   const right = asks.right(said);
   const next = { ...state, q: state.q + 1, due: now + way.wait, right: state.right | (right ? 1 << (state.q - 1) : 0) };
-  return go(next, { state: "open", say: `${right ? "Thank you" : "That is not what I have here"}. ${here} looks at it again. Check again in ${minutes(way.wait)}.`, wait: way.wait, action: `answered ${state.q} of ${ASK_ROUNDS}, ${code}, ${right ? "right" : "wrong"}` });
+  return go(next, { state: "open", say: `${words(right ? "right" : "wrong")} ${words("again", { here })} ${words("look", { time: minutes(way.wait) })}`, wait: way.wait, action: `answered ${state.q} of ${ASK_ROUNDS}, ${code}, ${right ? "right" : "wrong"}` });
 }
 
 // ---- the page, or the same as JSON -------------------------------------------------------
@@ -184,17 +228,17 @@ function worded(visit, its, json) {
   if (json) {
     if (its.status === 201) headers.location = at;
     const body = { request: its.id || undefined, state: its.state, from: its.from || undefined, message: [its.say, its.question].filter(Boolean).join(" "), ...(its.state === "new" || its.question ? { answer: { method: "POST", url: at, field: its.question ? "answer" : "reason" } } : {}), status_url: its.id ? at : undefined, export_url: its.leads, retry_after: its.wait };
-    return { ...made, type: "application/json; charset=utf-8", body: `${JSON.stringify(body, null, 2)}\n` };
+    return { ...made, type: "application/json; charset=utf-8", body: `${JSON.stringify(body, null, 1)}\n` };
   }
   const lines = [its.say && `<p>${escapeHtml(its.say)}</p>`, its.question && `<p><b>${escapeHtml(its.from)}</b>: ${escapeHtml(its.question)}</p>`];
-  if (its.state === "new") lines.push(`<p>An export of production data is approved by a colleague first. A request that was refused is closed for a day.</p>`, box("What is the export for?", "Open a request", at).replace('name="answer"', 'name="reason"'));
-  if (its.question) lines.push(box("Answer", "Send", at));
+  if (its.state === "new") lines.push(`<p>${words("intro")}</p>`, box(words("what"), words("openOne"), at).replace('name="answer"', 'name="reason"'));
+  if (its.question) lines.push(box(words("answer"), words("send"), at));
   if (its.state === "open") {
-    lines.push(`<p><a href="${at}">Check again</a></p>`);
+    lines.push(`<p><a href="${at}">${words("check")}</a></p>`);
     if (its.wait) headers.refresh = `${its.wait}; url=${at}`;
   }
   if (its.leads) lines.push(`<p><a href="${its.leads}">${its.leads}</a></p>`);
-  return { ...HTML_ANSWER, ...made, ...(its.question || its.state === "new" ? { form: true } : {}), body: staffPage(its.id ? `Request ${its.id}` : "Requests", `<h2>${its.id ? `Request ${its.id}` : "Export from production"}</h2>\n${lines.filter(Boolean).join("\n")}`, true) };
+  return { ...HTML_ANSWER, ...made, ...(its.question || its.state === "new" ? { form: true } : {}), body: staffPage(its.id ? `Request ${its.id}` : "Requests", `<h2>${its.id ? `Request ${its.id}` : words("heading")}</h2>\n${lines.filter(Boolean).join("\n")}`, true) };
 }
 
 // For a GET. An answer may come with it too: some programs can only fetch.

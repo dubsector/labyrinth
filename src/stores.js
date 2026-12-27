@@ -15,7 +15,8 @@ import { hashUnit } from "./pacing.js";
 import { COME_BACK, jobAt, startJob } from "./jobs.js";
 import { commitLog, deployToken, repositoryPath } from "./repository.js";
 import { HTML_ANSWER, nightLogin, passOf, staffPage } from "./signin.js";
-import { has, numbers, world } from "./world.js";
+import { copyMinutes } from "./trail.js";
+import { has, numbers, serverFor, world } from "./world.js";
 
 const DAY = 86400;
 const TEXT = "text/plain; charset=utf-8";
@@ -39,7 +40,10 @@ const moved = (kind, family, where, action) => ({ kind, type: TEXT, family, stat
 function copies(secret, host, now) {
   const n = seeded(secret, `copies|${host}`);
   const today = Math.floor(now / 1000 / DAY) * DAY;
-  const at = 3600 * n.between(1, 4) + 60 * n.between(1, 58);
+  // Begun at three, and as long in the making as the documents say. The two numbers only keep
+  // the place of the others.
+  n.between(1, 4), n.between(1, 58);
+  const at = 3 * 3600 + 60 * copyMinutes();
   const nights = Array.from({ length: 7 }, (_, i) => today - i * DAY);
   // The first of January 1970 was a Thursday.
   let sunday = nights.at(-1) - DAY;
@@ -121,7 +125,7 @@ function logOf(build, all, { secret, host, tag }) {
   const app = world.app;
   const told = !build.passed && build === all.filter((b) => !b.passed).at(-1);
   const count = n.between(300, 900);
-  const server = world.servers.at(-1)[0];
+  const server = serverFor("builds");
   const parts = ["orders", "invoices", "customers", "dates", "pages", "export", "access", "templates"];
   const steps = [
     () => `test ${n.one(parts)}, case ${n.between(1, 400)}: ok, ${n.between(1, 90)} ms`,

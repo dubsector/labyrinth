@@ -732,7 +732,7 @@ test("everything a lure plants keeps the rules every decoy keeps, and a note kee
       assert.ok(!/\b(curl|wget|bash|sh|powershell|python|run|fetch|download|execute|please|you)\b/i.test(line), line);
     }
   }
-  assert.deepEqual([...kinds].sort(), ["env", "git", "html", "index", "json", "key", "note", "php", "settings", "sql", "yml"]);
+  assert.deepEqual([...kinds].sort(), ["env", "git", "html", "index", "json", "key", "note", "php", "settings", "sql", "tar", "yml"]);
   assert.ok(notes > 150, `${notes} notes checked`);
 
   // The check has teeth: each of these would be caught in a note.

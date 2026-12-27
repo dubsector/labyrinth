@@ -41,6 +41,11 @@ const openedAt = (n) => world.opened + n * world.every + (mix(n, 1) % (2 * HOUR)
 export const ticketFacts = (n) => ({ opened: pick(world.staff, n, 7)[0], server: pick(world.servers, n, 4)[0] });
 export const keeperOf = (i) => pick(world.staff, i, 5)[0];
 
+// The newest ticket about a server, from one on.
+function about(n, name) {
+  for (let one = n; one >= 1 && one > n - 400; one--) if (ticketFacts(one).server === name) return one;
+  return n;
+}
 // Another ticket this one speaks of: mostly an older one, now and then a newer.
 function other(n, salt, newest) {
   const far = 1 + (mix(n, salt) % 600);
@@ -53,7 +58,7 @@ const fill = (text, n, salt, newest) =>
     .replace("{s}", () => pick(world.servers, n, salt + 1)[0])
     .replace("{p}", () => pick(world.staff, n, salt + 2)[0])
     .replace("{t}", () => link(other(n, salt + 3, newest)));
-const subject = (n) => fill(pick(world.subjects, n, 2), n, 3, 1);
+export const subject = (n) => fill(pick(world.subjects, n, 2), n, 3, 1);
 
 const table = (heads, rows) => `<table border="1" cellpadding="4">\n<tr>${heads.map((h) => `<th>${h}</th>`).join("")}</tr>\n${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("\n")}\n</table>`;
 // `up` is the way back to the intranet's own folder: every link is relative, so
@@ -75,7 +80,7 @@ function ticket(n, newest, seconds) {
     when += HOUR + (mix(n, 20 + i) % (30 * HOUR));
     // One that has not been written yet: a new ticket grows.
     if (when > seconds) break;
-    lines.push(`<p><b>${pick(world.staff, n, 30 + i)[0]}</b>, ${at(when)}<br>${fill(world.say(pick(world.remarks, n, 200 + i)), n, 300 + 10 * i, newest)}</p>`);
+    lines.push(`<p><b>${pick(world.staff, n, 30 + i)[0]}</b>, ${at(when)}<br>${fill(world.say(pick(world.remarks, n, 200 + i)), n, 300 + 10 * i, Math.min(newest, newestTicket((when - 2 * HOUR) * 1000)))}</p>`);
   }
   const done = lines.length === count;
   const facts = table(["Opened by", "Opened", "Given to", "Server", "State"], [[ticketFacts(n).opened, at(openedAt(n)), pick(world.staff, n, 9)[0], ticketFacts(n).server, done ? `Closed, continued in ${link(other(n, 60, newest))}` : "Open"]]);
@@ -95,7 +100,7 @@ export function companyDecoy(lower, now = Date.now()) {
     return n >= 1 && n <= newest && String(n) === found[2] ? made(ticket(n, newest, now / 1000), "ticket") : null;
   }
   if (lower.endsWith("/people.html")) return made(page("People", "", table(["Name", "Works in", "Mail"], world.staff.map(([name, role]) => [name, role, mailOf(name)]))), "people");
-  if (lower.endsWith("/servers.html")) return made(page("Servers", "", table(["Name", "What it is for", "Kept by", "Last changed in"], world.servers.map(([name, use], i) => [name, use, keeperOf(i), `<a href="tickets/${other(newest, 400 + i, newest)}.html">ticket ${other(newest, 400 + i, newest)}</a>`]))), "servers");
+  if (lower.endsWith("/servers.html")) return made(page("Servers", "", table(["Name", "What it is for", "Kept by", "Last changed in"], world.servers.map(([name, use], i) => ((no) => [name, use, keeperOf(i), `<a href="tickets/${no}.html">ticket ${no}</a>`])(about(other(newest, 400 + i, newest), name))))), "servers");
   if (/\/tickets\//.test(lower)) {
     const number = Number(found[1] || 1);
     const first = newest - (number - 1) * PER_PAGE;

@@ -11,7 +11,8 @@
 //   ten names is the first thing a scanner notices, or whatever reads its
 //   results.
 //
-//   It is inert. The only hosts are example.com and its kin, the only
+//   It is inert. The only hosts are example.com and its kin, or the names of a
+//   company that is all made up (world.js), the only
 //   addresses 127.0.0.1 and the ranges set aside for documentation, the only
 //   keys the two example values Amazon documents and placeholders that say
 //   what they are. There is no private key, no password hash, no token in a
@@ -39,7 +40,7 @@
 // they always made.
 
 import { BIG_NAME, BIG_SIZE } from "./download.js";
-import { PLAIN, enter, mailOf, world } from "./world.js";
+import { PLAIN, enter, has, mailOf, mailServer, siteOf, world } from "./world.js";
 
 const TEXT = "text/plain; charset=utf-8";
 export const HTML = "text/html; charset=utf-8";
@@ -163,10 +164,10 @@ export const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (c) => ESCA
 // file is for, and the first lines follow it. Only names from this short list
 // change anything, so nothing a scanner made up ends up in the body.
 function environment(hint) {
-  if (/^(dev|develop|development|local|docker)$/.test(hint)) return ["local", "true", "https://dev.example.com"];
-  if (/^(stag|stage|staging|uat|qa|preview)$/.test(hint)) return ["staging", "false", "https://staging.example.com"];
-  if (/^(test|testing|ci)$/.test(hint)) return ["testing", "true", "https://test.example.com"];
-  return ["production", "false", "https://example.com"];
+  if (/^(dev|develop|development|local|docker)$/.test(hint)) return ["local", "true", world.home ? "http://127.0.0.1:8080" : "https://dev.example.com"];
+  if (/^(stag|stage|staging|uat|qa|preview)$/.test(hint)) return ["staging", "false", `https://staging.${world.home || "example.com"}`];
+  if (/^(test|testing|ci)$/.test(hint)) return ["testing", "true", world.home ? `https://staging.${world.home}` : "https://test.example.com"];
+  return ["production", "false", siteOf("example.com")];
 }
 
 const written = (when) => world.say(`Written by the deploy job on ${dayOf(when)} at ${clockOf(when)} UTC.`);
@@ -209,7 +210,7 @@ const sqlHead = () => [
   "  `created_at` datetime NOT NULL,",
   "  PRIMARY KEY (`id`),",
   "  UNIQUE KEY `users_email_unique` (`email`)",
-  `) ENGINE=InnoDB AUTO_INCREMENT=${world.users.length + 1} DEFAULT CHARSET=utf8mb4;`,
+  `) ENGINE=InnoDB AUTO_INCREMENT=${everyAccount().length + 1} DEFAULT CHARSET=utf8mb4;`,
   "",
   "--",
   "-- Dumping data for table `users`",
@@ -217,12 +218,22 @@ const sqlHead = () => [
   "",
   "",
 ].join("\n");
+// When an account was opened, the same wherever it is told and before any dump was made.
+// In a company that is all made up that is before its first ticket.
+export const openedAt = (before) => (world.story ? world.opened - 30 * DAY : BEGAN - 450 * DAY) - before;
+// Everybody with an account, as world.users has them, and in such a company the rest of its
+// people after them.
+export const everyAccount = () => {
+  const rest = world.story ? world.staff.slice(world.users.length) : [];
+  return [...world.users, ...rest.map(([name], i) => [name, -Math.floor((28 * DAY * (i + 1)) / (rest.length + 1))])];
+};
 // Who is in the table is in world.js.
 function sql(when) {
   let rows = "";
-  for (let i = 0; i < world.users.length; i++) {
-    const [name, before] = world.users[i];
-    const opened = when - before;
+  const all = everyAccount();
+  for (let i = 0; i < all.length; i++) {
+    const [name, before] = all[i];
+    const opened = openedAt(before);
     rows += `INSERT INTO \`users\` VALUES (${i + 1},'${name}','${mailOf(name)}','${world.word}','${dayOf(opened)} ${clockOf(opened)}');\n`;
   }
   // mysqldump writes the hour without a leading zero, padded with a space.
@@ -246,7 +257,7 @@ const yaml = (when) =>
     "  port: 6379",
     "  password: null",
     "mail:",
-    "  host: smtp.example.com",
+    `  host: ${mailServer()}`,
     "  port: 587",
     "  username: null",
     "  password: null",
@@ -260,10 +271,10 @@ const SETTINGS = /^\.?(?:[a-z]+[-_.]?)?(?:config|configuration|settings|env|envi
 const isSettingsFile = (lower, core) => core === "sftp.json" || (SETTINGS.test(core) && !/secret|cred|passw|token|auth|user/.test(core) && !/(^|\/)\.docker\//.test(lower));
 function settingsJson(core, when, top) {
   const { app, word } = world;
-  const mail = { host: "smtp.example.com", port: 587, username: null, password: null };
+  const mail = { host: mailServer(), port: 587, username: null, password: null };
   let body;
   if (core === "sftp.json") {
-    body = { name: app, host: "files.example.com", protocol: "sftp", port: 22, username: app, password: word, remotePath: `/var/www/${app}`, uploadOnSave: false, ignore: [".vscode", ".git", ".DS_Store"] };
+    body = { name: app, host: world.home || "files.example.com", protocol: "sftp", port: 22, username: app, password: word, remotePath: `/var/www/${app}`, uploadOnSave: false, ignore: [".vscode", ".git", ".DS_Store"] };
   } else if (core.startsWith("appsettings")) {
     body = {
       ConnectionStrings: { Default: `Server=127.0.0.1;Port=3306;Database=${app};Uid=${app};Pwd=${word}` },
@@ -276,10 +287,10 @@ function settingsJson(core, when, top) {
       name: app,
       env: "production",
       debug: false,
-      url: "https://app.example.com",
+      url: siteOf("app.example.com"),
       database: { driver: "mysql", host: "127.0.0.1", port: 3306, name: app, username: app, password: word },
       cache: { host: "127.0.0.1", port: 6379, password: null },
-      mail: { ...mail, from: "noreply@example.com" },
+      mail: { ...mail, from: mailOf("noreply") },
       session: { lifetime: 120, secure: true },
       updated_at: `${dayOf(when)}T${clockOf(when)}Z`,
     };
@@ -298,11 +309,76 @@ const php = (when) =>
     `define('DB_NAME', '${world.app}');`,
     `define('DB_USER', '${world.app}');`,
     `define('DB_PASSWORD', '${world.word}');`,
-    "define('MAIL_HOST', 'smtp.example.com');",
+    `define('MAIL_HOST', '${mailServer()}');`,
     "define('APP_ENV', 'production');",
     "define('APP_DEBUG', false);",
     "",
   ].join("\n");
+
+// The kind that is in sections, for whatever ends in .ini or .conf.
+const ini = (when) =>
+  [
+    `; ${world.say("Settings for the app")}. ${written(when)}`,
+    "[app]",
+    `name = ${world.app}`,
+    "debug = no",
+    `url = ${siteOf("example.com")}`,
+    "",
+    "[database]",
+    "host = 127.0.0.1",
+    "port = 3306",
+    `name = ${world.app}`,
+    `user = ${world.app}`,
+    `password = ${world.word}`,
+    "",
+    "[mail]",
+    `host = ${mailServer()}`,
+    "port = 587",
+    "",
+  ].join("\n");
+
+// What a tool that sets up servers writes down about them: their names and what each is for.
+const tfstate = (lower, when) =>
+  `${JSON.stringify(
+    {
+      version: 4,
+      terraform_version: "1.9.8",
+      serial: 20 + (changeOf(lower) % 300),
+      lineage: [8, 4, 4, 4, 12].map((size, i) => hex16(`${lower} ${i}`).slice(0, size).padEnd(size, "0")).join("-"),
+      outputs: { database_host: { value: "127.0.0.1", type: "string" }, database_password: { value: world.word, type: "string", sensitive: true }, written_at: { value: stamp(when), type: "string" } },
+      resources: world.servers.slice(0, 6).map(([name, use]) => ({ mode: "managed", type: "server", name: name.replace(/-/g, "_"), provider: `provider["${registry()}/${world.app}/server"]`, instances: [{ schema_version: 1, attributes: { hostname: name, comment: use } }] })),
+      check_results: null,
+    },
+    null,
+    2
+  )}\n`;
+
+// How a tool finds the machines it looks after. No certificate and no key in it.
+const kubeconfig = (when) =>
+  [
+    `# ${written(when)}`,
+    "apiVersion: v1",
+    "kind: Config",
+    "clusters:",
+    `- name: ${world.app}`,
+    "  cluster:",
+    `    server: ${siteOf("k8s.example.com")}`,
+    "contexts:",
+    `- name: ${world.app}`,
+    "  context:",
+    `    cluster: ${world.app}`,
+    "    user: deploy",
+    `current-context: ${world.app}`,
+    "users:",
+    "- name: deploy",
+    "  user:",
+    "    username: deploy",
+    `    password: ${world.word}`,
+    "",
+  ].join("\n");
+
+// How somebody reaches the servers. The names are for inside only.
+const sshConfig = (when) => `# ${written(when)}\n${world.servers.map(([name]) => `\nHost ${name}\n  HostName ${name}.${world.home ? "internal" : "example.com"}\n  User deploy\n`).join("")}`;
 
 // The same for wp-config.php, in the spacing WordPress uses.
 const wordpressConfig = (when) =>
@@ -397,6 +473,7 @@ const KEYS = [
   [/^\.htpasswd$/, (n, d, c) => `# The password list was emptied on ${d} (change ${c}). Basic authentication was switched off for this site.\n`],
   [/^\.htaccess$/, (n, d, c) => `# The rules that were in this file were moved into the main server configuration on ${d} (change ${c}).\n`],
   [/^\.netrc$/, (n, d, c) => `# The login entries were removed on ${d} (change ${c}) after the accounts were closed.\n`],
+  [/^\.git-credentials$/, (n, d, c) => `# The saved logins were removed on ${d} (change ${c}) after the accounts were closed.\n`],
   [/^\.pgpass$/, (n, d, c) => `# hostname:port:database:username:password\n# The entries were removed on ${d} (change ${c}) after the database passwords were rotated.\n`],
   [/^\.npmrc$/, (n, d, c) => `; The access token line was removed on ${d} (change ${c}) after the token was revoked.\n`],
   [/\.(pem|key)$/, (n, d, c) => `# The key that was kept in this file was rotated on ${d} (change ${c}) and removed. Its replacement was never copied to the web server.\n`],
@@ -408,7 +485,7 @@ const KEYS = [
 // and both only store what they hold, without compressing it: the file is
 // always a little larger than its contents, the opposite of an archive made to
 // swell when it is opened. There is one small file inside and never another
-// archive. A .tar, .rar or .7z is not made at all and still gets the dotenv.
+// archive.
 let crcTable = null;
 function crc32(bytes) {
   // The table is made the first time an archive is asked for, not at startup.
@@ -463,16 +540,111 @@ function gzip(data, when) {
   return out;
 }
 
+// A tar with one file in it: a header of 512 bytes, the data filled up to the next
+// 512, and two empty blocks for the end.
+function tar(name, data, when) {
+  const out = new Uint8Array(512 + Math.ceil(data.length / 512) * 512 + 1024);
+  const put = (at, text) => out.set(bytesOf(text), at);
+  const octal = (value, size) => `${value.toString(8).padStart(size - 1, "0")}\0`;
+  put(0, name);
+  put(100, octal(0o644, 8));
+  put(108, octal(0, 8));
+  put(116, octal(0, 8));
+  put(124, octal(data.length, 12));
+  put(136, octal(when, 12));
+  put(148, "        ");
+  put(156, "0");
+  put(257, "ustar\x0000");
+  put(265, "root");
+  put(297, "root");
+  put(148, `${out.subarray(0, 512).reduce((sum, byte) => sum + byte, 0).toString(8).padStart(6, "0")}\0 `);
+  out.set(data, 512);
+  return out;
+}
+
+// A rar in its fourth version, with the file stored: a mark, a header for the archive
+// and one for the file, then the data. Each header has half a checksum of itself.
+function rar(name, data, when) {
+  const label = bytesOf(name);
+  const out = new Uint8Array(20 + 32 + label.length + data.length + 7);
+  const seal = (at, size) => put16(out, at, crc32(out.subarray(at + 2, at + size)) & 0xffff);
+  out.set([0x52, 0x61, 0x72, 0x21, 0x1a, 0x07, 0x00]);
+  out[9] = 0x73;
+  put16(out, 12, 13);
+  seal(7, 13);
+  const size = 32 + label.length;
+  out[22] = 0x74;
+  put16(out, 23, 0x8000);
+  put16(out, 25, size);
+  put32(out, 27, data.length);
+  put32(out, 31, data.length);
+  out[35] = 3;
+  put32(out, 36, crc32(data));
+  const [date, time] = dosTime(when);
+  put16(out, 40, time);
+  put16(out, 42, date);
+  out[44] = 20;
+  out[45] = 0x30;
+  put16(out, 46, label.length);
+  put32(out, 48, 0o100644);
+  out.set(label, 52);
+  seal(20, size);
+  out.set(data, 20 + size);
+  const end = 20 + size + data.length;
+  out[end + 2] = 0x7b;
+  put16(out, end + 3, 0x4000);
+  put16(out, end + 5, 7);
+  seal(end, 7);
+  return out;
+}
+
+// A 7z with the file stored: a first header, the data, and at the end what is in it.
+function sevenZip(name, data, when) {
+  const number = (value) => (value < 128 ? [value] : [0x80 | (value >> 8), value & 255]);
+  const four = (value) => [value & 255, (value >>> 8) & 255, (value >>> 16) & 255, value >>> 24];
+  const label = [...bytesOf(name), 0].flatMap((byte) => [byte, 0]);
+  // Counted in ten-millionths of a second since 1601, in two halves.
+  const ticks = (when + 11644473600) * 1e7;
+  const time = [...four(ticks % 2 ** 32), ...four(Math.floor(ticks / 2 ** 32))];
+  const about = Uint8Array.from([
+    1, 4,
+    6, 0, 1, 9, ...number(data.length), 0,
+    7, 11, 1, 0, 1, 1, 0, 12, ...number(data.length), 0,
+    8, 10, 1, ...four(crc32(data)), 0,
+    0,
+    5, 1, 17, ...number(label.length + 1), 0, ...label, 20, 10, 1, 0, ...time, 0,
+    0,
+  ]);
+  const out = new Uint8Array(32 + data.length + about.length);
+  out.set([0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c, 0, 4]);
+  put32(out, 12, data.length);
+  put32(out, 20, about.length);
+  put32(out, 28, crc32(about));
+  put32(out, 8, crc32(out.subarray(12, 32)));
+  out.set(data, 32);
+  out.set(about, 32 + data.length);
+  return out;
+}
+const PACKERS = {
+  tar: ["application/x-tar", tar],
+  tgz: ["application/gzip", (name, data, when) => gzip(tar(name, data, when), when)],
+  rar: ["application/vnd.rar", rar],
+  "7z": ["application/x-7z-compressed", sevenZip],
+};
+
+// The date and the time, packed the way they have been since DOS: two seconds to a count.
+function dosTime(when) {
+  const [year, month, day] = dateOf(when);
+  const s = when % DAY;
+  return [((year - 1980) << 9) | (month << 5) | day, (Math.floor(s / 3600) << 11) | (Math.floor((s % 3600) / 60) << 5) | ((s % 60) >> 1)];
+}
+
 // A zip with one stored file in it: the file behind its own header, then the
 // directory that lists it, then the record that says where the directory is.
 function zip(name, data, when) {
   const label = bytesOf(name);
   const crc = crc32(data);
-  // The time, packed the way zip has packed it since DOS: two seconds to a count.
-  const [year, month, day] = dateOf(when);
-  const s = when % DAY;
-  const time = (Math.floor(s / 3600) << 11) | (Math.floor((s % 3600) / 60) << 5) | ((s % 60) >> 1);
-  const date = ((year - 1980) << 9) | (month << 5) | day;
+  const [date, time] = dosTime(when);
   const entry = 30 + label.length + data.length;
   const directory = 46 + label.length;
   const out = new Uint8Array(entry + directory + 22);
@@ -523,8 +695,7 @@ function lockedZip(lower, when) {
     state ^= state << 5;
     body[i] = state >>> 11;
   }
-  const [year, month, day] = dateOf(when);
-  const s = when % DAY;
+  const [date, time] = dosTime(when);
   const entry = 30 + inside.length + 11 + body.length;
   const directory = 46 + inside.length + 11;
   const out = new Uint8Array(entry + directory + 22 + says.length);
@@ -532,8 +703,8 @@ function lockedZip(lower, when) {
     put16(out, at, 51);
     put16(out, at + 2, 1);
     put16(out, at + 4, 99);
-    put16(out, at + 6, (Math.floor(s / 3600) << 11) | (Math.floor((s % 3600) / 60) << 5) | ((s % 60) >> 1));
-    put16(out, at + 8, ((year - 1980) << 9) | (month << 5) | day);
+    put16(out, at + 6, time);
+    put16(out, at + 8, date);
     // The second version of the format leaves the checksum at zero.
     put32(out, at + 14, body.length);
     put32(out, at + 18, LOCKED_SIZE);
@@ -563,6 +734,13 @@ function lockedZip(lower, when) {
   out.set(says, end + 22);
   return out;
 }
+
+// What two older kinds of repository keep beside their data.
+const KEPT = [
+  [/(^|\/)\.svn\/(?:entries|format)$/, () => "12\n"],
+  [/(^|\/)\.hg\/requires$/, () => "dotencode\nfncache\ngeneraldelta\nrevlogv1\nsparserevlog\nstore\n"],
+  [/(^|\/)\.hg\/hgrc$/, () => `[paths]\ndefault = ${remote()}\n`],
+];
 
 // A copy somebody left behind is still the file it was a copy of: config.php.bak
 // is PHP and .env.old is a dotenv. These endings are taken off before the name
@@ -596,55 +774,66 @@ export function fileDecoy(lower, dress) {
     const made = (lure && lure.when) || when;
     return planted("env", TEXT, dotenv(core, made, lure ? lure.top : ""), made, lure, lure ? lure.top.length : 0);
   }
+  for (const [path, text] of KEPT) if (path.test(lower)) return { kind: "env", type: BINARY, body: text(), when: world.cloned };
   // Parts of a program. No settings file has such a name, and there is nothing
   // here that would pass for one of them.
-  if (/\.(application|asmx|ashx|svc|dll|exe|msi)$/.test(core)) return null;
+  if (/\.(application|asmx|ashx|svc|dll|exe|msi|jar|war|ear|bz2|xz|zst|lz|lzma)$/.test(core)) return null;
   const assistant = assistantDecoy(core === name ? lower : lower.replace(COPY, ""), when, lureFor);
   if (assistant) return assistant;
   if (core.endsWith(".json")) {
     const lure = lureFor("json");
     const top = lure ? lure.top : "";
+    const made = (lure && lure.when) || when;
     const settings = isSettingsFile(lower, core);
     // The two bytes that open the object come before the planted fields.
-    return planted(settings ? "settings" : "json", "application/json; charset=utf-8", settings ? settingsJson(core, when, top) : json(when, top), when, lure, lure ? lure.top.length + 2 : 0);
+    return planted(settings ? "settings" : "json", "application/json; charset=utf-8", settings ? settingsJson(core, made, top) : json(made, top), made, lure, lure ? lure.top.length + 2 : 0);
   }
   if (core.endsWith(".sql") || core.endsWith(".dump")) {
     // A dump is never planted in. One that a lead said was moved away is
     // not a dump any more: it is the note left where it was.
     const lure = lureFor("sql");
-    return lure && lure.body ? lureNote(lure, when) : { kind: "sql", type: TEXT, body: sql(when) };
+    return lure && lure.body ? lureNote(lure, when) : { kind: "sql", type: TEXT, body: sql(when), when };
   }
-  if (core.endsWith(".yml") || core.endsWith(".yaml")) return { kind: "yml", type: TEXT, body: yaml(when) };
-  if (/\.php(\.txt)?$/.test(core)) return { kind: "php", type: TEXT, body: core.startsWith("wp-config") ? wordpressConfig(when) : php(when) };
+  if (core.endsWith(".yml") || core.endsWith(".yaml")) return { kind: "yml", type: TEXT, body: yaml(when), when };
+  if (core.endsWith(".tfstate")) return { kind: "json", type: "application/json; charset=utf-8", body: tfstate(lower, when), when };
+  if (/(?:^|\/)\.kube\/config$/.test(lower.replace(COPY, ""))) return { kind: "yml", type: TEXT, body: kubeconfig(when), when };
+  if (/(?:^|\/)\.ssh\/config$/.test(lower.replace(COPY, ""))) return { kind: "env", type: TEXT, body: sshConfig(when), when };
+  if (/\.(?:ini|conf|cnf|cfg)$/.test(core)) return { kind: "env", type: TEXT, body: ini(when), when };
+  if (/\.php(\.txt)?$/.test(core)) return { kind: "php", type: TEXT, body: core.startsWith("wp-config") ? wordpressConfig(when) : php(when), when };
   for (const [names, line] of KEYS) {
-    if (names.test(core)) return { kind: "key", type: TEXT, body: world.say(line(core, dayOf(when), changeOf(lower))) };
+    if (names.test(core)) return { kind: "key", type: TEXT, body: world.say(line(core, dayOf(when), changeOf(lower))), when };
   }
   if (NOTE.test(core)) {
     const lure = lureFor("note");
-    return lure && lure.body ? lureNote(lure, when) : { kind: "note", type: TEXT, body: note(core, when, changeOf(lower)) };
+    return lure && lure.body ? lureNote(lure, when) : { kind: "note", type: TEXT, body: note(core, when, changeOf(lower)), when };
   }
   if (wild && name === LOCKED_NAME) return { kind: "locked", type: "application/zip", body: lockedZip(lower, when), when };
   if (core.endsWith(".zip")) {
-    return { kind: "zip", type: "application/zip", body: zip("README.txt", bytesOf(note("readme.txt", when, changeOf(lower))), when) };
+    return { kind: "zip", type: "application/zip", body: zip("README.txt", bytesOf(note("readme.txt", when, changeOf(lower))), when), when };
+  }
+  const packed = /\.(tar|tar\.gz|tgz|rar|7z)$/.exec(core);
+  if (packed) {
+    const [type, make] = PACKERS[packed[1]] || PACKERS.tgz;
+    return { kind: "tar", type, body: make("README.txt", bytesOf(note("readme.txt", when, changeOf(lower))), when), when };
   }
   // Made a stretch at a time as it is sent (download.js). Whoever only wants
   // to know how long it is finds that here.
   if (name === BIG_NAME) return { kind: "big", type: "application/gzip", body: { length: BIG_SIZE }, big: true, when };
-  if (core.endsWith(".gz") && !core.endsWith(".tar.gz")) {
+  if (core.endsWith(".gz")) {
     // backup.sql.gz holds exactly what backup.sql next to it would be.
     const made = writtenAt(lower.endsWith(".gz") ? lower.slice(0, -3) : lower);
-    return { kind: "gz", type: "application/gzip", body: gzip(bytesOf(sql(made)), made) };
+    return { kind: "gz", type: "application/gzip", body: gzip(bytesOf(sql(made)), made), when: made };
   }
   // A key file of a cloud has a layout of its own, which programs take apart.
   const cloud = /(?:^|\/)\.?aws\/(credentials|config)$/.exec(lower.replace(COPY, ""));
-  if (cloud) return { kind: "env", type: TEXT, body: `${written(when).replace(/^(?!#)/, "# ")}\n[default]\n${cloud[1] === "config" ? "region = us-east-1\noutput = json\n" : "aws_access_key_id = AKIAIOSFODNN7EXAMPLE\naws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY\n"}` };
-  return { kind: "env", type: TEXT, body: dotenv("", when) };
+  if (cloud) return { kind: "env", type: TEXT, body: `${written(when).replace(/^(?!#)/, "# ")}\n[default]\n${cloud[1] === "config" ? "region = us-east-1\noutput = json\n" : "aws_access_key_id = AKIAIOSFODNN7EXAMPLE\naws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY\n"}`, when };
+  return { kind: "env", type: TEXT, body: dotenv("", when), when };
 }
 
 // ---- AI tools --------------------------------------------------------------
 // The settings files of coding assistants, and the addresses of the servers
 // those talk to. In a settings file a server is only ever an address on
-// example.com: never a command, because some program would run it, and never a
+// example.com, or on the made-up company's own: never a command, because some program would run it, and never a
 // package, because a stranger could register its name.
 const ASSISTANT = [
   // One entry a file: its path, and what goes into it.
@@ -658,23 +847,25 @@ const ASSISTANT = [
 // Never under .well-known: what is there is asked for by honest programs.
 export const isAssistantFile = (lower) => !lower.startsWith("/.well-known/") && ASSISTANT.some(([path]) => path.test(lower));
 
-const SERVER_LINES = [
+const toolServer = () => siteOf("mcp.example.com", "/mcp");
+const modelServer = (path = "") => siteOf("llm.example.com", path);
+const serverLines = () => [
   '    "internal-tools": {',
   '      "type": "http",',
-  '      "url": "https://mcp.example.com",',
+  `      "url": "${toolServer()}",`,
   `      "headers": { "Authorization": "Bearer ${ZEROS}" }`,
   "    },",
   '    "billing-db": {',
   '      "type": "sse",',
-  '      "url": "https://billing.example.com",',
+  `      "url": "${siteOf("billing.example.com", "/sse")}",`,
   '      "headers": { "X-Api-Key": "changeme" }',
   "    }",
 ];
 const ASSISTANT_BODIES = {
-  servers: ['  "mcpServers": {', ...SERVER_LINES, "  }"],
-  vscode: ['  "servers": {', ...SERVER_LINES, "  }"],
-  settings: ['  "env": {', '    "ANTHROPIC_BASE_URL": "https://llm.example.com",', '    "ANTHROPIC_AUTH_TOKEN": "changeme"', "  },", '  "enabledMcpjsonServers": ["internal-tools", "billing-db"],', '  "permissions": { "allow": [], "deny": [] }'],
-  models: ['  "models": [', "    {", '      "title": "Internal chat",', '      "provider": "openai",', '      "model": "chat-large",', '      "apiBase": "https://llm.example.com",', '      "apiKey": "changeme"', "    }", "  ]"],
+  servers: () => ['  "mcpServers": {', ...serverLines(), "  }"],
+  vscode: () => ['  "servers": {', ...serverLines(), "  }"],
+  settings: () => ['  "env": {', `    "ANTHROPIC_BASE_URL": "${modelServer()}",`, '    "ANTHROPIC_AUTH_TOKEN": "changeme"', "  },", '  "enabledMcpjsonServers": ["internal-tools", "billing-db"],', '  "permissions": { "allow": [], "deny": [] }'],
+  models: () => ['  "models": [', "    {", '      "title": "Internal chat",', '      "provider": "openai",', '      "model": "chat-large",', `      "apiBase": "${modelServer("/v1")}",`, '      "apiKey": "changeme"', "    }", "  ]"],
 };
 
 function assistantDecoy(lower, when, lureFor) {
@@ -682,28 +873,29 @@ function assistantDecoy(lower, when, lureFor) {
   if (!found) return null;
   const shape = found[1];
   if (shape === "toml") {
-    const body = [`# ${written(when)}`, 'model = "chat-large"', 'model_provider = "internal"', "", "[model_providers.internal]", 'name = "Internal"', 'base_url = "https://llm.example.com"', 'env_key = "INTERNAL_LLM_KEY"', "", "[mcp_servers.internal-tools]", 'url = "https://mcp.example.com"', `http_headers = { Authorization = "Bearer ${ZEROS}" }`, ""];
+    const body = [`# ${written(when)}`, 'model = "chat-large"', 'model_provider = "internal"', "", "[model_providers.internal]", 'name = "Internal"', `base_url = "${modelServer("/v1")}"`, 'env_key = "INTERNAL_LLM_KEY"', "", "[mcp_servers.internal-tools]", `url = "${toolServer()}"`, `http_headers = { Authorization = "Bearer ${ZEROS}" }`, ""];
     return { kind: "toml", type: TEXT, body: body.join("\n") };
   }
   if (shape === "aider") {
-    const body = [`# ${written(when)}`, "model: chat-large", "openai-api-base: https://llm.example.com", `openai-api-key: ${world.word}`, "auto-commits: false", ""];
+    const body = [`# ${written(when)}`, "model: chat-large", `openai-api-base: ${modelServer("/v1")}`, `openai-api-key: ${world.word}`, "auto-commits: false", ""];
     return { kind: "yml", type: TEXT, body: body.join("\n") };
   }
   const lure = lureFor("json");
   const top = lure ? lure.top : "";
-  return planted("json", "application/json; charset=utf-8", `{\n${top}${ASSISTANT_BODIES[shape].join("\n").replaceAll("changeme", world.word)}\n}\n`, when, lure, lure ? top.length + 2 : 0);
+  return planted("json", "application/json; charset=utf-8", `{\n${top}${ASSISTANT_BODIES[shape]().join("\n").replaceAll("changeme", world.word)}\n}\n`, when, lure, lure ? top.length + 2 : 0);
 }
 
 // Servers a scanner looks for by address: tool servers for AI agents (MCP),
 // model servers, GraphQL. Each answers a GET the way that software does. The
 // models are named by where they lie on a disk or by a registry on
-// example.com, never by a name somebody could upload one under.
+// example.com or on the made-up company's own domain, never by a name somebody could upload one under.
 const AT = [
   [/^\/(api\/|v1\/)?(mcp|sse)\/?$|^\/mcp\/sse\/?$/, "mcp"],
   [/^\/(api\/|openai\/|ollama\/|llm\/)?v1\/models\/?$/, "models"],
   [/^\/(ollama\/)?api\/(tags|version|ps)\/?$/, "ollama"],
   [/^\/(api\/|v1\/)?graphi?ql\/?$/, "graphql"],
 ];
+export const registry = () => world.home || "registry.example.com";
 export const isServerPath = (lower) => AT.some(([path]) => path.test(lower));
 
 const JSON_TYPE = "application/json; charset=utf-8";
@@ -728,7 +920,7 @@ export function serverDecoy(lower) {
     if (/version\/?$/.test(lower)) return { kind: "api", type: JSON_TYPE, body: '{"version":"0.12.6"}\n' };
     const loaded = /ps\/?$/.test(lower);
     const models = ["support-assistant", "summary", "embed"].slice(0, loaded ? 1 : 3).map((name, i) => {
-      const id = `registry.example.com/internal/${name}:latest`;
+      const id = `${registry()}/internal/${name}:latest`;
       const size = 4000000000 + (hash(name, 0x1b873593) % 900000000);
       const details = { format: "gguf", family: "llama", parameter_size: i ? "3.2B" : "8.0B", quantization_level: "Q4_K_M" };
       return loaded ? { name: id, model: id, size, details, size_vram: size } : { name: id, model: id, modified_at: stamp(when - i * 9 * DAY - i * 4211), size, details };
@@ -773,22 +965,25 @@ export function wordpressDecoy(lower) {
 // ---- the .git folder ----------------------------------------------------------
 
 // One made-up repository, the same wherever it is asked for: a clone of
-// https://git.example.com/app.git with one branch. The two ids are fixed and
+// https://git.example.com/app.git with one branch, or of the one the company serves
+// itself (repository.js). The two ids are fixed and
 // made up. Tools that copy an exposed .git folder go and ask for every id
 // they read, so these two are the only ones that ever appear (the forty
 // zeros that open a reflog are git's own way of writing "nothing before").
 // On a site with a seed they are that site's own (world.js), like the name of
 // the repository and the day it was cloned.
 export const { tip: TIP, orig: ORIG } = PLAIN;
-const remote = () => `https://git.example.com/${world.app}`;
+const remote = () => (has("code") ? `https://${world.home}/git/${world.app}` : `https://git.example.com/${world.app}`);
 // One more line a week since then, for the latest half a year: the deploy job
 // setting the copy back to what it already is.
 const MOST_LINES = 26;
+const resetAt = (n) => BEGAN + n * WEEK + 100 + (hash(`deploy ${n}`, 0x811c9dc5) % 1700);
+const lastReset = () => (week ? resetAt(week) : world.cloned);
 function reflog({ tip }) {
   const { cloned } = world;
   let out = `${ZEROS} ${tip} deploy <${mailOf("deploy")}> ${cloned} +0000\tclone: from ${remote()}.git\n`;
   for (let n = Math.max(1, week - MOST_LINES + 1); n <= week; n++) {
-    out += `${tip} ${tip} deploy <${mailOf("deploy")}> ${BEGAN + n * WEEK + 100 + (hash(`deploy ${n}`, 0x811c9dc5) % 1700)} +0000\treset: moving to HEAD\n`;
+    out += `${tip} ${tip} deploy <${mailOf("deploy")}> ${resetAt(n)} +0000\treset: moving to HEAD\n`;
   }
   return out;
 }
@@ -875,7 +1070,7 @@ export const shutFolder = (note) => FORBIDDEN.replace("</center>\r\n", () => `</
 // whole (repository.js).
 export function gitDecoy(inside, ids = world) {
   const file = GIT_FILES.get(inside);
-  if (file !== undefined) return { kind: "git", type: BINARY, body: typeof file === "function" ? file(ids) : file };
+  if (file !== undefined) return { kind: "git", type: BINARY, body: typeof file === "function" ? file(ids) : file, when: inside.startsWith("logs/") ? lastReset() : world.cloned };
   if (GIT_FOLDERS.has(inside.endsWith("/") ? inside.slice(0, -1) : inside)) return { kind: "git", type: HTML, status: 403, body: FORBIDDEN };
   return null;
 }

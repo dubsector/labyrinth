@@ -10,7 +10,7 @@
 // it is as old as the server, and without the last number, so it is no release to look up.
 import { HTML, dayOf, escapeHtml } from "./decoys.js";
 import { shellAt } from "./command-line.js";
-import { HOLDERS, PAGES, errorLog, framed, frontPage, oldServer, pageAt, pointersIn, shellHistory, workersAt } from "./files.js";
+import { HOLDERS, PAGES, errorLog, framed, frontPage, oldServer, pageAt, pointersIn, shellHistory, typedAt, workersAt } from "./files.js";
 import { hashUnit } from "./pacing.js";
 import { has, world } from "./world.js";
 
@@ -21,7 +21,7 @@ export const OLD_WAYS = [{ holdMs: 8000 }, { holdMs: 12000 }, { holdMs: 16000 }]
 export const OLD_PER_DAY = 30;
 
 const AT = {
-  front: /^\/$/,
+  front: /^\/(?:index\.html)?$/,
   info: /^\/(?:(?:php_?info|info|phpversion|test|i|pi)\.php|php_?info)$/,
   status: /^\/server-status$/,
   errors: /^\/(?:logs?\/|var\/log\/(?:web\/)?)?error[._]log$/,
@@ -74,6 +74,7 @@ export function oldDecoy(pathname, visit, { secret, host, names, planting }) {
   const to = HOLDERS.includes(what) ? pointersIn(what, variant, { host, names, keyAt: (place) => (planting && planting.lures.password(null, planting.who, place)) || "" }) : {};
   if (to.key) Object.assign(more, { lure: { shown: ["P1"], note: "", place: what } });
   if (what === "info") return left(visit, info(its, to), action, { ...more, type: HTML, styled: true });
+  if (what === "shell" && has("shell")) more.when = typedAt(secret, host, now);
   return left(visit, what === "errors" ? errorLog(secret, host, now, to) : shellHistory(secret, host, { ...to, page: has("shell") ? pageAt(secret, host) : "" }), action, more);
 }
 

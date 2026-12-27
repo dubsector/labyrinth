@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { withLabyrinth, forget } from "../src/index.js";
 import { KEYS } from "../src/store.js";
-import { LINE_CHECKS, LINE_WAYS, inLine, placesOf } from "../src/line.js";
+import { LINE_CHECKS, LINE_TEXTS, LINE_WAYS, NEARLY, inLine, placesOf } from "../src/line.js";
+import { plainWords } from "./plain-words.mjs";
 import { MEMORY, noteVisit, visitsOf, clearOld, sumsOf } from "../src/memory.js";
 import { LEARN, learnShares, pickVariant } from "../src/variants.js";
 import { MAZE, moduleAt, normalizeMaze, openMaze } from "../src/maze.js";
@@ -25,6 +26,7 @@ const STORY = {
 };
 const SITES = { v: 1, sites: [{ host: "firm.test", name: "", at: 1, minotaur: true, api: true, daedalus: 1 }, { host: "plain.test", name: "", at: 1, minotaur: true, api: true }] };
 console.log = () => {};
+plainWords(LINE_TEXTS, { NEARLY });
 mock.timers.enable({ apis: ["Date"], now: TUESDAY });
 const wait = (ms) => mock.timers.setTime(Date.now() + ms);
 test.beforeEach(() => (forget(), mock.timers.setTime(TUESDAY)));

@@ -14,6 +14,7 @@ import { dayOf, clockOf, escapeHtml } from "./decoys.js";
 import { hmac } from "./hmac.js";
 import { startJob, jobAt, COME_BACK } from "./jobs.js";
 import { numbers, world } from "./world.js";
+import { newestTicket, subject } from "./company.js";
 import { deployToken, repositoryPath } from "./repository.js";
 import { goTo, passOf, staffPage, HTML_ANSWER } from "./signin.js";
 
@@ -31,30 +32,34 @@ const NAV = '<p><a href="/sso/home">Start</a> | <a href="/mail/">Mail</a> | <a h
 
 // ---- the mailbox ----------------------------------------------------------------------------
 
+// No time of day in them: each mail has one of its own, and by it nothing may be ahead.
+const lasted = ([h, m], [toH, toM]) => `${60 * (toH - h) + toM - m} minutes`;
+
 // { from, subject, lines }, the newest first. The same for everybody, but for the day.
-function mailbox(n) {
+//   when: the second at which the mail in a place of the list came
+function mailbox(n, when) {
   const names = n.some(world.staff.map(([name]) => name).filter((name) => name !== "Admin"), 6);
   const [a, b, c, d, e, f] = Array.from({ length: 6 }, (unused, i) => names[i % names.length]);
   const s = (i) => world.servers[i % world.servers.length][0];
-  const t = () => 1 + n.next(900);
-  const backup = (i, found) => ({ from: "Backup", subject: `Night backup of ${s(i)}`, lines: [`Started ${n.between(1, 3)}:${n.between(10, 59)}, finished ${n.between(4, 6)}:${n.between(10, 59)}.`, `${n.between(800, 9000)} files were new or had changed.`, found] });
-  const watch = (i, what) => ({ from: "Monitoring", subject: `${s(i)}: ${what}`, lines: [`${s(i)} reported this at ${n.between(1, 22)}:${n.between(10, 59)}. It was back to normal ${n.between(4, 55)} minutes later.`, "Nobody has to do anything."] });
-  const ticket = (words) => ({ from: "Tickets", subject: `Ticket ${t()} was closed`, lines: [words, "It can be opened again within two weeks."] });
+  const backup = (i, found) => ({ from: "Backup", subject: `Night backup of ${s(i)}`, lines: [`It took ${lasted([n.between(1, 3), n.between(10, 59)], [n.between(4, 6), n.between(10, 59)])}.`, `${n.between(800, 9000)} files were new or had changed.`, found] });
+  const watch = (i, what) => ({ from: "Monitoring", subject: `${s(i)}: ${what}`, lines: [`${s(i)} reported this. It was back to normal ${[n.between(1, 22), n.between(10, 59), n.between(4, 55)][2]} minutes later.`, "Nobody has to do anything."] });
+  // One that was opened ten days or so before.
+  const ticket = (words) => ({ from: "Tickets", closed: n.next(900) % 40, lines: [words, "It can be opened again within two weeks."] });
   return [
     { from: a, subject: "Rota for next month", lines: [`${b} has the first week, then ${c}, then me. ${d} is away for the last one, so somebody has to take two days.`, "Tell me by Thursday."] },
     backup(0, "All of it could be read back."),
     watch(1, "disk 86 percent full"),
     { from: c, subject: "Re: The list for the auditors", lines: ["They want to know who may see what, not what we have.", `I sent them the page from last year with two names changed. ${e} read it first.`] },
     { from: b, subject: "Printer on the second floor", lines: ["It prints again. It was the paper.", "Please do not write a ticket for it every time."] },
-    ticket("The shared folder opens again after the restart."),
+    ticket("It works again, and nobody has written since."),
     backup(4, "One file was open and was skipped. It is in the next one."),
     { from: d, subject: "Servers, the current list", lines: ["This is the one to go by. The page on the intranet is made from it once a week.", 'The list is attached: <a href="{at}/servers.csv">servers.csv</a>'], attached: true },
-    { from: f, subject: "Customer asks for the terms again", lines: [`Same one as in spring. I sent them what we sent then.`, `If they call, it is ticket ${t()}.`] },
+    { from: f, subject: "Customer asks for the terms again", lines: [`Same one as in spring. I sent them what we sent then.`, n.next(900) % 2 ? "If they call, they have it." : "If they call, it was sent."] },
     watch(2, "slow answers"),
     { from: e, subject: "Lunch on Friday", lines: [`${n.between(8, 14)} people so far. The table is for one o'clock.`, "Whoever does not eat fish, say so now."] },
     { from: c, subject: "Re: Release on Tuesday", lines: [`It is late by a day. ${a} found that the totals of two old invoices came out differently, and wants to know why first.`, "The steps are the same as last time."] },
-    ticket("The account was no longer needed and was closed."),
-    { from: a, subject: "Re: Re: Where did the source go", lines: [`The old server was switched off, ${b} moved it. It is on the web server now, under ${repositoryPath()}, and only for reading.`, `Any name will do, the password is the token for releases. ${d} put that with the shared files when we did the last one, I do not remember in which.`] },
+    ticket("Nobody has asked for it again."),
+    { from: a, subject: "Re: Re: Where did the source go", lines: [`The old code server was switched off, ${b} moved it. It is on the web server now, under ${repositoryPath()}, and only for reading.`, `Any name will do, the password is the token for releases. ${d} put that with the shared files when we did the last one, I do not remember in which.`] },
     backup(5, "All of it could be read back."),
     { from: d, subject: "Holiday at the end of the year", lines: ["The office is closed between the years. The duty is not.", `${f} and I share it. The telephone is with whoever has the day.`] },
     watch(0, "restarted"),
@@ -67,11 +72,15 @@ function mailbox(n) {
     watch(3, "clock was off by two seconds"),
     { from: a, subject: "Re: The night job", lines: [`It ran twice on Sunday, because ${s(1)} was restarted in the middle. Nothing was written twice.`, "I would still like it to notice by itself."] },
     { from: d, subject: "Keys to the server room", lines: ["There are four. I have found three.", "Please look in your coats."] },
-    ticket("The report comes with all columns again."),
+    ticket("Settled by telephone."),
     { from: f, subject: "Price list from January", lines: ["The new one is with the shared files, next to the old one.", "Do not send it to anybody before the first."] },
     backup(1, "All of it could be read back."),
     { from: e, subject: "Welcome to the shared mailbox", lines: ["Everybody in operations reads this one. Answer from your own.", "What is done stays here for two months and is then removed."] },
-  ];
+  ].map((one, i) => {
+    if (one.closed === undefined) return one;
+    const no = Math.max(1, newestTicket(when(i) * 1000) - 60 - one.closed);
+    return { ...one, subject: `Ticket ${no} was closed: ${subject(no)}` };
+  });
 }
 
 // ---- the shared files -------------------------------------------------------------------------
@@ -130,10 +139,10 @@ export const forgetInside = () => searched.clear();
 
 function mail(m, url, { secret, host, seconds, who, look }) {
   const n = numbers(hmac(secret, new TextEncoder().encode(`mailbox|${host}`)).reduce((h, b) => Math.imul(h ^ b, 0x01000193) >>> 0, 0x811c9dc5));
-  const all = mailbox(n);
   // The newest is from this week, and there are one or two a day.
   const week = world.cloned + Math.floor((seconds - world.cloned) / WEEK) * WEEK;
   const when = (i) => week - i * 1.4 * DAY - ((i * 7919) % 30000);
+  const all = mailbox(n, when);
   const rows = (some) => some.map((i) => [dayOf(when(i)), escapeHtml(all[i].from), `<a href="/mail/${i + 1}">${escapeHtml(all[i].subject)}</a>`]);
   const box = '<form method="get" action="/mail/search">\n<label for="q">Search</label>\n<input id="q" name="q" autocomplete="off">\n<button type="submit">Search</button>\n</form>';
 

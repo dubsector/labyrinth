@@ -134,7 +134,7 @@ test("every link leads somewhere, and what is said twice is the same everywhere"
   const people = (await visit(env, "/intranet/people.html")).text;
   for (const { name } of told.people) assert.ok(all.includes(`<strong>${name}</strong>`) && people.includes(name), name);
   const portal = await visit(env, "/portal");
-  assert.ok(portal.text.includes('<form class="card"') && portal.text.includes('aria-current="page">Customer sign-in'), "the sign-in is in the site's own frame");
+  assert.ok(/<form class="[\w-]+" method="post" action="\/portal"/.test(portal.text) && portal.text.includes('aria-current="page">Customer sign-in'), "the sign-in is in the site's own frame");
   assert.equal((await visit(env, "/portal", { method: "POST", body: "username=1&password=2", headers: { "content-type": "application/x-www-form-urlencoded", "content-length": "21" } })).status, 401);
   assert.match((await visit(env, "/robots.txt")).text, /Sitemap: https:\/\/example\.org\/sitemap\.xml/);
   for (const path of Object.keys(pages)) assert.ok((await visit(env, "/sitemap.xml")).text.includes(`https://${HOST}${path}<`));

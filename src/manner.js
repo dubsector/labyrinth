@@ -11,6 +11,7 @@
 //
 // A HEAD is held for a moment too, as looking a file up takes some time.
 import { hmac, utf8 } from "./hmac.js";
+import { writerOf } from "./markup.js";
 
 const SPREAD = 0.3;
 // Where there is no room above, as at the longest wait allowed.
@@ -81,11 +82,14 @@ function made(secret, host, home) {
     head: (path, random = Math.random) => Math.round(HEAD_MS[0] + (HEAD_MS[1] - HEAD_MS[0]) * (0.6 * units(`time|${path}`)[1] + 0.4 * random())),
     // The JSON of an answer the way this installation writes it. Files that a tool wrote keep its way.
     layout: (body) => (OURS.test(body) ? `${JSON.stringify(JSON.parse(body), null, indent)}${body.endsWith("\n") && indent !== 0 ? "\n" : ""}` : body),
+    // A page of the made-up company, written the way this installation writes them (markup.js).
+    page: writerOf((about) => units(`page ${about}`, home)),
     // What the trap sets for all of its answers, made this installation's own. What a decoy
     // sets by itself (`own`, in small letters) stays as it is.
     //   is: "page", "file" or "api"; php: the version that an old server names, or ""; body: its bytes.
+    //   when: the second a file was written, where that is known.
     //   relayed: where another web server passes it on, which may hold a slow answer back to compress it.
-    dress(headers, { is, own = {}, php = "", path, body, now = Date.now(), relayed = false }) {
+    dress(headers, { is, own = {}, php = "", path, body, when = 0, now = Date.now(), relayed = false }) {
       const set = (name, value) => {
         if (Object.hasOwn(own, name)) return;
         if (value) headers[name] = value;
@@ -106,29 +110,36 @@ function made(secret, host, home) {
         if (idName) set(idName, hexed(draw(`id|${now}|${Math.random()}`), idName === "x-trace-id" ? 16 : 8));
         if (varies) set("vary", "Origin");
       }
-      if (is === "file" && stamp !== "plain" && body) stampOf(headers, own, { stamp, body, now, unit: units(`file|${path}`) });
+      if (is === "file" && stamp !== "plain" && body) stampOf(headers, own, { stamp, body, when, now, unit: units(`file|${path}`) });
     },
   };
 }
 
 const hexed = (bytes, count) => Array.from(bytes.subarray(0, count), (b) => b.toString(16).padStart(2, "0")).join("");
 const DAY = 86400000;
-// When a file was last written, and the mark that goes with it. A file that names a day was
-// written on the last one it names, as anything else could not be true.
-function stampOf(headers, own, { stamp, body, now, unit }) {
+// When a file was last written, and the mark that goes with it. A file that names a moment
+// was written at the last one it names, as anything else could not be true, and one that
+// only names a day at some time of that day.
+const MOMENT = /\b(20\d\d-[01]\d-[0-3]\d)(?!\d)(?:(?:T| at |\s{1,3})(\d{1,2}:\d\d:\d\d))?/g;
+function stampOf(headers, own, { stamp, body, when, now, unit }) {
   if (Object.hasOwn(own, "last-modified") || Object.hasOwn(own, "etag")) return;
   let day = 0;
-  if (body.length <= 65536) {
+  let exact = when > 1e9 && when * 1000 <= now ? when * 1000 : 0;
+  if (!exact && body.length <= 65536) {
     let text = "";
     for (let i = 0; i < body.length; i += 4096) text += String.fromCharCode(...body.subarray(i, i + 4096));
-    for (const [found] of text.matchAll(/\b20[0-9]{2}-[01][0-9]-[0-3][0-9]\b/g)) {
-      const at = Date.parse(found);
+    for (const [, date, clock] of text.matchAll(MOMENT)) {
+      const at = Date.parse(date);
       if (at > day && at <= now) day = at;
+      const moment = clock ? Date.parse(`${date}T${clock.padStart(8, "0")}Z`) : 0;
+      if (moment > exact && moment <= now) exact = moment;
     }
+    // A day later than any moment in it: the moment is of something else.
+    if (day > exact) exact = 0;
   }
   // Counted from the start of the year, so that it stays what it was.
-  if (!day) day = Date.UTC(new Date(now).getUTCFullYear() - 1, 0, 1) + Math.floor(unit[0] * 360) * DAY;
-  let at = day + Math.floor(unit[1] * 86400) * 1000;
+  if (!exact && !day) day = Date.UTC(new Date(now).getUTCFullYear() - 1, 0, 1) + Math.floor(unit[0] * 360) * DAY;
+  let at = exact || day + Math.floor(unit[1] * 86400) * 1000;
   if (at > now) at = day;
   headers["last-modified"] = new Date(at).toUTCString();
   if (stamp === "nginx") headers.etag = `"${(at / 1000).toString(16)}-${body.length.toString(16)}"`;

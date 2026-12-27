@@ -1,9 +1,9 @@
 // A GraphQL server that is not there. It has one fixed schema and a few made-up
 // rows, it only ever answers with those, and it changes nothing. What a query
 // says decides which of them come back; not a word of it is repeated.
-import { writtenAt, dayOf } from "./decoys.js";
+import { writtenAt, dayOf, everyAccount, openedAt } from "./decoys.js";
 import { mailOf, world } from "./world.js";
-import { firstTotals } from "./api.js";
+import { firstTotals, keyUsed, totalInvoices } from "./api.js";
 
 const JSON_TYPE = "application/json; charset=utf-8";
 export const GRAPHQL_PATHS = /^\/(api\/|v1\/|api\/v1\/)?graphi?ql(\/(v1|console|api))?\/?$/;
@@ -65,27 +65,32 @@ function schema() {
 
 function rowsOf(name) {
   const when = writtenAt("/backup/backup.sql");
-  const people = world.users.map(([person, before], i) => ({ id: String(i + 1), name: person, email: mailOf(person), role: i ? "member" : "admin", createdAt: dayOf(when - before) }));
+  // A company that is all made up has an API and documents that say the same.
+  const { story } = world;
+  const now = Math.floor(Date.now() / 1000);
+  const people = everyAccount().map(([person, before], i) => ({ id: String(i + 1), name: person, email: mailOf(person), role: i ? "member" : "admin", createdAt: dayOf(openedAt(before)) }));
   switch (name) {
     case "users":
       return people;
     case "viewer":
-      return people.at(-1);
+      return people[world.users.length - 1];
     case "apiKeys":
-      return ["billing-sync", "nightly-import", "support-desk"].map((one, i) => ({ id: String(i + 1), name: one, scope: i ? "read" : "read write", lastUsedAt: dayOf(when - i * 86400), value: null }));
+      return ["billing-sync", "nightly-import", "support-desk"].map((one, i) => ({ id: String(i + 1), name: one, scope: i ? "read" : "read write", lastUsedAt: story ? keyUsed(i, now * 1000) : dayOf(when - i * 86400), value: null }));
     case "invoices":
-      return firstTotals().map((total, i) => ({ id: String(world.invoice + i), number: `${world.invoiceWord}-${world.invoice + i}`, status: i === 2 ? "open" : "paid", total, userId: String((i % people.length) + 1) }));
+      return firstTotals().map((total, i) => ({ id: String(world.invoice + i), number: `${world.invoiceWord}-${world.invoice + i}`, status: i === 2 ? "open" : "paid", total, userId: String((i % world.users.length) + 1) }));
     case "auditLogs":
-      return ["login", "export started", "export failed", "key rotated"].map((action, i) => ({ id: String(world.audit - i), action, actor: i % 2 ? "nightly-import" : "admin-panel", at: dayOf(when - i * 86400) }));
+      return ["login", "export started", "export failed", "key rotated"].map((action, i) => ({ id: String(world.audit - i), action, actor: i % 2 ? "nightly-import" : "admin-panel", at: dayOf((story ? now : when) - i * 86400) }));
     case "backups":
-      return ["backup.sql", "db.sql", "database.sql"].map((file, i) => ({ id: String(i + 1), file: `/backup/${file}`, createdAt: dayOf(when - i * 86400) }));
+      return ["backup.sql", "db.sql", "database.sql"].map((file, i) => ({ id: String(i + 1), file: `/backup/${file}`, createdAt: dayOf(story ? writtenAt(`/backup/${file}`) : when - i * 86400) }));
     default:
       return { environment: "production", configFile: "/config/settings.json", replicaLagSeconds: 41 + (world.salt % 30) };
   }
 }
 
 // One query: the words in it, without what stands between quotes or after a #.
-function reply(text) {
+// `after`: whether it asks for what follows the first page. Of a list that is longer than
+// what there is here, the rest does not come.
+function reply(text, after = false) {
   const bare = text.slice(0, MOST_TEXT).replace(/"[^"\n]*"/g, " ").replace(/#[^\n]*/g, " ");
   const said = new Set(bare.match(/[A-Za-z_][A-Za-z0-9_]{0,40}/g) || []);
   if (!said.size) return { action: "empty query", answer: { errors: [{ message: "Must provide query string.", extensions: { code: "BAD_REQUEST" } }] } };
@@ -99,22 +104,39 @@ function reply(text) {
     return { action: "unknown field", answer: { errors: [{ message: 'Cannot query that field on type "Query". Known fields include "users", "apiKeys" and "settings".', extensions: { code: "BAD_USER_INPUT" } }] } };
   }
   const data = {};
+  const errors = [];
   for (const name of asked) {
     const [type, many] = ASKS[name];
     const wanted = Object.keys(TYPES[type]).filter((one) => said.has(one));
     const only = (row) => Object.fromEntries((wanted.length ? wanted : ["id"]).filter((one) => one in row).map((one) => [one, row[one]]));
-    const rows = rowsOf(name);
-    data[name] = many ? { nodes: rows.map(only), pageInfo: { hasNextPage: true, endCursor: "page-2" }, totalCount: name === "users" ? world.rows : 312 + (world.salt % 200) } : wanted.length ? only(rows) : rows;
+    const all = rowsOf(name);
+    if (!many) {
+      data[name] = wanted.length ? only(all) : all;
+      continue;
+    }
+    const first = name === "users" ? world.users.length : all.length;
+    const rows = after ? all.slice(first) : all.slice(0, first);
+    const total = { users: world.story ? all.length : world.rows, invoices: world.story ? totalInvoices(Date.now()) : 312 + (world.salt % 200), auditLogs: 312 + (world.salt % 200) }[name] || all.length;
+    if (after && total > all.length) {
+      data[name] = null;
+      errors.push({ message: "The replica did not answer in time.", path: [name], extensions: { code: "TIMEOUT" } });
+      continue;
+    }
+    const more = !after && total > first;
+    data[name] = { nodes: rows.map(only), pageInfo: { hasNextPage: more, endCursor: more ? "page-2" : null }, totalCount: total };
   }
-  const errors = data.apiKeys && said.has("value") ? { errors: [{ message: "Field apiKeys.nodes.value needs the scope keys:read.", path: ["apiKeys", "nodes", 0, "value"], extensions: { code: "FORBIDDEN" } }] } : {};
-  return { action: asked.join(" "), answer: { data, ...errors } };
+  if (data.apiKeys && !after && said.has("value")) errors.push({ message: "Field apiKeys.nodes.value needs the scope keys:read.", path: ["apiKeys", "nodes", 0, "value"], extensions: { code: "FORBIDDEN" } });
+  return { action: asked.join(" "), answer: { data, ...(errors.length ? { errors } : {}) } };
 }
 
 // sent: as readSent() gives it. A query can also come in the address of a GET.
 export function graphqlReply(sent) {
   const batch = Array.isArray(sent.json);
-  const queries = batch ? sent.json.slice(0, MOST_QUERIES).map((one) => one && one.query) : [sent.json && typeof sent.json === "object" ? sent.json.query : sent.json === undefined ? sent.text : ""];
-  const made = queries.map((query) => reply(typeof query === "string" ? query : ""));
+  const asked = batch ? sent.json.slice(0, MOST_QUERIES) : [sent.json && typeof sent.json === "object" ? sent.json : { query: sent.json === undefined ? sent.text : "" }];
+  const made = asked.map((one) => {
+    const { query, variables } = one || {};
+    return reply(typeof query === "string" ? query : "", /["']page-2\\?["']/.test(typeof query === "string" ? query.slice(0, MOST_TEXT) : "") || Boolean(variables && typeof variables === "object" && Object.values(variables).includes("page-2")));
+  });
   if (!made.length) made.push(reply(""));
   const failed = made.every((one) => !one.answer.data && one.action !== "change");
   return {

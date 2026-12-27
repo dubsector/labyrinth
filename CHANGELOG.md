@@ -9,6 +9,30 @@ added at the end, never moved or reused. The one exception is `double1` of a
 probe, which was always 1 before Maze 0.43.0. Count probes with
 `sum(_sample_interval)`.
 
+## Maze 0.44.0 (trap-v0.44.0)
+
+- **Made-up companies look less alike.** The secret of a site now also picks the names and the order in the code of the company's pages, the words of the approvals, the waiting line, the key renewal and the payouts, and the size of a page of a list. To a person the pages look the same as before. One search over the web no longer finds every company that uses this.
+- Every JSON answer of a site is laid out in one way, and answers that change no longer carry the marks of a file.
+- **The company names its own domain** in its settings files, where example.com stood before. This holds only for a company that is all made up. Any other site still names example.com and nothing else.
+- **A file is what its name promises.** A .tar, .tar.gz, .rar or .7z is a real archive that opens, with one harmless note in it. An .ini, a .tfstate, the settings of a cluster and saved logins of git have their own form. All of these were the text of a .env before.
+- **Dates and names agree with each other.** The time a file was changed is the one written in it. Accounts have one creation date everywhere. The documents name the right server for the database, and the same person for a server as the intranet does. Nobody mentions a ticket before it was opened.
+- The old server's folders show what its website hands out, and a star works in every part of a path.
+- The other names of a company link back to its pages from their "not found" page, and the staff start page names the builds.
+- GraphQL, the tool server, the database dumps and the API have the same people, customers and counts, and the lists come to an end. The documents name the page size that the API has.
+- A call to the tool server without a name for the tool is answered by the tool server. It got the page for "not found" before.
+- An approval that ran out is called that a day later, and so is one that was refused.
+- `/.kube/config`, `/.git-credentials` and `/terraform.tfstate` are bait as well. Only copies of them were before.
+- Names such as .jar, .war, .bz2 and .xz are left to the site, as nothing here would pass for one.
+- The README of a company is the one its developers would read, with the way to the documents.
+- For those who hand out a company's pages from a Worker of their own: `mannerFor(env, host)` is exported, to be passed on to `answerFor()`.
+
+Sites with a made-up company should update. What a bot saw there before changes once in its details. Other sites can update when it suits them.
+
+## Dashboard 0.77.0 (dashboard-v0.77.0)
+
+- It carries Maze 0.44.0. The company pages of the builder are written in the new way.
+- The new archives have a name of their own among the kinds of answers.
+
 ## Dashboard 0.76.0 (dashboard-v0.76.0)
 
 - **New page: Maze**, next to Learning. It shows how far visitors get in the made-up company: how many went on to a second module, who got deepest, where they give up, what each module of the maze is worth, and the ways that are walked the most. It is there when a site has the made-up company.
