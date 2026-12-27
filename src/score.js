@@ -76,7 +76,7 @@ function reasonsFor({ seen, known, gang, tor, drop, abuse, shodan, ipsum, networ
   if (seen.total >= 20) own(seen.total >= 200 ? 0.3 : 0.15, seen.last, `${fmt(seen.total)} trapped requests`);
   if (known && known.verdict === "fake") out.push({ w: 0.6, from: OWN, text: `Pretends to be ${known.given || known.name}`, open: true });
 
-  if (crawler(known) && !crossedBy(seen) && snoops(seen, now)) own(0.2, seen.last, `Verified, but went looking for ${seen.secrets.map((s) => s.what.toLowerCase()).filter((what, i, all) => all.indexOf(what) === i).join(" and ")}`);
+  if (crawler(known) && !crossedBy(seen) && snoops(seen, now)) own(0.2, seen.last, `Verified, but went looking for ${soughtBy(seen)}`);
 
   const share = sharedBy({ tor, shodan, abuse, network });
   // Two that tell of the same attacks: only the strongest counts in full.
@@ -103,7 +103,17 @@ const crawler = (known) => Boolean(known && known.verdict === "real" && (known.r
 const crossedBy = (seen) => Boolean(seen.marked || seen.attack || seen.login || (seen.holes || []).length);
 // secrets: [{ path, what, last }], what it asked for that nothing links to and no crawler
 // needs. One may be an old link somewhere; two are no accident.
+const soughtBy = (seen) => [...new Set(seen.secrets.map((s) => s.what.toLowerCase()))].join(" and ");
 const snoops = (seen, now) => new Set((seen.secrets || []).filter((s) => now - s.last <= 30 * DAY).map((s) => s.path)).size >= 2;
+
+// What such a one did that no honest one would, in a few words, or "" where nothing is.
+export function liftedBy({ seen, known }, now = Date.now() / 1000) {
+  if (!crawler(known)) return "";
+  if (seen.marked) return "used a marked password";
+  if (seen.attack || (seen.holes || []).length) return "tried a known attack";
+  if (seen.login) return "tried to log in at a fake login";
+  return snoops(seen, now) ? `went looking for ${soughtBy(seen)}` : "";
+}
 
 const together = (reasons) => Math.round(100 * (1 - reasons.reduce((left, r) => left * (1 - r.w), 1)));
 

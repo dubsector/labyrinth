@@ -64,8 +64,10 @@ test("the real one, the one that pretends, and the one nobody can tell", async (
   const clause = withoutKnown(doc);
   assert.ok(clause.startsWith(" AND index1 NOT IN (") && !clause.includes("198.51.100.7") && clause.includes("'203.0.113.5'"), "a fake is not hidden");
   const html = drawKnown(doc);
-  assert.match(html, /Google crawler.*?>Verified<.*?Capped at 15/s);
-  assert.match(html, /Says it&#39;s Googlebot.*?>Fake<.*?Not capped/s);
+  assert.match(html, /Google crawler.*?>Verified</s);
+  assert.match(html, /Says it&#39;s Googlebot.*?>Fake</s);
+  assert.ok(!/Capped at|Not capped/.test(html), "the score itself, never a word that may not be true");
+  assert.match(drawKnown(doc, "/bot"), /data-score="0">\.\.\.<.*?data-bot="0"><span data-ip="192\.0\.2\.3">/s);
 });
 
 test("no answer proves nothing, and what was found out is not asked again", async () => {

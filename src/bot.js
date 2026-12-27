@@ -21,15 +21,15 @@ import { normalizeGangs, gangName, nameTesters, reasonFor, LEVELS } from "./gang
 import { readBadges, badgeOne } from "./badges.js";
 import { BY_REDIRECT } from "./onward.js";
 import { othersPanel, peekOf, OTHERS_CSS } from "./others.js";
-import { score } from "./score.js";
+import { liftedBy, score } from "./score.js";
 import { farInWords, judge } from "./distance.js";
-import { knownAs, readKnown, numberOf, hostNames, knownBot } from "./known.js";
+import { knownAs, knownIn, readKnown, numberOf, hostNames, knownBot } from "./known.js";
 import { normalizeNames } from "./names.js";
 import { nameIn } from "./self-name.js";
 import { shareMenu, sharingOn, normalizeShares, shareBot, stopSharing, makerOf, ledTo, ownWords, mentions, COPY_JS } from "./share.js";
 import { answersHeld } from "./arrive.js";
 import { normalizeOutside, switchesOf, askingOf, lookUp } from "./outside.js";
-import { onIpsum } from "./ipsum.js";
+import { findIn, onIpsum } from "./ipsum.js";
 
 const ADDRESS = /^[0-9a-f:.]{3,45}$/;
 const TOKEN = /^[0-9a-f]{20}$/;
@@ -81,6 +81,43 @@ export async function collectBot(run, { ips, dataset, except = "", alone = false
     keys ? run(`SELECT toUnixTimestamp(timestamp) AS t, double12 AS place, double13 AS net, blob9 AS site, blob5 AS asn, blob6 AS org ${recent} AND ${keys}${except} ORDER BY t DESC LIMIT ${BOT_LIMITS.steps}`).catch(() => []) : [],
   ]);
   return { steps, who, did, totals, origins, handed, twins: twins.map((r) => text(r.ip)).filter((other) => ADDRESS.test(other)) };
+}
+
+// The same for many addresses, as far as their scores need it: a map of what collectBot
+// gives for each alone. An answer that was cut short may leave out what somebody did, so
+// those who did not get their full share of it are asked about again.
+const EACH = { steps: 6000, groups: 6000 };
+export async function collectEach(run, { ips, dataset, except = "" }) {
+  const list = [...new Set(ips)].filter((ip) => ADDRESS.test(ip) && numberOf(ip));
+  if (!list.length) return new Map();
+  const from = `FROM ${dataset} WHERE timestamp > NOW() - INTERVAL '${DAYS}' DAY AND index1 IN (${list.map((ip) => `'${ip}'`).join(", ")})${except}`;
+  const n = "sum(_sample_interval) AS n";
+  const last = "max(toUnixTimestamp(timestamp)) AS last";
+  const steps = Math.min(EACH.steps, BOT_LIMITS.steps * list.length);
+  const groups = Math.min(EACH.groups, BOT_LIMITS.groups * list.length);
+  const answers = await Promise.all([
+    run(`SELECT index1 AS ip, ${n}, ${last} ${from} GROUP BY ip LIMIT ${list.length}`),
+    run(`SELECT index1 AS ip, blob3 AS tool, blob4 AS ua, blob12 AS sig, blob13 AS stack, blob14 AS headers, blob15 AS transport, blob5 AS asn, blob6 AS org, ${n} ${from} GROUP BY ip, tool, ua, sig, stack, headers, transport, asn, org ORDER BY n DESC LIMIT ${groups}`),
+    run(`SELECT index1 AS ip, blob1 AS path, blob2 AS kind, max(double3) AS stayed, max(double2) AS longest, sum(double2 * _sample_interval) AS ms, ${n}, ${last} ${from} GROUP BY ip, path, kind ORDER BY ms DESC LIMIT ${groups}`),
+    run(`SELECT toUnixTimestamp(timestamp) AS t, index1 AS ip, blob1 AS path, blob2 AS kind, blob9 AS site, blob20 AS sent, double6 AS lure, double7 AS flags, double20 AS payload ${from} ORDER BY t DESC LIMIT ${steps}`),
+  ]);
+  const out = new Map();
+  for (const r of answers[0]) if (num(r.n)) out.set(text(r.ip), { totals: r, who: [], did: [], steps: [] });
+  const share = { who: BOT_LIMITS.groups, did: BOT_LIMITS.groups, steps: BOT_LIMITS.steps };
+  Object.keys(share).forEach((what, i) => {
+    for (const r of answers[i + 1]) {
+      const mine = out.get(text(r.ip));
+      if (mine && mine[what].length < share[what]) mine[what].push(r);
+    }
+  });
+  const cut = Object.keys(share).filter((what, i) => answers[i + 1].length >= (what === "steps" ? steps : groups));
+  const short = list.length > 1 ? list.filter((ip) => out.has(ip) && cut.some((what) => out.get(ip)[what].length < share[what])) : [];
+  if (short.length) {
+    // One that is loud is out of the way now. Where nobody is, they are too many.
+    const half = short.length < list.length ? short.length : Math.ceil(short.length / 2);
+    for (const some of [short.slice(0, half), short.slice(half)]) for (const [ip, data] of await collectEach(run, { ips: some, dataset, except })) out.set(ip, data);
+  }
+  return out;
 }
 
 // Visits from before the network was recorded have none. It is filled in from
@@ -171,6 +208,9 @@ function asked(s) {
 // The secret things it asked for by itself. Once a site has shown it a page with links of
 // ours, what it asks for there may be one of those, which following them explains. Nor did
 // it ask for the door that a redirect of ours sent it to (onward.js).
+// The backups have no names that could be guessed, so whoever asks for one of them, or
+// opens the page that lists them, was shown the way. Only one that is not there is a guess.
+const SHOWN = (s) => text(s.kind) === "ask" || (text(s.kind) === "store" && !text(s.sent).includes("that is not there"));
 const SECRET = new Set(["Passwords and keys", "Backups and database dumps"]);
 const LINKING = new Set(["front", "company", "trail", "rest", "login", "mail", "index", "locked", "part", "folder"]);
 function secretsIn(steps) {
@@ -179,7 +219,7 @@ function secretsIn(steps) {
   for (const s of [...steps].sort((a, b) => num(a.t) - num(b.t))) {
     const what = targetFor(s.path, text(s.kind));
     if (LINKING.has(text(s.kind))) linked.add(text(s.site));
-    else if (SECRET.has(what) && !num(s.lure) && !text(s.sent).includes(BY_REDIRECT) && !linked.has(text(s.site))) out.set(s.path, { path: s.path, what, last: num(s.t) });
+    else if (SECRET.has(what) && !SHOWN(s) && !num(s.lure) && !text(s.sent).includes(BY_REDIRECT) && !linked.has(text(s.site))) out.set(s.path, { path: s.path, what, last: num(s.t) });
   }
   return [...out.values()];
 }
@@ -249,9 +289,7 @@ function modelOf(data, { ip = "", gang = null, inGang = null, kit = null, known 
   const networks = ranked(who, networkName, "n");
   const all = ranked(did, (r) => afterFor(rules)(r.path, text(r.kind)), "n");
   const { on = {}, said = null, ipsum = null } = outside || {};
-  // What it was called by its test names does not change what it did.
-  const posed = who.some((r) => r.tester) ? ranked(who, (r) => shownAs(r.tester ? "" : r.tool, r.ua, rules, text(r.sig), text(r.stack)), "n") : clients;
-  const { listed, seen, rated } = ratingOf(data, { ip, known, inGang, worn, outside, clients: posed, network: networks[0] || "" });
+  const { listed, seen, rated } = ratingOf(data, { ip, known, inGang, worn, outside, rules, network: networks[0] || "" });
   return {
     ip, clients, networks, steps, totals, twins, known,
     countries: ranked(who, (r) => countryName(text(r.country)), "n"), cities: ranked(who, (r) => text(r.city), "n"),
@@ -353,7 +391,9 @@ const foundOf = (namesDoc, rulesDoc) => (key) => {
 // The score of one address, from what was seen here and what others say.
 // listed(bit) is true, false or null for nobody looked: a "no" only counts for a
 // visit that fell in the time that was compared with the lists.
-function ratingOf(data, { ip, known, inGang, worn, outside, clients, network }) {
+function ratingOf(data, { ip, known, inGang, worn, outside, rules, network }) {
+  // What it was called by its test names does not change what it did.
+  const clients = ranked(data.who, (r) => shownAs(r.tester ? "" : r.tool, r.ua, rules, text(r.sig), text(r.stack)), "n");
   const last = num(data.totals.last);
   const mark = worn && worn.ips[ip] ? num(worn.ips[ip][0]) : 0;
   const { on = {}, said = null, ipsum = null } = outside || {};
@@ -576,21 +616,60 @@ async function peek(env, ip) {
   }
 }
 
+// The scores of many addresses, for a page that lists them (known.js), each the one on
+// its own page: { address: [score, what lifted the cap of a verified crawler, or ""] }.
+export async function scoresFor(env, ips) {
+  const list = ips.filter((ip) => ADDRESS.test(ip) && numberOf(ip) && !isIgnored(env, ip));
+  const [each, held, gangsDoc, knownDoc, rulesDoc, decisions, worn, switches, others, networks] = await Promise.all([
+    collectEach((query) => sql(env, query), { ips: list, dataset: datasetOf(env), except: withoutIgnored(env) }),
+    answersHeld(env, list),
+    ...[KEYS.gangs, KEYS.known, KEYS.rules, KEYS.decisions, KEYS.badges, KEYS.outside, KEYS.others, KEYS.networks].map((key) => docOf(env, key)),
+  ]);
+  const on = switchesOf(switches, env);
+  const [blocked, dates, sent] = await Promise.all([
+    on.ipsum ? env.LABYRINTH_KV.get(KEYS.ipsum).catch(() => null) : null,
+    on.cisa ? import("./cisa.js").then(({ cisaDates }) => cisaDates(env, on)).catch(() => null) : null,
+    on.cisa ? sentWith(env, [...each.values()].flatMap((data) => data.steps)) : [],
+  ]);
+  const { holesTried } = dates ? await import("./cisa.js") : {};
+  const { gangs } = normalizeGangs(gangsDoc);
+  const kept = normalizeOutside(others).ips;
+  const rules = withDecisions(normalizeRules(rulesDoc), decisions);
+  const known = knownIn(knownDoc);
+  nameTesters([...each.values()].flatMap((data) => data.who), gangsDoc);
+  const out = {};
+  for (const [ip, data] of each) {
+    data.holes = dates ? holesOf(data, dates, sent, holesTried) : [];
+    const said = saidOf(kept[ip], held[ip]);
+    fillWho(data.who, networks, on.abuse && said ? said.abuse : null);
+    const one = known(ip);
+    const { seen, rated } = ratingOf(data, {
+      ip, known: one, worn, rules, network: ranked(data.who, networkName, "n")[0] || "",
+      inGang: gangs.find((g) => Object.hasOwn(g.members, ip)) || null,
+      outside: { on, said, ipsum: on.ipsum ? findIn(blocked, ip) : null },
+    });
+    out[ip] = [rated.score, liftedBy({ seen, known: one })];
+  }
+  return out;
+}
+
 // What was sent with its steps, where that was kept.
 async function sentWith(env, steps) {
   const ids = [...new Set(steps.map((s) => num(s.payload)).filter(Boolean))];
   return ids.length ? (await import("./payloads.js")).readPayloads(env, { ids }).catch(() => []) : [];
 }
 // Which of the holes on CISA's list it tried (cisa.js), for the score.
-async function holesNow(env, { steps, did, totals }, on, sent = null) {
+async function holesNow(env, data, on, sent = null) {
   if (!on.cisa) return [];
   const { cisaDates, holesTried } = await import("./cisa.js");
   const dates = await cisaDates(env, on);
-  if (!dates) return [];
+  return dates ? holesOf(data, dates, sent || (await sentWith(env, data.steps)), holesTried) : [];
+}
+function holesOf({ steps, did, totals }, dates, sent, holesTried) {
   const at = new Map();
   for (const s of steps) at.set(num(s.payload), Math.max(at.get(num(s.payload)) || 0, num(s.t)));
   const asked = [...did.map((r) => ({ kind: r.kind, path: text(r.path), last: num(r.last) || num(totals.last) })), ...steps.map((s) => ({ kind: s.kind, path: text(s.path), sent: text(s.sent), last: num(s.t) }))].filter((r) => text(r.kind) === "exploit");
-  return holesTried({ asked, payloads: (sent || (await sentWith(env, steps))).map((p) => ({ ...p, last: at.get(p.id) || 0 })) }, dates);
+  return holesTried({ asked, payloads: sent.filter((p) => at.has(p.id)).map((p) => ({ ...p, last: at.get(p.id) })) }, dates);
 }
 // The attacks among its steps, by kind, the most first. What was sent is on the
 // Payloads page.

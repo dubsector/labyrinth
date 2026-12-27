@@ -21,7 +21,7 @@ import { BOTS, makerAt, makerIn, ownerOf } from "./makers.js";
 
 const DAY = 86400;
 export const KNOWN_WINDOW = 30;
-export const KNOWN_LIMITS = { bots: 60, addresses: 80, hidden: 300, questions: 20, lists: 5 };
+export const KNOWN_LIMITS = { bots: 60, addresses: 80, hidden: 300, questions: 20, lists: 5, scored: 40 };
 const ADDRESS = /^[0-9a-f:.]{3,45}$/;
 
 const SCAN = "Scanner";
@@ -278,10 +278,14 @@ export function verdictsOf(doc) {
 // The one that says the most against an address, for a page about nothing else. What it
 // is held to is never less than what any other client there would be.
 const WORST = (one) => (one.verdict === "fake" ? 0 : one.role === "network" ? 1 : one.verdict !== "real" ? 2 : one.role !== "crawler" ? 3 : 4);
-export function knownAs(doc, ip) {
-  const all = normalizeKnown(doc).bots.filter((b) => Object.hasOwn(b.ips, ip)).map((b) => ({ name: b.name, kind: b.kind, role: b.role, given: b.given, verdict: b.ips[ip][0], proof: b.ips[ip][2] || "" }));
-  return all.sort((a, b) => WORST(a) - WORST(b))[0] || null;
-}
+export const knownAs = (doc, ip) => knownIn(doc)(ip);
+export const knownIn = (doc) => {
+  const { bots } = normalizeKnown(doc);
+  return (ip) => {
+    const all = bots.filter((b) => Object.hasOwn(b.ips, ip)).map((b) => ({ name: b.name, kind: b.kind, role: b.role, given: b.given, verdict: b.ips[ip][0], proof: b.ips[ip][2] || "" }));
+    return all.sort((a, b) => WORST(a) - WORST(b))[0] || null;
+  };
+};
 
 // ---- the hourly run ---------------------------------------------------------
 
@@ -423,7 +427,7 @@ function checkedOf({ ips, role }) {
   const verdict = ["fake", "real", "open", ""].find((v) => all.some(([had]) => had === v)) || (role === "link" ? "open" : "");
   const [cls, word] = role === "network" ? ["open", "From its network"] : CHECKED[verdict];
   const how = [...new Set(all.map(([, , proof]) => HOW[proof]).filter(Boolean))].join(", ") || (verdict === "fake" ? "On no list" : verdict !== "open" ? "" : role === "link" ? "A link proves nothing" : "Nothing to check it by");
-  return { word: { html: `<span class="${cls}">${word}</span>`, sort: word }, how, score: verdict === "real" && role === "crawler" ? "Capped at 15" : "Not capped" };
+  return { word: { html: `<span class="${cls}">${word}</span>`, sort: word }, how };
 }
 
 export function drawKnown(doc, bot = "", marks = null) {
@@ -442,19 +446,19 @@ export function drawKnown(doc, bot = "", marks = null) {
           { name: "Type" },
           { name: "Calls itself" },
           { name: "Checked" },
-          { name: "Score" },
+          { name: "Score", x: "n", desc: true },
           { name: "Addresses", num: true },
           { name: "Probes", num: true, sorted: true },
           { name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true },
         ],
-        bots.map((b) => {
+        bots.map((b, i) => {
           const is = checkedOf(b);
           const cells = [
             { html: `<details><summary>${esc(b.name)}</summary></details>`, sort: b.name },
             cell(partsOf(b.name).kind),
             cell(b.given || "-"),
             is.word,
-            cell(is.score),
+            { html: bot ? `<span data-score="${i}">...</span>` : "–", sort: "" },
             numCell(b.addresses),
             numCell(b.probes),
             { html: when(b.last), sort: b.last },
@@ -463,7 +467,7 @@ export function drawKnown(doc, bot = "", marks = null) {
             ["What it does", esc(b.about)],
             ["How it was checked", is.how],
             ["Time wasted", duration(b.ms)],
-            ["Addresses", `<span class="ips">${Object.keys(b.ips).map((ip) => `<span>${addressCell(ip, bot, marks).html}</span>`).join("")}</span>`],
+            ["Addresses", `<span class="ips"${bot ? ` data-bot="${i}"` : ""}>${Object.keys(b.ips).map((ip) => `<span${bot ? ` data-ip="${esc(ip)}"` : ""}>${addressCell(ip, bot, marks).html}</span>`).join("")}</span>`],
           ];
           cells.more = `<div><dl class="facts">${lines.filter(([, html]) => html).map(([name, html]) => `<dt>${name}</dt><dd>${html}</dd>`).join("")}</dl></div>`;
           return cells;
@@ -471,19 +475,80 @@ export function drawKnown(doc, bot = "", marks = null) {
       ) +
         note(
           `Anybody can call a bot Googlebot. <b>Verified</b> means the address is on the list its maker publishes, or has a host name that only its maker can give it. ` +
-            `<b>Fake</b> means it is neither, for a maker whose own bots always are. A verified crawler's score is capped at 15, unless it does what no crawler does. Whatever fetches for a person, or only comes from a company's network, is judged by what it does.${at ? ` Last looked at ${when(at)}.` : ""}`
+            `<b>Fake</b> means it is neither, for a maker whose own bots always are. The score is the highest among its addresses, each the one on its own page. A verified crawler's is held at 15 or less until it does what no crawler does, such as trying a known attack. Then the score says what it did.${at ? ` Last looked at ${when(at)}.` : ""}`
         ),
       "full"
     )
   );
 }
 
-export const KNOWN_CSS = `.real{color:var(--green)}.fake{color:var(--bad);font-weight:600}.open{color:var(--dim)}td details summary{display:list-item;cursor:pointer;color:var(--dim)}`;
+export const KNOWN_CSS = `#known td .sub{display:block;margin:0;font-size:14px;white-space:normal;max-width:9.5rem}.real{color:var(--green)}.fake{color:var(--bad);font-weight:600}.open{color:var(--dim)}td details summary{display:list-item;cursor:pointer;color:var(--dim)}`;
+
+// Which addresses are scored together: all of them, in the order of the page.
+const scoredIn = (doc) => [...new Set(normalizeKnown(doc).bots.flatMap((b) => Object.keys(b.ips)))];
+async function scoresPart(env, part) {
+  const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "x-robots-tag": "noindex" } });
+  if (!canQuery(env) || !Number.isInteger(part) || part < 0) return json({}, 404);
+  try {
+    const all = scoredIn(await readKnown(env));
+    const { scoresFor } = await import("./bot.js");
+    const from = part * KNOWN_LIMITS.scored;
+    return json({ scores: await scoresFor(env, all.slice(from, from + KNOWN_LIMITS.scored)), next: from + KNOWN_LIMITS.scored < all.length ? part + 1 : 0 });
+  } catch (err) {
+    console.log("labyrinth", "known bots, scores:", String(err && err.message));
+    return json({}, 502);
+  }
+}
+// Fills them in. A bot gets its number once all of its addresses have one.
+export const SCORES_JS = `
+(async () => {
+  const got = new Map();
+  const fill = (done) => {
+    for (const el of document.querySelectorAll("[data-score]:not([data-done])")) {
+      const ips = [...document.querySelectorAll('[data-bot="' + el.dataset.score + '"] [data-ip]')];
+      if (!done && !ips.every((ip) => got.has(ip.dataset.ip))) continue;
+      const all = ips.map((ip) => [ip, got.get(ip.dataset.ip)]).filter(([, one]) => one).sort((a, b) => b[1][0] - a[1][0]);
+      el.dataset.done = "";
+      el.textContent = all.length ? all[0][1][0] : "\u2013";
+      el.closest("td").dataset.v = all.length ? all[0][1][0] : "";
+      const why = all.find(([, one]) => one[1]);
+      if (why) {
+        const said = document.createElement("span");
+        said.className = "sub";
+        const same = all.filter(([, one]) => one[1] === why[1][1]).length;
+        said.textContent = ips.length > 1 ? same + " of " + ips.length + " " + why[1][1] : why[1][1][0].toUpperCase() + why[1][1].slice(1);
+        el.after(said);
+      }
+      for (const [ip, one] of all) {
+        const n = document.createElement("span");
+        n.className = "open";
+        n.textContent = " " + one[0];
+        ip.append(n);
+      }
+      if (all.length) all[0][0].parentNode.prepend(...all.map(([ip]) => ip));
+    }
+  };
+  try {
+    for (let part = 0, more = true; more; ) {
+      const res = await fetch("?scores=" + part, { credentials: "same-origin", headers: { accept: "application/json" } });
+      if (res.redirected || !res.ok) break;
+      const { scores, next } = await res.json();
+      for (const [ip, one] of Object.entries(scores)) got.set(ip, one);
+      fill(!next);
+      more = next > part;
+      part = next;
+    }
+  } catch {}
+  fill(true);
+})();
+`;
 
 export async function known(request, env, ctx) {
+  const wanted = new URL(request.url).searchParams.get("scores");
+  if (wanted !== null) return scoresPart(env, wanted === "" ? -1 : Number(wanted));
   const [{ marksOf, readBadges }, { GANGS_CSS }] = await Promise.all([import("./badges.js"), import("./gangs.js")]);
   const [doc, badges] = await Promise.all([readKnown(env), readBadges(env)]);
   const body = heading(ctx.session, ctx.base, "known") + drawKnown(doc, `${ctx.base}/bot`, marksOf(badges)) + `<div id="tip" hidden></div>`;
   const nonce = freshNonce();
-  return htmlResponse(page("Labyrinth: known bots", body, { app: ctx.base, css: REPORT_CSS + GANGS_CSS + KNOWN_CSS, script: REPORT_JS, nonce }), 200, [secure(nonce)]);
+  return htmlResponse(page("Labyrinth: known bots", body, { app: ctx.base, css: REPORT_CSS + GANGS_CSS + KNOWN_CSS, script: REPORT_JS + SCORES_JS, nonce }), 200, [secure(nonce)]);
 }
