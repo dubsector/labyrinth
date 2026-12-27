@@ -173,7 +173,7 @@ const newcomer = () => {
   return who;
 };
 const urlOf = (host, path) => (path.startsWith("/") ? `https://${host}${path}` : `https://${path.replace("/", `.${host}/`)}`);
-const plain = (text) => text.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+const plain = (text) => text.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
 
 // Asks for a page and gives the line on it, or "". What is on it has to be what is written down, and what the plan allows.
 async function look(who, path) {
@@ -181,7 +181,8 @@ async function look(who, path) {
   who.at = seconds();
   const what = `${new Date(got.row.t * 1000).toISOString()} ${who.ip} ${who.host} ${path}`;
   assert.ok(got.status === 200 || (SLOW.includes(path) && got.status < 400), `${what}: ${got.status}`);
-  const body = plain(got.text);
+  // The file is shown on a page, so what it says is written for HTML twice.
+  const body = path === FILE ? plain(plain(got.text)) : plain(got.text);
   const lines = [...offered.keys()].filter((line) => body.includes(line));
   assert.ok(lines.length <= 1, what);
   const [line = ""] = lines;
@@ -453,7 +454,7 @@ test("sixty days in which Claude writes for the maze, well and badly", async () 
     return said.slice(from).map(({ health }) => health);
   };
   const isSaid = (list, why) => assert.ok(list.some((health) => why.test(health)), `Health says why nothing comes: ${why}`);
-  isSaid(await spend([1.45, 1.45, 0.2, 1.45, 1.45]), /^The rest of the shared limit is kept for the lookups\./);
+  isSaid(await spend([1.55, 1.55, 0.2, 1.55, 1.55]), /^Too little is left of the shared limits/);
   await setLimits({ texts: Math.ceil(doc(KEYS.spend).kinds.texts.month * 100 + 55) / 100 });
   isSaid(await spend([0.4, 0, 0.2, 0, 1.6]), /^Less than \$0\.50 is left of its own limit of \$\d\.\d\d for this month, and one can cost that much\./);
   await setLimits({ texts: 8 });

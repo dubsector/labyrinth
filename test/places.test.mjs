@@ -109,7 +109,7 @@ test("what the writer is told of a file is what stands in one", () => {
     if (stage > 1) assert.equal(comment.exec(lines[at - 3])[1], day);
     assert.match(lines[at - 2], /^APP_ADMIN_PASSWORD=/);
     assert.match(lines[at - 1], /^API_URL=/);
-    assert.match(lines[at + 1], new RegExp(`^# Written by the deploy job on ${day} at `));
+    assert.ok(lines[at + 1].startsWith(`# Written by the deploy job on ${day} at `), lines[at + 1]);
   }
   assert.match(around, /^Above it, in a file of the kind \.env: a comment that the values were changed on \(a date of the last two weeks\), that this copy has placeholders only and that the live ones are in another file; a comment that the next value was not changed yet, or for some that it was changed on that date; the password of an administrator; an address or a path\. Right below it: a comment that the deploy job wrote the file on \(the same date\)/);
   const names = Object.keys(JSON.parse(read("/credentials.json", 1)));

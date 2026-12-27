@@ -192,7 +192,7 @@ test("what the lines that Claude writes and the weekly note say is taken for wha
   const said = {
     good: ["nothing new", "judged the lines up to 2027-01-05: nothing decided", "a draft did not pass: Old server, a line on the front page: a date or a long number", "a draft did not pass: Builds, a line below the builds: the check says could_harm", "a new line is given out: The API, a line on the front page, about $0.12", "the lines are not given out from now on", "the note for the week from 2026-12-28 is there, about $0.10"],
     quiet: ["not now, as yesterday is not added up yet", "not now, as the last question had no answer", "not due until Monday", "not due, as there were too few visitors for a note"],
-    off: ["switched off", "no company", "not set up, skipped", "the experiments are off, skipped", "Less than $0.50 is left of its own limit of $8.00 for this month, and one can cost that much. Skipped", "The rest of the shared limit is kept for the lookups. Skipped"],
+    off: ["switched off", "no company", "not set up, skipped", "the experiments are off, skipped", "Less than $0.50 is left of its own limit of $8.00 for this month, and one can cost that much. Skipped", "Too little is left of the shared limits, or it is kept for the lookups. Skipped", "The rest of today's limit of $2.00 waits for what is written for the maze. Skipped"],
     bad: ["failed: the model that writes declined", "failed: The answer was cut short (max_tokens).", "blocked: The Claude API answered 401"],
   };
   for (const [state, list] of Object.entries(said)) for (const one of list) assert.equal(judge(one), state, one);

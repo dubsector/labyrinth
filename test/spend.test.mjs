@@ -46,12 +46,38 @@ test("what the maze has written stays under its own limit, and leaves a piece of
   assert.deepEqual(await roomFor(spent({ texts: [7.51, 0] }), "texts", NOW), { fit: 0, full: "Less than $0.50 is left of its own limit of $8.00 for this month, and one can cost that much." });
   assert.deepEqual(await roomFor(spent({ note: [1.6, 0] }), "note", NOW), { fit: 0, full: "Less than $0.45 is left of its own limit of $2.00 for this month, and one can cost that much." });
   assert.equal((await roomFor(spent({ texts: [8, 0] }), "note", NOW)).fit, 3, "each has its own");
-  const kept = { fit: 0, full: "The rest of the shared limit is kept for the lookups." };
-  assert.deepEqual(await roomFor(spent({ names: [17.6, 0] }), "texts", NOW), kept);
-  assert.deepEqual(await roomFor(spent({ names: [2, 1.1] }), "texts", NOW), kept);
+  const kept = { fit: 0, full: "Too little is left of the shared limits, or it is kept for the lookups." };
+  assert.deepEqual(await roomFor(spent({ names: [19.6, 0] }), "texts", NOW), kept);
+  assert.deepEqual(await roomFor(spent({ names: [2, 1.6] }), "texts", NOW), kept);
+  assert.equal((await roomFor(spent({ names: [2, 1.5] }), "texts", NOW)).fit, 1, "the lookups had more than their piece, so nothing is kept for them");
+  assert.deepEqual(await roomFor(spent({ note: [1.1, 1.1] }), "texts", NOW), kept, "they had none of it yet");
   // The lookups never notice.
   for (const texts of [[0, 0], [8, 0]]) assert.equal((await roomFor(spent({ texts }), "names", NOW)).fit, 15);
   assert.equal((await roomFor(spent({ names: [17.6, 0] }), "names", NOW)).fit, 20, "and what is kept is theirs");
+});
+
+test("until what is written had its turn, the lookups leave enough of the day to it", async () => {
+  const SUNDAY = NOW, MONDAY = NOW + 86400000;
+  const its = (now, { on = { texts: true, note: true }, kinds = {}, day = 2, key = "a key" } = {}) =>
+    world({ ...settings(20, day), [KEYS.outside]: { v: 1, ...on }, [KEYS.spend]: { v: 1, day: new Date(now).toISOString().slice(0, 10), month: "2026-12", kinds } }, { LABYRINTH_CLAUDE_KEY: key });
+  const names = (usd) => ({ names: { month: usd, day: usd, n: 0, usd: 0 } });
+  const fit = async (now, more) => (await roomFor(its(now, more), "names", now)).fit;
+  const all = Math.floor(2 / PAID.names.each);
+  assert.equal(await fit(SUNDAY), Math.floor(1.4 / PAID.names.each));
+  assert.equal(await fit(MONDAY), Math.floor((2 - 0.95 * 1.2) / PAID.names.each), "on a Monday there is the note as well");
+  assert.deepEqual(await roomFor(its(SUNDAY, { kinds: names(1.35) }), "names", SUNDAY), { fit: 0, full: "The rest of today's limit of $2.00 waits for what is written for the maze." });
+  assert.deepEqual(await roomFor(its(SUNDAY, { kinds: names(1.95) }), "names", SUNDAY), { fit: 0, full: "Today's limit of $2.00 is used up." });
+  // The lookups had all they can, and both still have their turn.
+  assert.equal((await roomFor(its(SUNDAY, { kinds: names(1.4) }), "texts", SUNDAY)).fit, 1);
+  assert.equal((await roomFor(its(MONDAY, { kinds: { ...names(0.86), texts: { month: 0.5, day: 0.5, n: 1, usd: 0.5 } } }), "note", MONDAY)).fit, 1);
+  // Nothing is held for one that is off, had its turn, has nothing left of its own, cannot be asked, or did not come until the evening.
+  assert.equal(await fit(SUNDAY, { on: { texts: false } }), all);
+  assert.equal(await fit(SUNDAY, { kinds: { texts: { month: 0.1, day: 0.1, n: 1, usd: 0.1 } } }), Math.floor(1.9 / PAID.names.each));
+  assert.equal(await fit(SUNDAY, { kinds: { texts: { month: 7.9, day: 0, n: 9, usd: 7.9 } } }), all);
+  assert.equal(await fit(SUNDAY, { key: "" }), all);
+  assert.equal(await fit(SUNDAY + 15 * 3600000), all);
+  // With a small limit the lookups keep their own piece.
+  assert.equal(await fit(SUNDAY, { day: 0.8 }), Math.floor(0.5 / PAID.names.each));
 });
 
 test("for what the maze has written, the most it can cost stands in the books until the real cost is known", async () => {

@@ -220,7 +220,7 @@ test("nothing is asked where anything speaks against it", async () => {
     "a new plan is on its way": [{ plan: { ...PLAN, from: (NOW + 600) * 1000, was: { research: 2, now: {} } } }, /^not now/],
     "yesterday is not added up": [{ day: back(1) }, /^not now/],
     "its own limit is reached": [{ docs: { [KEYS.spend]: { v: 1, day: "2027-01-06", month: "2027-01", kinds: { texts: { month: 7.6, day: 0, n: 40, usd: 7.6 } } } } }, /^Less than \$0\.50 is left of its own limit of \$8\.00 for this month, and one can cost that much\. Skipped$/],
-    "the rest is kept": [{ docs: { [KEYS.spend]: { v: 1, day: "2027-01-06", month: "2027-01", kinds: { names: { month: 1.2, day: 1.2, n: 9, usd: 1.2 } } } } }, /^The rest of the shared limit is kept for the lookups\. Skipped$/],
+    "the rest is kept": [{ docs: { [KEYS.spend]: { v: 1, day: "2027-01-06", month: "2027-01", kinds: { names: { month: 1.6, day: 1.6, n: 9, usd: 1.6 } } } } }, /^Too little is left of the shared limits, or it is kept for the lookups\. Skipped$/],
     "the limit is nothing": [{ docs: { [KEYS.settings]: { claude: { month: 20, day: 2, texts: 0, note: 2 } } } }, /Skipped$/],
   };
   for (const [name, [more, said]] of Object.entries(cases)) {

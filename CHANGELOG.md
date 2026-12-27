@@ -20,7 +20,7 @@ answer showed.
 - "Take out" removes one line for good, and Off in the settings removes all of them. Both work within ten minutes.
 - New: **the week in words.** On Mondays Claude can sum up what the experiments showed, from numbers only. The page names the numbers in the note that Claude did not get. This has a switch of its own, and is off as well.
 - A line never holds a name of your sites or of whoever may sign in. Other names that must not be in one, such as that of your employer, can go into the new secret `LABYRINTH_NEVER`, separated by commas. They are only compared, and sent nowhere.
-- Both have a limit a month of their own, $8 and $2 until you change them. They also count toward the limits there were, and leave $2 a month and $0.50 a day of those to the lookups.
+- Both have a limit a month of their own, $8 and $2 until you change them. They also count toward the limits there were, of which the lookups have the first $2 a month and $0.50 a day. In return the lookups leave enough of the day to them until they had their turn.
 - The lines and the notes are in the research data. A line that is in use or still being checked is left out of the file, so that you can publish it without telling bots what to look for. While there is one, so are the drafts that did not pass and what was thought about each line, as these can repeat it. An owner can download those too.
 
 Sites with a made-up company need Maze 0.49.0 to show the lines. The others need to do nothing.

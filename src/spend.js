@@ -6,6 +6,8 @@
 // The new lines for the maze (text-day.js) and the weekly note (the same file) have a limit a month of their own besides, and leave a
 // piece of the shared ones to the lookups. They cannot go past any of these: one of them only begins where the most it can cost
 // still fits, not what it usually does, and that much stands in the books until the real amount is known.
+// They can only have their turn some hours into the day, once the day before is added up. So the lookups leave them enough of the
+// day until they had it, or on a busy day nothing would ever be written.
 //
 // Nothing is asked unless what it usually costs still fits both limits, and that much is
 // written down before the call. What it really cost takes its place after. So a run that
@@ -13,8 +15,9 @@
 import { KEYS, readDocForChange, writeDoc } from "./store.js";
 import { dollarsOf, normalizeOptions } from "./options.js";
 
-// keep: how much of both limits those with a limit of their own leave to the others.
-export const SPEND = { month: 20, day: 2, most: 1000, sure: 3, keep: { month: 2, day: 0.5 } };
+// keep: how much of both limits the others may have before those with a limit of their own take from it. spare, until: how much more
+// than the most it can cost is left for one that had no turn yet, as a lookup can cost more than it usually does, and until which hour, UTC.
+export const SPEND = { month: 20, day: 2, most: 1000, sure: 3, keep: { month: 2, day: 0.5 }, spare: 1.2, until: 20 };
 // What one usually costs, until a few have shown it. own: the limit a month that only these have, until the owner sets another.
 // worst: the most one can cost, with every token used that its questions allow (text-ask.js).
 export const PAID = {
@@ -78,6 +81,17 @@ export const eachOf = (spend, kind) => (spend.kinds[kind].n >= SPEND.sure && spe
 
 export const dollars = (value) => `$${num(value).toFixed(2)}`;
 
+// What the lookups leave of the day to those that write, while one of them is switched on and had no turn today. The note has its
+// turn on Mondays only. It is never so much that less than their own piece is left for the lookups.
+async function heldFor(env, spend, limits, now) {
+  const at = new Date(now);
+  if (!env.LABYRINTH_CLAUDE_KEY || at.getUTCHours() >= SPEND.until) return 0;
+  const on = (await readDocForChange(env, KEYS.outside)) || {};
+  const waits = (kind) => on[kind] === true && !spend.kinds[kind].day && limits[kind] - spend.kinds[kind].month >= PAID[kind].worst;
+  const held = (waits("texts") ? PAID.texts.worst : 0) + (at.getUTCDay() === 1 && waits("note") ? PAID.note.worst : 0);
+  return Math.min(held * SPEND.spare, Math.max(0, limits.day - SPEND.keep.day));
+}
+
 // How many of a kind still fit. `full` says which limit is in the way when none does.
 export async function roomFor(env, kind, now = Date.now()) {
   const [spend, options] = await Promise.all([readSpend(env, now), readDocForChange(env, KEYS.settings)]);
@@ -88,11 +102,16 @@ export async function roomFor(env, kind, now = Date.now()) {
   const fit = (left) => Math.max(0, Math.floor(left / each + 1e-9));
   if (own) {
     const { keep } = SPEND;
-    const [mine, others] = [fit(limits[kind] - spend.kinds[kind].month), Math.min(fit(limits.month - keep.month - spent.month), fit(limits.day - keep.day - spent.day))];
-    return { fit: Math.min(mine, others), full: !mine ? `Less than ${dollars(each)} is left of its own limit of ${dollars(limits[kind])} for this month, and one can cost that much.` : !others ? "The rest of the shared limit is kept for the lookups." : "" };
+    // What the lookups have had of their piece already is not kept a second time.
+    const lookups = (key) => Object.keys(PAID).reduce((sum, one) => sum + (PAID[one].own ? 0 : spend.kinds[one][key]), 0);
+    const left = (key) => fit(limits[key] - spent[key] - Math.max(0, keep[key] - lookups(key)));
+    const [mine, others] = [fit(limits[kind] - spend.kinds[kind].month), Math.min(left("month"), left("day"))];
+    return { fit: Math.min(mine, others), full: !mine ? `Less than ${dollars(each)} is left of its own limit of ${dollars(limits[kind])} for this month, and one can cost that much.` : !others ? "Too little is left of the shared limits, or it is kept for the lookups." : "" };
   }
-  const [month, day] = [fit(limits.month - spent.month), fit(limits.day - spent.day)];
-  return { fit: Math.min(month, day), full: !month ? `This month's limit of ${dollars(limits.month)} is used up.` : !day ? `Today's limit of ${dollars(limits.day)} is used up.` : "" };
+  const held = await heldFor(env, spend, limits, now);
+  const [month, day] = [fit(limits.month - spent.month), fit(limits.day - spent.day - held)];
+  const today = fit(limits.day - spent.day) ? `The rest of today's limit of ${dollars(limits.day)} waits for what is written for the maze.` : `Today's limit of ${dollars(limits.day)} is used up.`;
+  return { fit: Math.min(month, day), full: !month ? `This month's limit of ${dollars(limits.month)} is used up.` : !day ? today : "" };
 }
 
 // Writes down what `count` of a kind will cost, and gives back what to call with the
