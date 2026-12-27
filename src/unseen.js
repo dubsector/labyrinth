@@ -11,16 +11,17 @@
 // for each part, the latest last.
 import { HTML } from "./decoys.js";
 import { repositoryPath } from "./repository.js";
+import { isOff } from "./features.js";
 import { has, world } from "./world.js";
 
 // The number is what the record holds, so none is ever used for another part.
 export const ROOMS = {
-  a: { n: 1, name: "the API", at: () => "/swagger/", say: (at) => `What a customer has ordered is looked up in the API now. It is described at ${at}.` },
-  s: { n: 2, name: "the staff sign-in", story: true, at: () => "/login", say: (at) => `Leave and expenses are entered on the staff pages, after signing in at ${at}.` },
+  a: { n: 1, name: "the API", feature: "api", at: () => "/swagger/", say: (at) => `What a customer has ordered is looked up in the API now. It is described at ${at}.` },
+  s: { n: 2, name: "the staff sign-in", story: true, feature: "signin", at: () => "/login", say: (at) => `Leave and expenses are entered on the staff pages, after signing in at ${at}.` },
   m: { n: 3, name: "the mail server", mail: true, at: (mail) => `https://${mail.host}/owa/`, say: (at) => `From outside the office, mail is read at ${at}.` },
-  f: { n: 4, name: "the staff files", story: true, at: () => "/files/", say: (at) => `Scans and signed contracts are among the shared files at ${at}.` },
-  c: { n: 5, name: "the code", story: true, at: () => `${repositoryPath()}/`, say: (at) => `The settings of each service are kept with its code at ${at}.` },
-  d: { n: 6, name: "the documents", at: () => "/docs/overview.md", say: (at) => `How the services fit together is written down, starting with ${at}.` },
+  f: { n: 4, name: "the staff files", story: true, feature: "signin", at: () => "/files/", say: (at) => `Scans and signed contracts are among the shared files at ${at}.` },
+  c: { n: 5, name: "the code", story: true, feature: "code", at: () => `${repositoryPath()}/`, say: (at) => `The settings of each service are kept with its code at ${at}.` },
+  d: { n: 6, name: "the documents", feature: "docs", at: () => "/docs/overview.md", say: (at) => `How the services fit together is written down, starting with ${at}.` },
   r: { n: 7, name: "the image registry", story: true, part: "registry", at: () => "/v2/_catalog", say: (at) => `Each release is kept as an image, and the images are listed at ${at}.` },
   h: { n: 8, name: "the settings page", story: true, part: "settings", at: () => "/actuator", say: (at) => `Whether the application is up is shown at ${at}, together with its settings.` },
   b: { n: 9, name: "the backups", story: true, on: "backup", at: (mail, names) => `https://${names.backup}/`, say: (at) => `The nightly copies of the database are listed at ${at}.` },
@@ -51,7 +52,7 @@ export function roomOf(decoy) {
 // The two parts to name: those it has not seen, in this site's own order, and
 // then those it has not been to for longest.
 export function unseen(seen, { story = false, mail = null, names = {}, here = "" } = {}) {
-  const there = LETTERS.filter((r) => r !== here && (!ROOMS[r].story || story) && (!ROOMS[r].mail || mail) && (!ROOMS[r].on || names[ROOMS[r].on]) && (!ROOMS[r].part || has(ROOMS[r].part)));
+  const there = LETTERS.filter((r) => r !== here && (!ROOMS[r].story || story) && (!ROOMS[r].mail || mail) && (!ROOMS[r].on || names[ROOMS[r].on]) && (!ROOMS[r].part || has(ROOMS[r].part)) && !isOff(ROOMS[r].feature));
   const turn = Math.abs(world.salt || 0) % LETTERS.length;
   const order = [...LETTERS.slice(turn), ...LETTERS.slice(0, turn)];
   const fresh = order.filter((r) => there.includes(r) && !seen.includes(r));
