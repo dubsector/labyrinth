@@ -19,14 +19,18 @@ const bare = (host) => String(host || "").replace(/^www\.(?=[^.]+\.)/, "");
 const under = new Map();
 const open = new Map();
 const added = new Set();
+const early = new Set();
 export const oneSite = (host) => under.get(bare(host)) || bare(host);
 // The domain that a name like api.example.com belongs to, or the host as it is.
 export const homeOf = (host) => under.get(host) || host;
 // What a host shows: "main", or one of PARTS, or "" for a name that may not answer.
 export const partOf = (host) => (under.has(host) ? open.get(host) || "" : "main");
-// Whether the owner has added a name. The next one on offer answers before that, but
+// Whether the owner has added a name. Some answer before that, but
 // nothing may point to it, as it need not exist yet.
 export const isAdded = (host) => added.has(host);
+// The site that the owner means by an address. A name that only answers early may still
+// become a site of its own, and is then left alone.
+const meant = (host) => (early.has(bare(host)) ? bare(host) : oneSite(host));
 // Every address that counts as this site, for a query.
 export const addressesOf = (host) => [host, `www.${host}`, ...[...under].filter(([, home]) => home === host).map(([name]) => name)];
 // The names there are to add, in the order they are offered. Plain words only,
@@ -41,23 +45,27 @@ const cleanNames = (names) => {
   }
   return out;
 };
-// The next name on offer may answer already, so that whoever comes in the first
-// minutes, before the owner is back on the page, finds something.
+// A name may answer before it is on the list, so that whoever comes in the first
+// minutes, before the owner is back on the page and every copy of the Worker has read
+// the list again, finds something. For a made-up company that is every name it could
+// have, as the owner may add them in any order, and for another site the next on offer.
 function learnNames(sites) {
   under.clear();
   open.clear();
   added.clear();
+  early.clear();
   const own = new Set(sites.map((s) => s.host));
   for (const s of sites) {
     const on = s.minotaur && s.api;
     if (!on && !s.names) continue;
-    const next = on ? nextPart(s) : "";
-    for (const { name, gone } of [...(s.names || []), ...(next ? [{ name: next }] : [])]) {
+    const soon = on ? PARTS.filter((name) => (s.daedalus ? !(s.names || []).some((n) => n.name === name) : name === nextPart(s))) : [];
+    for (const { name, gone } of [...(s.names || []), ...soon.map((name) => ({ name }))]) {
       const host = `${name}.${s.host}`;
       if (own.has(host)) continue;
       under.set(host, s.host);
       if (on && !gone) open.set(host, name);
-      if (on && !gone && name !== next) added.add(host);
+      if (soon.includes(name)) early.add(host);
+      else if (on && !gone) added.add(host);
     }
   }
 }
@@ -128,11 +136,11 @@ export function applySite(current, action, now = 0) {
   const doc = normalizeSites(current);
   const asked = cleanHost(action.host);
   if (!asked) return { error: "That does not look like a site's address. It should be like example.com or shop.example.com." };
-  const held = doc.sites.find((s) => s.host === asked) || doc.sites.find((s) => s.host === oneSite(asked));
-  const host = held ? held.host : oneSite(asked);
+  const held = doc.sites.find((s) => s.host === asked) || doc.sites.find((s) => s.host === meant(asked));
+  const host = held ? held.host : meant(asked);
   const fresh = () => ({ host, ...(asked !== host ? { www: true } : {}), name: "", at: now });
   if (action.do === "save") {
-    if (homeOf(bare(asked)) !== bare(asked)) return { error: `That is one of the names of ${host}, and counts as the same site.` };
+    if (meant(asked) !== bare(asked)) return { error: `That is one of the names of ${host}, and counts as the same site.` };
     const name = cleanLabel(action.name);
     if (held) {
       held.name = name;

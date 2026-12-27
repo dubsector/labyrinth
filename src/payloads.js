@@ -48,7 +48,7 @@ export async function keepPayload(env, request, how, now = Date.now()) {
   const mine = held;
   const seconds = Math.floor(now / 1000);
   const today = seconds - (seconds % DAY);
-  const endless = ENDLESS.includes(made.kind) ? 1 : 0;
+  const endless = made.typed || ENDLESS.includes(made.kind) ? 1 : 0;
   if (seconds - (mine.seen.get(made.id) || 0) < PAYLOADS.again || mine.full[endless] === today) return made.id;
   const minute = Math.floor(seconds / 60);
   if (mine.minute !== minute) Object.assign(mine, { minute, inMinute: [0, 0] });

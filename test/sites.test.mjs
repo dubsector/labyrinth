@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CHECK_JS, sites } from "../src/sites.js";
-import { cleanHost, normalizeSites, applySite, siteNames, wildSites, oneSite, addressOf, nameOf, LIMITS } from "../src/sites-list.js";
+import { cleanHost, normalizeSites, applySite, siteNames, wildSites, oneSite, addressOf, nameOf, partOf, isAdded, PARTS, LIMITS } from "../src/sites-list.js";
 import { checkFor, answerCheck } from "../src/check.js";
 import { withoutIgnored, KEYS, CHECK_IP } from "../src/store.js";
 import worker from "../worker.js";
@@ -220,4 +220,23 @@ test("a check carries on when the page is loaded again", async () => {
   assert.equal(asked.length, sent, "without asking again");
   clock += 700000;
   assert.equal(load().out.textContent, "", "but not for ever");
+});
+
+test("a name of a made-up company answers from its first minute, before it is on the list, and a retired one never", () => {
+  const site = (more) => ({ host: "firm.test", name: "", at: 1, minotaur: true, api: true, names: [{ name: "api", at: 1 }, { name: "ci", at: 1, gone: 2 }], ...more });
+  normalizeSites({ v: 1, sites: [site({ daedalus: 1 })] });
+  assert.deepEqual(PARTS.filter((name) => partOf(`${name}.firm.test`) !== name), ["ci"]);
+  assert.deepEqual(PARTS.filter((name) => isAdded(`${name}.firm.test`)), ["api"], "nothing points to one before it is there");
+  // One that only answers early can still be a site of its own, and is then left alone.
+  const saved = applySite({ v: 1, sites: [site({ daedalus: 1 })] }, { do: "save", host: "mail.firm.test", name: "Post" }, 5);
+  assert.deepEqual(normalizeSites(saved.doc).sites.map((s) => s.host).sort(), ["firm.test", "mail.firm.test"]);
+  assert.equal(partOf("mail.firm.test"), "main");
+  assert.match(applySite({ v: 1, sites: [site({ daedalus: 1 })] }, { do: "save", host: "api.firm.test" }, 5).error, /one of the names/);
+  assert.ok(applySite({ v: 1, sites: [site({ daedalus: 1 })] }, { do: "calm", host: "mail.firm.test" }, 5).doc.sites.find((s) => s.host === "firm.test").minotaur);
+  // Any other site: those that were added, and the next on offer.
+  normalizeSites({ v: 1, sites: [site()] });
+  assert.deepEqual(PARTS.filter((name) => partOf(`${name}.firm.test`) === name), ["api", "staging"]);
+  normalizeSites({ v: 1, sites: [site({ daedalus: 1, minotaur: false })] });
+  assert.deepEqual(PARTS.filter((name) => partOf(`${name}.firm.test`) === name), []);
+  normalizeSites({ v: 1, sites: [] });
 });
