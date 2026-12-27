@@ -185,6 +185,7 @@ const NAV = [
   ["home", "Activity"],
   ["learn", "Learning"],
   ["gangs", "Campaigns"],
+  ["payloads", "Payloads"],
   ["known", "Known bots"],
   ["history", "History"],
   ["sites", "Sites"],

@@ -62,6 +62,7 @@ const COLUMNS = {
     ["double17", "lookup_ms"],
     ["double18", "parts_named"],
     ["double19", "distance"],
+    ["double20", "payload"],
     ["_sample_interval", "sample_interval"],
   ],
   misses: [
@@ -127,6 +128,7 @@ const PROBE = {
   key_used: "Number of the place where the planted key that was used here had been taken, 0 for none.",
   key_shown_to: "The network number the used key was made for. Other than network_number, it was passed on. 0 when the key does not say.",
   lookup_ms: "How long it took to look up how long this bot waits, before its answer was timed, in milliseconds and one more. 0 means it was at hand.",
+  payload: "The number of what it sent, as the Payloads page keeps it. 0 means that it sent nothing worth keeping.",
   distance: "How far away it is. The remainder after dividing by 4096 is the round trip to the address in milliseconds and one more. The whole part is the way from Cloudflare's data center to where the address is registered, in steps of 50 km and one more, or 0 if that is not known. 0 in all: no round trip was given.",
   parts_named: "Which parts of a made-up company the page named because this bot had not seen them: the first, plus 16 times the second. Plus 256 times the part it was told of in the ten minutes before and now came to. 1 the API, 2 the staff sign-in, 3 the mail server, 4 the staff files, 5 the code, 6 the documents.",
   page_tests: "Sum of: 1 the page named a style sheet and a picture, which only a browser asks for, 2 it named three documents: by a link, as an address in the text, and in words only.",
