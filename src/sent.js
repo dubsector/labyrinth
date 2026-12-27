@@ -144,12 +144,13 @@ export function neverSent(request, url, env = {}) {
 // headers are all there is to go by.
 // A known attack is no page's own request, whatever it says it comes from: tools set
 // the referer to the site itself. Only a server action may be a real page's.
-const isForged = (family, request, url) => family.name === "exploit" && !family.company && exploitOf(request, url) !== SERVER_ACTION;
+const isForged = (family, request, url) => family.name === "exploit" && exploitOf(request, url) !== SERVER_ACTION;
 function leaveAlone(family, request, url, env) {
-  if (isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname)) return switchedOff(env, url) || isSigned(request);
-  if (!isForged(family, request, url)) return neverSent(request, url, env);
-  const from = (request.headers.get("sec-fetch-site") || "").toLowerCase();
-  return switchedOff(env, url) || isSigned(request) || CALLED_BACK.test(url.pathname) || from === "same-origin" || from === "same-site";
+  if (family.company) return switchedOff(env, url) || isSigned(request);
+  // In a made-up company every page is ours, so there a referer counts for nothing.
+  const ours = isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname);
+  if (!ours && !isForged(family, request, url)) return neverSent(request, url, env);
+  return switchedOff(env, url) || isSigned(request) || (!ours && CALLED_BACK.test(url.pathname)) || /^same-(origin|site)$/i.test(request.headers.get("sec-fetch-site") || "");
 }
 
 export function takeCopy(request, url, env = {}) {
