@@ -7,6 +7,14 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Dashboard 0.44.1 (dashboard-v0.44.1)
+
+- Opening a fake login page no longer counts as trying to log in. A search engine that followed a link
+  there was scored as an attacker, although it is who it says it is. Sending a name and a password
+  counts as before.
+
+Sites do not need to do anything.
+
 ## Maze 0.22.0 (trap-v0.22.0)
 
 - How long the way to a bot takes is kept with each hit, together with how far away its address is
