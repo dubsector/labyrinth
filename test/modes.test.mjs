@@ -13,7 +13,7 @@ import { KEYS } from "../src/store.js";
 const MODES = ["always", "minotaur", "api", "daedalus"];
 const MODE_OF = {
   env: "always", git: "always", json: "always", index: "always", sql: "always", yml: "always", toml: "always", settings: "always", api: "always", stream: "always",
-  call: "always", model: "always", graphql: "always", exploit: "always", php: "always", note: "always", html: "always", key: "always", gz: "always", big: "always", zip: "always",
+  call: "always", model: "always", graphql: "always", exploit: "always", php: "always", note: "always", html: "always", key: "always", gz: "always", tar: "always", big: "always", zip: "always",
   login: "minotaur", locked: "minotaur", company: "minotaur",
   rest: "api", trail: "api", part: "api", front: "api",
   mail: "daedalus", registry: "daedalus", health: "daedalus", folder: "daedalus", store: "daedalus", builds: "daedalus", queue: "daedalus", old: "daedalus", shell: "daedalus", map: "daedalus", cloud: "daedalus", ask: "daedalus", vite: "daedalus", circle: "daedalus", renew: "daedalus", import: "daedalus", assist: "daedalus",
@@ -22,7 +22,7 @@ const MODE_OF = {
 const SENT = { mcp: "always", models: "always", graphql: "always", exploit: "always", login: "minotaur", api: "api", signin: "daedalus", portal: "daedalus", exchange: "daedalus", shell: "daedalus", ask: "daedalus", vite: "daedalus", cloud: "daedalus", import: "daedalus", assist: "daedalus" };
 
 const ASKED = {
-  always: "/.env /.git/config /credentials.json /admin/ /backup.sql /config.yml /settings.json /v1/models /sse /config.php /admin/notes.txt /wp-login.php /id_rsa /db.sql.gz /backup.zip",
+  always: "/.env /.git/config /credentials.json /admin/ /backup.sql /config.yml /settings.json /v1/models /sse /config.php /admin/notes.txt /wp-login.php /id_rsa /db.sql.gz /backup.zip /site.tar.gz",
   minotaur: "/intranet/",
   api: "/api/v1/users /swagger/ /docs/overview.md",
   daedalus: "/login /portal /files/ /owa/ /v2/_catalog /actuator /.DS_Store /backup/ /api/v1/export/invoices.csv /api/v1/queue/4021 /portal/app.js.map /requests /.s3cfg /api/v1/payouts /git/floor/raw/main/deploy/keys.txt /portal/import /api/v1/import/orders /api/v1/import/2207 /portal/assist /api/v1/keys/renew",

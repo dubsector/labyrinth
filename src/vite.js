@@ -12,7 +12,7 @@
 //
 //   - a check gets its answer at once, a file takes as long as the variant says
 //   - 20 files a day, after that the server refuses
-import { HTML, escapeHtml, fileDecoy } from "./decoys.js";
+import { HTML, escapeHtml, fileDecoy, writtenAt } from "./decoys.js";
 import { exploitDecoy } from "./exploits.js";
 import { hmac, utf8 } from "./hmac.js";
 import { sha1 } from "./sha1.js";
@@ -197,6 +197,20 @@ const say = (visit, type, body, action, more = {}) => {
   const print = `${bytes.length.toString(16)}-${btoa(String.fromCharCode(...sha1(bytes))).slice(0, 27)}`;
   return { kind: "vite", family: "vite", type, body, action, quick: true, tag: `maze:vite:${visit.variant + 1}`, headers: { "cache-control": "no-cache", vary: "Origin", etag: `W/"${print}"` }, ...more };
 };
+// A file handed over as it is has the two marks of the package that does that there: its
+// length, and when it was written.
+const asItIs = (asked, body, when = writtenOn(asked)) => ({
+  ...bare,
+  "last-modified": new Date(when * 1000).toUTCString(),
+  etag: `W/"${utf8(body).length}-${when * 1000}"`,
+});
+const DAYS = 86400;
+// One file, by whichever of its two addresses. The one with the version is newer than that release.
+function writtenOn(asked) {
+  const path = asked.startsWith(`${rootOf()}/`) ? asked.slice(rootOf().length) : asked;
+  return world.cloned - (path === "/package.json" ? 0 : DAYS * (3 + (byPath(path) % 160))) - (byPath(`${path}|`) % DAYS);
+}
+const byPath = (path) => [...path].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0, world.salt ^ 0x811c9dc5);
 const bare = { "cache-control": "no-cache", vary: "Origin" };
 // Known attacks are written down as such, whatever they get (exploits.js).
 const attack = (visit, type, body, what, more = {}) => say(visit, type, body, `break-in Vite, ${what}`, { kind: "exploit", ...more });
@@ -231,7 +245,10 @@ export function viteDecoy(url, visit, { secret, host, names, planting }) {
   }
 
   const at = own(secret, host)[pathname];
-  if (at) return say(visit, at[0], at[1](), pathname === "/package.json" || pathname.endsWith("/package.json") ? "read which version it is" : "looked at the server's own files");
+  if (at) {
+    const text = at[1]();
+    return say(visit, at[0], text, pathname.endsWith("/package.json") ? "read which version it is" : "looked at the server's own files", at[0] === JSON_TYPE ? { headers: asItIs(pathname, text) } : {});
+  }
   if (!pathname.startsWith("/@fs/")) return null;
 
   // Any file of the machine: only once the lock is open, or by one of the older tricks.
@@ -253,7 +270,8 @@ export function viteDecoy(url, visit, { secret, host, names, planting }) {
   // As the server wraps a file that it is asked to hand over as a module.
   if (/\.wasm\?init/i.test(`${pathname}${search}`)) return say(visit, SCRIPT, `import initWasm from "/@id/__x00__vite/wasm-helper.js"; export default opts => initWasm(opts, "data:application/octet-stream;base64,${base64(body)}")\n`, what, more);
   if (RAW.test(search)) return say(visit, SCRIPT, `export default ${JSON.stringify(body)}\n`, what, more);
-  return say(visit, file[0], body, what, { ...more, ...(file[0] ? {} : { headers: { ...bare, "content-security-policy": "default-src 'none'; sandbox" } }) });
+  const marks = asItIs(path, body, isEnv ? writtenAt("/.env.staging") : undefined);
+  return say(visit, file[0], body, what, { ...more, headers: file[0] ? marks : { ...marks, "content-security-policy": "default-src 'none'; sandbox" } });
 }
 
 // For what is sent to the back door of an earlier attack, from sent.js. What came is

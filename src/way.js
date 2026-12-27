@@ -30,7 +30,7 @@ export const ROOMS = {
   portal: { name: "Customer portal", kinds: [], places: [18] },
   api: { name: "API", kinds: ["rest", "graphql", "api"], places: [5, 8] },
   signin: { name: "Staff sign-in", kinds: ["login"], places: [6, 9, 10] },
-  files: { name: "Files", kinds: ["env", "json", "yml", "toml", "key", "sql", "zip", "gz", "big", "php", "html", "index", "note", "settings"], places: [1, 2, 3, 4, 12, 13] },
+  files: { name: "Files", kinds: ["env", "json", "yml", "toml", "key", "sql", "zip", "gz", "tar", "big", "php", "html", "index", "note", "settings"], places: [1, 2, 3, 4, 12, 13] },
   code: { name: "Code", kinds: ["git"], places: [11] },
   registry: { name: "Image registry", kinds: ["registry"], places: [14] },
   settings: { name: "Settings page", kinds: ["health"], places: [15] },

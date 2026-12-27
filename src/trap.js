@@ -203,7 +203,7 @@ export const isBait = (pathname, extra, host) => baitAs(pathname, extra, host) !
 // Known file names that carry no extension but that a scanner still expects to
 // be a file, not a folder: git plumbing, cloud-credential files, SSH keys, and
 // the notes people leave lying about.
-const KNOWN_FILES = /(^|\/)(config|credentials|head|id_rsa|id_dsa|id_ecdsa|id_ed25519|authorized_keys|known_hosts|readme|handover|notes|todo|changelog)$/;
+const KNOWN_FILES = /(^|\/)(\.git-credentials|\.svn\/(?:entries|format)|\.hg\/(?:hgrc|requires)|config|credentials|head|id_rsa|id_dsa|id_ecdsa|id_ed25519|authorized_keys|known_hosts|readme|handover|notes|todo|changelog)$/;
 // A dotenv, whatever follows its name: .env.production and .env.development
 // are among the files scanners ask for most.
 const DOTENV = /(^|\/)\.env(\.[a-z0-9_-]{0,20})?$/;
@@ -408,6 +408,7 @@ function trickle(bytes, plan, stay, breaks = false) {
 const FLOWS = /event-stream|ndjson/;
 const markOf = (text) => text.trim().replace(/^W\//, "");
 function hasIt(request, headers) {
+  if (request.method !== "GET" && request.method !== "HEAD") return false;
   const named = request.headers.get("if-none-match");
   if (named) return Boolean(headers.etag) && named.length <= 2000 && named.split(",").some((one) => one.trim() === "*" || markOf(one) === markOf(headers.etag));
   const since = Date.parse(request.headers.get("if-modified-since") || "");
@@ -574,7 +575,7 @@ export function labyrinth(request, options = {}) {
   if (pathname.toLowerCase() === VERSION_FILE) return null;
   // A command that is typed where there is a page for it is no attack to be recognized.
   if (!via && options.wild === true && options.api && options.maze && options.maze.part === "shell") {
-    const typed = shellDecoy(url, options.maze, { secret: options.api, host: (options.home || url.hostname).toLowerCase().replace(/^www\./, ""), names: options.names || {}, planting });
+    const typed = shellDecoy(url, options.maze, { manner: options.manner, secret: options.api, host: (options.home || url.hostname).toLowerCase().replace(/^www\./, ""), names: options.names || {}, planting });
     return typed && serve(request, url, typed, options, { planting });
   }
   // Nor is the one that the open development server is there for (vite.js).
@@ -591,7 +592,7 @@ export function labyrinth(request, options = {}) {
   const attack = via || ownPage || boxed ? "" : exploitOf(request, url);
   if (attack) return serve(request, url, exploitDecoy(attack), options, { planting });
   if (!via && !ownPage && GRAPHQL_PATHS.test(pathname.toLowerCase()) && url.searchParams.get("query")) {
-    return serve(request, url, { ...graphqlReply({ json: undefined, text: url.searchParams.get("query") }), family: "graphql" }, options, { planting });
+    return serve(request, url, { ...graphqlReply({ json: { query: url.searchParams.get("query"), variables: { after: /"page-2"/.test(url.searchParams.get("variables") || "") ? "page-2" : "" } } }), family: "graphql" }, options, { planting });
   }
   // The made-up company's API, where the owner switched it on. Such a site has
   // no API of its own, so one of its own pages asking changes nothing here.
@@ -635,7 +636,7 @@ export function labyrinth(request, options = {}) {
     // The rest of the company, where there is one (signin.js).
     const home = (options.home || url.hostname).toLowerCase().replace(/^www\./, "");
     if (world.story && isSignin(pathname)) {
-      const door = signinDecoy(request, url, { secret, host: home, now: options.now || Date.now(), planting, tag });
+      const door = signinDecoy(request, url, { secret, host: home, now: options.now || Date.now(), planting, tag, part: options.part, names: options.names || {} });
       if (door) return serve(request, url, withTests(door, { ...its, leads: pathname === "/sso/home" }), options, { planting });
     }
     if (has("portal") && isPortal(pathname)) {
@@ -763,9 +764,9 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
   // The two parts that such a page names (reading.js), and nothing else.
   if (decoy.parts && headers["content-security-policy"]) headers["content-security-policy"] = `${headers["content-security-policy"].replace(/style-src 'unsafe-inline'; /, "").replace("default-src 'none'; ", `default-src 'none'; style-src 'unsafe-inline' 'self'; img-src 'self'; `)}`;
   const isJson = !big && typeof decoy.body === "string" && /^application\/json/.test(decoy.type || "");
-  let bytes = big ? big.bytes : typeof decoy.body === "string" ? ENCODER.encode(manner && isJson ? manner.layout(decoy.body) : decoy.body) : decoy.body;
+  let bytes = big ? big.bytes : typeof decoy.body === "string" ? ENCODER.encode(manner && isJson ? manner.layout(decoy.body) : manner && decoy.styled ? manner.page(decoy.body) : decoy.body) : decoy.body;
   // And all of it in the way of this one installation (manner.js).
-  if (manner && !decoy.plain) manner.dress(headers, { is: kind === "trail" || (decoy.type && /html/.test(decoy.type)) ? "page" : decoy.family === "api" || kind === "rest" || kind === "stream" || options.part === "api" || pathname.startsWith("/api/") ? "api" : "file", own: decoy.headers, php: options.part === "old" ? world.php : "", path: pathname, body: big || status !== 200 ? null : bytes, now: options.now || Date.now(), relayed: Boolean(options.relayed) });
+  if (manner && !decoy.plain) manner.dress(headers, { is: kind === "trail" || (decoy.type && /html/.test(decoy.type)) ? "page" : decoy.family === "api" || (isJson && (decoy.family === "ask" || decoy.family === "assist")) || ["rest", "stream", "call", "graphql", "model", "api", "queue"].includes(kind) || options.part === "api" || pathname.startsWith("/api/") ? "api" : "file", own: decoy.headers, php: options.part === "old" ? world.php : "", path: pathname, body: big || status !== 200 ? null : bytes, when: decoy.when, now: options.now || Date.now(), relayed: Boolean(options.relayed) });
   // Whoever names the mark of what it has already is told that nothing changed, as by any
   // server that sends such marks.
   if (!big && status === 200 && hasIt(request, headers)) {

@@ -19,7 +19,8 @@ import { hmac } from "./hmac.js";
 import { sha1 } from "./sha1.js";
 import { gitDecoy } from "./decoys.js";
 import { placeNumber, plant, dig } from "./planted.js";
-import { mailOf, numbers, world } from "./world.js";
+import { mailOf, numbers, serverFor, world } from "./world.js";
+import { perPage } from "./wording.js";
 
 const DAY = 86400;
 const text = new TextEncoder();
@@ -53,9 +54,12 @@ function history(key, n) {
   const v = lastVersions();
   const app = world.app;
   const [one, two, three] = [world.servers[0], world.servers[1] || world.servers[0], world.servers[2] || world.servers[0]].map(([name]) => name);
-  const who = n.some(world.staff.map(([name]) => name).filter((name) => name !== "Admin"), 4);
+  // By those who write programs, where there are enough of them.
+  const makers = world.staff.filter(([, role]) => /develop|operat/i.test(role));
+  const who = n.some((makers.length >= 4 ? makers : world.staff).map(([name]) => name).filter((name) => name !== "Admin"), 4);
   const [a, b, c, d] = [0, 1, 2, 3].map((i) => who[i % who.length]);
-  const page = n.one([20, 25, 40, 50]);
+  n.one([20, 25, 40, 50]); // keeps its place
+  const page = perPage(); // as the API has it
   const days = n.one([14, 21, 30]);
   const night = n.one(["01:10", "01:40", "02:05", "02:30"]);
   const keep = n.between(2, 6);
@@ -64,7 +68,7 @@ function history(key, n) {
   const first = n.between(120, 900);
 
   const base = (more = "") => `; ${world.say("Settings for the app")}. A server adds its own on top, see production.ini.\n[app]\nname = ${app}\npage_size = ${page}\ntime_zone = UTC\n\n[orders]\nfirst_number = ${world.order}\nprefix = ${world.orderWord}\n\n[invoices]\nprefix = ${world.invoiceWord}\ndue_days = ${days}\ntax_percent = ${rate}\n${more}`;
-  const production = (more = "") => `; What differs on the live servers.\n[app]\ndebug = no\n\n[database]\nhost = ${one}\nname = ${app}\nuser = ${app}\n; The password comes from the environment.\n${more}`;
+  const production = (more = "") => `; What differs on the live servers.\n[app]\ndebug = no\n\n[database]\nhost = ${serverFor("database")}\nname = ${app}\nuser = ${app}\n; The password comes from the environment.\n${more}`;
   const readme = (more = "") => `# ${app}\n\nThe order program of ${world.name}: customers, orders, invoices and the lists that are made from them.\n\n## Where things are\n\n- \`app/\` is the program\n- \`config/\` holds the settings, one file for each kind of server\n- \`sql/\` holds the tables, in the order they were made\n- \`templates/\` holds the texts that are sent out\n- \`docs/\` is for everybody who works on it\n${more}`;
   const orders = (more = "") => `"""Orders: their numbers, their lines and what they add up to."""\n\nPREFIX = "${world.orderWord}"\nSTATES = ("new", "packed", "sent", "invoiced")\n\n\ndef number(count):\n    return f"{PREFIX}-{count:0${digits}d}"\n\n\ndef line_total(line):\n    return line["quantity"] * line["price"]\n\n\ndef total(order):\n    return sum(line_total(line) for line in order["lines"])\n\n\ndef next_state(state):\n    at = STATES.index(state)\n    return STATES[min(at + 1, len(STATES) - 1)]\n${more}`;
   const changes = (rows) => `# Changes\n\n${rows.map((r) => `- ${r}`).join("\n")}\n`;
@@ -91,7 +95,7 @@ function history(key, n) {
     { who: b, day: 9, said: "Show long lists a page at a time", files: { "app/pages.py": `"""One page of a long list."""\n\nPAGE = ${page}\n\n\ndef pages(count):\n    return max(1, -(-count // PAGE))\n\n\ndef page(rows, number):\n    start = (max(1, number) - 1) * PAGE\n    return rows[start:start + PAGE]\n`, "tests/test_pages.py": `from app import pages\n\n\ndef test_an_empty_list_has_a_page():\n    assert pages.pages(0) == 1\n\n\ndef test_the_last_page_is_short():\n    assert len(pages.page(list(range(pages.PAGE + 1)), 2)) == 1\n`, "CHANGES.md": changes(did.slice(0, 3)), VERSION: `${v[1]}\n` } },
     { who: d, day: 14, said: "Notes on setting up and releasing", files: {
       "docs/setup.md": `# Setting up\n\n1. Ask ${d} for an account on ${three}.\n2. Copy \`config/base.ini\` to \`config/local.ini\` and change the database to your own.\n3. Load the files in \`sql/\` in the order of their numbers.\n\nThe tests need no database.\n`,
-      "docs/release.md": `# Releasing\n\nA release goes out on Tuesday. ${c} looks at the list of changes on Monday, and what is not on it waits a week.\n\nThe steps are in \`deploy/steps.txt\`. They are done by hand and in that order.\n`,
+      "docs/release.md": `# Releasing\n\nA release has no fixed day. ${c} looks at the list of changes the day before, and what is not on it waits for the next one.\n\nThe steps are in \`deploy/steps.txt\`. They are done by hand and in that order.\n`,
       "deploy/steps.txt": `1. Tell the office that the lists stop for ten minutes.\n2. Put the new version on ${two} and look at the start page there.\n3. Do the same on ${one}.\n4. Load the new files in sql/, if there are any.\n5. Write the version and the day into servers.txt.\n`,
       "deploy/servers.txt": `${world.servers.slice(0, 6).map(([name, use]) => `${name.padEnd(22)}${use}`).join("\n")}\n`,
       "README.md": readme("- `deploy/` says how a release is done\n"),
@@ -104,7 +108,7 @@ function history(key, n) {
     { who: a, day: 22, said: "Remove credentials from config", files: { "config/production.ini": production(`\n[export]\nstarts_at = ${night}\n\n[api]\n; admin_key comes from the environment\n`) } },
     { who: d, day: 24, said: "What to do when a release goes wrong", files: { "deploy/rollback.txt": `The version before is kept on every server for ${days} days.\n\n1. Put it back on ${one}, then on ${two}.\n2. Do not undo anything in sql/. Every version can read the tables of the next one.\n3. Tell ${c}.\n` } },
     { who: b, day: 28, said: "Export the accounts as well", files: { "app/export.py": exporting(true), "app/access.py": `"""Who may do what."""\n\nREAD = {"support", "sales", "finance"}\nWRITE = {"finance"}\nADMIN = set()  # Nobody by role. There is a key for it.\n\n\ndef may_read(role):\n    return role.lower() in READ or may_write(role)\n\n\ndef may_write(role):\n    return role.lower() in WRITE or role.lower() in ADMIN\n`, "CHANGES.md": changes(did), VERSION: `${v[3]}\n` } },
-    { who: c, day: 30, said: "Settings for the test server", files: { "config/staging.ini": `; The test server. Its data is a copy that is a week old.\n[app]\ndebug = yes\n\n[database]\nhost = ${two}\nname = ${app}_test\nuser = ${app}\n`, "docs/setup.md": `# Setting up\n\n1. Ask ${d} for an account on ${three}.\n2. Copy \`config/staging.ini\` to \`config/local.ini\` and change the database to your own.\n3. Load the files in \`sql/\` in the order of their numbers.\n\nThe tests need no database.\n` } },
+    { who: c, day: 30, said: "Settings for the test server", files: { "config/staging.ini": `; The test server. Its data is a copy that is a week old.\n[app]\ndebug = yes\n\n[database]\nhost = ${serverFor("copy")}\nname = ${app}_test\nuser = ${app}\n`, "docs/setup.md": `# Setting up\n\n1. Ask ${d} for an account on ${three}.\n2. Copy \`config/staging.ini\` to \`config/local.ini\` and change the database to your own.\n3. Load the files in \`sql/\` in the order of their numbers.\n\nThe tests need no database.\n` } },
     { who: a, day: 33, said: "Write down why things are the way they are", files: { "docs/decisions.md": `# Decisions\n\n**Money in cents.** Rounding was wrong in ${keep} invoices of the old program, and nobody could say which was right.\n\n**The export is a job.** It read all customers while somebody waited for the page, and they pressed the button again.\n\n**The admin key is not in the settings.** It was, for a day. It was to be changed afterward, ${d} has that on the list.\n` } },
     { who: b, day: 35, said: `Release ${v[4]}`, files: { VERSION: `${v[4]}\n`, "app/customers.py": `"""Customers."""\n\n\ndef label(customer):\n    return f"{customer['name']} ({customer['id']})"\n\n\ndef over_limit(customer, open_total):\n    limit = customer["credit_limit"]\n    return limit > 0 and open_total > limit\n` } },
   ];
@@ -153,6 +157,9 @@ function written(secret, host) {
     const [from, to] = [marks[k - 1], marks[k]];
     times[i] = Math.floor(at[k - 1].at + ((at[k].at - at[k - 1].at) * (i - from)) / (to - from));
   }
+  // The key was in there for a day, as the notes have it.
+  const gone = all.findIndex((one) => one.said === "Remove credentials from config");
+  times[gone] = Math.min(times[gone - 1] + DAY + 3000 + (n.next(7) + 1) * 900, times[gone + 1] - 3600);
   return all.map((one, i) => ({ ...one, at: times[i] }));
 }
 // Who wrote what and when, which costs far less than the repository itself (stores.js).
@@ -240,7 +247,7 @@ const PART = 5;
 // ---- the answers --------------------------------------------------------------------------
 
 const BINARY = "application/octet-stream";
-const piece = (body, action) => ({ kind: "git", type: BINARY, body, family: "repo", action });
+const piece = (body, action) => ({ kind: "git", type: BINARY, body, family: "repo", action, when: world.cloned });
 const OBJECT = /^objects\/([0-9a-f]{2})\/([0-9a-f]{38})$/;
 
 function objectOf(repo, inside) {

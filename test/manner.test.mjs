@@ -65,6 +65,11 @@ test("a file was written on the last day it names, and never in the future", () 
   const body = new TextEncoder().encode("# made 2026-03-04, checked 2026-05-06, next 2027-01-01\n");
   const dates = Array.from({ length: 40 }, (_, i) => headers(A, `s${i}.test`, "file", { body })["last-modified"]).filter(Boolean);
   assert.ok(dates.length > 10 && dates.every((one) => /06 May 2026/.test(one)), dates[0]);
+  // With a time of day it is that moment, however it is written.
+  const at = (text, more = {}) => new Set(Array.from({ length: 40 }, (_, i) => headers(A, `s${i}.test`, "file", { body: new TextEncoder().encode(text), ...more })["last-modified"]).filter(Boolean));
+  for (const text of ["# made on 2026-05-06 at 07:08:09 UTC, before that on 2026-03-04\n", '{"updated_at":"2026-05-06T07:08:09Z"}\n', "-- Dump completed on 2026-05-06  7:08:09\n", "[2026-05-05 23:00:00] a\n[2026-05-06 07:08:09] b\n"]) assert.deepEqual([...at(text)], ["Wed, 06 May 2026 07:08:09 GMT"], text);
+  assert.ok([...at("at 2026-05-05 10:00:00, looked at again 2026-05-06\n")].every((one) => /06 May 2026/.test(one)), "a later day wins");
+  assert.deepEqual([...at("ref: refs/heads/main\n", { when: 1778051289 })], ["Wed, 06 May 2026 07:08:09 GMT"]);
 });
 
 test("on a whole request: a HEAD takes a moment and says what the GET says", async () => {

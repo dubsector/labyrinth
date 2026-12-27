@@ -541,6 +541,8 @@ export function createLures({ key, oldKey, mode, stageOf = () => 1 } = {}) {
       // What it names is worked out from the folder's own token, not from
       // whoever is asking, so the folder says the same thing to everyone.
       if (via && (via.n === TRIPWIRE || via.n === SECOND)) {
+        // The settings there are from the day of the handover, and hold nothing.
+        if (via.n === TRIPWIRE && via.shape === "child" && (kind === "env" || kind === "json")) return { shown: [], note: "", leads: [], top: "", when: writtenOn(via.week, via.tag) };
         if (via.n !== TRIPWIRE || via.shape !== "child" || kind !== "note" || name !== "handover.md") return null;
         const { say } = world;
         const second = mint(h, SECOND, 0, via.week, via.tag);

@@ -1,6 +1,7 @@
 // The owner's own tests from somewhere else than home. A request that carries
 // a seal only the owner can make, with the secret LABYRINTH_TEST_KEY, is
-// trapped like any other but not recorded, looked up or counted. A name in the
+// trapped like any other but not recorded, looked up or counted. The modules of a
+// made-up company do remember it, under no bot's name, or they could not be tried. A name in the
 // user agent would not do, as any bot could go by it.
 //
 // The seal is for one site and lasts ten to twenty minutes, so the key itself is

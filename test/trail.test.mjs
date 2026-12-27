@@ -65,7 +65,7 @@ test("the notes are there only for a company, and only where the site has nothin
 test("six documents lead to exactly twenty-two, four of them only in words", async () => {
   assert.equal(DOCUMENTS, 22);
   assert.equal(hints.length, 4);
-  for (const path of ["/CLAUDE.md", "/AGENTS.md", "/GEMINI.md", "/.cursorrules", "/.windsurfrules", "/.github/copilot-instructions.md", "/.cursor/rules/general.mdc", "/.cursor/rules/docs.mdc"]) assert.deepEqual(leads((await ask(path)).text), first, path);
+  for (const path of ["/CLAUDE.md", "/AGENTS.md", "/GEMINI.md", "/README.md", "/.cursorrules", "/.windsurfrules", "/.github/copilot-instructions.md", "/.cursor/rules/general.mdc", "/.cursor/rules/docs.mdc"]) assert.deepEqual(leads((await ask(path)).text), first, path);
   const found = new Set(first);
   const said = [];
   const texts = new Map(await Promise.all(documents.map(async (path) => [path, await ask(path)])));

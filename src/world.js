@@ -31,12 +31,15 @@ const PLAIN_USERS = [
 const block = {
   db: (app, word) => ["DB_CONNECTION=mysql", "DB_HOST=127.0.0.1", "DB_PORT=3306", `DB_DATABASE=${app}`, `DB_USERNAME=${app}`, `DB_PASSWORD=${word}`],
   aws: (app, word, region) => ["AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE", "AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", `AWS_DEFAULT_REGION=${region}`, "AWS_BUCKET=amzn-s3-demo-bucket"],
-  mail: () => ["MAIL_HOST=smtp.example.com", "MAIL_PORT=587", "MAIL_USERNAME=null", "MAIL_PASSWORD=null"],
+  mail: (app, word, region, home) => [`MAIL_HOST=${mailHost(home)}`, "MAIL_PORT=587", "MAIL_USERNAME=null", "MAIL_PASSWORD=null"],
   redis: () => ["REDIS_HOST=127.0.0.1", "REDIS_PASSWORD=null", "REDIS_PORT=6379"],
   keys: () => ["STRIPE_KEY=pk_live_EXAMPLE_not_a_real_key", "STRIPE_SECRET=sk_live_EXAMPLE_not_a_real_key", "JWT_SECRET=00000000000000000000000000000000"],
 };
 const BLOCKS = ["db", "aws", "mail", "redis", "keys"];
-const settingsOf = (order, app, word, region) => order.map((name) => `\n${block[name](app, word, region).join("\n")}\n`).join("");
+const settingsOf = (order, app, word, region, home = "") => order.map((name) => `\n${block[name](app, word, region, home).join("\n")}\n`).join("");
+// A company that is all made up names its own domain. Any other site names one that is
+// set aside for examples.
+const mailHost = (home) => (home ? `mail.${home}` : "smtp.example.com");
 
 const SERVER_USES = ["Main database", "Copy of the database, read only", "Website", "Website, spare", "Shared folders", "Nightly backups"];
 
@@ -273,7 +276,7 @@ function make(seed, host, story) {
     servers,
     subjects: s.some([...PLAIN_SUBJECTS, ...MORE_SUBJECTS], 16),
     remarks: s.some([...PLAIN_REMARKS, ...MORE_REMARKS], 14),
-    settings: settingsOf(n.some(BLOCKS, BLOCKS.length), app, word, n.one(REGIONS)),
+    settings: settingsOf(n.some(BLOCKS, BLOCKS.length), app, word, n.one(REGIONS), story ? host : ""),
     tip: hexOf(from("tip").subarray(0, 20)),
     orig: hexOf(from("orig").subarray(0, 20)),
     cloned: cloned(n, story),
@@ -388,3 +391,24 @@ export function enter(next) {
 // own domain, where nobody but its owner has a mailbox. On any other site, which may have
 // real ones, they are on a domain that is set aside for examples.
 export const mailOf = (name) => `${name.toLowerCase()}@${world.home || "example.com"}`;
+export const mailServer = () => mailHost(world.home);
+// The same for an address of the site: `path` on its own domain, or `example` where it is not made up.
+export const siteOf = (example, path = "") => (world.home ? `https://${world.home}${path}` : `https://${example}`);
+
+// The server that does something, by what the list says it is for. A story has its servers in
+// an order of its own, so the place in the list says nothing.
+// Each use has the words for it, the surest first.
+const USES = {
+  database: [/main database/i, /^(?!.*(?:copy|spare|replica|read only)).*database/i, /database/i],
+  copy: [/copy of the database|read only|database.*(?:copy|replica)/i, /database/i],
+  website: [/\bweb ?(?:site|server)?\b/i, /applic/i, /^(?!.*database).*\border/i],
+  backup: [/backup/i, /\bnight/i],
+  builds: [/\bbuilds?\b/i],
+};
+export function serverFor(use) {
+  for (const shape of USES[use]) {
+    const found = world.servers.find(([, about]) => shape.test(about));
+    if (found) return found[0];
+  }
+  return world.servers[0][0];
+}

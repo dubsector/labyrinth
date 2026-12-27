@@ -192,7 +192,7 @@ test("the portal's box is only for who is signed in, and shows the same", async 
   const send = (url) => ask(PAGE, { method: "POST", headers, body: new URLSearchParams({ url }).toString() });
   const form = await ask(PAGE, { headers });
   assert.equal(form.status, 200);
-  assert.match(form.text, /<form class="card" method="post" action="\/portal\/import">/);
+  assert.match(form.text, /<form class="[\w-]+" method="post" action="\/portal\/import">/);
   assert.match(form.headers.get("content-security-policy") || "", /form-action 'self'/);
   const blocked = await send("http://127.0.0.1/");
   assert.equal(blocked.status, 403);

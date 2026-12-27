@@ -99,19 +99,22 @@ export function securityText(host, contact, now = Date.now()) {
 
 // What a company's host answers. Everything that is not a page is a 404, and
 // the caller gives the trap its turn on those.
-export function answerFor(company, request, url, part = "main") {
+// Its pages are written the way `manner` (manner.js) says, which nobody sees.
+export function answerFor(company, request, url, part = "main", manner = null) {
+  // Pages that were made before the API had a page size of its own name one.
+  const own = (html) => ((said) => (manner ? manner.page(said) : said))(html.replace("Lists come twenty at a time", "Lists come a page at a time"));
   const { pathname } = url;
   const off = (company.story && company.story.off) || [];
   if (company.off || !part || (part !== "main" && off.includes(part))) return plain("Not found\n", 404);
   // Without its website it has no page of its own for this either.
   const site = !off.includes("website");
-  const missing = () => !site || !company.missing ? plain("Not found\n", 404) : new Response(linked(company.missing, part, company.host), { status: 404, headers: { ...HEADERS, "cache-control": "no-store", "content-type": "text/html; charset=utf-8", "content-security-policy": POLICY } });
+  const missing = () => !site || !company.missing ? plain("Not found\n", 404) : new Response(own(linked(company.missing, part, company.host)), { status: 404, headers: { ...HEADERS, "cache-control": "no-store", "content-type": "text/html; charset=utf-8", "content-security-policy": POLICY } });
   if (request.method !== "GET" && request.method !== "HEAD") return missing();
   const html = site && showsPages(part) && marked(company.pages.get(pathname) || "", part);
   // A page of the development server names its script, by which scanners know one
   // (vite.js). No browser loads it: the page may not run anything.
-  if (html && part === "staging" && !isOffIn(company.story, "vite")) return new Response(html.replace(/<head>/, '<head>\n<script type="module" src="/@vite/client"></script>'), { headers: { ...HEADERS, "content-type": "text/html; charset=utf-8", "content-security-policy": POLICY } });
-  if (html) return new Response(html, { headers: { ...HEADERS, "content-type": "text/html; charset=utf-8", "content-security-policy": POLICY } });
+  if (html && part === "staging" && !isOffIn(company.story, "vite")) return new Response(own(html.replace(/<head>/, '<head>\n<script type="module" src="/@vite/client"></script>')), { headers: { ...HEADERS, "content-type": "text/html; charset=utf-8", "content-security-policy": POLICY } });
+  if (html) return new Response(own(html), { headers: { ...HEADERS, "content-type": "text/html; charset=utf-8", "content-security-policy": POLICY } });
   if (pathname === "/robots.txt") return plain(`${company.robots}${site && company.story.releases ? `\nSitemap: https://${company.host}/sitemap.xml\n` : ""}`);
   if (pathname === "/.well-known/security.txt") return plain(securityText(company.host, company.contact));
   if (pathname === "/sitemap.xml" && site) {

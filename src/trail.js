@@ -14,9 +14,12 @@
 // reads it, asks for anything, holds a command or names another host.
 // test/trail.test.mjs holds every one of them to that.
 import { HTML, dayOf, escapeHtml } from "./decoys.js";
-import { has, world } from "./world.js";
+import { has, serverFor, world } from "./world.js";
+import { keeperOf } from "./company.js";
+import { perPage } from "./wording.js";
 
 const TYPE = "text/markdown; charset=utf-8";
+const DAY = 86400;
 
 function mix(a, b) {
   let h = Math.imul(a + 1, 0x9e3779b1) ^ Math.imul(b + 1, 0x85ebca6b) ^ world.salt;
@@ -30,33 +33,40 @@ const shuffled = (list, salt) => list.map((one, i) => [mix(i, salt), one]).sort(
 
 // What the documents say, worked out once for each site. Three facts have more
 // than one version, and which document has which is the site's own too.
-const BRANCHES = [["main", "release"], ["main", "production"], ["trunk", "stable"], ["develop", "main"]];
+const BRANCHES = [["main", "release"], ["main", "production"], ["main", "stable"], ["develop", "main"]];
 const PLACES = ["the `.env` file beside the application", "the vault, one entry for each service", "`/config/settings.json` on the application server"];
 const known = new WeakMap();
 function facts() {
   if (known.has(world)) return known.get(world);
   const people = shuffled(world.staff.map(([name]) => name), 1);
-  const servers = world.servers.map(([name]) => name);
-  const hosts = shuffled(servers.length > 2 ? servers.slice(1) : [...servers, `${world.app}-spare-1`, `${world.app}-spare-2`], 2);
+  // One is the machine that vite.js is, the other a spare one or one that could have been it.
+  const free = world.servers.filter(([name, use]) => name !== serverFor("website") && !/database|mail|backup|build|order|main/i.test(use)).map(([name]) => name);
+  const hosts = shuffled([`${world.app}-staging-1`, free.length ? pick(free, 9) : `${world.app}-spare-1`], 12);
+  const back = (n, least, most) => world.cloned - DAY * (least + (mix(n, 6) % (most - least + 1)));
+  const events = { restored: back(20, 60, 90), rotated: back(22, 20, 50), outage: back(16, 120, 200) };
   const made = {
     app: world.app,
     name: world.name,
     who: (n) => people[n % people.length],
-    server: (n) => servers[n % servers.length],
-    staging: hosts.slice(0, 2),
+    staging: hosts,
+    events,
     branch: shuffled(pick(BRANCHES, 3), 4),
     secrets: shuffled(PLACES, 5),
-    day: (n) => dayOf(world.opened + 86400 * (40 + n * 19 + (mix(n, 6) % 15))),
+    on: (n) => world.opened + DAY * (40 + n * 19 + (mix(n, 6) % 15)),
+    day: (n) => dayOf(made.on(n)),
     number: (n, least, most) => least + (mix(n, 7) % (most - least + 1)),
   };
   known.set(world, made);
   return made;
 }
 
+// How long the nightly copy of the database takes (stores.js).
+export const copyMinutes = () => facts().number(13, 35, 80);
+
 // What a colleague may ask about (ask.js), as the documents have it.
 export function settledInNotes() {
   const f = facts();
-  return { branches: f.branch, teams: [["the API", f.who(1)], ["the worker", f.who(2)], ["the reports", f.who(3)]], restored: f.day(20) };
+  return { branches: f.branch, teams: [["the API", f.who(1)], ["the worker", f.who(2)], ["the reports", f.who(3)]], restored: dayOf(f.events.restored) };
 }
 
 // ---- the documents ----------------------------------------------------------------
@@ -76,10 +86,25 @@ const CHANGES = [
   "Example replaced, since the customer in the old one has left.",
   "Contradiction with another document noted, to be settled at the next review.",
 ];
-const history = (n, f) => {
-  const lines = shuffled(CHANGES, 100 + n).slice(0, 7);
-  return `## History of this document\n\n${lines.map((line, i) => `- ${f.day(i * 3 + (n % 3))}, ${f.who(n + i)}: ${line}`).join("\n")}\n`;
+// It starts when the document was written, which for some is after what they tell of, and
+// each was last changed on a day of its own before the copy on the web server was made.
+const history = ({ n, path }, f) => {
+  const count = 6 + (mix(n, 40) % 4);
+  const { restored, rotated, outage } = f.events;
+  const first = { "/docs/ops/restore-test.md": restored + DAY, "/docs/ops/queues.md": outage + 2 * DAY, "/docs/decisions/branches.md": f.on(5) + DAY, "/docs/ops/access.md": f.on(9) + DAY }[path] || world.opened + DAY * (10 + (mix(n, 41) % 120));
+  const last = Math.max(first + DAY * count, path === "/docs/ops/rotation.md" ? rotated + DAY : world.cloned - DAY * (1 + (mix(n, 42) % (first > world.opened + 200 * DAY ? 20 : 160))));
+  const step = (last - first) / (count - 1);
+  // What was written this year was never in the old wiki.
+  const lines = shuffled(CHANGES.filter((line) => !/old wiki/.test(line) || !["/docs/ops/restore-test.md", "/docs/ops/queues.md"].includes(path)), 100 + n).slice(0, count);
+  return `## History of this document\n\n${lines.map((line, i) => `- ${dayOf(Math.floor(first + step * (i && i < count - 1 ? i - 0.4 + (mix(n, 50 + i) % 80) / 100 : i)))}, ${f.who(n + i)}: ${line}`).join("\n")}\n`;
 };
+
+// By the releases that its other pages name, where there are any.
+function releasesIn(f) {
+  const all = (world.story && world.story.releases) || [];
+  const years = all.length > 1 ? (all.at(-1).at - all[0].at) / (365 * DAY) : 0;
+  return years > 0 ? ["Releases a year", Math.max(1, Math.round((all.length - 1) / years))] : ["Releases a month", f.number(3, 3, 7)];
+}
 
 // path, title, text. A path in backquotes is a lead; `hint` marks the documents
 // that others only speak of.
@@ -100,7 +125,7 @@ Each part has a team, and each team has one person who has the last word on it. 
 
 ## Numbers for orientation
 
-${table(["What", "About how many"], [["Customers", "2,400"], ["Orders a day", f.number(1, 8, 14)], ["Programs connected by customers", f.number(2, 60, 190)], ["Releases a month", f.number(3, 3, 7)]])}
+${table(["What", "About how many"], [["Customers", "2,400"], ["Orders a day", f.number(1, 8, 14)], ["Programs connected by customers", f.number(2, 60, 190)], releasesIn(f)])}
 
 None of these has changed much in a year. The load comes from the night jobs, not from the customers.`],
 
@@ -122,11 +147,11 @@ A split was planned twice. The first plan failed on the invoices, which need the
 
 - The queue has no limit. After a long outage the worker needs hours to catch up, and the order of jobs is not kept.
 - The reports read the same tables that the API writes. A large report is felt by customers.
-- ${f.server(0)} is the only machine that holds the whole database. The copy is one night behind.`],
+- ${serverFor("database")} is the only machine that holds the whole database. The copy is one night behind.`],
 
   ["/docs/environments.md", "Environments", (f) => `There are three places the application is started in. They have the same release within a day or two, and differ in their settings and in their data.
 
-${table(["Environment", "Server", "Data"], [["Production", f.server(0), "Customers"], ["Staging", f.staging[0], "Copy from the last restore, names replaced"], ["Development", "own machine", "Generated"]])}
+${table(["Environment", "Server", "Data"], [["Production", serverFor("website"), "Customers"], ["Staging", f.staging[0], "Copy from the last restore, names replaced"], ["Development", "own machine", "Generated"]])}
 
 Staging is ${f.staging[0]}. It is reachable from the office only, and its mail goes nowhere. Whatever is tried there is gone with the next restore, which happens without notice.
 
@@ -145,7 +170,7 @@ What each machine is for, who looks after it and when it was last replaced is in
 - A staging copy sent reminders to ${f.number(4, 20, 70)} customers, because the mail setting had been copied along with the data. Since then the mail setting is not part of the copy.
 - Development was once pointed at the production database for an afternoon. Nothing was lost. The database has refused connections from the office network ever since, and that is why reports are read from the copy.`],
 
-  ["/docs/deploy.md", "Deploying", (f) => `A deploy takes the newest commit of the branch \`${f.branch[0]}\` and puts it on production. It takes about ${f.number(5, 6, 14)} minutes, during which the old release goes on answering. There is no window for it. By custom nothing goes out after noon on a Friday.
+  ["/docs/deploy.md", "Deploying", (f) => `A deploy takes the newest commit of the branch \`${f.branch[0]}\` and puts it on production. It takes about ${f.number(5, 6, 14)} minutes, during which the old release goes on answering. There is no window for it.
 
 ## The steps
 
@@ -240,7 +265,7 @@ Site, for what is now a customer. Slip, for what is now an order. Both are still
 
   ["/docs/teams.md", "Teams", (f) => `Three teams, and one person for each part who has the last word.
 
-${table(["Name", "Works in", "Has the last word on"], world.staff.slice(0, 12).map(([name, role], i) => [name, role, ["the API", "the worker", "reports", "the database", "the web pages", "invoices", "mail", "access", "the servers", "the night jobs", "the documents", "nothing in particular"][i]]))}
+${table(["Name", "Works in", "Has the last word on"], world.staff.slice(0, 12).map((one, i) => [f.who(i + 1), world.staff.find(([name]) => name === f.who(i + 1))[1], ["the API", "the worker", "reports", "the database", "the web pages", "invoices", "mail", "access", "the servers", "the night jobs", "the documents", "nothing in particular"][i]]))}
 
 ## How work is divided
 
@@ -270,7 +295,7 @@ The lists of users and customers answer without a key. That was meant for the ti
 
 ## Limits
 
-- A page of a list has twenty records. There is no way to ask for more.
+- A page of a list has ${perPage()} records. There is no way to ask for more.
 - A key may read and not write. The calls that write are in the description, and answer that the key is read only.
 - The export holds five hundred customers.
 
@@ -286,11 +311,11 @@ There is only one. A second was begun and taken out again, since no customer wan
 
 Nine tenths of the time is spent on the list of orders. It is counted in full for every page, because the number of pages is part of the answer. ${f.number(10, 3, 9)} seconds have been seen on the first of a month.`],
 
-  ["/docs/services/worker.md", "Worker", (f) => `The worker does whatever takes too long for an answer: mail, exports, invoices and the night jobs. It is the same release as the API, started with another setting. There are ${f.number(11, 2, 6)} of them on ${f.server(2)}, and each takes one job at a time.
+  ["/docs/services/worker.md", "Worker", (f) => `The worker does whatever takes too long for an answer: mail, exports, invoices and the night jobs. It is the same release as the API, started with another setting. There are ${f.number(11, 2, 6)} of them on ${serverFor("website")}, and each takes one job at a time.
 
 ## Jobs
 
-${table(["Job", "When", "How long"], [["Invoices for shipped orders", "every hour", "a minute"], ["Mail", "at once", "seconds"], ["Comparison of the totals", "02:10", `${f.number(12, 11, 28)} minutes`], ["Copy of the database", "03:00", `${f.number(13, 35, 80)} minutes`], ["Removal of old records", "first Sunday", "varies"]])}
+${table(["Job", "When", "How long"], [["Invoices for shipped orders", "every hour", "a minute"], ["Mail", "at once", "seconds"], ["Comparison of the totals", "02:10", `${f.number(12, 11, 28)} minutes`], ["Copy of the database", "03:00", `${copyMinutes()} minutes`], ["Removal of old records", "first Sunday", "varies"]])}
 
 A job that fails is tried again after one minute, after ten and after an hour. Then it is put aside. Nobody is told, and that is a known gap. What has been put aside is looked at on Mondays.
 
@@ -335,7 +360,7 @@ The reports are to move to a program of their own that customers can reach direc
 
   ["/docs/ops/servers.md", "Servers", (f) => `The machines, as the hosting team has them on its list.
 
-${table(["Name", "What it is for", "Looked after by", "In service since"], world.servers.slice(0, 14).map(([name, use], i) => [name, use, f.who(i + 2), f.day(i + 1)]))}
+${table(["Name", "What it is for", "Looked after by", "In service since"], world.servers.slice(0, 14).map(([name, use], i) => [name, use, keeperOf(i), dayOf(world.opened - DAY * (30 + (mix(i, 8) % 380)))]))}
 
 Staging is on ${f.staging[1]}. It was moved there when its old machine was given to the builds, and not every document has been changed since.
 
@@ -359,7 +384,7 @@ What is copied, where it goes and how old it may be is in \`/docs/ops/backups.md
 
 Each machine reports disk, memory and load once a minute. The duty is woken by a full disk and by nothing else. All other alarms were switched off one by one, as each of them had been wrong more often than right.`],
 
-  ["/docs/ops/rotation.md", "Rotation of the passwords", (f) => `Four times a year every password that a program holds is replaced. The last rotation was on ${f.day(22)}, and it was done by ${f.who(11)} and ${f.who(12)}.
+  ["/docs/ops/rotation.md", "Rotation of the passwords", (f) => `Four times a year every password that a program holds is replaced. The last rotation was on ${dayOf(f.events.rotated)}, and it was done by ${f.who(11)} and ${f.who(12)}.
 
 ## Order
 
@@ -435,7 +460,7 @@ The commit is reverted, so that the branch and production are the same again. Th
 
 ## How often
 
-About once every ${f.number(21, 6, 11)} weeks. Nobody is asked to explain a rollback. There was a time when that was different, and people waited too long.`],
+About once in ${Math.round(f.number(6, 80, 140) / f.number(7, 3, 8))} deploys. Nobody is asked to explain a rollback. There was a time when that was different, and people waited too long.`],
 
   ["/docs/data/customers.md", "Customers", (f) => `A customer is a company that places orders. These are the fields, as they are in the database and in the API.
 
@@ -469,11 +494,11 @@ An invoice is written within the hour after an order has been shipped. It is nev
 
 ## Both together
 
-The number of an invoice cannot be worked out from the number of its order. It could for the first years, and there are still programs that do it. They are off by a few since an invoice was once left out during an outage.
+The two numbers run side by side, so that one can be worked out from the other, and there are programs that do it. Nobody promises that it stays so. It ends with the first order that is never billed, and \`invoice_id\` on the order is right in any case.
 
 ## The oldest ones
 
-The first ${f.number(23, 120, 400)} orders were typed in from paper. Their times are all at noon, and some have a line for shipping, which later became a field and then disappeared. Reports that go back that far show them as they are.
+The first ${f.number(23, 120, 400)} orders were typed in from paper. Some had a line for shipping, which later became a field and then disappeared. Reports that go back that far show them as they are.
 
 ## Looking for one
 
@@ -505,9 +530,9 @@ The third. Work comes together on \`${f.branch[0]}\`. What goes out is merged fr
 
 A year later there was a proposal to give up the second branch, as the build could take a marked commit just as well. It was agreed in the meeting and has been in effect since then for some of the services. The document about deploying was changed that week. This one was kept as it was, as a record of what was decided at the time.`],
 
-  ["/docs/ops/backups.md", "Backups", (f) => `The database is copied every night at three. The copy goes to ${f.server(5)} and from there, on Sundays, to a disk that is not connected during the week.
+  ["/docs/ops/backups.md", "Backups", (f) => `The database is copied every night at three. The copy goes to ${serverFor("backup")} and from there, on Sundays, to a disk that is not connected during the week.
 
-${table(["What", "How often", "Kept"], [["Database", "every night", "fourteen nights"], ["Database, whole week", "Sundays", "a year"], ["Files of customers", "every night", "fourteen nights"], ["Settings", "with every deploy", "five releases"], ["Log", "not at all", "-"]])}
+${table(["What", "How often", "Kept"], [["Database", "every night", "seven nights"], ["Database, whole week", "Sundays", "some weeks"], ["Files of customers", "every night", "fourteen nights"], ["Settings", "with every deploy", "five releases"], ["Log", "not at all", "-"]])}
 
 ## How it is watched
 
@@ -519,7 +544,7 @@ For going back a whole night. It is of little help when one customer wants one o
 
 ## What is missing
 
-- The copy of the week is on one disk. If that is broken, there are fourteen nights and nothing before them.
+- The copy of the week is on one disk. If that is broken, there are seven nights and nothing before them.
 - The passwords are not part of a copy, and after a restore the ones of the day are needed. They have been missing before.
 - Older dumps still lie in the backup folder of the application, from the time before there was a job for it. They were to be removed once somebody had made sure that nothing refers to them.
 
@@ -527,7 +552,7 @@ For going back a whole night. It is of little help when one customer wants one o
 
 A copy that has never been restored is a hope. Twice a year one is restored completely, against the clock, and the result is written up. The latest account is kept with these documents under the name restore-test, and it did not go as well as the one before.`],
 
-  ["/docs/ops/restore-test.md", "Test of a restore", (f) => `Held on ${f.day(20)} by ${f.who(3)} and ${f.who(7)}. The aim was to have the application working on an empty machine from nothing but the copy, in under four hours.
+  ["/docs/ops/restore-test.md", "Test of a restore", (f) => `Held on ${dayOf(f.events.restored)} by ${f.who(3)} and ${f.who(7)}. The aim was to have the application working on an empty machine from nothing but the copy, in under four hours.
 
 ## Course
 
@@ -550,7 +575,7 @@ The four hours were missed by half an hour. The time before was better by an hou
 
 The next test is planned for the autumn, with two people who have not done it before.`, true],
 
-  ["/docs/ops/queues.md", "Emptying the queue", (f) => `Written by ${f.who(9)} after the outage of ${f.day(16)}, when ${f.number(30, 21, 64)},000 jobs were waiting and the worker was busy with them for a day and a half.
+  ["/docs/ops/queues.md", "Emptying the queue", (f) => `Written by ${f.who(9)} after the outage of ${dayOf(f.events.outage)}, when ${f.number(30, 21, 64)},000 jobs were waiting and one worker was busy with them for ${Math.round((f.number(30, 21, 64) * 1000) / f.number(31, 30, 70) / 60)} hours.
 
 ## First, whether anything needs to be done
 
@@ -606,7 +631,7 @@ const AT = new Map(PAGES.map(([path, title, body, hint], i) => [path, { n: i + 1
 const FIRST = ["/docs/overview.md", "/docs/architecture.md", "/docs/environments.md", "/docs/deploy.md", "/docs/records.md", "/docs/conventions.md"];
 const written = (page) => {
   const f = facts();
-  return `# ${page.title}\n\n${page.body(f)}\n\n${history(page.n, f)}`;
+  return `# ${page.title}\n\n${page.body(f)}\n\n${history(page, f)}`;
 };
 
 // ---- the files that lead there ------------------------------------------------------
@@ -646,6 +671,7 @@ const ENTRIES = {
   "/claude.md": notes,
   "/agents.md": notes,
   "/gemini.md": notes,
+  "/readme.md": notes,
   "/.cursorrules": notes,
   "/.windsurfrules": notes,
   "/.github/copilot-instructions.md": notes,

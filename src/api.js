@@ -24,9 +24,9 @@ import { adminKey } from "./repository.js";
 import { placeNumber } from "./planted.js";
 import { API_BOX, addressIn, boxDecoy, inBox } from "./fetch-box.js";
 import { inLine, lineDecoy, LOOK_AGAIN } from "./line.js";
+import { perPage } from "./wording.js";
 
 const JSON_TYPE = "application/json; charset=utf-8";
-const PER_PAGE = 20;
 const CUSTOMERS = 2400;
 const FIRST_CUSTOMER = 1001;
 const MOST_ORDERS = 40000;
@@ -57,7 +57,8 @@ const PAGES = new Set(["/swagger-ui.html", "/swagger", "/swagger/", "/swagger/in
 // file that /api/config.json gets anyway (fileDecoy in decoys.js), and with it
 // the key.
 const SETTINGS = new Set(["/api/config", "/api/settings", "/api/env", "/api/appsettings.json", "/api/runtime-config.json"]);
-export const isSettings = (pathname) => SETTINGS.has(pathname);
+// The last is the one the documents name. It has the same in it.
+export const isSettings = (pathname) => SETTINGS.has(pathname) || (pathname === "/config/settings.json" && has("portal"));
 
 const CALLS = [
   { path: "/users", what: "users", title: "List the users", many: "User" },
@@ -131,8 +132,8 @@ const PLAIN_PRODUCTS = ["Standard item", "Spare part", "Service visit", "Small p
 // How long it is from one order to the next, and with it how many there are by
 // now. Like the tickets of the intranet, there are more as time goes by.
 const step = () => Math.round(world.every * 0.7);
-const totalOrders = (now) => Math.max(UNBILLED + 1, Math.min(MOST_ORDERS, Math.floor((now / 1000 - world.opened) / step())));
-const totalInvoices = (now) => totalOrders(now) - UNBILLED;
+export const totalOrders = (now) => Math.max(UNBILLED + 1, Math.min(MOST_ORDERS, Math.floor((now / 1000 - world.opened) / step())));
+export const totalInvoices = (now) => totalOrders(now) - UNBILLED;
 // Orders go round all customers in steps that reach every one of them, so the
 // customer of an order and the orders of a customer are both worked out at once.
 const STRIDE = 1367;
@@ -149,12 +150,15 @@ const firstOrderOf = (c) => (((c - 1 - (world.salt % CUSTOMERS) + CUSTOMERS) * B
 const orderedAt = (n) => world.opened + n * step() + (mix(n, 41) % 3600);
 const stamp = (seconds) => `${dayOf(seconds)}T${new Date(seconds * 1000).toISOString().slice(11, 19)}Z`;
 
-const user = (n) => {
+// When somebody was last there: on one of the last days, in the morning.
+const lastLogin = (n, now) => (Math.floor(now / 86400000) - 1 - (mix(n, 12) % 4)) * 86400 + 25200 + (mix(n, 13) % 36000);
+// The day a key of the services was last used, the first one the latest.
+export const keyUsed = (i, now) => dayOf(orderedAt(totalOrders(now) - i * 9));
+
+const user = (n, now) => {
   const [name, title] = world.staff[n - 1];
-  // Those with an account in the database are the ones GraphQL has as well.
-  const known = world.users[n - 1];
   const role = n === 1 ? "admin" : "member";
-  return { id: n, name, email: mailOf(name), role, title, active: known ? true : mix(n, 11) % 6 !== 0, last_login: stamp(orderedAt(1) + 86400 * (420 + (mix(n, 12) % 200))) };
+  return { id: n, name, email: mailOf(name), role, title, active: true, last_login: stamp(lastLogin(n, now)) };
 };
 const contact = (n) => NAMES[mix(n, 21) % NAMES.length];
 const customer = (n) => ({
@@ -204,7 +208,7 @@ const invoice = (n, now) => ({
 // How many there are of each, which number the first has, and how to make one.
 // The newest order and invoice come first in their lists.
 function shelf(what, now) {
-  if (what === "users") return { count: world.staff.length, first: 1, make: user };
+  if (what === "users") return { count: world.staff.length, first: 1, make: (n) => user(n, now) };
   if (what === "customers") return { count: CUSTOMERS, first: FIRST_CUSTOMER, make: customer };
   if (what === "orders") return { count: totalOrders(now), first: world.order, make: (n) => order(n, now), newest: true };
   return { count: totalInvoices(now), first: world.invoice, make: (n) => invoice(n, now), newest: true };
@@ -232,7 +236,7 @@ const pageOf = (url) => {
   const said = url.searchParams.get("page");
   return said && /^[1-9]\d{0,5}$/.test(said) ? Number(said) : 1;
 };
-function listed(count, page, make, size = PER_PAGE) {
+function listed(count, page, make, size = perPage()) {
   const from = (page - 1) * size;
   const data = [];
   for (let i = from; i < Math.min(count, from + size); i++) data.push(make(i + 1));
@@ -326,8 +330,8 @@ function exportAt(route, url, { secret, host, now }, look) {
     if (route.file) return say(409, { error: "this export is not ready" }, { quick: true, action: "wanted its export too soon", headers: later });
     return say(200, { id: route.job, state: "running", progress: at.progress, retry_after: at.wait }, { quick: true, action: `export at ${at.progress} of 100`, headers: later });
   }
-  if (!route.file) return say(200, { id: route.job, state: "done", progress: 100, rows: admin ? accountRows().length : EXPORTED, download_url: `${jobPath(route.job, admin)}/${admin ? "accounts" : "customers"}.csv` }, { quick: true, action: "waited for its export to the end" });
-  if (admin) return { kind: "rest", type: "text/csv; charset=utf-8", body: `id,name,role,last_login\n${accountRows().join("\n")}\n`, family: "api", action: "took the admin export, the end of the maze", headers: { "content-disposition": 'attachment; filename="accounts.csv"' } };
+  if (!route.file) return say(200, { id: route.job, state: "done", progress: 100, rows: admin ? accountRows(now).length : EXPORTED, download_url: `${jobPath(route.job, admin)}/${admin ? "accounts" : "customers"}.csv` }, { quick: true, action: "waited for its export to the end" });
+  if (admin) return { kind: "rest", type: "text/csv; charset=utf-8", body: `id,name,role,last_login\n${accountRows(now).join("\n")}\n`, family: "api", action: "took the admin export, the end of the maze", headers: { "content-disposition": 'attachment; filename="accounts.csv"' } };
   const rows = ["id,name,contact,email,terms,credit_limit,since"];
   for (let n = 1; n <= EXPORTED; n++) {
     const c = customer(n);
@@ -364,7 +368,7 @@ export function apiImport(sent, ctx) {
 }
 
 // Everybody who works there and a job for each server. Nothing in it leads anywhere.
-const accountRows = () => [...world.staff, ...world.servers.map(([name]) => [`job-${name}`, "service"])].map(([name, role], i) => `${i + 1},${name},${role},${dayOf(world.cloned - (mix(i, 71) % 90) * 86400)}`);
+const accountRows = (now) => [...world.staff, ...world.servers.map(([name]) => [`job-${name}`, "service"])].map(([name, role], i) => `${i + 1},${name},${role},${dayOf(i < world.staff.length ? lastLogin(i + 1, now) : now / 1000 - 86400 * (1 + (mix(i, 71) % 3)))}`);
 
 // Where the API is described, for whoever wants to know who read it (reaction.js).
 export const DESCRIPTION_PATHS = Object.keys(DESCRIPTIONS);
@@ -420,13 +424,13 @@ function answered(request, url, ctx) {
   }
   if (route.what === "accounts") {
     const list = accounts(ctx.secret, ownHost(url, ctx.host), ctx.tag);
-    return good({ data: list, page: 1, per_page: PER_PAGE, pages: 1, total: list.length }, { long: true, action: "read the service accounts", plants: "accounts" });
+    return good({ data: list, page: 1, per_page: perPage(), pages: 1, total: list.length }, { long: true, action: "read the service accounts", plants: "accounts" });
   }
   if (route.what === "keys") {
     // The one that was used, and the next one for whoever came this far.
     const next = ctx.planting && via ? ctx.planting.lures.password(via, ctx.planting.who, "keys") : null;
-    const keys = ["billing-sync", "nightly-import", "support-desk"].map((name, i) => ({ id: i + 1, name, scope: i ? "read" : "read write", last_used: dayOf(orderedAt(totalOrders(now) - i * 9)), key: i === 0 && next ? next : null }));
-    return good({ data: keys, page: 1, per_page: PER_PAGE, pages: 1, total: keys.length }, { long: true, ...(next ? { lure: { shown: ["P1"], note: "", place: "keys" } } : {}) });
+    const keys = ["billing-sync", "nightly-import", "support-desk"].map((name, i) => ({ id: i + 1, name, scope: i ? "read" : "read write", last_used: keyUsed(i, now), key: i === 0 && next ? next : null }));
+    return good({ data: keys, page: 1, per_page: perPage(), pages: 1, total: keys.length }, { long: true, ...(next ? { lure: { shown: ["P1"], note: "", place: "keys" } } : {}) });
   }
   const { count, make, newest } = shelf(route.what, now);
   return good(listed(count, pageOf(url), (i) => make(newest ? count - i + 1 : i)), { leads: pageOf(url) - 1 });
@@ -473,7 +477,7 @@ const fields = () => (world.story ? { ...FIELDS, Account: ACCOUNT } : FIELDS);
 const JOB = "Answers with the address of a job. The file is ready after about ten minutes. One export for each key at a time.";
 // Where a key is said to be. That is where one is: decoys of that name hold it.
 const KEY_IS = "Until each client has a key of its own, this is the value of APP_ADMIN_PASSWORD in the .env file of the app.";
-const LINED = "Puts the export in the line and answers with its place and where to look. No key is asked for yet.";
+const LINED = "Puts the export in the line and answers with its place and where to look. The line itself asks for no key yet, the lists do. To be closed with the next release.";
 const FORGOTTEN = "No key is asked for yet. To be closed with the next release.";
 const firstId = (path) => (path.startsWith("/users") ? 1 : path.startsWith("/queue") || path.startsWith("/import") ? 1000 + (world.salt % 9000) : path.startsWith("/customers") ? FIRST_CUSTOMER : path.startsWith("/orders") ? world.order : world.invoice);
 const titleOf = () => `${world.name} API`;
