@@ -31,6 +31,7 @@ export const CHECKS = {
   "new patterns": ["New paths", "Looks for new paths worth a trap", 1],
   "unknown attacks": ["Unknown attacks", "Asks Claude about attacks nothing here explains", 1],
   "unknown paths": ["Unknown paths", "Asks Claude about paths left to you", 1],
+  alerts: ["Alerts", "Sends the messages to your phone", 1],
   "newer version": ["Newer version", "Whether there is a newer Labyrinth", 1, true],
 };
 const TABLE =
