@@ -42,7 +42,7 @@ import { withDecisions } from "./decide.js";
 
 const DAY = 86400;
 export const WINDOW = 14;
-export const GANG_LIMITS = { gangs: 60, members: 60, name: 40, keepDays: 90, leastPaths: 4, pathRows: 3000, addresses: 400, tools: 20, testers: 300 };
+export const GANG_LIMITS = { gangs: 60, members: 60, name: 40, keepDays: 90, leastPaths: 4, pathRows: 3000, addresses: 400, tools: 20, testers: 300, rows: 2000, loud: 25, loudRows: 400 };
 // Starting points, from 31 hours of one site's probes.
 export const TIES = { list: 0.6, rareShare: 0.4, rareOf: 0.05, rareLeast: 3, wave: 900, spreadNetworks: 3, spreadPaths: 3, spreadApart: 0.8, bucket: 80, pairs: 20000 };
 const ADDRESS = /^[0-9a-f:.]{3,45}$/;
@@ -100,6 +100,8 @@ export function normalizeGangs(doc) {
   out.signs = cleanSigns(doc.signs, (ip) => ADDRESS.test(ip), GANG_LIMITS.testers);
   out.ties = cleanTies(doc.ties);
   out.kits = normalizeKits(doc.kits);
+  // Whether the probes of its campaigns were counted for each address by itself.
+  if (doc.counted === true) out.counted = true;
   out.next = Math.max(count(doc.next), 1, ...out.gangs.map((g) => g.id + 1));
   return out;
 }
@@ -405,13 +407,13 @@ function wavesOf(times) {
 
 // The score of one address from what Labyrinth saw itself (score.js), as far as
 // these rows tell.
-function openScore({ mine = [], asked = [], used = [] }, gang, now) {
+function openScore({ mine = [], asked = [], used = [], all = null }, gang, now) {
   const last = Math.max(0, ...mine.map((r) => count(r.last)));
   const when = (is) => (is ? last : 0);
   return score(
     {
       seen: {
-        total: mine.reduce((sum, r) => sum + count(r.n), 0), last,
+        total: all ? count(all.n) : mine.reduce((sum, r) => sum + count(r.n), 0), last,
         days: new Set(asked.flatMap((r) => [Math.floor(count(r.first) / DAY), Math.floor(count(r.last || r.first) / DAY)])).size,
         after: asked.map((r) => ({ what: targetFor(r.path, r.kind), last })),
         marked: when(used.some((r) => count(r.lure) === 20)), markedOther: gang.why.includes("marker"),
@@ -450,6 +452,9 @@ function toolSigns({ nets = [], testers = {}, signs = {} }) {
 }
 
 // What is stored after a run: the ones there were, with what was found now.
+//   rows.nets  the newest visitors, which may not reach back far
+//   rows.sums  what each member did in the whole window, one row for each address.
+//              A campaign that is not among the newest is counted from these.
 export function mergeGangs(before, found, rows, rules, now) {
   const doc = normalizeGangs(before);
   const known = new Set(rows.nets.filter(isKnown).map((r) => String(r.ip)));
@@ -515,6 +520,8 @@ export function mergeGangs(before, found, rows, rules, now) {
   put(rows.nets, "mine");
   put(rows.paths, "asked");
   put(rows.used, "used");
+  const sums = rows.sums ? new Map(rows.sums.map((r) => [String(r.ip), r])) : null;
+  if (sums) for (const [ip, one] of each) one.all = sums.get(ip) || null;
   const people = new Set(rows.used.filter((r) => Number(r.flags) & 8).map((r) => String(r.ip)));
   const owner = new Map();
   for (const g of doc.gangs) for (const ip of Object.keys(g.members)) owner.set(ip, g);
@@ -528,13 +535,17 @@ export function mergeGangs(before, found, rows, rules, now) {
   for (const g of doc.gangs) {
     delete g.old;
     const mine = active.get(g) || [];
-    g.probes = mine.reduce((sum, r) => sum + count(r.n), 0);
-    g.ms = mine.reduce((sum, r) => sum + count(r.ms), 0);
-    // The last day, and the one before it.
-    g.day = mine.reduce((sum, r) => sum + count(r.day), 0);
-    g.eve = mine.reduce((sum, r) => sum + count(r.both), 0) - g.day;
+    const did = sums ? Object.keys(g.members).filter((ip) => sums.has(ip)).map((ip) => sums.get(ip)) : mine;
+    // Without the sums, one that is not among the newest says nothing about how much it did.
+    if (sums || mine.length) {
+      g.probes = did.reduce((sum, r) => sum + count(r.n), 0);
+      g.ms = did.reduce((sum, r) => sum + count(r.ms), 0);
+      // The last day, and the one before it.
+      g.day = did.reduce((sum, r) => sum + count(r.day), 0);
+      g.eve = did.reduce((sum, r) => sum + count(r.both), 0) - g.day;
+    }
     g.came = g.came || {};
-    for (const r of mine) {
+    for (const r of did) {
       if (count(r.first)) g.came[r.ip] = Math.min(g.came[r.ip] || count(r.first), count(r.first));
       g.members[r.ip] = Math.max(g.members[r.ip] || 0, count(r.last));
       g.first = Math.min(g.first || count(r.first), count(r.first));
@@ -572,7 +583,15 @@ export function mergeGangs(before, found, rows, rules, now) {
   const kits = findKits({ nets: rows.nets, paths: rows.paths, gangs: doc.gangs.map((g) => Object.keys(g.members)), known: (ip) => known.has(ip) });
   doc.kits = mergeKits(doc.kits, kits, { now, signs: toolSigns(rows) });
   doc.at = now;
+  doc.counted = Boolean(sums);
   return doc;
+}
+
+// What each of these addresses did, counted over the whole window.
+async function sumsFor(env, ips, { from, n, did }) {
+  const parts = [];
+  for (let i = 0; i < ips.length; i += 800) parts.push(ips.slice(i, i + 800));
+  return (await Promise.all(parts.map((some) => sql(env, `SELECT index1 AS ip, ${n}, ${did} ${from} AND index1 IN (${some.map((ip) => `'${ip}'`).join(", ")}) GROUP BY ip LIMIT 800`)))).flat();
 }
 
 export async function noteGangs(env, { now = Date.now() } = {}) {
@@ -580,18 +599,28 @@ export async function noteGangs(env, { now = Date.now() } = {}) {
   const from = `FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${WINDOW}' DAY${withoutIgnored(env)}`;
   const n = "sum(_sample_interval) AS n";
   const day = Math.floor(now / 1000) - DAY;
-  const [nets, used, issued, tests] = await Promise.all([
+  const did =
+    `sum(double2 * _sample_interval) AS ms, sum(if(toUnixTimestamp(timestamp) > ${day}, 1, 0) * _sample_interval) AS day, sum(if(toUnixTimestamp(timestamp) > ${day - DAY}, 1, 0) * _sample_interval) AS both, ` +
+    "min(toUnixTimestamp(timestamp)) AS first, max(toUnixTimestamp(timestamp)) AS last";
+  // One that changes how it looks with every request fills a row each time. Those get
+  // rows of their own, so that they do not push everybody else out.
+  const loud = (await sql(env, `SELECT index1 AS ip, count(DISTINCT blob12) AS prints ${from} GROUP BY ip ORDER BY prints DESC LIMIT 100`).catch((err) => void console.log("labyrinth", "gangs: the loud ones could not be told:", String(err && err.message)) || []))
+    .filter((r) => count(r.prints) > GANG_LIMITS.loud && ADDRESS.test(String(r.ip))).map((r) => `'${r.ip}'`).join(", ");
+  const visitors = (which, limit) =>
     sql(
       env,
-      `SELECT index1 AS ip, blob3 AS tool, blob4 AS ua, blob5 AS asn, blob6 AS org, blob12 AS sig, blob13 AS stack, blob14 AS names, blob15 AS http, max(double11) AS vals, ${n}, sum(double2 * _sample_interval) AS ms, ` +
-        `sum(if(toUnixTimestamp(timestamp) > ${day}, 1, 0) * _sample_interval) AS day, sum(if(toUnixTimestamp(timestamp) > ${day - DAY}, 1, 0) * _sample_interval) AS both, ` +
-        `min(toUnixTimestamp(timestamp)) AS first, max(toUnixTimestamp(timestamp)) AS last ${from} GROUP BY ip, tool, ua, asn, org, sig, stack, names, http ORDER BY last DESC LIMIT 2000`
-    ),
+      `SELECT index1 AS ip, blob3 AS tool, blob4 AS ua, blob5 AS asn, blob6 AS org, blob12 AS sig, blob13 AS stack, blob14 AS names, blob15 AS http, max(double11) AS vals, ${n}, ${did} ` +
+        `${from}${which} GROUP BY ip, tool, ua, asn, org, sig, stack, names, http ORDER BY last DESC LIMIT ${limit}`
+    );
+  const [quiet, noisy, used, issued, tests] = await Promise.all([
+    visitors(loud && ` AND index1 NOT IN (${loud})`, GANG_LIMITS.rows - (loud ? GANG_LIMITS.loudRows : 0)),
+    loud ? visitors(` AND index1 IN (${loud})`, GANG_LIMITS.loudRows) : [],
     sql(env, `SELECT index1 AS ip, blob19 AS token, double6 AS lure, double7 AS flags, ${n} ${from} AND blob19 != '' GROUP BY ip, token, lure, flags ORDER BY n DESC LIMIT 300`),
     sql(env, `SELECT index1 AS ip, blob18 AS token, ${n} ${from} AND blob18 != '' GROUP BY ip, token ORDER BY n DESC LIMIT 1000`),
     // Tests for a trap found nothing, so they are among the misses (record.js).
     sql(env, `SELECT index1 AS ip, blob1 AS path, ${n} FROM ${missesOf(env)} WHERE timestamp > NOW() - INTERVAL '${WINDOW}' DAY${withoutIgnored(env)} AND blob13 = 'tested' GROUP BY ip, path ORDER BY n DESC LIMIT 1000`).catch(() => []),
   ]);
+  const nets = [...quiet, ...noisy].sort((a, b) => count(b.last) - count(a.last));
   // The paths of the latest visitors, without those everybody knows.
   const known = new Set(nets.filter(isKnown).map((r) => String(r.ip)));
   const ips = [...new Set(nets.map((r) => String(r.ip)))].filter((ip) => ADDRESS.test(ip) && !known.has(ip)).slice(0, GANG_LIMITS.addresses);
@@ -615,9 +644,11 @@ export async function noteGangs(env, { now = Date.now() } = {}) {
   const ties = [];
   const found = findGangs({ nets, paths, used, issued, testers, steps, ties, since: namesSince(sites), held: cleanTies(before && before.ties, Math.floor(now / 1000)) });
   if (!found.length && !Object.keys(testers).length && !Object.keys(signs).length && !normalizeGangs(before).gangs.length && !kitsIn(before && before.kits).length && !findKits({ nets, paths, known: (ip) => known.has(ip) }).length) return "none yet";
-  const doc = mergeGangs(before, found, { nets, paths, used, testers, signs, ties }, withDecisions(normalizeRules(rules), decisions), Math.floor(now / 1000));
+  const theirs = [...new Set([...normalizeGangs(before).gangs.flatMap((g) => Object.keys(g.members)), ...found.flatMap((g) => g.ips)])].filter((ip) => ADDRESS.test(ip));
+  const sums = await sumsFor(env, theirs, { from, n, did });
+  const doc = mergeGangs(before, found, { nets, sums: sums.length || !theirs.length ? sums : null, paths, used, testers, signs, ties }, withDecisions(normalizeRules(rules), decisions), Math.floor(now / 1000));
   await writeDoc(env, KEYS.gangs, doc);
-  return `${doc.gangs.length} known, ${found.length} seen in ${WINDOW} days, ${ties.filter((t) => t.ok).length} pairs together among ${steps.length} rows, ${Object.keys(signs).length} known by what they do, ${doc.kits.list.length} kits`;
+  return `${doc.gangs.length} known, ${found.length} seen in ${WINDOW} days, ${ties.filter((t) => t.ok).length} pairs together among ${steps.length} rows, ${nets.length} kinds of visitors back to ${nets.length ? new Date(count(nets[nets.length - 1].last) * 1000).toISOString().slice(5, 16) : "nowhere"} (${loud ? loud.split(",").length : 0} loud), ${Object.keys(signs).length} known by what they do, ${doc.kits.list.length} kits`;
 }
 
 // ---- the page --------------------------------------------------------------

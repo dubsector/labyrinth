@@ -519,6 +519,11 @@ function noteMiss(request, env, known) {
 // has just spent. [what the log calls it, what it does], from the start of the hour.
 const idle = async (env, now) => (await import("./daily.js")).dayDone(await readDoc(env, KEYS.job), now);
 const every3 = (now, at) => new Date(now).getUTCHours() % 3 === at;
+// Campaigns that were counted before 0.79.1 are counted again at once.
+const recount = async (env) => {
+  const doc = await readDoc(env, KEYS.gangs);
+  return Boolean(doc && Array.isArray(doc.gangs) && doc.gangs.length && doc.counted !== true);
+};
 export const JOBS = [
   ["hourly run", async (env, now) => {
     const done = await (await import("./daily.js")).tick(env, { now });
@@ -536,7 +541,7 @@ export const JOBS = [
   ["dangerous site lists", async (env, now) => (await import("./flags.js")).noteFlags(env, { now })],
   // Every three hours: who works together, and then who of them is wanted most. A page
   // that is still empty is tried every hour.
-  ["gangs", async (env, now) => (every3(now, 2) ? (await import("./gangs.js")).noteGangs(env, { now }) : every3(now, 0) || !(await readDoc(env, KEYS.wanted)) ? `most wanted: ${await (await import("./wanted.js")).noteWanted(env, { now })}` : "not now")],
+  ["gangs", async (env, now) => (every3(now, 2) || (await recount(env)) ? (await import("./gangs.js")).noteGangs(env, { now }) : every3(now, 0) || !(await readDoc(env, KEYS.wanted)) ? `most wanted: ${await (await import("./wanted.js")).noteWanted(env, { now })}` : "not now")],
   ["new this week", async (env, now) => (every3(now, 1) || !(await readDoc(env, KEYS.news)) ? (await import("./news.js")).noteNews(env, { now }) : every3(now, 0) || !(await readDoc(env, KEYS.way)) ? `through the maze: ${await (await import("./way.js")).noteWay(env, { now })}` : "not now")],
   ["maze", async (env, now) => (await import("./maze-day.js")).noteMaze(env, { now })],
   ["names bots go by", async (env, now) => (await import("./names.js")).noteSaid(env, { now })],

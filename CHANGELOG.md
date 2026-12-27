@@ -9,6 +9,13 @@ added at the end, never moved or reused. The one exception is `double1` of a
 probe, which was always 1 before Maze 0.43.0. Count probes with
 `sum(_sample_interval)`.
 
+## Dashboard 0.79.1 (dashboard-v0.79.1)
+
+- Fixed: a campaign that had been quiet for some hours could show 0 probes, no time wasted and nothing in the last day. On a busy day only the newest visitors were counted. Every campaign is now counted by its own addresses over the full 14 days. No visit was lost, and the numbers are put right at the next hourly look.
+- Fixed: one visitor who looks different with every request no longer takes up the room of the others when campaigns are looked for.
+
+Sites need to do nothing.
+
 ## Dashboard 0.79.0 (dashboard-v0.79.0)
 
 - New: on the Live page, a bot that is after several kinds of things at the same time has one line for each kind, side by side from its dot. Until now it had one line, whatever it did.
