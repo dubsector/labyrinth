@@ -16,7 +16,7 @@ const stored = ({ kind = "other", line = "POST /mcp", host = "one.example", agen
   return { id, skeleton: skeleton || id, first: at, last: at, kind, meta: JSON.stringify({ start, odd, fetches: [], length: start.length }), head: `${line}\nhost: ${host}\nuser-agent: ${agent}`, got: start.length };
 };
 const read = (rows) => readPayloads({ LABYRINTH_DB: { prepare: () => ({ bind: (endless) => ({ all: async () => ({ results: endless ? [] : rows }) }) }) } });
-const cellsOf = (html) => [...html.slice(html.indexOf("<tbody>")).matchAll(/<tr>(.*?)<\/tr>/gs)].map((m) => [...m[1].matchAll(/<td[^>]*>(.*?)<\/td>/gs)].map((x) => x[1].replace(/<[^>]+>/g, "")));
+const cellsOf = (html) => [...html.slice(html.indexOf("<tbody>")).matchAll(/<tr>(.*?)<\/tr>/gs)].map((m) => [...m[1].matchAll(/<td[^>]*>(.*?)<\/td>/gs)].map((x) => [...`>${x[1]}<`.matchAll(/>([^<]*)</g)].map((t) => t[1]).join("")));
 const page = async (rows, senders = [], how = {}) => {
   const list = await read(rows);
   const html = drawPayloads(groupPayloads(list, senders.map((s) => ({ n: 1, ms: 0, last: 1000, ...s, id: list.find((p) => p.id === rows[s.row].id).id }))), { here: "/p", bot: "/bot", ...how });
