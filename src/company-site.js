@@ -131,8 +131,9 @@ export function makeSite(story, { palette, font, things }) {
     security: ["security", "Security"],
     legal: n.one([["legal", "Legal"], ["terms", "Terms"], ["small-print", "Small print"]]),
   };
-  const is = (id) => !["news", "careers", "docs", "status"].includes(id) || some.has(id);
-  const portal = !(story.off || []).includes("portal");
+  const off = (id) => (story.off || []).includes(id);
+  const is = (id) => (id !== "dev" || !off("api")) && (!["news", "careers", "docs", "status"].includes(id) || some.has(id));
+  const portal = !off("portal");
   const link = (id, words) => `<a href="/${at[id][0]}">${words || at[id][1]}</a>`;
   const nav = [...n.some(["things", "docs", "dev", "about"], 4), "support"].filter(is);
   const mono = "ui-monospace,Consolas,monospace";
@@ -151,8 +152,8 @@ export function makeSite(story, { palette, font, things }) {
   const foot = [
     `<div><strong>${name}</strong><p>${own("footer")}</p><p>&copy; ${story.founded} to ${year}</p></div>`,
     column(n.one(["Product", "The work", "What we make"]), [link("things"), link("releases"), is("status") && link("status")]),
-    column(n.one(["Help", "For customers", "Answers"]), [is("docs") && link("docs"), link("dev"), link("support"), portal && `<a href="/portal">Customer sign-in</a>`]),
-    column(n.one(["Company", "The rest", "Us"]), [link("about"), is("news") && link("news"), is("careers") && link("careers"), link("legal"), link("security"), `<a href="/login">Staff</a>`]),
+    column(n.one(["Help", "For customers", "Answers"]), [is("docs") && link("docs"), is("dev") && link("dev"), link("support"), portal && `<a href="/portal">Customer sign-in</a>`]),
+    column(n.one(["Company", "The rest", "Us"]), [link("about"), is("news") && link("news"), is("careers") && link("careers"), link("legal"), link("security"), !off("signin") && `<a href="/login">Staff</a>`]),
   ];
   const draw = (title, current, body) =>
     `<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<meta name="robots" content="noindex, nofollow">\n<title>${title === name ? name : `${title} - ${name}`}</title>\n<style>${css}</style>\n</head>\n<body>\n` +
@@ -212,7 +213,7 @@ export function makeSite(story, { palette, font, things }) {
     [`/${at.releases[0]}`]: page("releases", one(COMMON.releasesLead), notes.map((r) => `<div class="row"><div><h3>${versioned} ${r.version}</h3><time>${day(r.at)}</time></div>${list(r.lines)}</div>`).join("\n")),
     ...(is("docs") && { [`/${at.docs[0]}`]: page("docs", one(COMMON.docsLead), `${list(articles.map(([t]) => `<a href="#${slug(t)}">${t}</a>`))}\n${articles.map(([t, x]) => `<h2 id="${slug(t)}">${t}</h2>\n<ol>\n${x.map((s) => `<li>${s}</li>`).join("\n")}\n</ol>`).join("\n")}`) }),
     [`/${at.dev[0]}`]: page("dev", one(COMMON.devLead), `${p(one(COMMON.devHow))}\n<table>\n${calls.map(([m, a, x]) => `<tr><td><code>${m} ${a}</code></td><td>${x}</td></tr>`).join("\n")}\n</table>\n${p(`All calls are described at <a href="/swagger/">/swagger/</a>, and for programs in <a href="/openapi.json">openapi.json</a>.`)}\n<h2>${n.one(["Limits", "Please", "Good to know"])}</h2>\n${p(one(COMMON.devLimits))}\n<h2>${n.one(["Changes to the API", "What changed in the API", "API, version by version"])}</h2>\n${apiChanges.map((t, i) => `<div class="row"><div><h3>${notes[i * 2].version}</h3><time>${day(notes[i * 2].at)}</time></div>${p(t)}</div>`).join("\n")}`),
-    ...(is("status") && { [`/${at.status[0]}`]: page("status", one(COMMON.statusLead), `<table>\n${["Website", "API", ...(portal ? ["Customer portal"] : []), "Staff pages", "Mail", "Nightly jobs"].map((x) => `<tr><td>${x}</td><td>working</td></tr>`).join("\n")}\n</table>\n${p(one(COMMON.statusHow))}\n<h2>${n.one(["Planned work", "Announced"])}</h2>\n<div class="row"><time>${day(story.planned)}</time>${p(`${planned.text} Done.`)}</div>\n<h2>${n.one(["What happened", "Earlier trouble", "Past incidents"])}</h2>\n${[...story.incidents].reverse().map((o) => `<div class="row"><time>${day(o.at)}</time>${p(esc(o.what))}</div>`).join("\n")}`) }),
+    ...(is("status") && { [`/${at.status[0]}`]: page("status", one(COMMON.statusLead), `<table>\n${["Website", ...(off("api") ? [] : ["API"]), ...(portal ? ["Customer portal"] : []), ...(off("signin") ? [] : ["Staff pages"]), "Mail", "Nightly jobs"].map((x) => `<tr><td>${x}</td><td>working</td></tr>`).join("\n")}\n</table>\n${p(one(COMMON.statusHow))}\n<h2>${n.one(["Planned work", "Announced"])}</h2>\n<div class="row"><time>${day(story.planned)}</time>${p(`${planned.text} Done.`)}</div>\n<h2>${n.one(["What happened", "Earlier trouble", "Past incidents"])}</h2>\n${[...story.incidents].reverse().map((o) => `<div class="row"><time>${day(o.at)}</time>${p(esc(o.what))}</div>`).join("\n")}`) }),
     [`/${at.about[0]}`]: page("about", own("about"), `<h2>${n.one(["How we got here", "So far", "Year by year"])}</h2>\n<ul class="past">\n${history.join("\n")}\n</ul>\n<h2>${n.one(["Who we are", "The people", "Everybody"])}</h2>\n<ul class="who">\n${story.people.map(role).join("\n")}\n</ul>\n<h2>${n.one(["How we work", "The way we do it", "What to expect"])}</h2>\n${p(own("how"))}${is("careers") ? `\n${p(link("careers", n.one(["Openings, and how we write them", "Working here"])))}` : ""}`),
     ...(is("careers") && { [`/${at.careers[0]}`]: page("careers", one(COMMON.careersLead), `${p(one(COMMON.careersHow))}\n${n.some(COMMON.openings, 2).map(([t, x], i) => `<h2>${t}</h2>\n<time>${n.one(["Filled in", "Closed in"])} ${year - 1 - i}</time>\n${list(x)}`).join("\n")}`) }),
     ...(is("news") && { [`/${at.news[0]}`]: draw(at.news[1], "news", `<h1>${at.news[1]}</h1>\n${news.map((x) => `<div class="row"><time>${day(x.at)}</time><div><h3>${x.title}</h3>${p(`${x.text} ${x.more}`)}</div></div>`).join("\n")}`) }),
@@ -220,17 +221,19 @@ export function makeSite(story, { palette, font, things }) {
     [`/${at.security[0]}`]: page("security", one(COMMON.securityLead), p(`<a href="/.well-known/security.txt">security.txt</a> ${n.one(["says who runs this site and how to reach them.", "has the address, and says what this site is.", "is short. It says what this site is and where to write."])}`)),
     [`/${at.legal[0]}`]: page("legal", `&copy; ${first} to ${year} ${name}`, COMMON.legal.map(([t, x]) => `<h2>${t}</h2>\n${p(one(x))}`).join("\n")),
   };
+  // Made all the same, so that the rest stays as it is.
+  if (!is("dev")) delete pages[`/${at.dev[0]}`];
   const missing = draw(n.one(["Not found", "No such page", "Page not found"]), "", `<h1>${n.one(["There is no page here", "That page does not exist", "Nothing at this address"])}</h1>\n${p(`${n.one(["It may have moved.", "The address may have changed.", "Perhaps the link was old."])} <a href="/">${n.one(["Back to the start", "Home", "Go to the first page"])}</a>`)}`);
   const robots = `User-agent: *\n${["/intranet/", "/login", ...n.some(["/admin/", "/.git/", "/wp-admin/", "/phpmyadmin/"], 2)].map((path) => `Disallow: ${path}\n`).join("")}`;
   const words = Object.fromEntries(TEXTS.map(({ id }) => [id, w[id]]));
-  const titles = ["front", "product", "release notes", ...(is("docs") ? ["documentation"] : []), "developers", ...(is("status") ? ["status"] : []), "company", ...(is("careers") ? ["careers"] : []), ...(is("news") ? ["news"] : []), "support", ...(portal ? ["customer sign-in"] : []), "security", "legal", "not found"];
+  const titles = ["front", "product", "release notes", ...(is("docs") ? ["documentation"] : []), ...(is("dev") ? ["developers"] : []), ...(is("status") ? ["status"] : []), "company", ...(is("careers") ? ["careers"] : []), ...(is("news") ? ["news"] : []), "support", ...(portal ? ["customer sign-in"] : []), "security", "legal", "not found"];
   return { pages, missing, robots, words, titles, frame: draw("Customer portal", "portal", FRAME_MARK), days: news.map((x) => x.at) };
 }
 
 // ---- the check ------------------------------------------------------------------------
 
-// Where a link may lead besides the pages: parts of the maze that a company always has.
-const MAZE = new Set(["/swagger/", "/openapi.json", "/login", "/.well-known/security.txt"]);
+// Where a link may lead besides the pages, and the feature it needs (features.js).
+const MAZE = { "/swagger/": "api", "/openapi.json": "api", "/login": "signin", "/portal": "portal", "/.well-known/security.txt": "" };
 const dayIn = /\b(\d{1,2}) (January|February|March|April|May|June|July|August|September|October|November|December) (\d{4})\b|\b(January|February|March|April|May|June|July|August|September|October|November|December) (\d{1,2}), (\d{4})\b|\b(\d{4})-(\d\d)-(\d\d)\b/g;
 // Two pages that contradict each other, a day the story knows nothing of, or a link
 // to nowhere. Empty is good.
@@ -246,7 +249,7 @@ export function siteFaults(story, { pages, missing, frame, days }) {
     }
     for (const [v] of words.matchAll(/\b\d{1,2}\.\d{1,2}\.\d{1,2}\b/g)) if (!versions.has(v)) out.push(`${path}: a version that was never released, ${v}`);
     for (const [, to] of html.matchAll(/href="([^"]*)"/g)) {
-      const fine = to.startsWith("#") ? html.includes(`id="${to.slice(1)}"`) : Object.hasOwn(pages, to) || MAZE.has(to) || (to === "/portal" && !(story.off || []).includes("portal"));
+      const fine = to.startsWith("#") ? html.includes(`id="${to.slice(1)}"`) : Object.hasOwn(pages, to) || (Object.hasOwn(MAZE, to) && !(story.off || []).includes(MAZE[to]));
       if (!fine) out.push(`${path}: a link to nowhere, ${to}`);
     }
   }

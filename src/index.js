@@ -238,16 +238,18 @@ export async function partAt(rawEnv, hostname, ctx) {
 // same records.
 const apiOf = (env, hostname) => (belongs(held.api, hostname) && usableSeed(env.LABYRINTH_SEED) ? env.LABYRINTH_SEED : "");
 // The names on which it has its backups and its builds (stores.js), those there are.
-function namesOf(hostname) {
+// None that its owner has switched off (features.js).
+const offIn = (env, id) => ((env[STORY] && env[STORY].off) || []).includes(id);
+function namesOf(env, hostname) {
   const home = homeOf(hostname.toLowerCase()).replace(/^www\./, "");
-  return Object.fromEntries(["backup", "ci"].map((name) => [name, `${name}.${home}`]).filter(([name, host]) => partOf(host) === name));
+  return Object.fromEntries(["backup", "ci"].map((name) => [name, `${name}.${home}`]).filter(([name, host]) => partOf(host) === name && !offIn(env, name)));
 }
 // Where the made-up company has its mail server (exchange.js), or null: only for one
 // that is all made up, and once that name is on the list.
 function mailOf(env, hostname) {
   if (!isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, hostname) || !apiOf(env, hostname)) return null;
   const host = `mail.${homeOf(hostname.toLowerCase()).replace(/^www\./, "")}`;
-  return partOf(host) === "mail" ? { host, here: hostname.toLowerCase() === host, build: buildFrom(env.LABYRINTH_MAIL_BUILD, Date.now()) } : null;
+  return partOf(host) === "mail" && !offIn(env, "mail") ? { host, here: hostname.toLowerCase() === host, build: buildFrom(env.LABYRINTH_MAIL_BUILD, Date.now()) } : null;
 }
 const siteOf = (env, hostname) => worldOf(env.LABYRINTH_SEED, homeOf(hostname.toLowerCase()), { story: env[STORY] || null, hosts: env.LABYRINTH_COMPANY_HOSTS, wild: isWild(hostname) });
 
@@ -366,7 +368,7 @@ function hooks(request, env, ctx, rules, policy, said, sent = null) {
     home: homeOf(new URL(request.url).hostname),
     part: partOf(new URL(request.url).hostname),
     mail: mailOf(env, new URL(request.url).hostname),
-    names: namesOf(new URL(request.url).hostname),
+    names: namesOf(env, new URL(request.url).hostname),
     delayMs: bounds(env).baseMs,
     maxMs: longest,
     // Asked only once a decoy is about to go out, so a request that is not
@@ -388,7 +390,7 @@ function hooks(request, env, ctx, rules, policy, said, sent = null) {
     },
     // Two parts this bot has not seen, on a page that leads on. Not for one that is
     // left as it was, nor for a crawler that says so: they get the same page each time.
-    point: (decoy) => pointed(decoy, known && !isCrawler(who().userAgent) ? known.state : null, { mail: mailOf(env, new URL(request.url).hostname), names: namesOf(new URL(request.url).hostname) }),
+    point: (decoy) => pointed(decoy, known && !isCrawler(who().userAgent) ? known.state : null, { mail: mailOf(env, new URL(request.url).hostname), names: namesOf(env, new URL(request.url).hostname) }),
     // With nothing to learn into, or with pacing switched off, every decoy
     // takes the flat delay as before. The one exception is a request that
     // came through a note: it is paced as a reader even before anything has

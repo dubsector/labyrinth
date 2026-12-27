@@ -41,7 +41,7 @@ test("signing in leaves the address out, and takes it out of what is stored", as
   }, { LABYRINTH_DB: DB });
   await loadMine(env);
   assert.ok(!isIgnored(env, HOME));
-  assert.equal(await noteOwner(env, HOME, NOW), "added");
+  assert.equal(await noteOwner(env, HOME, { now: NOW }), "added");
   assert.ok(isIgnored(env, HOME) && !isIgnored(env, other));
   assert.deepEqual(doc(KEYS.others).ips, { [other]: { a: 2 } });
   assert.deepEqual(doc(KEYS.gangs).gangs, [{ id: "x", members: { [other]: 2 } }]);
@@ -49,15 +49,15 @@ test("signing in leaves the address out, and takes it out of what is stored", as
   assert.deepEqual(deleted, [["DELETE FROM arrived WHERE ip = ?", HOME], ["DELETE FROM compared WHERE ip = ?", HOME]]);
   assert.ok(withoutIgnored(env).endsWith(` AND NOT ((index1 = '${HOME}'))`));
   // The next page writes nothing, the next day only the date.
-  assert.equal(await noteOwner(env, HOME, NOW + 1000), "known");
-  assert.equal(await noteOwner(env, HOME, NOW + 2 * DAY), "seen again");
+  assert.equal(await noteOwner(env, HOME, { now: NOW + 1000 }), "known");
+  assert.equal(await noteOwner(env, HOME, { now: NOW + 2 * DAY }), "seen again");
   assert.equal(deleted.length, 2);
 });
 
 test("an IPv6 address counts as its whole network", async () => {
   const { env } = world();
   await loadMine(env);
-  await noteOwner(env, SIX, NOW);
+  await noteOwner(env, SIX, { now: NOW });
   assert.ok(isIgnored(env, "2a01:db8:5:1:ffff:1:2:3") && !isIgnored(env, "2a01:db8:5:2::1"));
   assert.ok(withoutIgnored(env).endsWith(" AND NOT ((startsWith(index1, '2a01:db8:5:1:')))"));
   assert.deepEqual(ignoredIps(env).map(blockable), ["2a01:db8:5:1::/64"], "and the block list spares it");
@@ -71,28 +71,28 @@ test("thirty days after the last visit it is anybody's again, but not what came 
   assert.ok(!isIgnored(env, HOME));
   assert.equal(mineCount(env), 0);
   assert.ok(withoutIgnored(env).includes(` AND NOT ((index1 = '${HOME}') AND toUnixTimestamp(timestamp) < ${seen + 30 * 86400})`));
-  assert.equal(await noteOwner(env, "192.0.2.50", NOW), "added");
+  assert.equal(await noteOwner(env, "192.0.2.50", { now: NOW }), "added");
   assert.deepEqual(Object.keys(doc(KEYS.mine).nets), ["192.0.2.50", HOME], "long gone ones are dropped");
 });
 
 test("shared, broken and already known addresses are not noted", async () => {
   const { env, doc } = world({}, { LABYRINTH_IGNORE_IPS: HOME });
   await loadMine(env);
-  for (const ip of [HOME, "", "not an address", "192.168.1.4", "127.0.0.1", "104.16.0.1", "2a06:98c0:3600::103"]) assert.equal(await noteOwner(env, ip, NOW), "nothing to do", ip);
+  for (const ip of [HOME, "", "not an address", "192.168.1.4", "127.0.0.1", "104.16.0.1", "2a06:98c0:3600::103"]) assert.equal(await noteOwner(env, ip, { now: NOW }), "nothing to do", ip);
   assert.equal(doc(KEYS.mine), null);
 });
 
 test("it can be switched off, and the other addresses removed", async () => {
   const { env, doc } = world();
   await loadMine(env);
-  await noteOwner(env, HOME, NOW);
-  await noteOwner(env, SIX, NOW + 1);
+  await noteOwner(env, HOME, { now: NOW });
+  await noteOwner(env, SIX, { now: NOW + 1 });
   assert.equal(mineCount(env), 2);
   await setMine(env, { only: HOME });
   assert.deepEqual(Object.keys(doc(KEYS.mine).nets), [HOME]);
   await setMine(env, { on: false });
   assert.ok(!isIgnored(env, HOME) && !withoutIgnored(env).includes(HOME));
-  assert.equal(await noteOwner(env, SIX, NOW), "known");
+  assert.equal(await noteOwner(env, SIX, { now: NOW }), "known");
 });
 
 test("nothing but networks gets into a query", () => {

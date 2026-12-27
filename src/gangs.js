@@ -35,6 +35,8 @@ import { agentIn, cleanSigns, DESCRIBED, programOf, saysMore, signsOf } from "./
 import { TOGETHER, namesSince, visitsOf, sameWave, meetingsOf, togetherness, cleanTies, pairOf } from "./together.js";
 import { findKits, kitsIn, mergeKits, normalizeKits } from "./kits.js";
 import { providerFor } from "./providers.js";
+import { LOGIN_SQL } from "./aims.js";
+import { mayPress } from "./people.js";
 import { normalizeRules } from "./rules.js";
 import { withDecisions } from "./decide.js";
 
@@ -401,7 +403,7 @@ function openScore({ mine = [], asked = [], used = [] }, gang, now) {
         days: new Set(asked.flatMap((r) => [Math.floor(count(r.first) / DAY), Math.floor(count(r.last || r.first) / DAY)])).size,
         after: asked.map((r) => ({ what: targetFor(r.path, r.kind), last })),
         marked: when(used.some((r) => count(r.lure) === 20)), markedOther: gang.why.includes("marker"),
-        attack: when(asked.some((r) => r.kind === "exploit")), login: when(asked.some((r) => r.kind === "login")),
+        attack: when(asked.some((r) => r.kind === "exploit")), login: when(asked.some((r) => count(r.login))),
         person: when(used.some((r) => count(r.flags) & 8)), followed: when(used.some((r) => count(r.flags) & 2)), browser: 0,
       },
       known: null, gang, tor: null, drop: null, abuse: null, shodan: null, network: "",
@@ -559,7 +561,7 @@ export async function noteGangs(env, { now = Date.now() } = {}) {
   const known = new Set(nets.filter(isKnown).map((r) => String(r.ip)));
   const ips = [...new Set(nets.map((r) => String(r.ip)))].filter((ip) => ADDRESS.test(ip) && !known.has(ip)).slice(0, GANG_LIMITS.addresses);
   const paths = ips.length
-    ? await sql(env, `SELECT index1 AS ip, blob1 AS path, blob2 AS kind, ${n}, min(toUnixTimestamp(timestamp)) AS first, max(toUnixTimestamp(timestamp)) AS last ${from} AND index1 IN (${ips.map((ip) => `'${ip}'`).join(", ")}) GROUP BY ip, path, kind ORDER BY ip LIMIT ${GANG_LIMITS.pathRows}`)
+    ? await sql(env, `SELECT index1 AS ip, blob1 AS path, blob2 AS kind, ${n}, min(toUnixTimestamp(timestamp)) AS first, max(toUnixTimestamp(timestamp)) AS last, max(if(${LOGIN_SQL}, 1, 0)) AS login ${from} AND index1 IN (${ips.map((ip) => `'${ip}'`).join(", ")}) GROUP BY ip, path, kind ORDER BY ip LIMIT ${GANG_LIMITS.pathRows}`)
     : [];
   // A list that was cut short ends in the middle of an address: leave that one out.
   if (paths.length >= GANG_LIMITS.pathRows) {
@@ -625,7 +627,7 @@ const afterOf = (g) => {
   return [...n].sort((a, b) => b[1] - a[1]).map(([what]) => what)[0] || "Other";
 };
 
-export function drawGangs(doc, { here, token, bot = "", marks = null }) {
+export function drawGangs(doc, { here, token, bot = "", marks = null, naming = true }) {
   const { gangs, tools, at } = normalizeGangs(doc);
   const lead = `<p class="lead">Addresses on different networks that look like the same people at work, from the probes of the last ${WINDOW} days. Press a name to see why.</p>`;
   const row = (g) => {
@@ -642,7 +644,7 @@ export function drawGangs(doc, { here, token, bot = "", marks = null }) {
       ["Addresses", `<span class="ips">${ips.map((ip) => `<span>${addressCell(ip, bot, marks).html}</span>`).join("")}</span>`],
     ];
     const cells = [
-      { html: `<div class="named"><details><summary>${esc(gangName(g))}</summary></details><button type="button" class="rename" aria-label="Rename ${esc(gangName(g))}">Rename</button></div>`, sort: gangName(g) },
+      { html: `<div class="named"><details><summary>${esc(gangName(g))}</summary></details>${naming ? `<button type="button" class="rename" aria-label="Rename ${esc(gangName(g))}">Rename</button>` : ""}</div>`, sort: gangName(g) },
       cell(LEVELS[g.level]),
       cell(afterOf(g)),
       numCell(ips.length),
@@ -757,7 +759,7 @@ export async function gangs(request, env, ctx) {
       failure = "The name could not be saved just now. Try again in a moment.";
     }
   }
-  const body = heading(ctx.session, ctx.base, "gangs") + (failure ? `<p class="flash">${esc(failure)}</p>` : "") + drawGangs(await readDoc(env, KEYS.gangs), { here, token: ctx.token, bot: `${ctx.base}/bot`, marks: marksOf(await readBadges(env)) }) + `<div id="tip" hidden></div>`;
+  const body = heading(ctx.session, ctx.base, "gangs") + (failure ? `<p class="flash">${esc(failure)}</p>` : "") + drawGangs(await readDoc(env, KEYS.gangs), { here, token: ctx.token, bot: `${ctx.base}/bot`, marks: marksOf(await readBadges(env)), naming: mayPress(ctx.session.role || "owner", "gangs", "") }) + `<div id="tip" hidden></div>`;
   const nonce = freshNonce();
   return htmlResponse(page("Labyrinth: campaigns", body, { css: REPORT_CSS + GANGS_CSS, script: REPORT_JS + RENAME_JS, nonce }), failure ? 400 : 200, [secure(nonce)]);
 }

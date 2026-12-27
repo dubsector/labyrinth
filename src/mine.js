@@ -1,5 +1,5 @@
-// The owner's own addresses, found by themselves. Whoever is signed in to the
-// dashboard is its owner, so the address they come from is left out of
+// The team's own addresses, found by themselves. Whoever is signed in to the
+// dashboard is one of the team, so the address they come from is left out of
 // everything from then on, and what was recorded from it is hidden. Home
 // addresses change and are handed on to somebody else, and people sign in from
 // a phone or a cafe: 30 days after the last visit from it, an address counts
@@ -12,7 +12,7 @@ import { KEYS, MINE_DAYS, readDoc, readDocForChange, writeDoc, normalizeMine, ac
 import { blockable } from "./feed.js";
 
 const DAY = 86400;
-const MOST = 20;
+const MOST = 40;
 // Rows are kept for 90 days, so that long after it lapsed nothing is left to hide.
 const GONE = (MINE_DAYS + 92) * DAY;
 // The documents that name addresses, each of them as a key.
@@ -23,8 +23,8 @@ export async function loadMine(env) {
   return env;
 }
 
-// Notes that the owner is here. Saves once a day for each address.
-export async function noteOwner(env, ip, now = Date.now()) {
+// Notes that somebody of the team is here. Saves once a day for each address.
+export async function noteOwner(env, ip, { email = "", now = Date.now() } = {}) {
   const at = Math.floor(now / 1000);
   // Not Cloudflare's own addresses: those are shared with everybody.
   const net = blockable(ip) && netOf(ip);
@@ -36,6 +36,7 @@ export async function noteOwner(env, ip, now = Date.now()) {
   if (!doc.on) return "off";
   doc.nets[net] = at;
   doc.nets = Object.fromEntries(Object.entries(doc.nets).filter(([, seen]) => at - seen < GONE).sort((a, b) => b[1] - a[1]).slice(0, MOST));
+  doc.who = Object.fromEntries(Object.entries({ ...doc.who, [net]: String(email).toLowerCase() }).filter(([key, one]) => one && doc.nets[key]));
   await writeDoc(env, KEYS.mine, doc);
   env.LABYRINTH_MINE = doc;
   if (had && at - had < MINE_DAYS * DAY) return "seen again";
@@ -43,16 +44,18 @@ export async function noteOwner(env, ip, now = Date.now()) {
   return "added";
 }
 
-// Leaves out the addresses of everybody but the one who asks, or switches the whole thing.
-export async function setMine(env, { on, only }) {
+// Forgets the other addresses of the one who asks (all: also those that were
+// noted before it was kept whose they are), or switches the whole thing.
+const isOf = (doc, net, email, all) => (doc.who && doc.who[net] ? doc.who[net] === String(email).toLowerCase() : all);
+export async function setMine(env, { on, only, email = "", all = true }) {
   const doc = normalizeMine(await readDocForChange(env, KEYS.mine));
   if (on !== undefined) doc.on = on;
-  if (only !== undefined) doc.nets = Object.fromEntries(Object.entries(doc.nets).filter(([net]) => net === netOf(only)));
+  if (only !== undefined) doc.nets = Object.fromEntries(Object.entries(doc.nets).filter(([net]) => net === netOf(only) || !isOf(doc, net, email, all)));
   await writeDoc(env, KEYS.mine, doc);
   env.LABYRINTH_MINE = doc;
   return "";
 }
-export const mineCount = (env, now = Date.now()) => activeMine(env, now).length;
+export const mineCount = (env, { now = Date.now(), email = "", all = true } = {}) => activeMine(env, now).filter((net) => isOf(env.LABYRINTH_MINE, net, email, all)).length;
 
 // A copy of a document without anything kept under an address of this network.
 export function without(value, net) {

@@ -3,8 +3,8 @@
 // secrets of the Worker, which this document could not keep.
 import { KEYS, readDoc, readDocForChange, writeDoc } from "./store.js";
 
-export const FONTS = { today: "Monospace", inter: "Inter" };
-export const THEMES = { system: "System", light: "Light", dark: "Dark" };
+export const FONTS = { follow: "Follow the colors", mono: "Monospace", inter: "Inter" };
+export const THEMES = { system: "System", dark: "Dark", paper: "Paper", gray: "Gray" };
 const TOPIC = /^[-_A-Za-z0-9]{1,64}$/;
 
 // The address of an ntfy server, or "": https, and nothing but the host.
@@ -33,8 +33,8 @@ export function normalizeOptions(doc) {
     v: 1,
     // The setup was seen finished once, and is not looked at again on every page.
     ready: had.ready === true,
-    font: Object.hasOwn(FONTS, had.font || "") ? had.font : "today",
-    theme: Object.hasOwn(THEMES, had.theme || "") ? had.theme : "system",
+    font: Object.hasOwn(FONTS, had.font || "") ? had.font : "follow",
+    theme: Object.hasOwn(THEMES, had.theme || "") ? had.theme : had.theme === "light" ? "paper" : "system",
     ntfy: { on: ntfy.on === true && Boolean(server && topic), server, topic },
     feed: { on: Boolean(had.feed && had.feed.on === true) },
     // What Claude may cost, once the owner has said so (spend.js).

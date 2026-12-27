@@ -202,7 +202,7 @@ export function givenOf(facts) {
 // The part of it that the traps tell (readStory in world.js).
 export const toldOf = (story) => {
   const { name, app, people, servers, products, numbers: n, off = [], releases, incidents } = story;
-  return { name, app, people, servers, products: products.map((p) => p.name), numbers: n, off, ...(releases && { releases, incidents, frame: makePages(story).frame }) };
+  return { name, app, people, servers, products: products.map((p) => p.name), numbers: n, off, ...(releases && { releases, incidents, ...(!off.includes("website") && { frame: makePages(story).frame }) }) };
 };
 export const lookOf = ({ look, site }) => `Layout ${look.layout} of ${site === "full" ? FULL_LAYOUTS : LAYOUTS}, ${PALETTES[look.palette][0]}`;
 

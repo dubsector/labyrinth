@@ -35,6 +35,15 @@ const env = {
   LABYRINTH_ROLE: "dashboard", OIDC_ISSUER: "https://id.test", OIDC_CLIENT_ID: "c", OIDC_CLIENT_SECRET: "s", LABYRINTH_COOKIE_SECRET: SECRET, CF_ACCOUNT_ID: "a", LABYRINTH_AE_TOKEN: "t", LABYRINTH_CLAUDE_KEY: "k",
   LABYRINTH_KV: { get: async (key, how) => (docs[key] ? (how && how.type === "json" ? docs[key] : JSON.stringify(docs[key])) : null), put: async () => {} },
 };
+// What was sent, as the database keeps it.
+const sent = (id) => ({
+  id, skeleton: id, first: now - 50, last: now, kind: "script", head: `${EVIL} http://evil.test/${EVIL}`, got: 500, body: id === 5 ? [...Buffer.from(EVIL)] : null, host: EVIL, port: 1, path: EVIL, ids: "5,7", ip, n: 3, at: now,
+  meta: JSON.stringify({ start: EVIL, length: 900, odd: [EVIL], pair: [EVIL, EVIL], inner: { text: EVIL, how: [EVIL], more: true }, fetches: ["load", "call", "test", "inside", "address"].map((role) => ({ host: EVIL, port: 0, path: EVIL, role })) }),
+});
+// Of the team's own tables only what the two pages about it show is hostile here.
+const team = (text) => (/FROM signins/.test(text) ? [{ at: now, email: EVIL, ip: EVIL, country: EVIL, browser: EVIL, refused: EVIL }] : /FROM changes/.test(text) ? [{ at: now, who: EVIL, what: EVIL }] : /FROM people ORDER/.test(text) ? [{ email: EVIL, role: "viewer", added: 1, by: EVIL, seen: now * 1000 }] : /FROM (people|ended)/.test(text) ? [] : null);
+const asked = (id = 5) => ({ bind: (first) => asked(first), all: async () => ({ results: [sent(5), sent(7)] }), first: async () => sent(id), run: async () => ({ meta: {} }) });
+env.LABYRINTH_DB = { prepare: (text) => ({ ...asked(), text, bind: (id) => ({ ...asked(id), text }) }), batch: async (all) => all.map(({ text }) => ({ results: team(text) || [sent(5)] })) };
 const NUMBERS = /^(n|ms|t|first|last|probes|ips|requests|stayed|timed|longest|lure|flags|people|hour|day|heldMs|plannedMs)$/;
 
 // Answers every query with rows made of its own column names.
@@ -53,7 +62,9 @@ async function drawn(address, value, headers = { cookie }) {
   }
 }
 
-const PAGES = ["", "?range=30d", `?site=${encodeURIComponent(EVIL)}`, "?known=hide", "/learn", `/learn?done=${encodeURIComponent(EVIL)}`, "/campaigns", "/known", "/history", "/sites", `/bot?ip=${ip}`, "/bot?gang=1", `/bot?ip=${encodeURIComponent(EVIL)}`];
+const MENU = ["appearance", "tables", "signin", "lookups", "claude", "alerts", "sharing", "users", "signins", "changes", "about"];
+const PAGES = ["", "?range=30d", `?site=${encodeURIComponent(EVIL)}`, "?known=hide", "/learn", `/learn?done=${encodeURIComponent(EVIL)}`, "/campaigns", "/known", "/history", "/sites", `/bot?ip=${ip}`, "/bot?gang=1", `/bot?ip=${encodeURIComponent(EVIL)}`,
+  "/payloads", "/payloads?id=5", "/payloads?id=7", "/sites?sure=a.test", "/daedalus", "/daedalus?host=a.test", "/setup", ...MENU.map((show) => `/settings?show=${show}`)];
 
 test("hostile text stays text on every page", async () => {
   let shown = 0;
@@ -71,6 +82,20 @@ test("hostile text stays text on every page", async () => {
     }
   }
   assert.ok(shown > 15, `the text did reach the pages (${shown})`);
+});
+
+test("the list of people and the change log keep hostile text as text too", async () => {
+  env.LABYRINTH_ALLOWED_EMAILS = EVIL;
+  try {
+    for (const show of ["users", "changes", "signins", "signin"]) {
+      const html = await (await drawn(`/settings?show=${show}`, () => EVIL)).text();
+      assert.ok(html.includes("&lt;script&gt;"), show);
+      assert.ok(!/<img|<script>/i.test(html), show);
+      for (const [tag] of html.matchAll(/<[a-z][^>]*>/g)) assert.ok(!/\son\w+\s*=/i.test(tag.replace(/"[^"]*"/g, "")), `${show} ${tag.slice(0, 120)}`);
+    }
+  } finally {
+    delete env.LABYRINTH_ALLOWED_EMAILS;
+  }
 });
 
 test("nobody without a good session sees anything", async () => {
@@ -152,4 +177,16 @@ test("signing in: only a fresh token, made for this sign-in by the right login, 
   } finally {
     globalThis.fetch = real;
   }
+});
+
+test("the dashboard is never served unencrypted, and a page that is not its own is left alone", async () => {
+  const ask = (address, headers = { "cf-ray": "1" }) => dashboard(new Request(address, { headers }), env);
+  for (const path of ["/lab", "/lab/feed?what=block", "/lab/share/abc", "/lab/callback?code=1&state=2"]) {
+    const res = await ask(`http://lab.test${path}`, { "cf-ray": "1", cookie, authorization: "Bearer x" });
+    assert.equal(res.status, 308, path);
+    assert.equal(res.headers.get("location"), `https://lab.test${path}`);
+    assert.equal(res.headers.get("set-cookie"), null);
+  }
+  assert.equal(await ask("http://lab.test/about"), null);
+  assert.notEqual((await ask("http://localhost/lab/export", {})).status, 308);
 });

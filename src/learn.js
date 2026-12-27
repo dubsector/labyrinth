@@ -10,6 +10,7 @@ import { kindLabel } from "./classify.js";
 import { esc, page, htmlResponse, secure, heading, freshNonce, BUSY_JS } from "./shell.js";
 import { EXPORT_LIB, TABLE_JS, tableTools } from "./tables.js";
 import { sql, readDoc, readDocForChange, writeDoc, canQuery, ignoredIps, withoutIgnored, datasetOf, KEYS } from "./store.js";
+import { targetFor } from "./classify.js";
 import { normalizeRules, applyAction, TARGETS } from "./rules.js";
 import { forOwner, LIMITS } from "./suggest.js";
 import { standing, withDecisions, LIMITS as DECIDE, caughtOf } from "./decide.js";
@@ -17,6 +18,7 @@ import { normalizePolicy, DOORS, FILES, VOICES, ANY, wayName } from "./pacing.js
 import { kitId, kitInWords, kitName, kitsIn } from "./kits.js";
 import { normalizeJob, tick, STEPS } from "./daily.js";
 import { bounds, forget } from "./index.js";
+import { mayBe } from "./people.js";
 
 const seconds = (ms) => `${(Number(ms) / 1000).toFixed(Number(ms) < 10000 ? 1 : 0)} s`;
 const date = (ms) => (Number(ms) > 0 ? new Date(Number(ms)).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "never");
@@ -117,7 +119,7 @@ function baitCard(ctx, s) {
       ctx,
       { do: "bait" },
       `<p><label>Trap <input name="path" value="${esc(s.path)}" maxlength="200" required></label> <span class="note">end with * to trap everything that starts with it</span></p>` +
-        `<div class="after"><span>It is after <b>${esc(s.target)}</b></span><details><summary>Change</summary><select name="target" aria-label="What it is after">${options}</select></details></div>${button("Approve")}`
+        `<div class="after"><span>It is ${s.guess ? "probably " : ""}after <b>${esc(s.target)}</b>${s.guess ? ", like most of what these bots asked for" : ""}</span><details><summary>Change</summary><select name="target" aria-label="What it is after">${options}</select></details></div>${button("Approve")}`
     ) +
     form(ctx, { do: "dismiss", id: s.id }, button("Dismiss", "quiet")) +
     `</article>`
@@ -201,7 +203,7 @@ function taughtSection(ctx, rules) {
     .map((l, i) => `<tr><td>${esc(l.name)}</td><td>${esc(how(l))}</td><td>${form(ctx, { do: "unlabel", index: i, name: l.name }, button("Remove", "quiet"))}</td></tr>`)
     .join("");
   const bait = rules.bait
-    .map((b, i) => `<tr><td><code>${esc(b.path)}${b.prefix ? "*" : ""}</code></td><td>${esc(b.target)}</td><td>${form(ctx, { do: "unbait", index: i, path: b.path }, button("Remove", "quiet"))}</td></tr>`)
+    .map((b, i) => `<tr><td><code>${esc(b.path)}${b.prefix ? "*" : ""}</code></td><td>${esc(b.target === "Other" ? targetFor(b.path) : b.target)}</td><td>${form(ctx, { do: "unbait", index: i, path: b.path }, button("Remove", "quiet"))}</td></tr>`)
     .join("");
   const options = TARGETS.map((t) => `<option${t === "Other" ? " selected" : ""}>${esc(t)}</option>`).join("");
   return (
@@ -225,7 +227,7 @@ function jobSection(ctx, env, job, inbox, rules) {
   const lines = job.log.slice(0, 6).map((e) => `<li>${esc(date(e.at))}: ${esc(e.step)} ${e.ok ? "" : "failed: "}${esc(e.note)}</li>`).join("");
   const research = !env.LABYRINTH_CLAUDE_KEY
     ? `<p>Claude research is off. To turn it on, set the <code>LABYRINTH_CLAUDE_KEY</code> secret to an Anthropic API key.</p>`
-    : `<p>Claude research is on. A new name is looked up within the hour, and clients without one once a day. What it costs, and your limits, are in <a href="${ctx.base}/settings#claude">Settings</a>.` +
+    : `<p>Claude research is on. A new name is looked up within the hour, and clients without one once a day. What it costs, and your limits, are in <a href="${ctx.base}/settings?show=claude">Settings</a>.` +
       (r.last ? ` Last: ${esc(date(r.last.at))}, ${esc(r.last.status)}${r.last.note ? `, ${esc(r.last.note)}` : ""}` : "") +
       `</p>` +
       form(ctx, { do: "research" }, `${button("Run the research now", "quiet", "Asking Claude. This takes a minute or two...")} <span class="note-inline">takes a minute or two and counts as today's run</span>`);
@@ -348,12 +350,13 @@ export async function learn(request, env, ctx) {
     env.LABYRINTH_MISS_AE ? "" : "Bind an Analytics Engine dataset as <code>LABYRINTH_MISS_AE</code> so it can spot new bait.",
   ].filter(Boolean);
 
+  const owner = mayBe(ctx.session.role || "owner", "owner");
   const body =
-    heading(ctx.session, ctx.base, "learn", { learn: total }) +
+    heading(ctx.session, ctx.base, "learn", { learn: owner ? total : 0 }) +
     flash +
     (unread.length ? `<p class="flash bad">What is saved could not be read just now, so this page may be missing things. Nothing will be changed until it can be read again.</p>` : "") +
     (setup.length ? `<section class="card lead"><h2>Still to set up</h2><ul>${setup.map((s) => `<li>${s}</li>`).join("")}</ul></section>` : "") +
-    `<p class="lead">${total ? `${plural(total, "suggestion")} ${total === 1 ? "needs" : "need"} you. ${rules.paused.deciding ? "Nothing takes effect until you approve it." : "Labyrinth settles the clear ones by itself; these it was not sure about."}${inbox.more ? ` ${inbox.more} more ${inbox.more === 1 ? "waits" : "wait"} behind these: the list holds ${LIMITS.bait} paths at a time.` : ""}` : "Nothing needs you. Labyrinth settles the clear suggestions by itself and leaves only the doubtful ones here."}</p>` +
+    `<p class="lead">${total ? `${plural(total, "suggestion")} ${total === 1 ? "needs" : "need"} ${owner ? "you" : "an owner"}. ${rules.paused.deciding ? "Nothing takes effect until you approve it." : "Labyrinth settles the clear ones by itself; these it was not sure about."}${inbox.more ? ` ${inbox.more} more ${inbox.more === 1 ? "waits" : "wait"} behind these: the list holds ${LIMITS.bait} paths at a time.` : ""}` : "Nothing needs you. Labyrinth settles the clear suggestions by itself and leaves only the doubtful ones here."}</p>` +
     `<div class="grid">${labels.map((s) => labelCard(ctx, s)).join("")}${bait.slice(0, SHOWN).map((s) => baitCard(ctx, s)).join("")}` +
     (bait.length > SHOWN ? `<details class="full"><summary>Show the other ${bait.length - SHOWN}</summary><div class="grid">${bait.slice(SHOWN).map((s) => baitCard(ctx, s)).join("")}</div></details>` : "") +
     decidedSection(ctx, decided, handled, rules, bound, caught, kitsIn(gangsDoc && gangsDoc.kits, rules)) +

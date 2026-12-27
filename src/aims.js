@@ -16,7 +16,7 @@ export const SWEEP = "Wide sweep";
 const HUNTERS = {
   WordPress: "WordPress scanner", "Passwords and keys": "Secrets hunter", "Source code": "Source code hunter", "Config files": "Config hunter",
   "API details": "API prober", [EXPLORING]: "Site walker", "Mail server": "Site walker", "Backups and database dumps": "Backup hunter",
-  "Admin logins": "Login hunter", "AI tools and models": "AI tool hunter", "Server details": "Server prober", "Break-in attempts": "Break-in tool",
+  "Admin logins": "Login hunter", "AI tools and models": "AI tool hunter", "Server details": "Server prober", "Break-in attempts": "Break-in tool", "Planted backdoors": "Backdoor hunter",
 };
 
 // asks: [[what it was after, how often]]. Returns { name, n, of, what }, where n of
@@ -152,7 +152,7 @@ export const TOOK_PAGES = 5;
 const SECRETS = ["env", "json", "git", "sql", "settings", "yml", "toml", "php", "key"];
 const DATA = ["company", "trail", "rest", "graphql"];
 const inList = (list) => list.map((k) => `'${k}'`).join(", ");
-const LOGIN_SQL = `(blob2 = 'login' AND blob20 LIKE 'POST%') OR blob20 LIKE '%login refused%'`;
+export const LOGIN_SQL = `(blob2 = 'login' AND blob20 LIKE 'POST%') OR blob20 LIKE '%login refused%'`;
 export const REACH_SQL =
   `count(DISTINCT blob1) AS paths, max(if(blob2 IN (${inList(SECRETS)}) AND double3 = 1, 1, 0)) AS found, max(if(double6 > 0, 1, 0)) AS used, ` +
   `max(if(blob2 = 'exploit' OR (double6 != 20 AND (${LOGIN_SQL})), 1, 0)) AS tried`;

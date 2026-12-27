@@ -101,14 +101,17 @@ export function securityText(host, contact, now = Date.now()) {
 // the caller gives the trap its turn on those.
 export function answerFor(company, request, url, part = "main") {
   const { pathname } = url;
-  if (company.off || !part) return plain("Not found\n", 404);
-  const missing = () => new Response(company.missing, { status: 404, headers: { ...HEADERS, "cache-control": "no-store", "content-type": "text/html; charset=utf-8", "content-security-policy": POLICY } });
+  const off = (company.story && company.story.off) || [];
+  if (company.off || !part || (part !== "main" && off.includes(part))) return plain("Not found\n", 404);
+  // Without its website it has no page of its own for this either.
+  const site = !off.includes("website");
+  const missing = () => !site || !company.missing ? plain("Not found\n", 404) : new Response(company.missing, { status: 404, headers: { ...HEADERS, "cache-control": "no-store", "content-type": "text/html; charset=utf-8", "content-security-policy": POLICY } });
   if (request.method !== "GET" && request.method !== "HEAD") return missing();
-  const html = showsPages(part) && marked(company.pages.get(pathname) || "", part);
+  const html = site && showsPages(part) && marked(company.pages.get(pathname) || "", part);
   if (html) return new Response(html, { headers: { ...HEADERS, "content-type": "text/html; charset=utf-8", "content-security-policy": POLICY } });
-  if (pathname === "/robots.txt") return plain(`${company.robots}${company.story.releases ? `\nSitemap: https://${company.host}/sitemap.xml\n` : ""}`);
+  if (pathname === "/robots.txt") return plain(`${company.robots}${site && company.story.releases ? `\nSitemap: https://${company.host}/sitemap.xml\n` : ""}`);
   if (pathname === "/.well-known/security.txt") return plain(securityText(company.host, company.contact));
-  if (pathname === "/sitemap.xml") {
+  if (pathname === "/sitemap.xml" && site) {
     const list = [...company.pages.keys()].map((path) => `<url><loc>https://${company.host}${path}</loc></url>`).join("");
     return new Response(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${list}</urlset>\n`, { headers: { ...HEADERS, "content-type": "application/xml; charset=utf-8" } });
   }

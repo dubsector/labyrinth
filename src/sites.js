@@ -3,7 +3,7 @@
 // no entry to work: one that has recorded anything is listed by its address.
 import { normalizeFlags, LISTS } from "./flags.js";
 import { allowance, usedToday, LOW } from "./usage.js";
-import { LOGO, esc, page, htmlResponse, secure, heading, freshNonce, TIME_JS, SWITCH_CSS } from "./shell.js";
+import { LOGO, QUILL, API_MARK, esc, page, htmlResponse, secure, heading, freshNonce, TIME_JS, MARK_CSS } from "./shell.js";
 import { sql, readDoc, readDocForChange, writeDoc, canQuery, withoutIgnored, datasetOf, missesOf, CHECK_IP, KEYS } from "./store.js";
 import { table, card, note, numCell, cell, when, fmt, REPORT_CSS } from "./report.js";
 import { EXPORT_LIB, TABLE_JS } from "./tables.js";
@@ -88,6 +88,9 @@ export async function sites(request, env, ctx) {
 
   let failure = "";
   let made = null;
+  if (ctx.form && ["minotaur", "calm"].includes(ctx.form.get("do")) && ctx.form.get("sure") !== "1") {
+    return new Response(null, { status: 303, headers: { location: `${here}?sure=${encodeURIComponent(cleanHost(ctx.form.get("host")))}#sure`, "cache-control": "no-store", "x-robots-tag": "noindex" } });
+  }
   if (ctx.form) {
     try {
       const action = Object.fromEntries(ctx.form);
@@ -120,6 +123,10 @@ export async function sites(request, env, ctx) {
   const companies = `${ctx.base}/daedalus`;
   const begun = Object.values(normalizeDrafts(draftsDoc).companies).filter((d) => d.empty && !added.some((s) => s.host === d.host));
   const fake = asked.get("add") === "company";
+  // A switch that is its own button: lit when on, gray when off.
+  const lamp = (svg, on) => `<span class="mino${on ? " lit" : ""}">${svg}</span>`;
+  const chip = (svg, name, said, s, on, act) =>
+    `<form method="post" action="${here}">${hidden({ do: act, host: s.host })}<button type="submit" class="quiet chip${on ? " lit" : ""}" title="${said} is ${on ? "on" : "off"}. Press to turn it ${on ? "off" : "on"}" aria-label="${said} is ${on ? "on" : "off"} for ${esc(s.host)}. Turn it ${on ? "off" : "on"}">${lamp(svg, on)}${name}</button></form>`;
   const rows = await Promise.all(
     list.map(async (s) => {
       const address = reachedAt(s);
@@ -128,23 +135,22 @@ export async function sites(request, env, ctx) {
       const state = !s.seen ? "Nothing yet" : quiet < 7 * 86400 ? "Active" : "Quiet for over a week";
       return [
         { html: `<form method="post" action="${here}" class="line">${hidden({ do: "save", host: addressOf(s) })}<input name="name" value="${esc(s.name)}" placeholder="Give it a name" maxlength="${LIMITS.name}" aria-label="Name for ${esc(s.host)}"><button type="submit" class="quiet">Save</button></form>`, sort: s.name },
-        (s.www || (s.asked || []).includes(`www.${s.host}`)) && !s.daedalus ? { html: `${esc(s.host)}<br><span class="quieter">and www.${esc(s.host)}</span>`, sort: s.host } : s.daedalus ? { html: `${esc(s.host)} <span class="badge">Daedalus</span><br><span class="quieter">Fake company, with www</span>`, sort: s.host } : cell(s.host),
+        (s.www || (s.asked || []).includes(`www.${s.host}`)) && !s.daedalus ? { html: `${esc(s.host)}<br><span class="quieter">and www.${esc(s.host)}</span>`, sort: s.host } : s.daedalus ? { html: `${esc(s.host)}<br><span class="quieter">Fake company, with www</span>`, sort: s.host } : cell(s.host),
         s.daedalus ? companyCell(s, flags[s.host], now) : checking ? stateCell(state, flags[s.host]) : cell(state),
         s.hit ? { html: when(s.hit), sort: s.hit } : { html: "never", sort: 0 },
         numCell(s.hits),
         {
           html:
-            `<form method="post" action="${here}" class="line wild">${hidden({ do: s.minotaur ? "calm" : "minotaur", host: s.host })}<span class="mino${s.minotaur ? " lit" : ""}" role="img" title="Minotaur mode is ${s.minotaur ? "on" : "off"}" aria-label="Minotaur mode is ${s.minotaur ? "on" : "off"}">${LOGO}</span>` +
-            `<button type="submit" class="quiet" aria-label="Turn Minotaur mode ${s.minotaur ? "off" : "on"} for ${esc(s.host)}">Turn ${s.minotaur ? "off" : "on"}</button></form>` +
-            (s.minotaur
-              ? `<form method="post" action="${here}" class="line under wild">${hidden({ do: s.api ? "noapi" : "api", host: s.host })}<span class="switch${s.api ? " lit" : ""}" role="img" title="The fake API is ${s.api ? "on" : "off"}" aria-label="The fake API is ${s.api ? "on" : "off"}">API</span><button type="submit" class="quiet" aria-label="Turn the fake API ${s.api ? "off" : "on"} for ${esc(s.host)}">Turn ${s.api ? "off" : "on"}</button></form>`
-              : ""),
+            `<div class="chips">${chip(LOGO, "Minotaur", "Minotaur mode", s, s.minotaur, s.minotaur ? "calm" : "minotaur")}` +
+            (s.minotaur ? chip(API_MARK, "API", "The fake API", s, s.api, s.api ? "noapi" : "api") : "") +
+            (s.daedalus ? `<a class="btn chip${s.minotaur ? " lit" : ""}" href="${companies}?host=${encodeURIComponent(s.host)}" title="Daedalus mode is ${s.minotaur ? "on" : "off"}. Opens its six steps" aria-label="Daedalus mode is ${s.minotaur ? "on" : "off"} for ${esc(s.host)}. Open its six steps">${lamp(QUILL, s.minotaur)}Daedalus</a>` : "") +
+            "</div>",
           sort: s.minotaur ? "On" : "Off",
         },
         {
           html:
             `<div class="line"><button type="button" class="btn" data-check="${esc(`https://${address}${check.path}`)}" data-id="${check.id}">Check connection</button>` +
-            (s.daedalus ? `<a class="btn" href="${companies}?host=${encodeURIComponent(s.host)}">Manage</a>` : `<form method="post" action="${here}">${hidden({ do: "remove", host: s.host })}<button type="submit" class="quiet">Remove</button></form>`) +
+            (s.daedalus ? "" : `<form method="post" action="${here}">${hidden({ do: "remove", host: s.host })}<button type="submit" class="quiet">Remove</button></form>`) +
             `</div><p class="result" role="status"></p>`,
           sort: "",
         },
@@ -158,6 +164,7 @@ export async function sites(request, env, ctx) {
   const body =
     heading(ctx.session, ctx.base, "sites") +
     flash +
+    (failure ? "" : question(list.find((s) => s.host === asked.get("sure")), { here, hidden })) +
     `<div class="grid">` +
     (made ? card(`Connect ${esc(made.host)}`, setup(made, ctx.url.host), "full") : "") +
     card(
@@ -165,7 +172,7 @@ export async function sites(request, env, ctx) {
       `<p>Every site that sends its probes here. A name is only for you: it is shown instead of the address on the other pages. A domain and its www address count as one site.</p>` +
         (active.error ? `<p class="warn">When each site was last active could not be read: ${esc(active.error)}.</p>` : "") +
         (rows.length
-          ? table("sites", "sites", [{ name: "Name" }, { name: "Address" }, { name: "State" }, { name: "Last hit", key: "Last hit (UTC)", x: "t", desc: true }, { name: "Hits, 90 days", num: true, sorted: true }, { name: "Minotaur mode" }, { name: "Connection", x: "skip" }], rows) +
+          ? table("sites", "sites", [{ name: "Name" }, { name: "Address" }, { name: "State" }, { name: "Last hit", key: "Last hit (UTC)", x: "t", desc: true }, { name: "Hits, 90 days", num: true, sorted: true }, { name: "Modes" }, { name: "Connection", x: "skip" }], rows) +
             (checking ? note(flagNote(flags, Boolean(env.LABYRINTH_SAFE_BROWSING_KEY))) : "") +
             `<div class="beware"><b>Minotaur mode</b> adds the traps that could get a site flagged as dangerous. Now: fake logins that seem to work, a zip that no password opens, and the intranet of a company that does not exist. Browsers and security companies look for fakes like these, and one that gets noticed can put a warning in front of the whole site. Leave it off for any site you cannot risk.</div>` +
             (added.some((s) => s.minotaur) ? `<div class="beware"><b>Fake API</b> gives a site in Minotaur mode a made-up API with documentation, customers and orders, and made-up notes for its developers that lead an AI bot through 22 documents. Only turn it on for a site that has no API of its own: an old copy of a real app could take the made-up records for real ones.</div>` : "")
@@ -229,6 +236,20 @@ function meter({ used, workers, error }, limit) {
 // The other names of a made-up company (parts.js): the ones there are, and the
 // next one with what to do at Cloudflare. Labyrinth changes nothing there itself.
 const SHOWS = { api: "The fake API", staging: "A copy of the pages, with its own .env", docs: "The developer notes", dev: "Another copy of the pages", status: "A plain status page", intranet: "The fake intranet", mail: "The fake mail server", backup: "The fake backups", ci: "The fake build server" };
+// Minotaur mode matters too much for one wrong click, so it asks first.
+function question(s, { here, hidden }) {
+  if (!s) return "";
+  const on = !s.minotaur;
+  const said = on
+    ? "It adds fake logins and other traps that could get the whole site flagged as dangerous in browsers. Leave it off for a site you cannot risk."
+    : s.daedalus
+      ? 'The fake company goes off with it: the domain then answers "not found" to everything.'
+      : `The traps that could get the site flagged go away${s.api ? ", and the fake API with them" : ""}. The others stay.`;
+  return (
+    `<section class="card ask" id="sure"><h2>Turn Minotaur mode ${on ? "on" : "off"} for ${esc(s.host)}?</h2><p>${said}</p>` +
+    `<div class="line"><form method="post" action="${here}">${hidden({ do: on ? "minotaur" : "calm", host: s.host, sure: "1" })}<button type="submit">Turn it ${on ? "on" : "off"}</button></form><a class="btn" href="${here}">Leave it as it is</a></div></section>`
+  );
+}
 function namesOf(s, { here, hidden, now, worker }) {
   const names = s.names || [];
   const next = nextPart(s);
@@ -381,7 +402,7 @@ const CSS =
   `pre{margin:.5rem 0;padding:.75rem .9rem;background:var(--bg);border:1px solid var(--line);border-radius:4px;overflow:auto;font-size:14px;line-height:1.45}` +
   `.line{display:flex;flex-wrap:nowrap;align-items:center;gap:.5rem}.line input{min-width:11rem}td form,td .line{margin:0}td .under{margin-top:.5rem}ol{margin:0;padding-left:1.3rem}li{margin:.4rem 0}` +
   `.result{margin:.4rem 0 0;max-width:26rem;white-space:normal}.result:empty{display:none}.result.good{color:var(--link)}.result.bad{color:var(--warn)}.warn{color:var(--warn)}` +
-  `.next{margin:1rem 0 .4rem}.beware{margin:.9rem 0 0;padding:.6rem .9rem;border:1px solid var(--warn);border-left-width:3px;border-radius:4px}.mino{display:inline-flex}.wild button{width:6.5rem}${SWITCH_CSS}.mino .logo{width:2.1rem;height:2.1rem;fill:var(--edge)}.mino.lit .logo{fill:var(--green);filter:drop-shadow(0 0 5px var(--green))}` +
+  `.next{margin:1rem 0 .4rem}.beware{margin:.9rem 0 0;padding:.6rem .9rem;border:1px solid var(--warn);border-left-width:3px;border-radius:4px}${MARK_CSS}.chips{display:flex;gap:.5rem}.chips form{margin:0}form button.chip,.chip{gap:.5rem;padding:0 .7rem 0 .4rem;color:var(--edge)}form button.chip.lit,.chip.lit{color:var(--green);border-color:var(--green);background:var(--lit,var(--raised));font-weight:var(--on,inherit);box-shadow:var(--ring,none);text-shadow:0 0 .4rem var(--glow,var(--green))}.chip .mino .logo{width:1.7rem;height:1.7rem}.card.ask{margin:0 0 1.25rem;border-color:var(--warn)}.card.ask form{margin:0}` +
   `.flash{border:1px solid var(--mark);border-left-width:3px;border-radius:4px;background:var(--panel);padding:.6rem .9rem;margin:0 0 1.25rem}.flash.bad{border-color:var(--bad)}` +
   `form p{margin:.5rem 0}form button:not(.quiet){background:var(--go);border-color:var(--go);color:var(--bg);font-weight:600}td{vertical-align:middle}`;
 

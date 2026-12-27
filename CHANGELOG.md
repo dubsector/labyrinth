@@ -7,6 +7,60 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Dashboard 0.52.1 (dashboard-v0.52.1)
+
+- The threat score of a campaign counts a login only when a password was sent, as the score of a single bot already did. Opening a login page no longer raises it.
+
+Sites need to do nothing.
+
+## Dashboard 0.52.0 (dashboard-v0.52.0)
+
+- Users: an owner can add up to 20 people under Settings, each with a role. A Viewer sees what was caught, but not what bots sent, and downloads nothing. An Analyst sees everything, looks bots up, shares and downloads. An Owner can do everything. The server checks the role for every page, button, download and link.
+- Everybody on `LABYRINTH_ALLOWED_EMAILS` is an owner, as before, and can only be changed there. Nobody can be added while that list is empty, or without a `LABYRINTH_DB` database.
+- Whoever is removed is out at their next click. Signing out now ends the session itself, not only the cookie in that browser. A person is tied to the account they first signed in with: another one with the same e-mail address is refused.
+- Sign-in history: who signed in, when, from which address and country, and with which browser, for 90 days. Refused ones are listed too. Owners see everybody's, everybody else their own.
+- Change log: who changed what, the newest 200 changes, without keys, passwords or IP addresses.
+- Colors and font are now each person's own. A shared link can be turned off by an owner or by whoever made it.
+- The new tables in `LABYRINTH_DB` are made by themselves.
+
+Sites need to do nothing.
+
+## Dashboard 0.51.1 (dashboard-v0.51.1)
+
+- The dashboard is only ever answered encrypted. Asked for over plain http, it sends you to https first, also for the data feed and shared links.
+- The test that puts hostile text into every page now covers Payloads, Settings, Setup and the company builder too.
+
+Sites need to do nothing.
+
+## Dashboard 0.51.0 (dashboard-v0.51.0)
+
+- Settings has a menu at the left and shows one section at a time: Appearance, Tables and Sign-in for you, and Lookups, Claude, Alerts, Sharing and About for the dashboard. After a change you are back in the same section.
+- New there: the address you are signed in with, and a button that shows every table column again.
+- Settings opens faster, as it only reads what the section shows.
+- Two light colors, Paper and Gray, in place of the old Light: calmer, with panels that stand out, and every text on them measured to be easy to read. System shows Dark or Paper, as your computer is set. If you had Light, you have Paper now. Dark looks as it did.
+- The font follows the colors: Monospace in Dark, Inter in Paper and Gray. Settings still lets you pick one for all of them.
+
+## Dashboard 0.50.1 (dashboard-v0.50.1)
+
+- Hardly anything is sorted under "Other" anymore. Many more file names have their category: login services, cloud keys, build files, logs, editors' folders and command histories. What was saved as "Other" is sorted again.
+- New category "Planted backdoors": programs other attackers leave behind on a site they got into. A bot that looks for them is a "Backdoor hunter".
+- A path no name gives away takes the category of what the same bots were mostly after. Learning says "probably" then.
+
+## Maze 0.26.0 (trap-v0.26.0)
+
+- A made-up company can do without any of its 15 features: its website, customer portal, API, staff
+  sign-in, files, code, image registry, settings page, folder index, mail, docs, staging, backups, builds
+  and status page. One that is off answers "not found" everywhere, and the rest no longer points to it.
+
+Only a domain in Daedalus mode uses this. Other sites need to do nothing.
+
+## Dashboard 0.50.0 (dashboard-v0.50.0)
+
+- Daedalus mode: step 3, "Look at the company", holds every feature with a switch of its own. "Change modules", which had four of them, is gone. Nothing that was on goes off.
+- A feature that needs an address of its own, such as mail or backups, can be turned on first. It then says which address to add, and is on as soon as that answers.
+- Sites: Minotaur mode, the fake API and Daedalus mode are one line of switches, each with its mark. Green is on, gray is off. Daedalus opens the six steps, so "Manage" is gone. Turning Minotaur mode on or off asks first.
+- Daedalus mode has a mark of its own, a feather.
+
 ## Maze 0.25.2 (trap-v0.25.2)
 
 - The `security.txt` of a made-up company said that nothing typed there is kept. Since requests are kept

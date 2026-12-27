@@ -15,6 +15,7 @@
 import { hmac } from "./hmac.js";
 import { HTML, dayOf, escapeHtml } from "./decoys.js";
 import { placeNumber, plant, dig } from "./planted.js";
+import { isOff } from "./features.js";
 import { world } from "./world.js";
 
 const PAGES = /^\/(login|sso|sso\/login)\/?$/;
@@ -131,9 +132,9 @@ function home(login, planting) {
     ["/mail/", "Mail", "the shared mailbox of operations"],
     ["/files/", "Files", "what everybody shares"],
     ["/intranet/", "Intranet", "people, servers and tickets"],
-    ["/docs/overview.md", "Documents", "for everybody who works on the application"],
-    ["/swagger/", "API", "customers, orders, invoices and the export"],
-  ].map(([to, name, about]) => `<li><a href="${to}">${name}</a>: ${about}</li>`);
+    ["/docs/overview.md", "Documents", "for everybody who works on the application", "docs"],
+    ["/swagger/", "API", "customers, orders, invoices and the export", "api"],
+  ].filter(([, , , part]) => !isOff(part)).map(([to, name, about]) => `<li><a href="${to}">${name}</a>: ${about}</li>`);
   return answer(
     staffPage("Start", `<p>Signed in as ${login.name}, a service account.</p>\n<h2>Where things are</h2>\n<ul>\n${rows.join("\n")}\n</ul>\n${key ? `<h2>Key of this account</h2>\n<p><code>${key}</code></p>\n<p>For the API, in the header X-API-Key. It may read and start an export.</p>` : ""}`, true),
     { leads: true, action: `inside with the login from ${login.place}`, ...(key ? { lure: { shown: ["P1"], note: "", place: "start" } } : {}) }
