@@ -8,6 +8,7 @@ import { cleanedOf, judge, noteUnknown, normalizeUnknown, readGuesses, requestFo
 import { readPayload } from "../src/payloads.js";
 import { KEYS } from "../src/store.js";
 import { research } from "../src/research.js";
+import { readSpend } from "../src/spend.js";
 
 const NOW = Date.UTC(2027, 0, 5, UNKNOWN_LIMITS.hour, 17);
 const EVIL = '"><img src=x onerror=alert(1)>';
@@ -63,7 +64,7 @@ test("nothing is asked until it is switched on, without a key, at another hour o
     [{ on: false }, "switched off"],
     [{ env: { LABYRINTH_CLAUDE_KEY: "" } }, "not set up, skipped"],
     [{}, "not now", NOW + 3600000],
-    [{ docs: { [KEYS.inbox]: { v: 1, research: { month, spentUsd: 10 } }, [KEYS.names]: { v: 1, month, spentUsd: 9 } } }, "monthly budget reached, skipped"],
+    [{ docs: { [KEYS.inbox]: { v: 1, research: { month, spentUsd: 11 } }, [KEYS.names]: { v: 1, month, spentUsd: 9 } } }, "This month's limit of $20.00 is used up. Skipped"],
   ]) {
     const w = await world(change);
     assert.equal(await w.go(at || NOW), says);
@@ -76,7 +77,7 @@ test("an unknown attack is asked about once, and the answer is a guess", async (
   assert.match(await w.go(), /^done: asked about 1, 1 guesses/);
   const one = first(w);
   assert.deepEqual([one.state, one.goes, one.did, one.cve], ["guess", "Frobnik routers", "load", "CVE-2020-12345"]);
-  assert.ok(w.doc().spentUsd > 0);
+  assert.ok((await readSpend(w.env, NOW)).kinds.attacks.usd > 0);
   assert.equal(await w.go(), "already ran today");
   assert.equal(await w.go(NOW + 86400000), "nothing unknown");
   assert.equal(w.calls.length, 1);

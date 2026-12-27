@@ -50,7 +50,7 @@ test("Settings saves one thing at a time, and says what is wrong", async () => {
   assert.equal((await press({ do: "server", server: "https://ntfy.test/", topic: "bots" })).status, 303);
   assert.equal((await press({ do: "ntfy", on: "1" })).status, 303);
   assert.equal((await press({ do: "feed", on: "1" })).status, 303);
-  assert.deepEqual(saved(env, KEYS.settings), { v: 1, ready: false, font: "inter", theme: "light", ntfy: { on: true, server: "https://ntfy.test", topic: "bots" }, feed: { on: true } });
+  assert.deepEqual(saved(env, KEYS.settings), { v: 1, ready: false, font: "inter", theme: "light", ntfy: { on: true, server: "https://ntfy.test", topic: "bots" }, feed: { on: true }, claude: null });
   const light = await withFetch(one, nothing, async () => (await open(settings, env, "/settings")).text());
   assert.ok(light.lastIndexOf(":root{color-scheme:light") > light.lastIndexOf(":root{color-scheme:dark"), "the picked colours come last, so they win");
   assert.ok(light.includes(`value="light" aria-pressed="true"`));
@@ -101,4 +101,20 @@ test("the hourly look at the key writes only what changed", async () => {
   assert.equal(refusedSince(saved(env, KEYS.key)), 7);
   await withFetch(one, nothing, () => noteKey(env));
   assert.equal(refusedSince(saved(env, KEYS.key)), 0);
+});
+
+test("Settings shows what Claude cost, and takes a limit in dollars", async () => {
+  const now = new Date().toISOString();
+  const env = envOf({ [KEYS.spend]: { v: 1, day: now.slice(0, 10), month: now.slice(0, 7), kinds: { names: { month: 1.63, day: 0.33, n: 13, usd: 1.63 }, tools: { month: 0.3, day: 0, n: 6, usd: 0.3 } } } }, { LABYRINTH_CLAUDE_KEY: "claude-key-value", LABYRINTH_CLAUDE_MODEL: EVIL });
+  const show = (query = "") => withFetch(one, () => Response.json({}), async () => (await open(settings, env, "/settings", null, query)).text());
+  const html = await show();
+  for (const part of ["This month $1.93 of $20.00. Today $0.33 of $2.00.", "Unknown names: 13 so far, about $0.13 each.", "Tools without a name: 6 so far, about $0.05 each.", "Unknown attacks: none so far.", 'name="month" value="20.00"', 'name="day" value="2.00"', 'id="claude"']) assert.ok(html.includes(part), part);
+  assert.ok(!html.includes("claude-key-value") && !html.includes("<img"));
+  const press = (form) => withFetch(one, () => Response.json({}), () => open(settings, env, "/settings", { do: "claude", ...form }));
+  assert.equal((await press({ month: "5", day: "0.50" })).status, 303);
+  assert.ok((await show()).includes("This month $1.93 of $5.00. Today $0.33 of $0.50."));
+  for (const form of [{}, { month: "5" }, { month: "-5", day: "1" }, { month: EVIL, day: "1" }]) assert.equal((await press(form)).status, 400, JSON.stringify(form));
+  assert.deepEqual(saved(env, KEYS.settings).claude, { month: 5, day: 0.5 });
+  const without = await withFetch(one, nothing, async () => (await open(settings, envOf({}), "/settings")).text());
+  assert.ok(!without.includes('name="month"') && without.includes("LABYRINTH_CLAUDE_KEY"));
 });

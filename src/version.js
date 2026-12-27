@@ -4,5 +4,5 @@
 // The dashboard is the Worker that shows the results and runs the learning;
 // its releases are tagged dashboard-vX.Y.Z. A dashboard keeps reading what
 // older traps record: recorded columns are only ever added, never moved.
-export const TRAP_VERSION = "0.25.1";
-export const DASHBOARD_VERSION = "0.48.0";
+export const TRAP_VERSION = "0.25.2";
+export const DASHBOARD_VERSION = "0.49.0";

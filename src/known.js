@@ -23,9 +23,8 @@ export const KNOWN_WINDOW = 30;
 export const KNOWN_LIMITS = { bots: 60, addresses: 80, hidden: 300, questions: 20, lists: 5 };
 const ADDRESS = /^[0-9a-f:.]{3,45}$/;
 
-const SCAN = "Scanning service";
-const ONLY_A_LINK = "Only a link";
-const OWN_ADDRESS = "Gives its own address";
+const SCAN = "Scanner";
+const UNKNOWN = "Unknown";
 const SCANNERS = {
   LeakIX: ["Looks for data that was left open, and tells the owner", "leakix.org", "leakix.net"],
   Censys: ["Keeps a searchable map of everything on the internet", "censys-scanner.com", "censys.io"],
@@ -60,9 +59,9 @@ export function knownBot(userAgent, org = "") {
     return { name: service, kind: SCAN, about, at, claim: service, given: service };
   }
   const maker = makerAt(service);
-  return { name: service, kind: ONLY_A_LINK, about: "", role: "link", maker, claim: service, given: "", at: service.includes("/") ? [] : maker ? BOTS.find((b) => b.maker === maker).at : [registered(service)] };
+  return { name: service, kind: UNKNOWN, about: "", role: "link", maker, claim: service, given: "", at: service.includes("/") ? [] : maker ? BOTS.find((b) => b.maker === maker).at : [registered(service)] };
 }
-const fromNetwork = (maker, ai) => ({ name: ai ? `Probably somebody using ${maker}'s AI` : `From ${maker}'s network`, kind: ai ? "Somebody's agent" : "Unknown", about: "", role: "network", given: "" });
+const fromNetwork = (maker, ai) => ({ name: ai ? `Probably somebody using ${maker}'s AI` : `From ${maker}'s network`, kind: ai ? "AI agent" : UNKNOWN, about: "", role: "network", given: "" });
 // The part of a host that somebody registered: example.org for bots.example.org.
 // Three parts are kept where the second is as short as the one of example.co.uk.
 function registered(host) {
@@ -76,7 +75,11 @@ function partsOf(name) {
   if (Object.hasOwn(SCANNERS, name)) return { kind: SCAN, role: "crawler" };
   const owner = BOTS.find((b) => b.own && fromNetwork(b.maker || b.name, b.ai).name === name);
   if (owner) return { kind: fromNetwork("", owner.ai).kind, role: "network" };
-  return name.startsWith("Says it's ") && !name.startsWith("Says it's from ") ? { kind: "Borrowed name", role: "" } : { kind: name.startsWith("Says it's ") ? ONLY_A_LINK : OWN_ADDRESS, role: "link" };
+  if (!name.startsWith("Says it's ") || name.startsWith("Says it's from ")) return { kind: UNKNOWN, role: "link" };
+  // A borrowed name is of the type it claims to be.
+  const claimed = name.slice("Says it's ".length);
+  const is = makerIn(claimed) || BOTS.find((b) => b.name === claimed);
+  return { kind: is ? is.kind : Object.hasOwn(SCANNERS, claimed) ? SCAN : UNKNOWN, role: "" };
 }
 
 // ---- real or fake -----------------------------------------------------------
@@ -433,8 +436,8 @@ export function drawKnown(doc, bot = "", marks = null) {
         "known-bots",
         [
           { name: "Who" },
-          { name: "Here to" },
-          { name: "Name it gives" },
+          { name: "Type" },
+          { name: "Calls itself" },
           { name: "Checked" },
           { name: "Score" },
           { name: "Addresses", num: true },
@@ -445,8 +448,8 @@ export function drawKnown(doc, bot = "", marks = null) {
           const is = checkedOf(b);
           const cells = [
             { html: `<details><summary>${esc(b.name)}</summary></details>`, sort: b.name },
-            cell(b.kind),
-            cell(b.given || "none"),
+            cell(partsOf(b.name).kind),
+            cell(b.given || "-"),
             is.word,
             cell(is.score),
             numCell(b.addresses),

@@ -9,11 +9,10 @@ import { explain, WOULD } from "./explain.js";
 import { KINDS, kindIn, opened } from "./attacks.js";
 import { payloadOf } from "./cut.js";
 import { groupPayloads, readPayload, readPayloads, sendersQuery } from "./payloads.js";
-import { DEFAULT_BUDGET_USD, DEFAULT_MODEL, RUN_RESERVE_USD, buildRequest, httpsUrl, research, sameSpot, searchedUrls } from "./research.js";
+import { DEFAULT_MODEL, buildRequest, httpsUrl, research, sameSpot, searchedUrls } from "./research.js";
 import { canQuery, KEYS, readDocForChange, sql, writeDoc } from "./store.js";
 import { switchesOf } from "./outside.js";
-import { normalizeNames } from "./names.js";
-import { normalizeInbox } from "./suggest.js";
+import { charge, roomFor } from "./spend.js";
 
 export const UNKNOWN_LIMITS = { perDay: 6, kept: 1000, text: 2000, hour: 5, tries: 2, looked: 40, body: 65536 };
 // "known": the rules here explain it, so there is nothing to ask.
@@ -26,9 +25,8 @@ const plain = (value, max) => String(value ?? "").replace(/[^\x20-\x7e]/g, " ").
 
 // ---- what is kept ---------------------------------------------------------------
 
-export function normalizeUnknown(doc, now = 0) {
-  const month = new Date(now).toISOString().slice(0, 7);
-  const out = { v: 1, day: String((doc && doc.day) || "").slice(0, 10), month, spentUsd: doc && doc.month === month ? num(doc.spentUsd) : 0, seen: {} };
+export function normalizeUnknown(doc) {
+  const out = { v: 1, day: String((doc && doc.day) || "").slice(0, 10), seen: {} };
   const seen = doc && doc.seen && typeof doc.seen === "object" ? Object.entries(doc.seen) : [];
   for (const [id, s] of seen.sort((a, b) => num(b[1] && b[1].at) - num(a[1] && a[1].at)).slice(0, UNKNOWN_LIMITS.kept)) {
     if (!/^\d{1,16}$/.test(id) || !s || !STATES.has(s.state)) continue;
@@ -47,13 +45,6 @@ function allowed(value) {
   const url = httpsUrl(value);
   return url && SOURCES.test(url.hostname) ? `https://${url.hostname}${url.pathname}`.slice(0, 200) : "";
 }
-// What all three ways of asking have spent this month: they share one budget.
-export const spentInAll = ({ unknown, names, inbox }, now) => {
-  const { month, spentUsd } = normalizeUnknown(unknown, now);
-  const other = normalizeInbox(inbox).research;
-  return spentUsd + normalizeNames(names, now).spentUsd + (other.month === month ? other.spentUsd : 0);
-};
-
 // ---- asking ---------------------------------------------------------------------
 
 const HOSTS = /\b(?:[a-z]{2,8}):\/\/[^\s"'<>;|&`)}]+|(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?::\d{1,5})?(?!\d)|(?:[0-9a-f]{1,4}:){3,7}[0-9a-f]{0,4}/gi;
@@ -189,13 +180,13 @@ const explained = (g) => explain({ kind: g.kind, text: g.core, inner: g.inner ? 
 export async function noteUnknown(env, { now = Date.now(), send } = {}) {
   if (new Date(now).getUTCHours() !== UNKNOWN_LIMITS.hour) return "not now";
   if (!env.LABYRINTH_CLAUDE_KEY || !env.LABYRINTH_DB || !env.LABYRINTH_KV || !canQuery(env)) return "not set up, skipped";
-  const [stored, names, inbox, switches] = await Promise.all([KEYS.unknown, KEYS.names, KEYS.inbox, KEYS.outside].map((key) => readDocForChange(env, key)));
+  const [stored, switches] = await Promise.all([KEYS.unknown, KEYS.outside].map((key) => readDocForChange(env, key)));
   if (!switchesOf(switches).unknown) return "switched off";
-  const doc = normalizeUnknown(stored, now);
+  const doc = normalizeUnknown(stored);
   const today = new Date(now).toISOString().slice(0, 10);
   if (doc.day === today) return "already ran today";
-  const budget = num(env.LABYRINTH_CLAUDE_BUDGET_USD) || DEFAULT_BUDGET_USD;
-  if (spentInAll({ unknown: stored, names, inbox }, now) + RUN_RESERVE_USD > budget) return "monthly budget reached, skipped";
+  const room = await roomFor(env, "attacks", now);
+  if (!room.fit) return `${room.full} Skipped`;
 
   const [rows, senders] = await Promise.all([readPayloads(env, { limit: 100 }), sql(env, sendersQuery(env, 1000))]);
   // What has no mark of an attack may be somebody's lost form, unless several sent it.
@@ -205,7 +196,7 @@ export async function noteUnknown(env, { now = Date.now(), send } = {}) {
   let known = 0;
   // Reading one is some work, so there is an end to it, and it is done once for each.
   for (const g of open.sort((a, b) => b.ips.size - a.ips.size).slice(0, UNKNOWN_LIMITS.looked)) {
-    if (asked.length === UNKNOWN_LIMITS.perDay) break;
+    if (asked.length === Math.min(UNKNOWN_LIMITS.perDay, room.fit)) break;
     if (explained(g)) {
       doc.seen[g.skeleton] = { at: now, state: "known" };
       known++;
@@ -224,6 +215,7 @@ export async function noteUnknown(env, { now = Date.now(), send } = {}) {
   doc.day = today;
   const tries = Object.fromEntries(asked.map(({ id }) => [id, num((doc.seen[id] || {}).tries) + 1]));
   for (const { id } of asked) doc.seen[id] = { at: now, state: "asking", tries: tries[id] };
+  const settle = await charge(env, "attacks", asked.length, now);
   await writeDoc(env, KEYS.unknown, doc);
   const model = String(env.LABYRINTH_CLAUDE_MODEL || DEFAULT_MODEL);
   const ids = asked.map((a) => a.id);
@@ -231,11 +223,11 @@ export async function noteUnknown(env, { now = Date.now(), send } = {}) {
   try {
     result = await research(env.LABYRINTH_CLAUDE_KEY, model, [], { fetch: send, body: requestFor(model, asked.map((a) => a.text)), read: (text, responses) => readGuesses(text, ids, responses) });
   } catch (err) {
-    result = { status: "failed", note: plain(err && err.message, 200), usd: 0 };
+    result = { status: "failed", note: plain(err && err.message, 200), usd: err && err.free ? 0 : undefined };
   }
+  await settle(result.usd);
   // Read again: the owner may have judged one in the meantime.
-  Object.assign(doc, normalizeUnknown(await readDocForChange(env, KEYS.unknown), now));
-  doc.spentUsd = Math.round((doc.spentUsd + num(result.usd)) * 10000) / 10000;
+  Object.assign(doc, normalizeUnknown(await readDocForChange(env, KEYS.unknown)));
   // One that got no answer may be asked about once more, on another day. A refused
   // question cost nothing, and does not count.
   const answered = result.status === "done" || result.status === "declined";
@@ -250,7 +242,7 @@ export async function noteUnknown(env, { now = Date.now(), send } = {}) {
 
 // The owner's word on one: "right" or "wrong". Gives what went wrong, or "".
 export async function judge(env, id, word, now = Date.now()) {
-  const doc = normalizeUnknown(await readDocForChange(env, KEYS.unknown), now);
+  const doc = normalizeUnknown(await readDocForChange(env, KEYS.unknown));
   const one = Object.hasOwn(doc.seen, id) ? doc.seen[id] : null;
   if (!one || (one.state !== "guess" && one.state !== "right") || (word !== "right" && word !== "wrong")) return "That guess is not here any more.";
   doc.seen[id] = word === "right" ? { ...one, state: "right" } : { at: one.at, state: "wrong" };

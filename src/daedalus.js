@@ -89,11 +89,12 @@ const POLICY = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; ba
 const plain = (body, status = 200) => new Response(body, { status, headers: { ...HEADERS, "content-type": "text/plain; charset=utf-8" } });
 const NOTE = "This domain is part of a security research project. The company and everything on this site are fictitious.";
 export const researchNote = NOTE;
+export const keptNote = "Whatever is typed or sent here may be kept.";
 export function securityText(host, contact, now = Date.now()) {
   const until = new Date(now);
   // The first of a month, so that it does not change from day to day.
   const expires = new Date(Date.UTC(until.getUTCFullYear(), until.getUTCMonth() + 6, 1)).toISOString().replace(".000", "");
-  return `# ${NOTE}\n# Nothing typed or sent here is kept.\nContact: mailto:${contact}\nExpires: ${expires}\nCanonical: https://${host}/.well-known/security.txt\n`;
+  return `# ${NOTE}\n# ${keptNote}\nContact: mailto:${contact}\nExpires: ${expires}\nCanonical: https://${host}/.well-known/security.txt\n`;
 }
 
 // What a company's host answers. Everything that is not a page is a 404, and

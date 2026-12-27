@@ -12,7 +12,7 @@ const ranges = (...names) => names.map((name) => `https://developers.google.com/
 // itself, another client fetches a page because a person asked for it, and an agent
 // acts for one. Each is a bot of its own here, with the names it gives and the list
 // of addresses its maker publishes for it.
-const ROLES = { crawler: ["Crawls by itself", (name) => `${name} crawler`], asked: ["A person asked", (name) => `${name}, asked by a person`], agent: ["Acts for a person", (name) => `${name} agent`] };
+const ROLES = { crawler: ["Crawler", (name) => `${name} crawler`], asked: ["Sent by a person", (name) => `${name}, asked by a person`], agent: ["AI agent", (name) => `${name} agent`] };
 const roles = (maker, common, each) =>
   Object.entries(each).map(([role, { names, ...own }]) => ({ ...common, ...own, name: ROLES[role][1](maker), kind: ROLES[role][0], maker, role, names, re: new RegExp(names.join("|").replaceAll(".", "\\."), "i") }));
 // First match wins. `at` is the operator's own domains. `own` is what its networks

@@ -17,8 +17,9 @@ import { activity } from "./sites.js";
 import { setupState, noteKey } from "./setup.js";
 import { DASHBOARD_VERSION, TRAP_VERSION } from "./version.js";
 import { HOW } from "./update.js";
-import { NAME_LIMITS, lookUpNames, namesWaiting } from "./names.js";
-import { UNKNOWN_LIMITS } from "./unknown.js";
+import { lookUpNames, namesWaiting } from "./names.js";
+import { dollars, eachOf, limitsOf, PAID, readSpend, totalsOf } from "./spend.js";
+import { DEFAULT_MODEL } from "./research.js";
 import { normalizeShares, sharingOn, stopSharing, linkOf, copyButton, COPY_JS } from "./share.js";
 
 const WIKI = "https://github.com/dubsector/labyrinth/wiki";
@@ -52,6 +53,7 @@ export async function settings(request, env, ctx) {
       else if (act === "font" || act === "theme") failure = await setOption(env, act, ctx.form.get(act));
       else if (act === "feed" || act === "ntfy") failure = await setOption(env, act, on);
       else if (act === "server") failure = await setOption(env, "server", { server: ctx.form.get("server"), topic: ctx.form.get("topic") });
+      else if (act === "claude") failure = await setOption(env, "claude", { month: ctx.form.get("month"), day: ctx.form.get("day") });
       else if (act === "unshare") failure = await stopSharing(env, String(ctx.form.get("key") || ""));
       else if (act === "mine") failure = await setMine(env, { on });
       else if (act === "others") failure = await setMine(env, { only: request.headers.get("cf-connecting-ip") || "" });
@@ -94,9 +96,10 @@ export async function settings(request, env, ctx) {
   }
 
   const [optionsDoc, switches, alertsDoc, feedDoc, sharesDoc, asked, active] = await Promise.all([readDoc(env, KEYS.settings), readDoc(env, KEYS.outside), readDoc(env, KEYS.alerts), readDoc(env, KEYS.feed), readDoc(env, KEYS.shares), askedToday(env), activity(env)]);
-  const [bots, names] = await Promise.all([botsWaiting(env).catch(() => 0), namesWaiting(env).catch(() => ({ today: 0, waiting: 0 }))]);
+  const [bots, names] = await Promise.all([botsWaiting(env).catch(() => 0), namesWaiting(env).catch(() => ({ waiting: 0 }))]);
+  const spend = env.LABYRINTH_CLAUDE_KEY && env.LABYRINTH_KV ? await readSpend(env).catch(() => null) : null;
   const state = setupState(env, { email: ctx.session.email, host: ctx.url.host, active, switches });
-  const view = { mine: { on: !env.LABYRINTH_MINE || env.LABYRINTH_MINE.on, count: mineCount(env) }, options: normalizeOptions(optionsDoc), on: switchesOf(switches, env), alerts: normalizeAlerts(alertsDoc), read: Number(feedDoc && feedDoc.at) || 0, asked, state, bots, names, shares: normalizeShares(sharesDoc), sharing: sharingOn(switches, normalizeShares(sharesDoc)), origin: ctx.url.origin };
+  const view = { spend, limits: limitsOf(optionsDoc, env), mine: { on: !env.LABYRINTH_MINE || env.LABYRINTH_MINE.on, count: mineCount(env) }, options: normalizeOptions(optionsDoc), on: switchesOf(switches, env), alerts: normalizeAlerts(alertsDoc), read: Number(feedDoc && feedDoc.at) || 0, asked, state, bots, names, shares: normalizeShares(sharesDoc), sharing: sharingOn(switches, normalizeShares(sharesDoc)), origin: ctx.url.origin };
   const body = heading({ ...ctx.session, font: view.options.font, theme: view.options.theme }, ctx.base, "settings") + flashOf(failure, ctx.url.searchParams.get("done")) + drawSettings(env, view, { here, token: ctx.token, pages: ctx.pages, newer: ctx.session.newer });
   const nonce = freshNonce();
   return htmlResponse(page("Labyrinth: settings", body, { css: REPORT_CSS + SETTINGS_CSS, script: TIME_JS + LOOK_JS + COPY_JS, nonce }), failure ? 400 : 200, [secure(nonce, true)]);
@@ -147,7 +150,7 @@ function ago(at, now = Math.floor(Date.now() / 1000)) {
   return minutes < 2880 ? `${Math.round(minutes / 60)} hours ago` : `${Math.round(minutes / 1440)} days ago`;
 }
 
-export function drawSettings(env, { mine = { on: true, count: 1 }, options, on, alerts, read, asked, state, bots = 0, names = { today: 0, waiting: 0 }, shares = [], sharing = false, origin = "" }, { here, token, pages, newer = "" }) {
+export function drawSettings(env, { mine = { on: true, count: 1 }, options, on, alerts, read, asked, state, bots = 0, names = { waiting: 0 }, spend = null, limits = limitsOf(null, env), shares = [], sharing = false, origin = "" }, { here, token, pages, newer = "" }) {
   const hidden = (fields) => Object.entries({ token, ...fields }).map(([k, v]) => `<input type="hidden" name="${k}" value="${esc(v)}">`).join("");
   // Two buttons, of which one is pressed.
   const pick = (fields, name, choices, now, label) =>
@@ -173,6 +176,24 @@ export function drawSettings(env, { mine = { on: true, count: 1 }, options, on, 
   const failed = alerts.failed && options.ntfy.on;
   // The two that LABYRINTH_LISTS_OFF switches off as well.
   const list = (name, what, about) => row(name, env.LABYRINTH_LISTS_OFF ? `${about} Off through <code>LABYRINTH_LISTS_OFF</code>.` : about, env.LABYRINTH_LISTS_OFF ? "" : onOff({ do: "outside", what }, on[what], name));
+
+  // What Claude looks up, what that cost, and how much it may cost.
+  const key = "Needs your own key, in the secret <code>LABYRINTH_CLAUDE_KEY</code>.";
+  const asks = (name, what, about) => row(name, claude ? about : `${about} ${key}`, claude ? onOff({ do: "outside", what }, on[what], name) : out(workerPage(env), "Open the Worker's settings"));
+  const spent = spend && totalsOf(spend);
+  const each = spend && Object.keys(PAID).map((kind) => `${PAID[kind].name}: ${spend.kinds[kind].n ? `${fmt(spend.kinds[kind].n)} so far, about ${dollars(spend.kinds[kind].usd / spend.kinds[kind].n)} each` : "none so far"}.`).join("<br>");
+  const amount = (name, label) => `<label>${label} <input name="${name}" value="${limits[name].toFixed(2)}" inputmode="decimal" maxlength="8" required></label>`;
+  const claudeCard = card(
+    `<span id="claude">Claude</span>`,
+    asks("Unknown names", "names", "When a bot goes by a name Labyrinth does not know, Claude looks up what it is, within the hour.") +
+      asks("Unknown attacks", "unknown", "When nothing here explains an attack, Claude looks up what it is aimed at, once a day. It gets a copy without passwords, prompts or addresses.") +
+      (claude
+        ? row("Spent", spent ? `This month ${dollars(spent.month)} of ${dollars(limits.month)}. Today ${dollars(spent.day)} of ${dollars(limits.day)}.${spent.month >= limits.month || spent.day >= limits.day ? ` <span class="wait">The limit is reached.</span>` : ""} An estimate, from what each answer used.` : "It could not be read just now.", "", each ? `<p class="note">${each}</p>` : "") +
+          row("Limits", "In dollars. At either one Claude stops, until the next day or month. Days start at midnight UTC.", "", `<form method="post" action="${here}" class="where">${hidden({ do: "claude" })}${amount("month", "A month")}${amount("day", "A day")}<button type="submit">Save</button></form>`) +
+          row("Model", `<code>${esc(String(env.LABYRINTH_CLAUDE_MODEL || DEFAULT_MODEL))}</code>`, "")
+        : ""),
+    "full"
+  );
 
   return (
     `<div class="grid boxes">` +
@@ -203,19 +224,10 @@ export function drawSettings(env, { mine = { on: true, count: 1 }, options, on, 
         row("IPsum", "Addresses on 3 or more public block lists. The list is downloaded, so nothing is sent.", onOff({ do: "outside", what: "ipsum" }, on.ipsum, "IPsum")) +
         list("Spamhaus", "drop", "Networks run by criminals, for the Criminal network badge. Downloaded too.") +
         list("Tor", "tor", "Who hides behind Tor, for the Tor exit badge. Downloaded too.") +
-        row(
-          "Unknown names",
-          claude ? `When a bot goes by a name Labyrinth does not know, Claude looks up what it is, within the hour. ${names.today} of ${NAME_LIMITS.perDay} used today.` : "Claude looks up what it is when a bot goes by a name Labyrinth does not know. Needs your own key, in the secret <code>LABYRINTH_CLAUDE_KEY</code>.",
-          claude ? onOff({ do: "outside", what: "names" }, on.names, "Unknown names") : out(workerPage(env), "Open the Worker's settings")
-        ) +
-        row(
-          "Unknown attacks",
-          `When an attack is one that nothing here explains, Claude looks up what it is aimed at: once a day, ${UNKNOWN_LIMITS.perDay} at most, from the same monthly budget. It gets a copy without passwords, prompts or addresses.${claude ? "" : " Needs your own key, in the secret <code>LABYRINTH_CLAUDE_KEY</code>."}`,
-          claude ? onOff({ do: "outside", what: "unknown" }, on.unknown, "Unknown attacks") : out(workerPage(env), "Open the Worker's settings")
-        ) +
         (look ? row("Look up now", `<b id="waiting"${waiting ? ` class="wait"` : ""}>${waiting || NONE_WAITS}</b> New ones are looked up by themselves. This is for those that were missed.`, look) : ""),
       "full"
     ) +
+    claudeCard +
     card(
       "Alerts and feeds",
       row(

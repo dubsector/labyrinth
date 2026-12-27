@@ -7,6 +7,21 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Maze 0.25.2 (trap-v0.25.2)
+
+- The `security.txt` of a made-up company said that nothing typed there is kept. Since requests are kept
+  whole that is not true, so it now says that whatever is typed or sent may be kept.
+
+Only a domain in Daedalus mode shows this. Other sites need to do nothing.
+
+## Dashboard 0.49.0 (dashboard-v0.49.0)
+
+- **Claude** has a card of its own in Settings: what it spent this month and today, what one lookup costs on average, and a limit per month and per day in dollars and cents. A lookup only starts when what it usually costs still fits. The limit per month stays what it was until you change it, and the one per day starts at $2.00.
+- `LABYRINTH_CLAUDE_BUDGET_USD` is only where the limit per month starts. What you save in Settings counts.
+- The switches for unknown names and unknown attacks moved to that card.
+- Known bots: plainer words. "Type" says whether a bot is a crawler, sent by a person, an AI agent or a scanner, and "Calls itself" is the name it gives.
+- Daedalus mode: the page says what the sign-ins keep, and the list under "Change modules" has its whole width once the company is on.
+
 ## Maze 0.25.1 (trap-v0.25.1)
 
 - Looking up a new bot as it comes in could be cut short halfway, and then nobody asked again. Now it is

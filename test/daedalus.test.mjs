@@ -176,6 +176,7 @@ test("six steps make a company, and only its own domain changes", async () => {
     assert.deepEqual([missing.status, missing.text], [404, kept.missing]);
     assert.match((await visit(env, `https://${host}/robots.txt`)).text, /Disallow: \/intranet\//);
     const note = (await visit(env, `https://${host}/.well-known/security.txt`)).text;
+    assert.ok(note.includes("# Whatever is typed or sent here may be kept.\n"));
     assert.match(note, /security research project\. The company and everything on this site are fictitious/);
     assert.match(note, /^Contact: mailto:security@example\.com$/m);
     // The traps come in where there is no page, tell the same story, and say too
