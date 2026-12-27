@@ -78,7 +78,7 @@ export function normalizeSites(doc) {
     const host = bare(asked);
     const names = cleanNames(s.names);
     const key = typeof s.key === "string" && /^[0-9a-f]{64}$/.test(s.key) ? s.key : "";
-    const site = { host, ...(s.www === true || asked !== host ? { www: true } : {}), name: cleanLabel(s.name), at: Math.max(0, Number(s.at) || 0), ...(s.minotaur === true ? { minotaur: true } : {}), ...(s.api === true ? { api: true } : {}), ...(s.bodies === true ? { bodies: true } : {}), ...(names.length ? { names } : {}), ...(Number(s.daedalus) > 0 ? { daedalus: Math.floor(Number(s.daedalus)) } : {}), ...(key ? { key, keyAt: Math.max(0, Number(s.keyAt) || 0), paused: s.paused === true } : {}) };
+    const site = { host, ...(s.www === true || asked !== host ? { www: true } : {}), name: cleanLabel(s.name), at: Math.max(0, Number(s.at) || 0), ...(s.minotaur === true ? { minotaur: true } : {}), ...(s.api === true ? { api: true } : {}), ...(names.length ? { names } : {}), ...(Number(s.daedalus) > 0 ? { daedalus: Math.floor(Number(s.daedalus)) } : {}), ...(key ? { key, keyAt: Math.max(0, Number(s.keyAt) || 0), paused: s.paused === true } : {}) };
     const twin = out.sites.find((other) => other.host === host);
     if (twin && !(twin.key && key)) merge(twin, site);
     // Two web servers with a key each: neither may stop working.
@@ -101,7 +101,6 @@ function merge(into, other) {
   into.at = Math.min(into.at, other.at);
   if (!other.minotaur) delete into.minotaur;
   if (!other.api) delete into.api;
-  if (!other.bodies) delete into.bodies;
   if (other.names) into.names ||= other.names;
   if (other.daedalus) into.daedalus ||= other.daedalus;
   if (!other.www) delete into.www;
@@ -116,9 +115,6 @@ export const wildSites = (doc) => new Set(normalizeSites(doc).sites.filter((s) =
 // The sites that also play the made-up company's API (api.js). A switch of its
 // own, off until the owner says that the site has no API itself.
 export const apiSites = (doc) => new Set(normalizeSites(doc).sites.filter((s) => s.minotaur && s.api).map((s) => s.host));
-// The sites where a trapped request may be kept with what was sent in it (payloads.js).
-// Off until the owner says so: on any other only its address and headers are.
-export const bodySites = (doc) => new Set(normalizeSites(doc).sites.filter((s) => s.bodies).map((s) => s.host));
 // What the owner calls each site, for the other pages: a Map by host.
 export const siteNames = (doc) => new Map(normalizeSites(doc).sites.filter((s) => s.name).map((s) => [s.host, s.name]));
 
@@ -161,16 +157,6 @@ export function applySite(current, action, now = 0) {
     if (!held || !held.minotaur) return { error: "The fake API needs Minotaur mode. Turn that on for the site first." };
     if (action.do === "api") held.api = true;
     else delete held.api;
-    return { doc };
-  }
-  if (action.do === "bodies" || action.do === "nobodies") {
-    if (!held && action.do === "nobodies") return { doc };
-    if (!held && doc.sites.length >= LIMITS.sites) return { error: `There are already ${LIMITS.sites} sites. Remove one first.` };
-    const site = held || fresh();
-    if (!held) doc.sites.push(site);
-    if (action.do === "bodies") site.bodies = true;
-    else delete site.bodies;
-    doc.gone = doc.gone.filter((h) => h !== host);
     return { doc };
   }
   // Another name for a made-up company. The owner has added it at Cloudflare.
