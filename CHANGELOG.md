@@ -9,6 +9,14 @@ added at the end, never moved or reused. The one exception is `double1` of a
 probe, which was always 1 before Maze 0.43.0. Count probes with
 `sum(_sample_interval)`.
 
+## Dashboard 0.77.3 (dashboard-v0.77.3)
+
+- Fixed: on the Live page the globe stood still until you turned it, on phones and computers that ask for reduced motion. Some do so to save the battery. It now turns by itself there too. The dots and rings still stay away.
+- The globe goes on turning when the page has stopped asking after 30 minutes without a click. It stood still then as well.
+- Scrolling the page with a finger on the globe no longer stops it for 20 seconds. "Pause" stops it whenever you like.
+
+Sites need to do nothing.
+
 ## Dashboard 0.77.2 (dashboard-v0.77.2)
 
 - Fixed: since 0.77.1 one visit by Recorded Future's scanner stopped the hourly check of known bots, and could stop the lookup of client names and the blocklist too. Recorded Future is now on the list of known bots, with the domain it is checked by.

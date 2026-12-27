@@ -385,22 +385,24 @@ test("one color for a kind on the globe, in the list and in the key", async () =
   }
 });
 
-test("with reduced motion nothing moves, and it faces the side they come from", async () => {
+test("with reduced motion only the globe turns, and it begins with the side they come from", async () => {
   const start = 1798300000;
   const pacific = { spot: spotOf({ latitude: -34, longitude: 151, colo: "SYD" }) };
   const pictures = async (still) => {
     const page = browser({ still, answer: answers(() => [row({ t: start - 5, ms: 60000, ...pacific })]) });
     await page.settle();
     await page.pass(40);
-    const one = JSON.stringify(page.canvasCalls.all), was = page.canvasCalls.all;
-    const names = page.canvasCalls.text.map(([said]) => said);
-    await page.pass(7);
-    return { same: one === JSON.stringify(page.canvasCalls.all), names, fresh: /fresh/.test(page.list()[0].firstChild.className) };
+    const names = page.canvasCalls.text.map(([said]) => said), at = JSON.stringify(page.canvasCalls.lands);
+    // The dot on an arc and the ring around a bot.
+    let lively = 0;
+    for (let i = 0; i < 7; i++) { await page.pass(1); lively += page.canvasCalls.all.filter(([k, , , size]) => k === "arc" && (size === 10 || (size > 9 && size < 45))).length; }
+    return { turns: at !== JSON.stringify(page.canvasCalls.lands), lively: lively > 0, names, fresh: /fresh/.test(page.list()[0].firstChild.className) };
   };
   const quiet = await pictures(true);
-  assert.deepEqual([quiet.same, quiet.fresh], [true, false]);
+  assert.deepEqual([quiet.turns, quiet.lively, quiet.fresh], [true, false, false]);
   assert.ok(quiet.names.includes("Sydney"), quiet.names.join());
-  assert.equal((await pictures(false)).same, false);
+  const full = await pictures(false);
+  assert.deepEqual([full.turns, full.lively], [true, true]);
 });
 
 test("a hang-up is said as one, and nothing is claimed before the first answer", async () => {
@@ -616,6 +618,39 @@ test("the globe follows the mouse, and turns by itself again a while after", asy
   assert.equal(page.broken(), "");
 });
 
+test("a finger that scrolls the page over the globe does not stop it", async () => {
+  const page = browser({ answer: quiet }), on = hand(page), touch = (x, y) => finger(x, y, { pointerType: "touch" });
+  await page.settle();
+  await page.pass(2);
+  const turns = async () => { const at = spotAt(page, "Brazil"); await page.pass(3); return JSON.stringify(at) !== JSON.stringify(spotAt(page, "Brazil")); };
+  on("pointerdown", touch(300, 300));
+  on("pointermove", touch(301, 290));
+  on("pointercancel", touch(301, 290));
+  assert.equal(await turns(), true);
+  on("pointerdown", touch(300, 300));
+  on("pointermove", touch(320, 300));
+  on("pointerup", touch(320, 300));
+  await page.pass(1);
+  assert.equal(await turns(), false, "but one that turned it does");
+});
+
+test("it goes on turning when nothing is asked for any more, but not while it is paused", async () => {
+  const page = browser({ answer: quiet });
+  await page.settle();
+  await page.pass(LIVE.idle + 60, 5);
+  const asks = page.asks.length, at = JSON.stringify(page.canvasCalls.lands);
+  await page.pass(5);
+  assert.equal(page.asks.length, asks);
+  assert.match(page.named.state.textContent, /30 minutes without a click/);
+  assert.notEqual(JSON.stringify(page.canvasCalls.lands), at);
+  page.press();
+  page.press();
+  assert.match(page.named.state.textContent, /^Paused/);
+  page.canvasCalls.lands = [];
+  await page.pass(5);
+  assert.deepEqual(page.canvasCalls.lands, []);
+});
+
 test("it never turns over its poles", async () => {
   const page = browser({ answer: quiet }), on = hand(page);
   await page.settle();
@@ -635,6 +670,7 @@ test("the end of a drag is no click on a bot", async () => {
   on("pointerdown", finger(at[0] - 40, at[1]));
   on("pointermove", finger(...at));
   on("pointerup", finger(...at));
+  await page.pass(1);
   const now = page.canvasCalls.all.filter(([k, , , size]) => k === "arc" && size === 9).at(-1);
   on("click", finger(now[1] / 2, now[2] / 2));
   assert.equal(page.location.href, "");
@@ -707,7 +743,8 @@ test("a finger that scrolls the page over the globe does not tip it", async () =
   on("pointermove", finger(300, 240, touch));
   on("pointercancel", finger(300, 240, touch));
   await page.pass(1);
-  assert.deepEqual(spotAt(page, "Brazil"), before);
+  // It turns on, and a second of that is next to nothing up or down.
+  assert.ok(Math.abs(spotAt(page, "Brazil")[1] - before[1]) < 2);
   assert.equal(page.named.back.hidden, true);
 });
 
