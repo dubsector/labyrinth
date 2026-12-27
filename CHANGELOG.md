@@ -7,6 +7,13 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Dashboard 0.51.1 (dashboard-v0.51.1)
+
+- The dashboard is only ever answered encrypted. Asked for over plain http, it sends you to https first, also for the data feed and shared links.
+- The test that puts hostile text into every page now covers Payloads, Settings, Setup and the company builder too.
+
+Sites need to do nothing.
+
 ## Dashboard 0.51.0 (dashboard-v0.51.0)
 
 - Settings has a menu at the left and shows one section at a time: Appearance, Tables and Sign-in for you, and Lookups, Claude, Alerts, Sharing and About for the dashboard. After a change you are back in the same section.
