@@ -16,7 +16,7 @@ const ipsOf = (list) => new Set(list.map((p) => p.ip));
 test("only what a list can hold is a pick, and nothing of it can end a question early", () => {
   assert.deepEqual(pickOf("tool:Says: x"), { of: "tool", name: "Says: x" });
   assert.deepEqual(pickOf("path:/.env"), { of: "path", name: "/.env" });
-  for (const bad of [undefined, null, "", "tool", "tool:", ":x", "ip:192.0.2.1", "constructor:x", "tool:a\nb", "country:us", "country:USA", "country:U'", "path:.env", "path:/a'b", "path:/a\\", "path:/a b", `path:/${"a".repeat(195)}`]) assert.equal(pickOf(bad), null, String(bad));
+  for (const bad of [undefined, null, "", "tool", "tool:", ":x", "ip:192.0.2.1", "constructor:x", "tool:a\nb", "country:us", "country:USA", "country:U'", "path:.env", "path:/a'b", "path:/a\\", "path:/a b", `path:/${"a".repeat(195)}`, `after:${"a".repeat(213)}\u{1f600}`, "after:\ud83d"]) assert.equal(pickOf(bad), null, String(bad));
 });
 
 test("no question ever holds a name that somebody else chose", async () => {
@@ -64,6 +64,46 @@ test("new and returning bots: how long they stayed away, and who they are", asyn
   await collect(async (sql) => (asked.push(sql), []), { ...options, dataset: "d", site: "shop.example", except: " AND index1 NOT IN ('192.0.2.77')", piece: "latest" });
   const seen = asked.find((sql) => sql.includes("AS again"));
   assert.ok(seen.includes("INTERVAL '90' DAY") && seen.includes("192.0.2.77") && seen.includes("shop.example"));
+});
+
+test("a quiet bot is found also when a loud one asked for thousands of paths", async () => {
+  const asked = [];
+  const loud = [{ k: "/wp-login.php", kind: "html", n: 50 }, { k: "/it's/wp-login.php", kind: "html", n: 1 }, { k: "/.env", kind: "env", n: 9000 }];
+  const found = await findPicked(async (sql) => {
+    asked.push(sql);
+    if (sql.includes("blob1 AS k")) return loud;
+    return sql.includes("blob1 AS path") ? [{ ip: "192.0.2.2", path: "/it's/wp-login.php", kind: "html", n: 1 }, { ip: "192.0.2.3", path: "/other", kind: "html", n: 1 }] : [{ ip: "192.0.2.1", n: 1 }];
+  }, "FROM d WHERE 1", { of: "after", name: "WordPress" });
+  assert.equal(found.where, " AND index1 IN ('192.0.2.1', '192.0.2.2')");
+  assert.ok(asked.some((sql) => sql.includes("(blob2 = 'html' AND blob1 IN ('/wp-login.php'))")));
+  assert.ok(!asked.some((sql) => sql.includes("it's")), "a path with a quote in it is never part of a question");
+});
+
+test("a provider is all its networks on record, and older probes placed by their address", async () => {
+  const asked = [];
+  const found = await findPicked(async (sql) => {
+    asked.push(sql);
+    if (sql.includes("blob5 = ''")) return [{ ip: "192.0.2.1", n: 3 }, { ip: "192.0.2.2", n: 2 }, { ip: "192.0.2.3", n: 1 }];
+    if (sql.includes("index1 IN")) return [{ ip: "192.0.2.1", asn: "16509", org: "AMAZON-02", n: 1 }, { ip: "192.0.2.2", asn: "24940", org: "Hetzner", n: 1 }];
+    return [{ asn: "16509", org: "AMAZON-02", n: 9 }, { asn: "14618", org: "AMAZON-AES", n: 1 }, { asn: "24940", org: "Hetzner", n: 1 }];
+  }, "FROM d WHERE 1", { of: "provider", name: "AWS" }, { ever: "FROM d WHERE 90", networks: { ips: { "192.0.2.3": { a: 16509, o: "AMAZON-02" } } } });
+  assert.equal(found.where, " AND (blob5 IN ('16509', '14618', 'none') OR index1 IN ('192.0.2.1', '192.0.2.3'))");
+  assert.ok(asked[0].includes("WHERE 90"));
+});
+
+test("on 90 days nobody is new or came back, so that pick is let go", async () => {
+  const html = await show("back:First time here");
+  assert.match(html, /href="\/lab\?range=90d">90 days/);
+  assert.match(html, /href="\/lab\?range=30d&amp;only=back/);
+  assert.ok(!(await show("back:Back after a week", { range: "90d" })).includes("Only these bots"));
+});
+
+test("the pieces of one page look for the bots once", async () => {
+  let looks = 0;
+  const counting = async (sql) => ((looks += sql.includes("blob3 AS tool") && sql.includes("LIMIT 3000") && !sql.includes("index1 IN") ? 1 : 0), run(sql));
+  const one = { ...options, dataset: "once", only: "tool:curl", remember: true };
+  await Promise.all(["first", "latest", "busiest"].map((piece) => report(counting, { ...one, piece })));
+  assert.equal(looks, 1);
 });
 
 test("the pick stays when the range changes, and there is a way back", async () => {

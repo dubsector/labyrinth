@@ -163,7 +163,8 @@ export const BACK = [
 ];
 export const seenSql = (since) => {
   const t = "toUnixTimestamp(timestamp)";
-  return `max(if(${t} <= ${since}, ${t}, ${t} * 0)) AS before, max(${t}) AS last, min(if(${t} > ${since}, ${t}, ${t} * 0 + 4000000000)) AS again`;
+  // Both answers of an if() have to be of one type, which two plain numbers are.
+  return `max(${t} * if(${t} <= ${since}, 1, 0)) AS before, max(${t}) AS last, min(${t} * if(${t} > ${since}, 1, 0) + 4000000000 * if(${t} > ${since}, 0, 1)) AS again`;
 };
 export const backOf = ({ before, again }) => (num(before) ? BACK.slice(1).find(([, most]) => num(again) - num(before) <= most) : BACK[0])[0];
 // No step of its own: many start with it, and most of those who do it read secrets too.

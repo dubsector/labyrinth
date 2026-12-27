@@ -502,7 +502,7 @@ async function activity(request, env, { url, session, base, home, pages }) {
     import("./news.js"),
     readDoc(env, KEYS.rules),
     only(top, KEYS.inbox),
-    only(piece !== "who", KEYS.networks),
+    only(piece !== "who" || (chosen.get("only") || "").startsWith("provider:"), KEYS.networks),
     readDoc(env, KEYS.decisions),
     readDoc(env, KEYS.sites),
     import("./known.js").then(({ readKnown }) => readKnown(env)),

@@ -616,11 +616,24 @@ const PIECES = {
 };
 export const isPiece = (name) => Object.hasOwn(PIECES, name || "");
 
+// Who was found for a name, for a minute and by this copy of the Worker only.
+const found = new Map();
+function foundOnce(name, look) {
+  const had = found.get(name);
+  if (had && Date.now() - had.at < FRESH) return had.answer;
+  const one = { at: Date.now(), answer: look() };
+  found.delete(name);
+  if (found.size >= MOST_KEPT) found.delete(found.keys().next().value);
+  found.set(name, one);
+  one.answer.catch(() => { if (found.get(name) === one) found.delete(name); });
+  return one.answer;
+}
+
 // run(sql) resolves to an array of rows. Asks every question the page has, or those
 // of one piece, and returns the answers: { key, range, site, results }, where
 // results holds { rows, error? } under each query's name. A question that
 // fails leaves its own card saying so; the rest of the page is still drawn.
-export async function collect(run, { dataset, range: wanted, site: wantedSite, except = "", networks, lookup, piece = "", only = "", rules = null, kits = null, verdicts = null, signs = {}, now = Math.floor(Date.now() / 1000) }) {
+export async function collect(run, { dataset, range: wanted, site: wantedSite, except = "", networks, lookup, piece = "", only = "", rules = null, kits = null, verdicts = null, signs = {}, remember = false, now = Math.floor(Date.now() / 1000) }) {
   const key = Object.hasOwn(RANGES, wanted || "") ? wanted : DEFAULT_RANGE;
   const range = RANGES[key];
   const site = SITE.test(wantedSite || "") ? oneSite(wantedSite) : "";
@@ -636,11 +649,16 @@ export async function collect(run, { dataset, range: wanted, site: wantedSite, e
         console.log("labyrinth", "activity, question failed:", name, String(err && err.message).slice(0, 200));
       }
     });
-  const pick = pickOf(only);
+  const chosen = pickOf(only);
+  // The longest time has nothing before it, so nobody in it is new or came back.
+  const pick = chosen && chosen.of === "back" && range.days >= 90 ? null : chosen;
   let picked = null;
   if (pick) {
     // If they can't be found the page fails: with everyone on it, it would say what is not so.
-    picked = { ...pick, ...(await findPicked(run, fromOf(dataset, range, site, except), pick, { rules, kits, verdicts, signs, traps: TRAPS, ever: fromOf(dataset, RANGES["90d"], site, except), since: now - range.days * DAY })) };
+    // The pieces of a page are asked for at once, and look for the same bots.
+    const from = fromOf(dataset, range, site, except);
+    const look = () => findPicked(run, from, pick, { rules, kits, verdicts, signs, traps: TRAPS, networks, ever: fromOf(dataset, RANGES["90d"], site, except), since: now - range.days * DAY });
+    picked = { ...pick, ...(await (remember ? foundOnce(JSON.stringify([from, pick.of, pick.name]), look) : look())) };
     except += picked.where;
   }
   const all = queries(dataset, range, site, except, null, piece === "busiest" ? SOURCE_LIMIT + 1 : FOLD_LIMIT, now);
@@ -841,7 +859,7 @@ export function render({ key, range, site, results, picked = null }, { base, bot
 
   const choice = (href, label, current) => `<a href="${href}"${current ? ` aria-current="true"` : ""}>${label}</a>`;
   const nav = Object.entries(RANGES)
-    .map(([k, r]) => choice(link(k, site), r.label, k === key))
+    .map(([k, r]) => choice(picked && picked.of === "back" && r.days >= 90 ? link(k, site, hiding, "") : link(k, site), r.label, k === key))
     .join("");
   // Whether bots that say who they are count (known.js).
   const knownNav = hiding === undefined ? "" : `<nav class="seg" aria-label="Known bots">${choice(link(key, site, false), "All bots", !hiding)}${choice(link(key, site, true), "Hide known bots", hiding)}</nav>`;
@@ -1153,7 +1171,7 @@ async function go(href, push, quietly, fromList) {
   if (push) history.pushState(null, "", href);
   if (!quietly) remember(href);
   wire();
-  const back = label && wrap.querySelector('nav[aria-label="' + label + '"] [aria-current]');
+  const back = label && (wrap.querySelector('nav[aria-label="' + label + '"] [aria-current]') || wrap.querySelector('nav[aria-label="Time range"] [aria-current]'));
   if (back) back.focus({ preventScroll: true });
   // A name in a list: what changed is said at the top.
   else if (fromList) { scrollTo(0, 0); const chosen = wrap.querySelector('nav[aria-label="Only these bots"] [aria-current]'); if (chosen) chosen.focus({ preventScroll: true }); }

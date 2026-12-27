@@ -150,7 +150,7 @@ export function answers(probes, { bucket = 6 * HOUR, recent = 300, earlier = [] 
     time: { rows: counted((p) => p.t - (p.t % bucket), (p) => ({ t: p.t - (p.t % bucket), n: 0, ms: 0 })).sort((a, b) => a.t - b.t) },
     networks: { rows: counted((p) => p.asn, (p) => ({ asn: p.asn, org: p.org, n: 0, ms: 0 })) },
     countries: { rows: k("country") },
-    paths: { rows: k("path") },
+    paths: { rows: counted((p) => `${p.path}\n${p.kind}`, (p) => ({ k: p.path, kind: p.kind, n: 0, ms: 0 })) },
     traps: { rows: k("kind").sort((a, b) => b.ms - a.ms) },
     clients: { rows: counted((p) => `${p.ip}\n${p.tool}\n${p.ua}\n${p.sig}`, (p) => ({ ip: p.ip, worn: p.worn || 0, bare: p.bare || 0, mute: p.mute || 0, tool: p.tool, ua: p.ua, sig: p.sig, stack: p.stack, n: 0, ms: 0 })) },
     asks: { rows: counted((p) => `${p.ip}\n${p.path}\n${p.kind}`, (p) => ({ ip: p.ip, path: p.path, kind: p.kind, n: 0, ms: 0 })) },
@@ -198,6 +198,7 @@ export function answers(probes, { bucket = 6 * HOUR, recent = 300, earlier = [] 
 // report() exactly as a real request does.
 const TELLS = [
   ["AS before, max(toUnix", "seen"],
+  ["SELECT blob5 AS asn, blob6 AS org, SUM", "networks"],
   ["AS began", "was"],
   ["AS held", "each"],
   ["blob16 AS v", "versions"],
@@ -227,6 +228,12 @@ const TELLS = [
 export function picking(probes, options) {
   return async (sql) => {
     let some = probes;
+    // Some paths of one trap, or some of another.
+    const pairs = [...sql.matchAll(/\(blob2 = '([^']*)' AND blob1 IN \(([^)]*)\)\)/g)];
+    if (pairs.length) {
+      const those = new Set(pairs.flatMap(([, kind, paths]) => [...paths.matchAll(/'([^']*)'/g)].map((v) => `${kind} ${v[1]}`)));
+      return runner(answers(some.filter((p) => those.has(`${p.kind} ${p.path}`)), options))(sql);
+    }
     for (const [column, field] of [["index1", "ip"], ["blob5", "asn"], ["blob7", "country"], ["blob1", "path"], ["blob2", "kind"]]) {
       const m = sql.match(new RegExp(` AND ${column} (?:IN \\(([^)]*)\\)|= ('[^']*'))`));
       const values = m && new Set([...(m[1] || m[2]).matchAll(/'([^']*)'/g)].map((v) => v[1]));
