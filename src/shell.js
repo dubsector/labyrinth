@@ -22,9 +22,9 @@ const MINOTAUR = [
   [[3, 4], [7, 8], [11, 12]], [[3, 12]], [[4, 11]], [[4, 11]],
   [[4, 4], [7, 8], [11, 11]], [[4, 11]], [[5, 5], [10, 10]], [[6, 9]],
 ];
-const MINOTAUR_RECTS = MINOTAUR.map((ranges, r) =>
-  ranges.map(([a, b]) => `<rect x="${a * 32}" y="${r * 32}" width="${(b - a + 1) * 32}" height="32"/>`).join("")
-).join("");
+const rects = (rows, cell, top = 0) =>
+  rows.map((ranges, r) => ranges.map(([a, b]) => `<rect x="${a * cell}" y="${(r + top) * cell}" width="${(b - a + 1) * cell}" height="${cell}"/>`).join("")).join("");
+const MINOTAUR_RECTS = rects(MINOTAUR, 32);
 const LOGO = `<svg class="logo" viewBox="0 0 512 512" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true">${MINOTAUR_RECTS}</svg>`;
 const FAVICON =
   "data:image/svg+xml," +
@@ -33,7 +33,27 @@ const FAVICON =
       `<g transform="translate(64 64) scale(.75)" fill="#33f533" shape-rendering="crispEdges">${MINOTAUR_RECTS}</g></svg>`
   );
 
-export { LOGO };
+// The mark of Daedalus mode: the feather he writes his stories with, on a 24x24 grid.
+const FEATHER = [
+  [[12, 19]], [[9, 15], [18, 19]], [[8, 13], [16, 18]], [[9, 11], [14, 17]], [[6, 7], [9, 10], [12, 13], [15, 16]],
+  [[5, 9], [11, 13], [15, 15]], [[4, 8], [10, 14]], [[4, 7], [9, 13]], [[4, 6], [8, 12]], [[3, 6], [8, 11]],
+  [[3, 5], [7, 11]], [[3, 5], [7, 10]], [[4, 8]], [[4, 7]], [[4, 5]], [[4, 4]], [[4, 4]], [[3, 4]], [[3, 4]], [[3, 4]],
+  [[3, 3]], [[3, 3]],
+];
+const QUILL = `<svg class="logo" viewBox="0 0 24 24" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true">${rects(FEATHER, 1, 1)}</svg>`;
+// The mark of the fake API: braces, on the minotaur's grid.
+const BRACES = [
+  [[4, 6], [9, 11]], [[3, 4], [11, 12]], [[3, 4], [11, 12]], [[3, 4], [11, 12]], [[3, 4], [11, 12]],
+  [[1, 3], [7, 8], [12, 14]], [[1, 3], [7, 8], [12, 14]],
+  [[3, 4], [11, 12]], [[3, 4], [11, 12]], [[3, 4], [11, 12]], [[3, 4], [11, 12]], [[4, 6], [9, 11]],
+];
+const API_MARK = `<svg class="logo" viewBox="0 0 16 16" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true">${rects(BRACES, 1, 2)}</svg>`;
+// A mark that says whether something is on: lit, or gray.
+export const mark = (svg, on, says) => `<span class="mino${on ? " lit" : ""}" role="img" title="${says}" aria-label="${says}">${svg}</span>`;
+export const quill = (on) => mark(QUILL, on, `Daedalus mode is ${on ? "on" : "off"}`);
+export const MARK_CSS = ".mino{display:inline-flex}.mino .logo{width:2.1rem;height:2.1rem;fill:var(--edge)}.mino.lit .logo{fill:var(--green);filter:drop-shadow(0 0 5px var(--green))}";
+
+export { LOGO, QUILL, API_MARK };
 
 // The look, in one place. The owner's site is a green phosphor terminal and
 // this is its back office: near-black, the mark's green for identity and for

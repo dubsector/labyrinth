@@ -146,9 +146,8 @@ test("size, parts and texts can be changed before and after it is on", async () 
   for (const path of ["/portal", "/v2/_catalog"]) assert.equal((await visit(env, path)).status, 404);
   assert.ok(!Object.values(saved().pages).join().includes('href="/portal"'));
   page = (await show(env, `?host=${HOST}`)).text;
-  assert.deepEqual([page.match(/class="switch lit"/g).length, page.match(/class="switch"/g).length], [7, 2]);
+  assert.deepEqual([page.match(/class="switch lit"/g).length, page.match(/class="switch"/g).length], [7, 8]);
   assert.ok(page.includes("7 of 15 features on") && !page.includes("Change modules"));
-  assert.match(page, /<code>backup\.example\.org<\/code>/);
   if (page.includes('<div class="step">')) assert.match(page, /\.daedalus div\.step\{display:block\}/, "the list has the whole width");
   assert.ok(!/nothing (typed|sent)[^.]*kept/i.test(page) && page.includes("is kept as it came"));
   for (const what of ["portal", "registry"]) await show(env, "", { do: "part", what });
@@ -250,11 +249,32 @@ test("each feature has a switch, and one that is off is nowhere to be found", as
   }
 });
 
-test("a feature without its name waits for it, and a company from before has all of them", async () => {
-  const { env, saved } = await company();
-  assert.match((await show(env, "", { do: "part", what: "mail" })).failed, /waits for the name mail\.example\.org/);
-  const page = (await show(env, `?host=${HOST}`)).text;
-  assert.ok(page.includes("9 of 15 features on") && page.includes("Waits for the name <code>status.example.org</code>"));
-  assert.equal(page.match(/class="switch lit"/g).length, 9);
-  assert.deepEqual(saved().story.off, []);
+test("a feature without its address is turned on first, says which one to add, and is on once it is there", async () => {
+  const { kv, env, saved } = await company();
+  const page = async () => (await show(env, `?host=${HOST}`)).text;
+  const press = (fields) => show(env, "", fields);
+  let html = await page();
+  assert.ok(html.includes("9 of 15 features on") && !html.includes("Almost on") && !html.includes("status.example.org"));
+  assert.equal(html.match(/class="switch"/g).length, 6);
+  assert.match((await press({ do: "address", what: "status" })).failed, /not waiting/);
+  const before = saved();
+  assert.match((await press({ do: "part", what: "status" })).to, /#features$/);
+  html = await page();
+  assert.ok(html.includes("Almost on. Add the address <code>status.example.org</code>.") && html.includes('data-address="https://status.example.org/"') && html.includes('aria-label="Turn off: Status page"'));
+  assert.ok(html.includes("9 of 15 features on"), "almost on is not on");
+  assert.deepEqual(saved(), before, "nothing leads to it yet");
+  // Off again at any moment, and on again.
+  await press({ do: "part", what: "status" });
+  assert.ok(!(await page()).includes("Almost on"));
+  await press({ do: "part", what: "status" });
+  assert.equal((await press({ do: "address", what: "status" })).status, 303);
+  html = await page();
+  assert.ok(html.includes("10 of 15 features on") && !html.includes("Almost on") && html.includes("Has status.example.org"));
+  assert.deepEqual(JSON.parse(kv.kept.get(KEYS.sites)).sites[0].names.map((n) => n.name), ["status"]);
+  // An address that was taken back stays that way.
+  const doc = JSON.parse(kv.kept.get(KEYS.sites));
+  doc.sites[0].names[0].gone = 5;
+  await kv.put(KEYS.sites, JSON.stringify(doc));
+  assert.match(await page(), /Its address status\.example\.org was retired/);
+  assert.match((await press({ do: "part", what: "status" })).failed, /was retired/);
 });

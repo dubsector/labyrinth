@@ -138,7 +138,7 @@ export function applySite(current, action, now = 0) {
     return { doc };
   }
   if (action.do === "remove") {
-    if (held && held.daedalus) return { error: "That is a fake company. Remove it on its own page, under Manage." };
+    if (held && held.daedalus) return { error: "That is a fake company. Remove it on its own page: press Daedalus." };
     doc.sites = doc.sites.filter((s) => s.host !== host);
     doc.gone = [host, ...doc.gone.filter((h) => h !== host)].slice(0, LIMITS.gone);
     return { doc };

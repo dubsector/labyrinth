@@ -2,11 +2,11 @@
 // company on it (daedalus.js serves it, company-kit.js makes it). It can be left at any
 // step and taken up again. It changes nothing at Cloudflare: it shows what to
 // add there, and looks whether it is in place.
-import { heading, htmlResponse, page, secure, freshNonce, esc, TIME_JS, SWITCH_CSS } from "./shell.js";
+import { heading, htmlResponse, page, secure, freshNonce, esc, TIME_JS, SWITCH_CSS, MARK_CSS, quill } from "./shell.js";
 import { card, note, when, REPORT_CSS } from "./report.js";
 import { SETTINGS_CSS, out, titled } from "./settings.js";
 import { readDoc, readDocForChange, writeDoc, onDashboardHost, KEYS } from "./store.js";
-import { cleanHost, normalizeSites, oneSite, LIMITS } from "./sites-list.js";
+import { applySite, cleanHost, normalizeSites, oneSite, LIMITS } from "./sites-list.js";
 import { SWITCHED, companyHosts, usableSeed } from "./world.js";
 import { cleanContact, companyKey, readCompany, researchNote, keptNote } from "./daedalus.js";
 import { KINDS, NAME_MAX, nameFault, makeStory, makePages, givenOf, allFaults, textFault, TEXTS, lookOf, thingsOf, toldOf } from "./company-kit.js";
@@ -41,6 +41,8 @@ export function normalizeDrafts(doc) {
       made: count(d.made),
       site: d.site === "small" || !count(d.made) ? "small" : "full",
       off: SWITCHED.filter((id) => Array.isArray(d.off) && d.off.includes(id)),
+      // Turned on before their address was there.
+      want: NAMED.map(([id]) => id).filter((id) => Array.isArray(d.want) && d.want.includes(id)),
       texts: textsOf(d.texts),
       ...(givenOf(d.given) && { given: givenOf(d.given) }),
       draw: { people: count(draw.people), products: count(draw.products), look: count(draw.look) },
@@ -155,7 +157,7 @@ async function lookForRecords(host, mail) {
 // ---- the steps ----------------------------------------------------------------------
 
 const SAVED = "The saved companies could not be read just now, so nothing was changed. Try again in a moment.";
-const CHANGES = ["size", "part", "texts", "stock"];
+const CHANGES = ["size", "part", "address", "texts", "stock"];
 function savedAs(host, story, contact) {
   const { pages, missing, robots } = makePages(story);
   return { v: 1, host, story: toldOf(story), contact, pages, missing, robots };
@@ -218,8 +220,19 @@ export async function press(env, form, { now = Date.now(), dashboard = "", chose
     } else if (act === "part") {
       const what = String(form.get("what"));
       if (!SWITCHED.includes(what)) return refuse("There is no such feature.");
-      if (NAMED.some(([id]) => id === what) && !namesAt(normalizeSites(sites).sites.find((s) => s.host === host)).has(what)) return refuse(`That waits for the name ${what}.${host}. Add it on the Sites page first.`);
-      to.off = d.off.includes(what) ? d.off.filter((id) => id !== what) : [...d.off, what];
+      if (NAMED.some(([id]) => id === what) && !namesAt(live).has(what)) {
+        if (retiredAt(live).has(what)) return refuse(`The address ${what}.${host} was retired, and is not used again.`);
+        to.want = d.want.includes(what) ? d.want.filter((id) => id !== what) : [...d.want, what];
+        to.off = d.off.filter((id) => id !== what);
+      } else to.off = d.off.includes(what) ? d.off.filter((id) => id !== what) : [...d.off, what];
+    } else if (act === "address") {
+      // The page has asked the address itself before it sends this.
+      const what = String(form.get("what"));
+      if (!live || !d.want.includes(what)) return refuse("That feature is not waiting for an address.");
+      const { doc: list, error } = applySite(sites, { do: "named", host, name: what }, now);
+      if (error) return refuse(error);
+      await writeDoc(env, KEYS.sites, list);
+      return { ...(await save({ want: d.want.filter((id) => id !== what) })), done: "changed", at: "features" };
     } else if (act === "stock") to.texts = {};
     else {
       const { words } = makePages(makeStory(env.LABYRINTH_SEED, host, { ...d, texts: {} }));
@@ -242,7 +255,7 @@ export async function press(env, form, { now = Date.now(), dashboard = "", chose
       if (!saved) return refuse("The company's pages are not there. Start over.");
       await writeDoc(env, companyKey(host), savedAs(host, story, saved.contact));
     }
-    return { ...(await save({ made: to.made, site: to.site, off: to.off, texts: to.texts })), ...(live ? { done: "changed" } : {}), ...(act === "part" ? { at: "features" } : {}) };
+    return { ...(await save({ made: to.made, site: to.site, off: to.off, want: to.want, texts: to.texts })), ...(live ? { done: "changed" } : {}), ...(act === "part" ? { at: "features" } : {}) };
   }
 
   if (act === "start" || act === "look" || (act === "domain" && !d)) {
@@ -380,8 +393,9 @@ export async function wizard(request, env, ctx) {
     (failure ? `<p class="flash bad">${esc(failure)}</p>` : Object.hasOwn(DONE, query.get("done") || "") ? `<p class="flash">${esc(DONE[query.get("done")])}</p>` : "") +
     draw(env, { host: host || typed("host"), d, site, doors, typed, open: ctx.form ? (failure && ctx.form.get("do") === "texts" ? "texts" : "") : query.get("open") || "", form: failure ? ctx.form : null }, { here, token: ctx.token, pages: ctx.pages });
   const [name, policy] = secure(nonce, true);
-  const connect = ["'self'", ...doors.map(([one]) => `https://${one}`)].join(" ");
-  return htmlResponse(page("Labyrinth: Daedalus mode", body, { css: REPORT_CSS + SETTINGS_CSS + CSS, script: TIME_JS + DOOR_JS, nonce }), failure ? 400 : 200, [[name, policy.replace("connect-src 'self'", `connect-src ${connect}`)]]);
+  const waiting = d && site ? d.want.filter((id) => !namesAt(site).has(id) && !retiredAt(site).has(id)) : [];
+  const connect = ["'self'", ...doors.map(([one]) => `https://${one}`), ...waiting.map((id) => `https://${id}.${host}`)].join(" ");
+  return htmlResponse(page("Labyrinth: Daedalus mode", body, { css: REPORT_CSS + SETTINGS_CSS + CSS, script: TIME_JS + DOOR_JS + ADDRESS_JS, nonce }), failure ? 400 : 200, [[name, policy.replace("connect-src 'self'", `connect-src ${connect}`)]]);
 }
 
 // One of its pages, as it will look. Its links lead to the others here.
@@ -407,7 +421,7 @@ const FEATURES = [
   ["settings", "Settings page", "The application's own state and settings"],
   ["folders", "Folder index", "A forgotten file that names folders"],
 ];
-// Those that need a name of their own, which the owner adds on the Sites page.
+// Those that need an address of their own, which the owner adds on the Sites page.
 const NAMED = [
   ["mail", "Mail", "A company mail sign-in"],
   ["docs", "Docs", "The developer notes"],
@@ -416,8 +430,9 @@ const NAMED = [
   ["ci", "Builds", "The fake build server"],
   ["status", "Status page", "Says that everything works"],
 ];
-// The names a site answers on.
+// The names a site answers on, and those the owner has taken back for good.
 const namesAt = (site) => new Set(((site && site.names) || []).filter((n) => !n.gone).map((n) => n.name));
+const retiredAt = (site) => new Set(((site && site.names) || []).filter((n) => n.gone).map((n) => n.name));
 const TITLES = ["Pick the domain", "Name the company", "Look at the company", "Add a security contact", "Add the DNS records and the route", "Switch it on"];
 const TIMES = ["about 1 minute", "about 2 minutes", "about 2 minutes", "about 1 minute", "about 5 minutes", "a moment"];
 
@@ -450,9 +465,22 @@ export function draw(env, { host, d, site, doors = [], typed = () => "", open = 
   const changes = story ? `${form(button("size", size[1]), { what: size[0] })}<a class="btn" href="${opened("texts")}">Change texts</a>` : "";
 
   const added = namesAt(site);
-  const turn = (id, name, about) => {
-    const on = !d.off.includes(id);
-    return `<div><dt>${name}</dt><dd>${form(`<span class="switch${on ? " lit" : ""}" role="img" aria-label="${name}: ${on ? "on" : "off"}">${on ? "On" : "Off"}</span><button name="do" value="part" class="quiet" aria-label="Turn ${on ? "off" : "on"}: ${name}">Turn ${on ? "off" : "on"}</button><span class="quieter">${about}</span>`, { what: id }, ' class="line"')}</dd></div>`;
+  const lamp = (name, on, almost = false) => `<span class="switch${on ? " lit" : almost ? " wait" : ""}" role="img" aria-label="${name}: ${on ? "on" : almost ? "almost on" : "off"}">${on ? "On" : almost ? "Soon" : "Off"}</span>`;
+  const turn = (id, name, about, on = !d.off.includes(id), almost = false) => {
+    const stop = on || almost;
+    return `<div><dt>${name}</dt><dd>${form(`${lamp(name, on, almost)}<button name="do" value="part" class="quiet" aria-label="Turn ${stop ? "off" : "on"}: ${name}">Turn ${stop ? "off" : "on"}</button><span class="quieter">${about}</span>`, { what: id }, ' class="line"')}</dd></div>`;
+  };
+  // One whose address is not there yet can be turned on all the same. It then says
+  // which address to add, and is on as soon as that answers (ADDRESS_JS).
+  const without = (id, name, about) => {
+    const address = `${id}.${esc(d.host)}`;
+    if (retiredAt(site).has(id)) return `<div><dt>${name}</dt><dd><div class="line">${lamp(name, false)}<span class="quieter">${about}. Its address ${address} was retired, and is not used again.</span></div></dd></div>`;
+    if (!d.want.includes(id)) return turn(id, name, about, false);
+    const steps = !site
+      ? `<p><b class="wait">Almost on.</b> It gets its address once the company is on. That is step 6.</p>`
+      : `<p><b class="wait">Almost on. Add the address <code>${address}</code>.</b></p><ol><li>In Cloudflare, open <b>Workers &amp; Pages</b>, then the Worker that serves this company.</li><li>Open <b>Settings</b>, then <b>Domains &amp; Routes</b>. Press <b>Add</b> and pick <b>Custom domain</b>.</li><li>Enter <code>${address}</code> and save.</li></ol>` +
+        `<form method="post" action="${here}" data-address="https://${address}/">${hidden({ do: "address", what: id })}<div class="acts">${out("https://dash.cloudflare.com/?to=/:account/workers-and-pages", "Open Workers in Cloudflare", "btn go")}<button>Check again</button></div><p class="quieter" role="status">It turns on by itself once the address answers. A new one can take a few minutes.</p></form>`;
+    return `${turn(id, name, about, false, true)}<div class="almost"><dt></dt><dd>${steps}</dd></div>`;
   };
   const running = d ? [...FEATURES, ...NAMED.filter(([id]) => added.has(id))].filter(([id]) => !d.off.includes(id)).length : 0;
   const features = !story
@@ -460,7 +488,7 @@ export function draw(env, { host, d, site, doors = [], typed = () => "", open = 
     : `<div id="features" class="features"><p>Features. One switch each. A feature that is off answers "not found".</p>` +
       (site && site.minotaur && !site.api ? `<p><b class="wait">The API is off on the Sites page.</b> Until it is on again, only the website and the files answer.</p>` : "") +
       `<h4>On the domain</h4><dl class="facts parts">${FEATURES.map(([id, name, about]) => turn(id, name, typeof about === "function" ? about(d, made) : about)).join("")}</dl>` +
-      `<h4>Need a name of their own</h4><dl class="facts parts">${NAMED.map(([id, name, about]) => (added.has(id) ? turn(id, name, `${about}. Has ${id}.${esc(d.host)}`) : `<div><dt>${name}</dt><dd>Waits for the name <code>${id}.${esc(d.host)}</code>. Add it on the Sites page${site ? "" : " once the company is on"}.</dd></div>`)).join("")}</dl></div>`;
+      `<h4>Need an address of their own</h4><dl class="facts parts">${NAMED.map(([id, name, about]) => (added.has(id) ? turn(id, name, `${about}. Has ${id}.${esc(d.host)}`) : without(id, name, about))).join("")}</dl></div>`;
 
   const says = d
     ? [
@@ -559,7 +587,7 @@ export function draw(env, { host, d, site, doors = [], typed = () => "", open = 
   return (
     `<div class="setup daedalus">` +
     titled(
-      "Daedalus mode",
+      `<span class="line">${quill(Boolean(site && site.minotaur))}Daedalus mode</span>`,
       site ? (site.minotaur ? "On" : "Switched off") : `${did} of ${done.length} done`,
       `<p class="sub">Fake company</p><div class="progress" role="img" aria-label="${did} of ${done.length} steps done"><i style="width:${Math.round((did / done.length) * 100)}%"></i></div><ol class="steps">${TITLES.map(row).join("")}</ol>` +
         `<p class="note">Nothing here touches your other sites. ${site ? "" : "You can stop at any step and come back."}</p>` +
@@ -591,7 +619,7 @@ const CSS =
   `.tickbox{display:flex;align-items:center;gap:.6rem;min-height:40px;margin-top:.6rem;cursor:pointer}.tickbox input{flex:none;width:1.1rem;height:1.1rem;min-height:0!important;margin:0;accent-color:var(--green)}.step p.passed{color:var(--link)}` +
   `.beware{margin:.9rem 0 0;padding:.6rem .9rem;border:1px solid var(--warn);border-left-width:3px;border-radius:4px}` +
   `.features{padding-bottom:.5rem}.features h4{margin:1.1rem 0 .4rem;font-size:12.5px;font-weight:400;text-transform:uppercase;letter-spacing:.05em;color:var(--dim)}.daedalus .features .facts{margin:0}` +
-  `.daedalus div.step{display:block}.daedalus .parts div{align-items:center;min-height:40px}.parts .line{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem .75rem}.step input.wide{width:100%}${SWITCH_CSS}`;
+  `.switch.wait{color:var(--warn);display:flex;justify-content:center;white-space:nowrap}.daedalus .almost .acts{display:flex;flex-wrap:wrap;gap:.6rem}.almost p{margin:0 0 .5rem}.almost ol{margin:0;padding-left:1.3rem}.almost li{margin:.3rem 0}.almost form{margin:.75rem 0 1rem}.almost form p{margin:.6rem 0 0}.daedalus div.step{display:block}.daedalus .parts div{align-items:center;min-height:40px}.parts .line{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem .75rem}.step input.wide{width:100%}.daedalus h2.split{align-items:center}.daedalus h2 .line{display:flex;align-items:center;gap:.6rem}${SWITCH_CSS}${MARK_CSS}.daedalus h2 .mino .logo{width:3rem;height:3rem}`;
 
 // Runs in the browser. "Check again" first asks the domain itself, both with and
 // without www: only a request from outside shows whether the route is there.
@@ -615,5 +643,39 @@ for (const form of document.querySelectorAll("form[data-doors]")) {
     form.elements.www.value = receipts[1] || "";
     form.submit();
   });
+}
+`;
+
+// Runs in the browser. Asks an address that was just added whether it is there yet,
+// by itself every 15 seconds while the page is in view. What it answers cannot be
+// read from another host, and need not be. Never while something is being typed.
+export const ADDRESS_JS = String.raw`
+for (const form of document.querySelectorAll("form[data-address]")) {
+  const button = form.querySelector("button");
+  const out = form.querySelector("[role=status]");
+  const ask = async () => {
+    try {
+      await fetch(form.dataset.address, { mode: "no-cors", cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(12000) });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const typing = () => /^(INPUT|TEXTAREA)$/.test((document.activeElement || {}).tagName || "");
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    button.disabled = true;
+    out.textContent = "Looking for it...";
+    if (await ask()) return form.submit();
+    out.textContent = "It does not answer yet. A new address can take a few minutes. This page keeps looking.";
+    button.disabled = false;
+  });
+  const timer = setInterval(async () => {
+    if (document.hidden || button.disabled || typing()) return;
+    if ((await ask()) && !typing() && !button.disabled) {
+      clearInterval(timer);
+      form.submit();
+    }
+  }, 15000);
 }
 `;

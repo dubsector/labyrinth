@@ -146,7 +146,7 @@ test("hits on both addresses land in one row, and one filter covers them", async
     assert.equal(html.match(/data-check=/g).length, 2);
     assert.match(html, /shop\.test<br><span class="quieter">and www\.shop\.test<\/span>/);
     assert.match(html, />42</);
-    assert.equal(html.match(/Turn off<\/button>/g).length, 1);
+    assert.equal(html.match(/title="Minotaur mode is on\. Press to turn it off"/g).length, 1);
     assert.match(res.headers.get("content-security-policy"), /connect-src 'self' https:\/\/shop\.test https:\/\/www\.only\.test;/, "a site with only www is checked there");
   } finally {
     globalThis.fetch = real;

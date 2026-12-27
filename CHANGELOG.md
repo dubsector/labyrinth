@@ -18,7 +18,9 @@ Only a domain in Daedalus mode uses this. Other sites need to do nothing.
 ## Dashboard 0.50.0 (dashboard-v0.50.0)
 
 - Daedalus mode: step 3, "Look at the company", holds every feature with a switch of its own. "Change modules", which had four of them, is gone. Nothing that was on goes off.
-- A feature that needs a name of its own, such as mail or backups, waits until that name is added on the Sites page.
+- A feature that needs an address of its own, such as mail or backups, can be turned on first. It then says which address to add, and is on as soon as that answers.
+- Sites: Minotaur mode, the fake API and Daedalus mode are one line of switches, each with its mark. Green is on, gray is off. Daedalus opens the six steps, so "Manage" is gone. Turning Minotaur mode on or off asks first.
+- Daedalus mode has a mark of its own, a feather.
 
 ## Maze 0.25.2 (trap-v0.25.2)
 

@@ -215,7 +215,13 @@ test("six steps make a company, and only its own domain changes", async () => {
   // The Sites page shows it, and has no quick way to remove it.
   const page = await show(env, "?add=company", null, sites, "/sites");
   shot("sites", page.text);
-  assert.match(page.text, /<span class="badge">Daedalus<\/span>/);
+  assert.match(page.text, /<a class="btn chip lit" href="[^"]*daedalus\?host=[^"]*" title="Daedalus mode is on\. Opens its six steps"/);
+  assert.ok(!page.text.includes(">Manage<") && page.text.match(/>Daedalus<\/a>/g).length === 1, "a normal site has no such switch");
+  // Minotaur mode asks first, and a press without the answer changes nothing.
+  const pressed = await show(env, "", { host: "shop.test", do: "minotaur" }, sites, "/sites");
+  assert.match(pressed.to, /\/sites\?sure=shop\.test#sure$/);
+  assert.ok(!doc(kv, KEYS.sites).sites.some((s) => s.host === "shop.test" && s.minotaur));
+  assert.match((await show(env, `?sure=${HOST}`, null, sites, "/sites")).text, /Turn Minotaur mode off for [^<]*\?<\/h2><p>The fake company goes off with it/);
   assert.match(page.text, /Live since/);
   assert.match(applySite(doc(kv, KEYS.sites), { do: "remove", host: HOST }).error, /fake company/);
 
