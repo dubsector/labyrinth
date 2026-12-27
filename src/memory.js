@@ -179,10 +179,12 @@ export async function wordsOf(env, limit = 30) {
   }
 }
 
-// For the daily job: how each variant did with each kind of bot, and old rows gone.
+// For the daily job: how each variant did with each kind of bot, and old rows gone. Somebody
+// who sent a test of the owner's anywhere (no bot's name) is left out with everything else
+// they did: a test that was sent without its seal looks like a bot.
 export async function sumsOf(env, now) {
   const db = env.LABYRINTH_DB;
-  const { results = [] } = await asked(db, () => db.prepare("SELECT part, bot, variant, count(*) AS visitors, sum(ms) AS ms, sum(n) AS n FROM maze_visits WHERE bot != '' AND at > ?1 GROUP BY part, bot, variant").bind(now - MEMORY.keepDays * DAY).all());
+  const { results = [] } = await asked(db, () => db.prepare("SELECT part, bot, variant, count(*) AS visitors, sum(ms) AS ms, sum(n) AS n FROM maze_visits WHERE bot != '' AND at > ?1 AND who NOT IN (SELECT who FROM maze_visits WHERE bot = '') GROUP BY part, bot, variant").bind(now - MEMORY.keepDays * DAY).all());
   return results.map((r) => ({ part: String(r.part), bot: String(r.bot), variant: count(r.variant), visitors: count(r.visitors), ms: count(r.ms), n: count(r.n) }));
 }
 export async function clearOld(env, now) {
