@@ -141,7 +141,7 @@ export async function noteAlerts(env, { now = Date.now() } = {}) {
   if (came.length) await writeDoc(env, KEYS.alerts, { ...had, through: next.through });
   const attacks = new Map();
   for (const p of came) {
-    const it = explain({ kind: p.kind, text: p.core.slice(0, ALERTS.text), inner: p.inner ? p.inner.text.slice(0, ALERTS.text) : "", fetches: p.fetches });
+    const it = explain({ kind: p.kind, text: p.core.slice(0, ALERTS.text), inner: p.inner ? p.inner.text.slice(0, ALERTS.text) : "", fetches: p.fetches, whole: p.whole && p.core.length <= ALERTS.text });
     const name = it.goes || KINDS[p.kind].name;
     if (!had.known.includes(name)) attacks.set(name, it.cves.length === 1 ? `${name} (${it.cves[0]})` : name);
   }
