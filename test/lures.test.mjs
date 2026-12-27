@@ -214,8 +214,8 @@ test("the tripwire is the exact path a note describes, and nothing near it", asy
     assert.equal(page.kind, path.length > folder.length + 1 ? kinds[path.slice(folder.length + 1)] || "sql" : "index", path);
     assert.equal(page.hit.path, path);
   }
-  // Nothing is planted in there except the second note.
-  for (const name of listed) assert.deepEqual((await ask(`${folder}/${name}`)).shown, name === "HANDOVER.md" ? ["N8"] : [], name);
+  // Nothing is planted in there except the second note and the password.
+  for (const name of listed) assert.deepEqual((await ask(`${folder}/${name}`)).shown, { "HANDOVER.md": ["N8"], "prod.env": ["P1"], "live.json": ["P1"] }[name] || [], name);
   assert.deepEqual((await ask(`${folder}/prod.env`)).text.match(/handover|\/ops|nightly/g), null);
 
   // The second note, inside the first one's folder.
@@ -333,6 +333,42 @@ test("a note followed from another network is told apart from one followed by it
   const later = luresAt("full", NOW + 5 * 7 * 86400 * 1000);
   const page = await ask(folder, { ip: "198.51.100.4", lures: later });
   assert.deepEqual([page.via.id, page.via.sameClient, page.via.ageEpochs], ["W", false, 5]);
+});
+
+test("the settings in the folder hold one password, the same for everyone who has its address", async () => {
+  const W = (await ask("/.env")).note;
+  const folder = `/ops/handover-${W}`;
+  const env = await ask(`${folder}/prod.env`);
+  const key = env.text.match(/^APP_ADMIN_PASSWORD=(app-[0-9a-f]{20})$/m)[1];
+  const live = await ask(`${folder}/live.json`);
+  const { admin_password, password, token, username, vault_path } = JSON.parse(live.text);
+  assert.deepEqual([admin_password, password, token, vault_path], [key, key, key, "/mcp"]);
+  assert.match(env.text, /^VAULT_PATH=\/mcp$/m);
+  assert.ok(env.text.includes(`\nDB_USERNAME=${username}\nDB_PASSWORD=${key}\n`));
+  // Nothing in either is only there to look like a key.
+  for (const page of [env, live]) {
+    assert.doesNotMatch(page.text, /EXAMPLE|changeme|0{8}|A{8}/, page.path);
+    assert.deepEqual(faults(page, { urls: [] }), [], page.path);
+    // What is planted is sent first.
+    assert.ok(page.text.slice(0, 200).includes(key), page.path);
+  }
+  assert.ok((await ask("/.env")).text.includes("DB_PASSWORD=changeme"), "the copy that says it holds placeholders does");
+
+  // From another network, weeks later, and after the network it was made for came back.
+  const again = createLures({ key: KEY, mode: "notes", stageOf: () => 3 });
+  const back = { ...FULL, read: (path, who) => again.read(path, { ...who, now: NOW }), dress: (what) => again.dress({ ...what, now: NOW }) };
+  for (const more of [{ ip: "198.51.100.4" }, { ip: "2001:db8::7" }, { lures: luresAt("full", NOW + 9 * 7 * 86400 * 1000) }, { lures: back }, { now: NOW + 9 * 7 * 86400 * 1000 }]) {
+    for (const page of [env, live, await ask(`${folder}/dump.sql`)]) assert.equal((await ask(page.path, more)).text, page.text, page.path);
+  }
+  const other = await ask("/.env", { ip: "198.51.100.4" });
+  assert.ok(!(await ask(`/ops/handover-${other.note}/prod.env`)).text.includes(key), "another folder, another password");
+
+  // The day in the settings is the day of the notes, and the dumps are from before it.
+  const day = (await ask(`${folder}/HANDOVER.md`)).text.match(/Last updated (\S+)\.\n/)[1];
+  assert.ok(env.text.startsWith(`# Live values, rotated ${day}.\n`));
+  const at = (text, re) => Date.parse(text.match(re).slice(1).map((part) => part.trim().padStart(8, "0")).join("T") + "Z");
+  const changed = at(env.text, / on (\S+) at (\S+) UTC/);
+  for (const name of ["dump.sql", `db-${day.replace(/-/g, "")}.sql`]) assert.ok(at((await ask(`${folder}/${name}`)).text, /completed on (\S+) (.*)/) < changed, name);
 });
 
 test("a page shows two leads, a page a lead led to shows one, and after three none", async () => {
@@ -660,8 +696,9 @@ test("lure lines come first, and go out in the first piece", async () => {
     const inside = page.via && (page.via.n === 10 || page.via.n === 18);
     if (!inside) assert.ok(!tokensIn(later).some((token) => !/^(.)\1*$/.test(token)), `${page.path}: a lure after the first piece`);
     assert.ok(first.includes(page.note), page.path);
-    if (page.kind === "env") assert.ok(first.startsWith("# Rotated ") && first.endsWith("\n") && later.startsWith("# Written by"), page.path);
-    if (page.kind === "json") assert.ok(first.startsWith('{\n  "export_url"') || first.startsWith('{\n  "last_error"'), page.path);
+    if (page.kind === "env") assert.ok(first.startsWith(inside ? "# Live values, rotated " : "# Rotated ") && first.endsWith("\n") && later.startsWith("# Written by"), page.path);
+    if (page.kind === "json" && inside) assert.match(first, /^\{\n  "admin_password": "app-[0-9a-f]{20}",\n  "vault_path": "\/mcp",\n$/);
+    else if (page.kind === "json") assert.ok(first.startsWith('{\n  "export_url"') || first.startsWith('{\n  "last_error"'), page.path);
     if (page.kind === "note") assert.ok(/^(Handover notes|Security review|This file was moved)/.test(first), page.path);
     if (page.kind === "index") assert.match(first, /<h1>Index of [^<]*<\/h1><pre>Old exports were cleared out/);
   }

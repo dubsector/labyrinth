@@ -35,10 +35,13 @@ test("only the made-up company counts, and only the modules it has", () => {
   const doc = { v: 1, sites: [{ host: "shop.example" }, { host: "company.example", daedalus: 1, names: [{ name: "old" }, { name: "mail", gone: 1 }] }] };
   const companies = companiesIn(doc);
   assert.deepEqual(companies.map((s) => s.host), ["company.example"]);
-  const on = roomsOn(companies, { "company.example": { off: ["line"] } });
+  const on = roomsOn(companies, { "company.example": { off: ["line"], on: ["shell"] } });
   assert.ok(on.files && on.old && on.shell && on.website);
   assert.ok(!on.line, "switched off");
   assert.ok(!on.mail && !on.docs && !on.vite, "no address for it");
+  const asked = (story) => roomsOn([{ host: "company.example", names: [{ name: "portal" }, { name: "old" }] }], { "company.example": story });
+  assert.ok(!asked({}).vite && !asked({ on: [] }).vite && !asked({}).shell, "nobody asked for it");
+  assert.ok(asked({ on: ["vite"] }).vite && !asked({ on: ["vite"], off: ["portal"] }).vite);
 });
 
 test("went on and left here add up to the visitors, and a campaign is one of them", () => {
@@ -121,6 +124,29 @@ test("without a made-up company nothing is asked, and a count that fails is left
     const response = await way(null, envWith(stored), { session: { email: "a@example.com", role: "viewer" }, base: "", token: "t" });
     assert.equal(response.status, 200);
     assert.match(await response.text(), /aria-current="page">Maze</);
+  } finally {
+    globalThis.fetch = real;
+    console.log = log;
+  }
+});
+test("who was sent on by a redirect, and who came by it, is one line, and only where names do that", async () => {
+  const real = globalThis.fetch;
+  const log = console.log;
+  const asked = [];
+  globalThis.fetch = async (url, { body }) => {
+    if (/AS leaving/.test(body)) asked.push(body);
+    return Response.json({ data: /AS leaving/.test(body) ? [{ leaving: "1", v: "40" }, { leaving: "0", v: "26" }] : [{ kind: "env", portal: 0, v: 90, ms: 9, first: NOW - 90000 }] });
+  };
+  console.log = () => {};
+  try {
+    for (const on of [[], ["onward"]]) {
+      const stored = new Map([[KEYS.sites, JSON.stringify({ v: 1, sites: [{ host: "company.example", daedalus: 1 }] })], ["labyrinth/company/company.example", JSON.stringify({ story: { on } })]]);
+      await noteWay(envWith(stored), { now: NOW * 1000 });
+      const doc = JSON.parse(stored.get(KEYS.way));
+      assert.deepEqual([asked.length, doc.onward], on.length ? [1, { sent: 40, came: 26 }] : [0, undefined]);
+      assert.equal(drawWay(doc).includes("Followed a redirect, of 40 addresses sent on"), on.length > 0);
+    }
+    assert.match(asked[0], /blob2 = 'onward' OR blob20 LIKE '%by a redirect from \/%'/);
   } finally {
     globalThis.fetch = real;
     console.log = log;

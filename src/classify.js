@@ -55,7 +55,7 @@ export const BY_TRAP = {
   sql: "Backups and database dumps", gz: "Backups and database dumps", big: "Backups and database dumps", tar: "Backups and database dumps", zip: "Backups and database dumps",
   store: "Backups and database dumps", ask: "Backups and database dumps", builds: "Source code", map: "Source code", registry: "Source code", health: "Config files", folder: "Config files", old: "Config files", shell: "Planted backdoors", vite: "Break-in attempts", cloud: "Passwords and keys", circle: "Passwords and keys", renew: "Passwords and keys", import: "API details", assist: "AI tools and models",
   yml: "Config files", toml: "Config files", php: "Config files", settings: "Config files", key: "Passwords and keys",
-  env: null, json: null, index: null, note: null,
+  env: null, json: null, index: null, note: null, onward: null,
 };
 // Those two say what a bot wanted here, and not what it wants from others.
 export const UNSAID = new Set(["Other", EXPLORING]);

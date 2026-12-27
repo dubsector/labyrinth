@@ -16,7 +16,7 @@ const MODE_OF = {
   call: "always", model: "always", graphql: "always", exploit: "always", php: "always", note: "always", html: "always", key: "always", gz: "always", tar: "always", big: "always", zip: "always",
   login: "minotaur", locked: "minotaur", company: "minotaur",
   rest: "api", trail: "api", part: "api", front: "api",
-  mail: "daedalus", registry: "daedalus", health: "daedalus", folder: "daedalus", store: "daedalus", builds: "daedalus", queue: "daedalus", old: "daedalus", shell: "daedalus", map: "daedalus", cloud: "daedalus", ask: "daedalus", vite: "daedalus", circle: "daedalus", renew: "daedalus", import: "daedalus", assist: "daedalus",
+  mail: "daedalus", registry: "daedalus", health: "daedalus", folder: "daedalus", store: "daedalus", builds: "daedalus", queue: "daedalus", old: "daedalus", shell: "daedalus", map: "daedalus", cloud: "daedalus", ask: "daedalus", onward: "daedalus", vite: "daedalus", circle: "daedalus", renew: "daedalus", import: "daedalus", assist: "daedalus",
 };
 // The same for what is sent to a trap (sent.js). Two of them have a wider kind.
 const SENT = { mcp: "always", models: "always", graphql: "always", exploit: "always", login: "minotaur", api: "api", signin: "daedalus", portal: "daedalus", exchange: "daedalus", shell: "daedalus", ask: "daedalus", vite: "daedalus", cloud: "daedalus", import: "daedalus", assist: "daedalus" };

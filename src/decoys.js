@@ -172,20 +172,29 @@ function environment(hint) {
 
 const written = (when) => world.say(`Written by the deploy job on ${dayOf(when)} at ${clockOf(when)} UTC.`);
 
-function dotenv(core, when, top = "") {
+// The same without what is only there to look like a key, for the one file that is said to
+// hold the live values: `key` is the password planted in it (lures.js).
+const liveSettings = (key) =>
+  world.settings
+    .match(/\n(?:.+\n)+/g)
+    .filter((lines) => !lines.includes("EXAMPLE"))
+    .join("")
+    .replace(/^DB_PASSWORD=.*$/m, `DB_PASSWORD=${key}`);
+
+function dotenv(core, when, top = "", key = "") {
   const hint = core.startsWith(".env.") ? core.slice(5) : core.endsWith(".env") ? core.slice(0, -4) : "";
   const [name, debug, url] = environment(hint);
   return (
     top +
     `# ${written(when)}\nAPP_ENV=${name}\nAPP_DEBUG=${debug}\n` +
-    `APP_KEY=base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\nAPP_URL=${url}\n` +
-    world.settings
+    `${key ? "" : "APP_KEY=base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n"}APP_URL=${url}\n` +
+    (key ? liveSettings(key) : world.settings)
   );
 }
 
 const ZEROS = "0".repeat(40);
-const json = (when, top = "") =>
-  `{\n${top}  "username": "${world.app}",\n  "password": "${world.word}",\n  "token": "${ZEROS}",\n  "updated_at": "${dayOf(when)}T${clockOf(when)}Z"\n}\n`;
+const json = (when, top = "", key = "") =>
+  `{\n${top}  "username": "${world.app}",\n  "password": "${key || world.word}",\n  "token": "${key || ZEROS}",\n  "updated_at": "${dayOf(when)}T${clockOf(when)}Z"\n}\n`;
 
 // A short dump in the shape mysqldump writes. It creates a table and fills it
 // and does nothing else: there is no DROP in it, so loading it into a database
@@ -772,7 +781,7 @@ export function fileDecoy(lower, dress) {
     // A dotenv whose first lines say when it was scrubbed was written that
     // day, not on the day its path would give it.
     const made = (lure && lure.when) || when;
-    return planted("env", TEXT, dotenv(core, made, lure ? lure.top : ""), made, lure, lure ? lure.top.length : 0);
+    return planted("env", TEXT, dotenv(core, made, lure ? lure.top : "", lure ? lure.key : ""), made, lure, lure ? lure.top.length : 0);
   }
   for (const [path, text] of KEPT) if (path.test(lower)) return { kind: "env", type: BINARY, body: text(), when: world.cloned };
   // Parts of a program. No settings file has such a name, and there is nothing
@@ -786,13 +795,15 @@ export function fileDecoy(lower, dress) {
     const made = (lure && lure.when) || when;
     const settings = isSettingsFile(lower, core);
     // The two bytes that open the object come before the planted fields.
-    return planted(settings ? "settings" : "json", "application/json; charset=utf-8", settings ? settingsJson(core, made, top) : json(made, top), made, lure, lure ? lure.top.length + 2 : 0);
+    return planted(settings ? "settings" : "json", "application/json; charset=utf-8", settings ? settingsJson(core, made, top) : json(made, top, lure ? lure.key : ""), made, lure, lure ? lure.top.length + 2 : 0);
   }
   if (core.endsWith(".sql") || core.endsWith(".dump")) {
     // A dump is never planted in. One that a lead said was moved away is
     // not a dump any more: it is the note left where it was.
     const lure = lureFor("sql");
-    return lure && lure.body ? lureNote(lure, when) : { kind: "sql", type: TEXT, body: sql(when), when };
+    if (lure && lure.body) return lureNote(lure, when);
+    const made = (lure && lure.when) || when;
+    return { kind: "sql", type: TEXT, body: sql(made), when: made };
   }
   if (core.endsWith(".yml") || core.endsWith(".yaml")) return { kind: "yml", type: TEXT, body: yaml(when), when };
   if (core.endsWith(".tfstate")) return { kind: "json", type: "application/json; charset=utf-8", body: tfstate(lower, when), when };

@@ -83,6 +83,12 @@ test("a network that comes back is shown another password, and its old one is re
   for (let i = 0; i < 3; i++) password = /app-[0-9a-f]{20}/.exec(vault(password, 2)[0])[0];
   assert.doesNotMatch(vault(password, 2)[0], /app-[0-9a-f]{20}/);
   assert.equal(vault(password, 2)[3], 3);
+
+  // The handover folder shows everybody the same one, so that one goes on working.
+  const settings = `/ops/handover-${/handover-([0-9a-f]{20})/.exec(before.text)[1]}/prod.env`;
+  const kept = passwordIn(await ask(settings, at(1)));
+  assert.equal(passwordIn(await ask(settings, at(2))), kept);
+  for (const stage of [1, 2, 3]) assert.match(vault(kept, stage)[0], /app-[0-9a-f]{20}/);
 });
 
 test("a network that keeps coming back finds some folders shut, and is told where things went", async () => {

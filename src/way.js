@@ -14,6 +14,9 @@ import { normalizeSites } from "./sites-list.js";
 import { companyKey } from "./daedalus.js";
 import { gangName, normalizeGangs } from "./gangs.js";
 import { kitName, kitsIn } from "./kits.js";
+import { BY_REDIRECT } from "./onward.js";
+import { VITE_NAMES } from "./vite.js";
+import { isOffIn } from "./world.js";
 
 const HOUR = 3600;
 const DAY = 24 * HOUR;
@@ -24,13 +27,13 @@ const count = (value) => Math.max(0, Math.round(Number(value) || 0));
 // The modules, by the name of their switch (features.js), each with what the owner's
 // page calls it (wizard.js), the kinds of answers that are its own, and the places a
 // planted key of its own lies in, by their number in planted.js. `on` is the name in
-// front of the domain that it needs.
+// front of the domain that it needs, or several, of which one is enough.
 export const ROOMS = {
   website: { name: "Website", kinds: ["front", "company", "part", "locked"] },
   portal: { name: "Customer portal", kinds: [], places: [18] },
   api: { name: "API", kinds: ["rest", "graphql", "api"], places: [5, 8] },
   signin: { name: "Staff sign-in", kinds: ["login"], places: [6, 9, 10] },
-  files: { name: "Files", kinds: ["env", "json", "yml", "toml", "key", "sql", "zip", "gz", "tar", "big", "php", "html", "index", "note", "settings"], places: [1, 2, 3, 4, 12, 13] },
+  files: { name: "Files", kinds: ["env", "json", "yml", "toml", "key", "sql", "zip", "gz", "tar", "big", "php", "html", "index", "note", "settings"], places: [1, 2, 3, 4, 12, 13, 31] },
   code: { name: "Code", kinds: ["git"], places: [11] },
   registry: { name: "Image registry", kinds: ["registry"], places: [14] },
   settings: { name: "Settings page", kinds: ["health"], places: [15] },
@@ -42,7 +45,7 @@ export const ROOMS = {
   assist: { name: "Support assistant", kinds: ["assist"], places: [29] },
   map: { name: "Source map", kinds: ["map"], places: [23] },
   ask: { name: "Approval by a colleague", kinds: ["ask"] },
-  vite: { name: "Development server", kinds: ["vite"], places: [30], on: "staging" },
+  vite: { name: "Development server", kinds: ["vite"], places: [30], on: VITE_NAMES },
   shell: { name: "Command line", kinds: ["shell"], places: [22], on: "old" },
   cloud: { name: "Cloud keys", kinds: ["cloud"], places: [25, 26], on: "backup" },
   mail: { name: "Mail", kinds: ["mail"], on: "mail" },
@@ -88,16 +91,19 @@ export function roomsOn(companies, stories) {
   const on = {};
   for (const site of companies) {
     const names = (site.names || []).filter((n) => !n.gone).map((n) => n.name);
-    const off = (stories[site.host] && stories[site.host].off) || [];
-    for (const [id, room] of Object.entries(ROOMS)) if (!off.includes(id) && (!room.on || (names.includes(room.on) && !off.includes(room.on)))) on[id] = true;
+    // Some are off until the owner asks for them.
+    const isOff = (id) => isOffIn(stories[site.host] || {}, id);
+    for (const [id, room] of Object.entries(ROOMS)) if (!isOff(id) && (!room.on || [].concat(room.on).some((name) => names.includes(name) && !isOff(name)))) on[id] = true;
   }
   return on;
 }
 
+// That it came by a redirect (onward.js) is no part of what it did.
+const REDIRECTED = new RegExp(`(?:^|, )${BY_REDIRECT}.*$`);
 // What a visitor did last, in words of our own (they come from the decoys, never from
 // a request), without the numbers that would make each one its own.
 export function lastWords(room, sent) {
-  const action = String(sent || "").split("|")[2] || "";
+  const action = (String(sent || "").split("|")[2] || "").replace(REDIRECTED, "");
   const short = /^[A-Za-z0-9 ,.:()-]{0,100}$/.test(action) ? action.replace(/^typed command (\d+) of \d+.*$/, (_, n) => (Number(n) === 1 ? "first command" : "after some commands")).split(/[,:]/)[0].trim() : "";
   return `${nameOf(room)}${short ? `: ${short}` : ""}`;
 }
@@ -108,7 +114,8 @@ export function lastWords(room, sent) {
 //   used    { ip, place }, who used which key, or 0 for a marked password
 //   rows    { ip, room, sent, bot, first, last, ms, shown } of those looked at one by one
 //   gangs   [{ id, name, ips }], kits [{ name, ips }], on { room: true }, best { room: variant }
-export function addUp({ parts = [], all = 0, shown = 0, back = null, used = [], rows = [], gangs = [], kits = [], on = {}, best = {}, cut = false, since = 0 }, now) {
+//   onward  { sent, came }: how many addresses a name sent on (onward.js), and how many came by that
+export function addUp({ parts = [], all = 0, shown = 0, back = null, used = [], rows = [], gangs = [], kits = [], on = {}, best = {}, onward = null, cut = false, since = 0 }, now) {
   const gangOf = new Map(gangs.flatMap((g) => g.ips.map((ip) => [ip, g])));
   const kitOf = new Map(kits.flatMap((k) => k.ips.map((ip) => [ip, k])));
   const idOf = (ip) => (gangOf.has(ip) ? `campaign ${gangOf.get(ip).id}` : ip);
@@ -185,6 +192,7 @@ export function addUp({ parts = [], all = 0, shown = 0, back = null, used = [], 
     back: back === null ? null : Math.max(0, count(back) - extra((ip) => ip.last - ip.first >= WAY.back)),
     lost: list.reduce((sum, v) => sum + inside(v).slice(1).reduce((ms, [, r]) => ms + r.ms, 0), 0),
     deepest: deepest && depth.get(deepest) > 1 ? { n: depth.get(deepest), at: deepest.last, ...(gangOf.has(deepest.ip) ? { gang: gangOf.get(deepest.ip).id, name: gangOf.get(deepest.ip).name } : { ip: deepest.ip }) } : null,
+    ...(onward ? { onward } : {}),
     parts: table,
     stops: [...stops].sort((a, b) => b[1] - a[1]).slice(0, WAY.stops).map(([what, n]) => ({ what, n })),
     ways: [...ways].map(([way, group]) => ({ way: way.split(" "), n: group.length, ms: Math.round(group.reduce((sum, v) => sum + lost(v), 0) / group.length), who: mostly(group) })).sort((a, b) => b.n - a.n || b.way.length - a.way.length).slice(0, WAY.ways),
@@ -237,12 +245,17 @@ export async function noteWay(env, { now = Date.now() } = {}) {
   const rows = ips.length
     ? await sql(env, `SELECT index1 AS ip, blob2 AS kind, blob20 AS sent, blob10 AS bot, min(${t}) AS first, max(${t}) AS last, sum(double2 * _sample_interval) AS ms, max(double12) AS shown ${from} AND index1 IN (${ips.map((ip) => `'${ip}'`).join(", ")}) GROUP BY ip, kind, sent, bot ORDER BY last DESC LIMIT ${WAY.rows}`)
     : [];
+  // Only where a company has names that send on.
+  const led = stories.some(([, story]) => !isOffIn(story, "onward"))
+    ? await sql(env, `SELECT if(blob2 = 'onward', 1, 0) AS leaving, count(DISTINCT index1) AS v ${from} AND (blob2 = 'onward' OR blob20 LIKE '%${BY_REDIRECT}%') GROUP BY leaving LIMIT 2`).catch((err) => void console.log("labyrinth", "way: who was sent on could not be counted:", String(err && err.message)) || null)
+    : null;
+  const ledOn = (leaving) => count(((led || []).find((r) => count(r.leaving) === leaving) || {}).v);
   const [total = {}] = all;
   const made = addUp(
     {
       parts: partsOf(kinds, Object.fromEntries(many)), all: total.v, since: total.first, shown: (shown[0] || {}).v, back: back ? (back[0] || {}).v || 0 : null, used, gangs,
       rows: rows.map((r) => ({ ...r, room: roomFor(r.kind, String(r.sent).includes("|portal|")) })), kits,
-      on: roomsOn(companies, Object.fromEntries(stories)), best: bestOf(sums), cut: far.length >= WAY.visitors || rows.length >= WAY.rows,
+      on: roomsOn(companies, Object.fromEntries(stories)), best: bestOf(sums), onward: led && { sent: ledOn(1), came: ledOn(0) }, cut: far.length >= WAY.visitors || rows.length >= WAY.rows,
     },
     seconds
   );
@@ -261,6 +274,7 @@ export function normalizeWay(doc) {
     at: count(d.at), since: count(d.since), cut: d.cut === true, seen: count(d.seen), shown: count(d.shown), used: count(d.used),
     depth: [0, 1, 2].map((i) => count(Array.isArray(d.depth) ? d.depth[i] : 0)), back: d.back === null || d.back === undefined ? null : count(d.back), lost: count(d.lost),
     deepest: gone && count(gone.n) ? { n: count(gone.n), at: count(gone.at), gang: count(gone.gang), name: text(gone.name), ip: ADDRESS.test(gone.ip || "") ? gone.ip : "" } : null,
+    onward: d.onward && typeof d.onward === "object" ? { sent: count(d.onward.sent), came: count(d.onward.came) } : null,
     parts: list(d.parts, 40).filter((r) => nameOf(r.id)).map((r) => ({ id: r.id, v: count(r.v), on: count(r.on), ms: count(r.ms), keys: r.keys === null || r.keys === undefined ? null : count(r.keys), best: count(r.best) })),
     stops: list(d.stops, WAY.stops).map((r) => ({ what: text(r.what), n: count(r.n) })),
     ways: list(d.ways, WAY.ways).map((r) => ({ way: (Array.isArray(r.way) ? r.way : []).filter(nameOf), n: count(r.n), ms: count(r.ms), who: text(r.who) })).filter((r) => r.way.length),
@@ -300,6 +314,7 @@ export function drawWay(doc, { bot = "" } = {}) {
   const far = [
     { label: "Came to the company", n: d.seen }, { label: "Were shown a planted key", n: d.shown }, { label: "Went on to a second module", n: d.depth[0] }, { label: "Three modules or more", n: d.depth[1] },
     { label: "Five modules or more", n: d.depth[2] }, { label: "Used a planted key or password", n: d.used }, ...(d.back === null ? [] : [{ label: "Came back another day", n: d.back }]),
+    ...(d.onward && d.onward.sent ? [{ label: `Followed a redirect, of ${fmt(d.onward.sent)} ${d.onward.sent === 1 ? "address" : "addresses"} sent on`, n: d.onward.came }] : []),
   ];
   const first = Math.max(0, d.seen - d.depth[0]);
   const stops = [{ label: "Before a second module", n: first }, ...d.stops.map((r) => ({ label: r.what, n: r.n }))];

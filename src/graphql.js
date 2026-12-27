@@ -129,6 +129,12 @@ function reply(text, after = false) {
   return { action: asked.join(" "), answer: { data, ...(errors.length ? { errors } : {}) } };
 }
 
+// The query in the address of a GET, or null.
+export function graphqlAsked(url) {
+  const query = url.searchParams.get("query");
+  return query ? { query, variables: { after: /"page-2"/.test(url.searchParams.get("variables") || "") ? "page-2" : "" } } : null;
+}
+
 // sent: as readSent() gives it. A query can also come in the address of a GET.
 export function graphqlReply(sent) {
   const batch = Array.isArray(sent.json);

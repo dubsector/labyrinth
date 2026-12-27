@@ -19,6 +19,7 @@ import { withDecisions } from "./decide.js";
 import { kitInWords, kitName, kitOf } from "./kits.js";
 import { normalizeGangs, gangName, nameTesters, reasonFor, LEVELS } from "./gangs.js";
 import { readBadges, badgeOne } from "./badges.js";
+import { BY_REDIRECT } from "./onward.js";
 import { othersPanel, peekOf, OTHERS_CSS } from "./others.js";
 import { score } from "./score.js";
 import { farInWords, judge } from "./distance.js";
@@ -168,7 +169,8 @@ function asked(s) {
 // What the score goes by, of what was recorded here. Which files it was after
 // comes from everything there is, the rest from the latest steps.
 // The secret things it asked for by itself. Once a site has shown it a page with links of
-// ours, what it asks for there may be one of those, which following them explains.
+// ours, what it asks for there may be one of those, which following them explains. Nor did
+// it ask for the door that a redirect of ours sent it to (onward.js).
 const SECRET = new Set(["Passwords and keys", "Backups and database dumps"]);
 const LINKING = new Set(["front", "company", "trail", "rest", "login", "mail", "index", "locked", "part", "folder"]);
 function secretsIn(steps) {
@@ -177,7 +179,7 @@ function secretsIn(steps) {
   for (const s of [...steps].sort((a, b) => num(a.t) - num(b.t))) {
     const what = targetFor(s.path, text(s.kind));
     if (LINKING.has(text(s.kind))) linked.add(text(s.site));
-    else if (SECRET.has(what) && !num(s.lure) && !linked.has(text(s.site))) out.set(s.path, { path: s.path, what, last: num(s.t) });
+    else if (SECRET.has(what) && !num(s.lure) && !text(s.sent).includes(BY_REDIRECT) && !linked.has(text(s.site))) out.set(s.path, { path: s.path, what, last: num(s.t) });
   }
   return [...out.values()];
 }

@@ -482,8 +482,9 @@ export function createLures({ key, oldKey, mode, stageOf = () => 1 } = {}) {
           const me = clientOf(ip, now);
           // The one from before the change no longer opens anything for the
           // network it was changed on.
-          // Nor does the one a note says was replaced (reading.js), for anybody.
-          const old = said.place === placeNumber("replaced") || (me.stage > 1 && me.tag === said.tag && said.hop < CHANGED);
+          // Nor does the one a note says was replaced (reading.js), for anybody. The
+          // one in the handover folder never changes, as the folder does not.
+          const old = said.place === placeNumber("replaced") || (said.place !== placeNumber("handover") && me.stage > 1 && me.tag === said.tag && said.hop < CHANGED);
           // What is written down of it is a number for it and never the password.
           return through({ ...said, hop: said.hop % CHANGED }, ours.name(m[1]), "", me, { shape: "password", old, place: said.place });
         }
@@ -531,18 +532,28 @@ export function createLures({ key, oldKey, mode, stageOf = () => 1 } = {}) {
     // (a whole file, and how much of it is lure), or `above` and `rows` (the
     // text over a listing, and files to add to it). `when` is the time a file
     // with a dated note in it was written, for the decoy to use as its own.
+    // `key` is what a file that is said to hold the live values has in it where
+    // others have a placeholder.
     dress({ kind, name = "", host, ip, via = null, now, steps = 0, path = "", place = "" } = {}) {
       if (!live) return null;
       const h = hostOf(host);
       if (h === null) return null;
       const me = clientOf(ip, now);
 
-      // Inside the tripwire folder nothing is planted but the second note.
-      // What it names is worked out from the folder's own token, not from
-      // whoever is asking, so the folder says the same thing to everyone.
+      // Inside the tripwire folder nothing is planted but the second note
+      // and one marked password. Both are worked out from the folder's own
+      // token, not from whoever is asking, so the folder says the same thing
+      // to everyone.
       if (via && (via.n === TRIPWIRE || via.n === SECOND)) {
-        // The settings there are from the day of the handover, and hold nothing.
-        if (via.n === TRIPWIRE && via.shape === "child" && (kind === "env" || kind === "json")) return { shown: [], note: "", leads: [], top: "", when: writtenOn(via.week, via.tag) };
+        // The settings there are from the day of the handover. Every note says that
+        // they hold the live values, so both files have the same password in them.
+        if (via.n === TRIPWIRE && via.shape === "child" && (kind === "env" || kind === "json")) {
+          const key = passwordFor(h, { week: via.week, tag: via.tag, stage: 1 }, 0, "handover");
+          const top = kind === "env" ? `${world.say(`# Live values, rotated ${datesOf(via.week).day}.`)}\nAPP_ADMIN_PASSWORD=${key}\nVAULT_PATH=${VAULT_AT}\n` : `  "admin_password": "${key}",\n  "vault_path": "${VAULT_AT}",\n`;
+          return { shown: ["P1"], note: "", leads: [], top, key, when: writtenOn(via.week, via.tag), place: "handover" };
+        }
+        // The dump is from the day before, so what it holds is from before the change.
+        if (via.n === TRIPWIRE && kind === "sql" && name === "dump.sql") return { shown: [], note: "", leads: [], when: writtenOn(via.week, via.tag + 1) - DAY };
         if (via.n !== TRIPWIRE || via.shape !== "child" || kind !== "note" || name !== "handover.md") return null;
         const { say } = world;
         const second = mint(h, SECOND, 0, via.week, via.tag);

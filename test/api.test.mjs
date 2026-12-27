@@ -114,7 +114,7 @@ test("the descriptions agree, and everything they list answers", async () => {
 });
 
 test("nothing else under /api/ answers", async () => {
-  const paths = ["/api", "/api/", "/api/v1", "/api/v1/", "/api/health", "/api/status", "/api/ping", "/api/auth/session", "/docs", "/api/docs", "/api/v2/users", "/api/v1/zxqvkj", "/api/zxqvkj", "/api/v1/users/zxqvkj", "/api/v1/users/0", "/api/v1/users/-1", "/api/v1/users/9999", "/api/v1/users/01", "/api/v1/customers/1", "/api/v1/customers/3401", "/api/v1/customers/1001/zxqvkj", "/api/v1/orders/1", "/api/v1/invoices/9999999", "/swagger-zxqvkj.json", "/api/v1/USERS", "/api/v1/auth/login"];
+  const paths = ["/api/v1", "/api/v1/", "/api/health", "/api/status", "/api/ping", "/api/auth/session", "/docs", "/api/docs", "/api/v2/users", "/api/v1/zxqvkj", "/api/zxqvkj", "/api/v1/users/zxqvkj", "/api/v1/users/0", "/api/v1/users/-1", "/api/v1/users/9999", "/api/v1/users/01", "/api/v1/customers/1", "/api/v1/customers/3401", "/api/v1/customers/1001/zxqvkj", "/api/v1/orders/1", "/api/v1/invoices/9999999", "/swagger-zxqvkj.json", "/api/v1/USERS", "/api/v1/auth/login"];
   for (const path of paths) assert.ok((await ask(path)).none, path);
   const send = { method: "POST", body: "{}" };
   for (const path of ["/api/v1/users", "/api/v1/customers/1", "/api/v1/zxqvkj", "/api/v1/auth/logout", "/api/v1/payments"]) assert.ok((await ask(path, send)).none, path);

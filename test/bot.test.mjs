@@ -126,4 +126,8 @@ test("a crawler that followed our own links did not go looking for anything", as
   assert.match((await open("?ip=192.0.2.7", { docs, steps: two })).html, /Verified, but went looking for/);
   assert.match((await open("?ip=192.0.2.7", { docs, steps: two })).html, /class="level".*?<span class="badge sure"[^>]*>Verified</s, "how dangerous it is now is said again");
   for (const steps of [[step(at, { path: "/", kind: "front" }), ...two], two.map((s) => ({ ...s, lure: 3 })), [two[0], two[0]]]) assert.match((await open("?ip=192.0.2.7", { docs, steps })).html, /held at 15 or less/);
+  // Nor is the door it was sent on to by a redirect (onward.js) a second thing it asked for.
+  const door = (sent) => [step(at, { path: "/backups", kind: "onward", sent: "GET|onward|sent on from /backups to the backups|onward" }), step(at + 2, { path: "/", kind: "store", site: "backup.a.test", sent })];
+  assert.match((await open("?ip=192.0.2.7", { docs, steps: door("GET|backups|opened the list of backups, by a redirect from /backups|store") })).html, /held at 15 or less/);
+  assert.match((await open("?ip=192.0.2.7", { docs, steps: door("GET|backups|opened the list of backups|store") })).html, /Verified, but went looking for/);
 });
