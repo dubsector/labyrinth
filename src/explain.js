@@ -87,7 +87,7 @@ const OF_KIND = { log4j: "command", object: "command", xml: "read", upload: "doo
 // and what the sender did in one line, where plain.js could not say it from the rest].
 // The look is matched against the whole payload in lower case, opened and as it came.
 // Several numbers mean that they share an address and the payload does not say which.
-const REACT = ["React and Next.js servers", "React2Shell. A packed message for the server's own functions that makes it run what is inside.", ["CVE-2025-55182"], /__proto__[\s\S]{0,300}then|_response[\s\S]{0,200}_prefix|\nnext-action: [\s\S]*:constructor\b/, "command"];
+const REACT = ["React and Next.js servers", "React2Shell. A packed message for the server's own functions that makes it run what is inside.", ["CVE-2025-55182"], /__proto__[\s\S]{0,300}then|_response[\s\S]{0,200}_prefix|^(?=[\s\S]*?\nnext-action: )[\s\S]*?:constructor\b/, "command"];
 const RULES = [
   ["Apache Log4j 2, built into many Java programs", "Log4Shell. A Java program that writes this text to its log with an old Log4j looks up the address in it and loads code from there.", ["CVE-2021-44228"], /\$\{(jndi:|::-j|lower:j|upper:j|env:[^}]{0,40}:-j)/, "command"],
   REACT,
