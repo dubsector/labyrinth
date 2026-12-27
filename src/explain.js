@@ -83,7 +83,8 @@ export const WOULD = {
 };
 const OF_KIND = { log4j: "command", object: "command", xml: "read", upload: "door", code: "command", command: "command", template: "command", database: "database", folder: "read", fetch: "inside", script: "visitors", tool: "tool", model: "model", pair: "admin", guess: "guess", look: "look", prompt: "other", other: "other", hole: "command", test: "test" };
 
-// [product, what the weakness is, its CVE numbers, how the payload looks, what it would have done].
+// [product, what the weakness is, its CVE numbers, how the payload looks, what it would have done,
+// and what the sender did in one line, where plain.js could not say it from the rest].
 // The look is matched against the whole payload in lower case, opened and as it came.
 // Several numbers mean that they share an address and the payload does not say which.
 const RULES = [
@@ -92,9 +93,9 @@ const RULES = [
   ["React and Next.js servers", "A look for React2Shell, without an attack in it. A server with that hole answers this request in its own way.", ["CVE-2025-55182"], /\nnext-action: /, "test"],
   ["Vite, a server for building websites, left open to the internet", "Program code in the name of a module. The server runs it while it looks the module up, with everything the developer may do on that machine.", ["CVE-2026-140097"], /\/@id\/__vite-(browser|optional-peer-dep)[^\n]{0,400}?(`|%60|%0a)[^\n]{0,2000}?glob/, "command"],
   ["Vite, a server for building websites, left open to the internet", "Program code in the name of a module. This one opens the lock that keeps the server to its own folder. The requests after it can then read any file of the machine.", ["CVE-2026-140097"], /\/@id\/__vite-(browser|optional-peer-dep)[^\n]{0,400}?(`|%60|%0a)/, "read"],
-  ["Vite, a server for building websites, left open to the internet", "A look for the helper that an earlier attack leaves behind. If it is there, it runs whatever it is sent.", [], /^\w+ [^\n ]{0,200}\/_sw_rpc\b/, "command"],
-  ["GraphQL servers, which answer questions about their data", "The standard question for everything such a server offers: its lists, their fields, and what can be changed. A survey, not an attack. Some scanners send it to every site.", [], /\b__schema\b|\b__type\s{0,3}\(/, "look"],
-  ["A back door on a website that somebody broke into earlier", "A page that runs whatever stands in its address. The sender did not put it there: many bots go around looking for the ones that others left.", [], /^\w+ [^\n ?]{0,200}\.(php\d?|phtml|aspx?|jspx?)\?(cmd|c|exec|execute|command|shell)=/, "command"],
+  ["Vite, a server for building websites, left open to the internet", "A look for the helper that an earlier attack leaves behind. If it is there, it runs whatever it is sent.", [], /^\w+ [^\n ]{0,200}\/_sw_rpc\b/, "command", "Looked for what an earlier attack left behind"],
+  ["GraphQL servers, which answer questions about their data", "The standard question for everything such a server offers: its lists, their fields, and what can be changed. A survey, not an attack. Some scanners send it to every site.", [], /\b__schema\b|\b__type\s{0,3}\(/, "look", "Asked what a GraphQL server offers"],
+  ["A back door on a website that somebody broke into earlier", "A page that runs whatever stands in its address. The sender did not put it there: many bots go around looking for the ones that others left.", [], /^\w+ [^\n ?]{0,200}\.(php\d?|phtml|aspx?|jspx?)\?(cmd|c|exec|execute|command|shell)=/, "command", "Looked for a back door that somebody else left"],
   ["WordPress", "The old door for programs that write to the site. It takes many passwords in one request, so it is the favorite place to guess them.", [], /^\w+ [^\n ?]{0,200}\/xmlrpc\.php/, "guess"],
   ["Jenkins, a server that builds software", "Its own page for running program code. It stands open where nobody set a sign-in.", [], /^\w+ \/(jenkins\/)?script(text)?[ ?]/, "command"],
   ["PHPUnit, a testing tool left on a live site", "A test file that runs whatever program code it is sent.", ["CVE-2017-9841"], /\/eval-stdin\.php/, "command"],
@@ -148,6 +149,9 @@ const RULES = [
 ];
 
 const ONLY_ASKS = /^\w+ [^\n ?]{0,200}\?(cmd|c|exec|execute|command|shell)=(id|whoami|hostname|uname( -a)?|echo [\w-]{1,40})( http\/[\d.]+)?(\n|$)/;
+// Program code that only makes itself seen: a page with the settings, or a word printed.
+const ONLY_SHOWS = /^((<\?(php)?\s{0,9})?phpinfo\(\)|(<\?=|(<\?(php)?\s{0,9})?(echo|print|die|exit|var_dump|print_r)\b)[\s(]{0,5}((md5|sha1|strrev|intval|phpversion|php_uname|getcwd)\([^()]{0,60}\)|["\x27][^"\x27$\x60]{0,80}["\x27]|\d[\d\s*+-]{0,20})[\s)]{0,5})\s{0,9};?\s{0,9}(\?>)?$/;
+const bodyOf = (text) => (text.split("\n\n").slice(1).join("\n\n") || "").trim();
 const words = (score) => (score >= 9 ? "Critical" : score >= 7 ? "High" : score >= 4 ? "Medium" : "Low");
 
 // The rule that fits a request in lower case, or null. Of several the first, and one
@@ -173,7 +177,7 @@ export function holeOf({ text = "", path = "", name = "" }) {
 
 // row: { kind, text, inner, fetches }. dates: CISA's list as it is now (cisa.js), if there
 // is one. Returns { is, goes, cves, did, serious, since }.
-export function explain({ kind, text = "", inner = "", fetches = [] }, dates = null) {
+export function explain({ kind, text = "", inner = "", fetches = [], said = null }, dates = null) {
   const raw = `${text}\n${inner}`.slice(0, 12000).toLowerCase();
   const plain = opened(raw);
   const rule = ruleFor(raw, plain);
@@ -186,14 +190,19 @@ export function explain({ kind, text = "", inner = "", fetches = [] }, dates = n
   }
   // Asking a machine for its name or its user does nothing yet.
   if (did === "command" && kind === "command" && ONLY_ASKS.test(plain)) did = "test";
+  const shows = did === "command" && (kind === "code" || kind === "upload") && ONLY_SHOWS.test(bodyOf(text.slice(0, 12000).toLowerCase()));
+  if (shows) did = "test";
   // An address that leads to its sender asks whether the server opens addresses at all.
   const theirs = !rule && kind === "fetch" && fetches.length > 0 && fetches.every((f) => f.role === "call" || f.role === "test");
   if (theirs) did = "test";
   const cves = rule ? rule[2] : [];
   const top = cves.map((id) => CVES[id]).filter(Boolean).sort((a, b) => b[0] - a[0])[0];
   const since = cves.map((id) => (dates ? dates[id] : (CVES[id] || [])[1])).filter(Boolean).sort()[0] || "";
+  const talk = said && !rule && (said.looks ? "The greeting that AI programs send to a server with tools for them, and the question which tools there are. It used none of them. Scanners do this to find such servers left open." : did === "tool" ? "The language AI programs use with their tools. This one went on after the greeting and used what it was shown." : "");
   return {
-    is: rule ? rule[1] : theirs ? "An address of the sender's own, to see whether the server opens it." : known.how,
+    outcome: did,
+    title: (rule && rule[5]) || "",
+    is: talk ? talk : shows ? `${rule ? rule[1] : "Program code sent to the server."} This one only makes the server show that it ran, and changes nothing. Where it works, the real attack usually follows.` : rule ? rule[1] : theirs ? "An address of the sender's own, to see whether the server opens it." : known.how,
     goes: rule ? rule[0] : "",
     cves,
     did: WOULD[did],
