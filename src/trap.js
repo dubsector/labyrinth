@@ -90,6 +90,7 @@ import { customerLogin, isPortal, portalDecoy } from "./portal.js";
 import { isStore, storeDecoy } from "./stores.js";
 import { oldDecoy, sentToOld } from "./old.js";
 import { mapDecoy, readInMap } from "./portal-map.js";
+import { askDecoy } from "./ask.js";
 import { shellDecoy } from "./command-line.js";
 import { isFolder, isLeftover, isNamed, isOn, leftoverDecoy } from "./leftovers.js";
 import { isRepository, repositoryDecoy } from "./repository.js";
@@ -587,6 +588,11 @@ export function labyrinth(request, options = {}) {
       const left = mapDecoy(pathname, visit, { host: (options.home || url.hostname).toLowerCase().replace(/^www\./, ""), names: options.names || {}, planting });
       return left && serve(request, url, left, options, { planting });
     }
+    // Somebody has to approve an export first (ask.js).
+    if (visit && visit.part === "ask") {
+      const left = askDecoy(request, url, visit, { secret });
+      return left && serve(request, url, left, options, { planting });
+    }
     const gone = world.story && options.part !== "old" ? sentToOld(pathname, options.names || {}) : null;
     if (gone) return serve(request, url, gone, options, { planting });
     const made = apiDecoy(request, url, { secret, now: options.now || Date.now(), planting, host: options.home, tag, visit });
@@ -680,7 +686,7 @@ export function labyrinth(request, options = {}) {
 // take its time.
 // Past what one network may see of a made-up company in a day (budget.js).
 const FULL = { status: 429, type: "text/plain; charset=utf-8", body: "Too many requests\n", quick: true, action: "past its limit for the day", headers: { "retry-after": "3600" } };
-const isDeep = (decoy) => decoy.kind === "rest" || decoy.kind === "trail" || decoy.family === "signin" || decoy.family === "portal" || decoy.family === "exchange" || decoy.family === "inside" || decoy.family === "registry" || decoy.family === "builds" || decoy.family === "line" || decoy.family === "old" || decoy.family === "shell" || decoy.family === "map";
+const isDeep = (decoy) => decoy.kind === "rest" || decoy.kind === "trail" || decoy.family === "signin" || decoy.family === "portal" || decoy.family === "exchange" || decoy.family === "inside" || decoy.family === "registry" || decoy.family === "builds" || decoy.family === "line" || decoy.family === "old" || decoy.family === "shell" || decoy.family === "map" || decoy.family === "ask";
 export function serve(request, url, made, options = {}, { steps = 0, via = null, planting = null, unknown = false } = {}) {
   const { onHit, pace, allow } = options;
   const { method } = request;

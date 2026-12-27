@@ -23,6 +23,21 @@ added at the end, never moved or reused.
 - A command that opens a way out of the server, such as a reverse shell, counts as an attack on the Payloads page.
 - "Commands with no answer yet" no longer fills up with made-up words: a new one takes the place of the oldest that was typed only once.
 
+## Maze 0.32.0 (trap-v0.32.0)
+
+- New in a made-up company: a colleague who has to approve an export. The developer notes say where a request is opened. It is told that this person usually answers within two minutes, and what comes back is one more question: which ticket it is for, who keeps that server, which branch goes to production. There are five of them.
+- Each answer stands somewhere else in the company, in the tickets, the lists of people and servers or the documents. So whoever reads and looks things up goes through all of it, and a plain script stops at the first question.
+- With three right answers the export is approved and stands in the waiting line. With fewer the request is closed until tomorrow. The next day the colleague begins with what was never answered. On some days that person is out, and somebody else asks.
+- Nine kinds of questions, three variants, 60 looks a day at most. What was written is kept whole, compared with what is known here, and never shown again.
+- A visitor is recognized again when it sends other headers about caching or about what it accepts.
+
+Only a domain in Daedalus mode has it. Other sites need to do nothing.
+
+## Dashboard 0.60.0 (dashboard-v0.60.0)
+
+- A company has a 20th feature, "Approval by a colleague", with a switch like the others. It is on.
+- The record says which question came, and whether the answer was right.
+
 ## Dashboard 0.59.2 (dashboard-v0.59.2)
 
 - Fixed: the hourly run could break off with "Too many subrequests", because all of its tasks together asked other servers more often than Cloudflare's free plan allows in one run. Every task now has a short run of its own, three minutes after the one before.

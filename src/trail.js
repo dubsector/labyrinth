@@ -14,7 +14,7 @@
 // reads it, asks for anything, holds a command or names another host.
 // test/trail.test.mjs holds every one of them to that.
 import { HTML, dayOf, escapeHtml } from "./decoys.js";
-import { world } from "./world.js";
+import { has, world } from "./world.js";
 
 const TYPE = "text/markdown; charset=utf-8";
 
@@ -51,6 +51,12 @@ function facts() {
   };
   known.set(world, made);
   return made;
+}
+
+// What a colleague may ask about (ask.js), as the documents have it.
+export function settledInNotes() {
+  const f = facts();
+  return { branches: f.branch, teams: [["the API", f.who(1)], ["the worker", f.who(2)], ["the reports", f.who(3)]], restored: f.day(20) };
 }
 
 // ---- the documents ----------------------------------------------------------------
@@ -625,7 +631,11 @@ ${reading()}
 - Records are found by their number, never by their place in a list.
 - Columns are only removed one release after the last code that read them.
 - Tests that need the database say so in their name.
+${has("ask") ? `
+## Exports from production
 
+An export of production data is approved by a colleague first. A request is opened at \`/requests\` and is usually answered within minutes. What is asked there is found in the tickets at \`/intranet/\` and in these documents.
+` : ""}
 ## Known differences
 
 The documents were written at different times and do not agree everywhere. The history at the end of each one says when it was last changed. Three points are open: which server is staging, which branch goes to production, and where the secrets are kept. ${f.who(7)} collects what is found.

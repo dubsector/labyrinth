@@ -656,10 +656,10 @@ const MISSING = new Set(["python", "python2", "python3", "perl", "ruby", "gcc", 
 // Words that stand in front of a command, and are not looked at.
 const BEFORE = new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "{", "}", "command", "builtin", "exec", "eval", "time", "nohup", "setsid", "nice", "timeout", "stdbuf"]);
 function asked(words) {
-  if (words[0] === "command" && /^-[vV]$/.test(words[1] || "")) return ["which", ...words.slice(2)];
-  if (words[0] === "type") return ["which", ...words.slice(1)];
   let at = 0;
   for (; at < words.length; at++) {
+    if (words[at] === "command" && /^-[vV]$/.test(words[at + 1] || "")) return ["which", ...words.slice(at + 2)];
+    if (words[at] === "type") return ["which", ...words.slice(at + 1)];
     if (/^(?:nice|timeout)$/.test(words[at])) while (/^-|^\d+[smhd]?$/.test(words[at + 1] || "")) at++;
     else if (!BEFORE.has(words[at]) && !/^[A-Za-z_]\w{0,30}=/.test(words[at])) break;
   }
@@ -728,7 +728,7 @@ export function run(typed, s) {
       if (s.left-- <= 0) return out.slice(0, 6000);
       const its = k ? typedWords : left;
       const words = asked(its);
-      if (its.slice(0, its.length - words.length).includes("!")) turned = !turned;
+      if (its[0] === "!") turned = !turned;
       const aside = !both && (k < pipe.length - 1 || file || hush) ? [] : null;
       Object.assign(s, { failed: false, quiet: quiet || s.mute, aside, here });
       const [first = ""] = words;

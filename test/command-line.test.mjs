@@ -327,7 +327,7 @@ test("conditions, words in front of a command, and files named after it are heed
     // Branches, loops and "!".
     ["if false; then whoami; else pwd; fi", "/var/www/html\n"], ["if [ -x /usr/bin/python3 ]; then whoami; elif [ -x /usr/bin/curl ]; then pwd; else uname; fi && id -u", "/var/www/html\n33\n"],
     ["if true; then if false; then whoami; else pwd; fi; else uname; fi", "/var/www/html\n"], ["while [ -d /nope ]; do whoami; done; until [ -d /tmp ]; do whoami; done; for i in 1 2 3; do id -u; done; pwd", "33\n33\n33\n/var/www/html\n"],
-    ["! test -f /nope && id -u; ! true && whoami; if ! id -u; then pwd; fi", "33\n33\n"], ["if; then; else; fi; fi; done; do; id -u", "33\n"],
+    ["! test -f /nope && id -u; ! true && whoami; if ! id -u; then pwd; fi", "33\n33\n"], ["if ! command -v curl; then pwd; fi; if ! command -v socat; then id -u; fi", "/usr/bin/curl\n33\n"], ["if; then; else; fi; fi; done; do; id -u", "33\n"],
     // What a command reads, and where its errors go.
     ["wc -l <<EOF\na\nb\nEOF\nid -u", "2\n33\n"], ["cat > /tmp/x.sh <<'EOF'\nid\nEOF\nls /tmp", "floor-files.tar.gz\nx.sh\n"], ["bash <<EOF\nid -u\nEOF\npwd", "33\n/var/www/html\n"], ["wc -c <<< zebra; cat <<< zebra", "6\n"],
     ["wc -l < /nope && whoami", "sh: No such file or directory\n"], ["cat /nope | wc -l; cat /nope 2>&1 | wc -l; cat /nope > /dev/null; cat /nope &> /dev/null", "cat: No such file or directory\n0\n1\ncat: No such file or directory\n"],
