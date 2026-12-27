@@ -76,6 +76,7 @@ export const TRAPS = {
   cloud: "Fake cloud storage",
   vite: "Fake development server",
   circle: "Circle of keys",
+  renew: "Key that runs out",
   import: "Fake import box",
   assist: "Fake support assistant",
   graphql: "Fake GraphQL server",

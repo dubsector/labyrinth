@@ -14,6 +14,7 @@
 //   LABYRINTH_ACCESS_AUD   the "Application Audience (AUD) Tag" of the
 //                          application, which ties the token to this dashboard
 import { b64urlJson, signedBy } from "./jwt.js";
+import { loginName } from "./people.js";
 
 const HEADER = "cf-access-jwt-assertion";
 // Cloudflare changes its keys every six weeks.
@@ -70,7 +71,7 @@ export async function accessEmail(request, { issuer, aud }, now = Date.now()) {
   const jwk = await keyFor(issuer, header.kid);
   if (!jwk) return null;
   try {
-    return (await signedBy(jwk, parts)) ? claims.email.toLowerCase() : null;
+    return (await signedBy(jwk, parts)) ? loginName(claims.email) || null : null;
   } catch {
     return null;
   }

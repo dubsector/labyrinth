@@ -346,7 +346,7 @@ const two = [{ host: "example.com", seen: now }, { host: "shop.example.com", see
 const seen = { mine: { on: true, count: 2 }, options: normalizeOptions({ ntfy: { on: true, server: "https://ntfy.example.com", topic: "labyrinth-alerts" }, feed: { on: true } }), bots: 2, names: { today: 4, waiting: 3 }, on: { shodan: true, abuse: true, ipsum: true, drop: true, tor: true, names: true }, alerts: normalizeAlerts({ day: new Date().toISOString().slice(0, 10), sent: 3, last: Math.floor(Date.now() / 1000) - 7 * 3600, since: 1 }), read: Math.floor(Date.now() / 1000) - 240, asked: 212, state: stateOf(whole, two), shares, sharing: true, origin: "https://lab.example.com" };
 const shell = (title, top, body) => page(`Labyrinth: ${title}`, heading({ ...session, ...top }, "/lab", title) + body, { css: REPORT_CSS + SETTINGS_CSS, script: TIME_JS, nonce: "preview" });
 const fresh = stateOf({ ...whole, LABYRINTH_AE_TOKEN: "", LABYRINTH_DB: undefined }, []);
-stored.set(KEYS.sites, { v: 1, sites: [{ host: "example.com", name: "Main site" }, { host: "shop.example.com", name: "Shop" }] });
+stored.set(KEYS.sites, { v: 1, sites: [{ host: "example.com", name: "Main site" }, { host: "shop.example.com", name: "Shop" }, { host: "firm.example.com", name: "", at: (now - 40000) * 1000, minotaur: true, api: true, daedalus: (now - 38000) * 1000 }] });
 const sitesPage = await (await sites(new Request("https://lab.example.com/sites"), { ...env, LABYRINTH_COOKIE_SECRET: secret }, { url: new URL("https://lab.example.com/sites"), base: "/lab", home: "/lab", pages, session, token: "preview" })).text();
 // A made-up team, who signed in, and what they changed.
 const teamEnv = { ...whole, LABYRINTH_ALLOWED_EMAILS: session.email };

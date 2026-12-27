@@ -119,6 +119,7 @@ function adjustable(table, tools) {
   const names = heads.map((th) => th.dataset.key || th.textContent.trim());
   const fixed = heads.map((th) => th.dataset.x === "skip");
   const was = keptColumns()[id] || {};
+  let wider = was.wider === true;
   const wide = new Map(Object.entries(was.wide || {}).filter(([name, w]) => names.includes(name) && w >= 40 && w <= 4000));
   const away = new Set((Array.isArray(was.away) ? was.away : []).filter((name) => names.includes(name) && !fixed[names.indexOf(name)]));
   const sheet = document.head.querySelector('style[data-columns="' + table.id + '"]') || document.createElement("style");
@@ -153,9 +154,12 @@ function adjustable(table, tools) {
     });
     edges.forEach(([edge, i]) => edge.setAttribute("aria-valuenow", Math.round(wide.get(names[i]) || heads[i].offsetWidth)));
   }
+  const room = table.parentElement;
+  const spills = () => room.clientWidth > 0 && room.scrollWidth > room.clientWidth + 1;
   function keep() {
+    wider = wide.size > 0 && spills();
     const all = keptColumns();
-    if (wide.size || away.size) all[id] = { wide: Object.fromEntries(wide), away: [...away] };
+    if (wide.size || away.size) all[id] = { wide: Object.fromEntries(wide), away: [...away], ...(wider ? { wider } : {}) };
     else delete all[id];
     try {
       localStorage.setItem(COLUMNS_KEPT, JSON.stringify(all));
@@ -293,6 +297,18 @@ function adjustable(table, tools) {
     if (td && roomy.matches && !td.title && td.scrollWidth > td.clientWidth) td.title = td.textContent.trim();
   });
   draw();
+  // Widths from when the table held less, or from a bigger screen, can push its last
+  // columns out of sight. Where all of it fits without them they are left out this time.
+  // Somebody who made it wider than the page on purpose keeps it so.
+  if (wide.size && !wider && spills()) {
+    const had = [...wide];
+    wide.clear();
+    draw();
+    if (spills()) {
+      for (const [name, w] of had) wide.set(name, w);
+      draw();
+    }
+  }
 }
 const order = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 const today = () => new Date().toISOString().slice(0, 10);

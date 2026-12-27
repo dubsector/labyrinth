@@ -82,6 +82,7 @@ const isThere = (c) => (!c.company || world.story) && (!c.part || has(c.part));
 const calls = () => CALLS.filter(isThere);
 const SENDS = [
   { path: "/auth/login", method: "post", title: "Sign in and get a token" },
+  { path: "/keys/renew", method: "post", title: "Renew a key that ran out", shut: true, part: "renew", bare: true, about: "A key is good for a few minutes at a time. Answers with a new one." },
   { path: "/orders", method: "post", title: "Create an order", shut: true },
   { path: "/import/orders", method: "post", title: "Import orders from an address", part: "import", line: true, sends: { type: "object", properties: { url: { type: "string" } } }, about: "Takes the address of a file with orders, which the server fetches. Answers with a job and where to look. No key is asked for yet." },
   { path: "/export", method: "post", title: "Start an export of the customers", shut: true, job: true },
@@ -208,6 +209,12 @@ function shelf(what, now) {
   if (what === "orders") return { count: totalOrders(now), first: world.order, make: (n) => order(n, now), newest: true };
   return { count: totalInvoices(now), first: world.invoice, make: (n) => invoice(n, now), newest: true };
 }
+// One page of a list, for the module that gives other pages than these (renew.js).
+export function recordsAt(what, page, size, now) {
+  const { count, make, newest } = shelf(what, now);
+  const { data, total } = listed(count, page, (i) => make(newest ? count - i + 1 : i), size);
+  return { data, total };
+}
 // The orders of a customer, by their numbers, the oldest first.
 function ordersOf(c, now) {
   const most = totalOrders(now);
@@ -225,11 +232,11 @@ const pageOf = (url) => {
   const said = url.searchParams.get("page");
   return said && /^[1-9]\d{0,5}$/.test(said) ? Number(said) : 1;
 };
-function listed(count, page, make) {
-  const from = (page - 1) * PER_PAGE;
+function listed(count, page, make, size = PER_PAGE) {
+  const from = (page - 1) * size;
   const data = [];
-  for (let i = from; i < Math.min(count, from + PER_PAGE); i++) data.push(make(i + 1));
-  return { data, page, per_page: PER_PAGE, pages: Math.ceil(count / PER_PAGE), total: count };
+  for (let i = from; i < Math.min(count, from + size); i++) data.push(make(i + 1));
+  return { data, page, per_page: size, pages: Math.ceil(count / size), total: count };
 }
 
 // ---- who may come in --------------------------------------------------------------
@@ -274,6 +281,8 @@ export function shownKey(request, url) {
   }
   return null;
 }
+
+export const showsKey = (request) => shownKey(request, new URL(request.url)) !== null;
 
 // "open": a key that opens, and whose it is. "shut": none shown. "wrong".
 export function doorFor(request, url, { secret, now, planting, host }) {
@@ -488,7 +497,7 @@ function spec(three) {
     if (call.many && call.what !== "keys" && call.what !== "accounts") inputs.push(input("page", "query", "integer", 1));
     const op = { summary: call.title, ...(call.about ? { description: call.about } : call.job ? { description: JOB } : call.what === "line" ? { description: call.line ? LINED : `Look again after ${LOOK_AGAIN} seconds.` } : method === "get" && !call.shut ? { description: FORGOTTEN } : {}), operationId: `${method}_${call.path.replace(".csv", "").replace(/[^a-z]+/g, "_").replace(/^_|_$/g, "")}` };
     if (inputs.length) op.parameters = inputs;
-    if ((method === "post" || method === "put") && !call.job) {
+    if ((method === "post" || method === "put") && !call.job && !call.bare) {
       const schema = call.sends ? call.sends : call.path === "/auth/login" ? { type: "object", properties: { username: { type: "string" }, password: { type: "string" } } } : ref(call.path === "/orders" ? "Order" : "Customer");
       if (three) op.requestBody = { required: true, content: { "application/json": { schema } } };
       else op.parameters = [...inputs, { name: "body", in: "body", required: true, schema }];

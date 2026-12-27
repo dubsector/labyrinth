@@ -1,5 +1,5 @@
-// The team's own addresses, found by themselves. Whoever is signed in to the
-// dashboard is one of the team, so the address they come from is left out of
+// The owners' own addresses, found by themselves. Whoever is signed in to the
+// dashboard as an owner runs it, so the address they come from is left out of
 // everything from then on, and what was recorded from it is hidden. Home
 // addresses change and are handed on to somebody else, and people sign in from
 // a phone or a cafe: 30 days after the last visit from it, an address counts

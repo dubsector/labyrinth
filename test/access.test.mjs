@@ -69,6 +69,7 @@ test("no other token gets in", async () => {
     "ran out": await token({ exp: past }),
     "no end": await token({ exp: undefined }),
     "not yet": await token({ nbf: past + 4000 }),
+    "a letter that passes for a k": await token({ email: "mar\u212a@example.com" }),
     "a machine's": await token({ email: undefined, common_name: "x.access", sub: "" }),
     "not an application's": await token({ type: "org" }),
     "another key": await token({}, { key: other }),
