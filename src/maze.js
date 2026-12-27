@@ -49,6 +49,8 @@ export const MODULES = {
   ask: { at: askAt, variants: ASK_WAYS.length, perDay: ASK_PER_DAY },
   vite: { part: "staging", at: viteAt, variants: VITE_WAYS.length, together: true },
   cloud: { at: cloudAt, variants: 3, perDay: 30, together: true, load: () => import("./cloud.js") },
+  // What it says of itself here is the same as in circle.js (test/circle.test.mjs).
+  circle: { at: (pathname) => /^\/(?:api\/v1\/payouts(?:\/settings)?\/?|git\/[a-z]{2,12}\/raw\/main\/deploy\/keys\.txt|backup\/key-notes\.txt)$/.test(pathname), variants: 3, perDay: 40, together: true, load: () => import("./circle.js") },
 };
 export const MAZE = Object.keys(MODULES);
 export const moduleAt = (pathname, part = "", request = null) => MAZE.find((id) => (!MODULES[id].part || MODULES[id].part === part) && MODULES[id].at(pathname, part, request)) || "";

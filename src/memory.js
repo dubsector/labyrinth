@@ -88,7 +88,8 @@ export async function visitsOf(env, who) {
 
 // One more request. The counts are added up by the database, so that two requests at
 // once both count. Time between two of them counts as held, up to ten minutes. Without a
-// `state` the one there is stays.
+// `state` the one there is stays, and so does one that is a lap ahead (circle.js): what was
+// asked at the same time may be written down in any order.
 export async function noteVisit(env, { who, part, bot = "", variant, state, now, had = null }) {
   const day = dayOf(now);
   const db = env.LABYRINTH_DB;
@@ -98,7 +99,7 @@ export async function noteVisit(env, { who, part, bot = "", variant, state, now,
         db
           .prepare(
             "INSERT INTO maze_visits (who, part, bot, variant, at, n, ms, day, today, state) VALUES (?1, ?2, ?3, ?4, ?5, 1, 0, ?6, 1, coalesce(?7, '{}')) ON CONFLICT (who, part) DO UPDATE SET " +
-              "n = n + 1, ms = ms + 1000 * min(max(excluded.at - at, 0), ?8), today = CASE WHEN day = excluded.day THEN today + 1 ELSE 1 END, day = excluded.day, at = max(at, excluded.at), state = coalesce(?7, state)"
+              "n = n + 1, ms = ms + 1000 * min(max(excluded.at - at, 0), ?8), today = CASE WHEN day = excluded.day THEN today + 1 ELSE 1 END, day = excluded.day, at = max(at, excluded.at), state = CASE WHEN ?7 IS NULL OR (json_extract(state, '$.lap') > json_extract(?7, '$.lap') AND coalesce(json_extract(state, '$.end'), ?5) > ?5 - 86400) THEN state ELSE ?7 END"
           )
           .bind(who, part, String(bot).slice(0, 80), variant, now, day, state && JSON.stringify(state), MEMORY.gap)
           .run()

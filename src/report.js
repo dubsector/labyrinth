@@ -75,6 +75,7 @@ export const TRAPS = {
   shell: "Fake command line",
   cloud: "Fake cloud storage",
   vite: "Fake development server",
+  circle: "Circle of keys",
   graphql: "Fake GraphQL server",
   exploit: "Break-in attempt, held",
   php: "Fake PHP config",

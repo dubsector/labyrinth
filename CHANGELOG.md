@@ -7,6 +7,20 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Maze 0.37.0 (trap-v0.37.0)
+
+- New in a made-up company: a circle of keys. A key that was taken elsewhere is sent on from door to door: the API says it is for the staging API, there it was replaced, the repository wants the token from the backup notes, that token may only read, and the settings have the key for writing. That one is new, and starts at the first door again.
+- After two laps, or 40 answers in a day, every door says that the key was revoked, for 24 hours. A key goes on opening everything else it opened before.
+- A bot goes round in one of three orders, and only doors that are there are named.
+- Where no keys are planted, the cloud keys and the circle are off as well, and nothing points to them.
+
+Only a domain in Daedalus mode has it. Other sites need to do nothing.
+
+## Dashboard 0.65.0 (dashboard-v0.65.0)
+
+- A company has a 23rd feature, "Circle of keys", with a switch like the others. It is on.
+- The record says which lap and which door it was.
+
 ## Maze 0.36.0 (trap-v0.36.0) and Dashboard 0.64.0 (dashboard-v0.64.0)
 
 - New module "Development server" for a made-up company with a staging address: a server for building websites that seems open to the attack scanners look for since November 2026 (CVE-2026-140097). It opens nothing and runs nothing. The keys in its made-up files lead on to the fake API and the fake storage. It is off until you switch it on, since it can get the domain listed as open to attack.

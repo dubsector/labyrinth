@@ -89,7 +89,7 @@ test("the descriptions agree, and everything they list answers", async () => {
   const key = await markedKey();
   await Promise.all(Object.entries(three.paths).map(async ([path, ways]) => {
     const id = ((ways.get || {}).parameters || []).find((p) => p.name === "id");
-    if (path === "/queue/{id}") return;
+    if (path === "/queue/{id}" || path === "/payouts") return; // line.test.mjs, circle.test.mjs
     const at = `/api/v1${path.replace("{id}", id ? id.example : "1001")}`;
     for (const [way, op] of Object.entries(ways)) {
       const sends = way !== "get";
