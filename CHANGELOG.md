@@ -7,6 +7,11 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+- **Malware sources**, a list under Payloads: every address that attacks would have made a machine download from, with CSV and JSON.
+- An alert when an attack comes that never came before, and a report of the week on Mondays, for those who have alerts switched on.
+- **Unknown attacks**, a new switch under Outside sources, off until you press On: Claude looks up what an attack is aimed at when nothing here explains it, six a day at most, from the monthly budget there already is. It gets a copy without passwords, prompts or addresses, and its answer is shown as a guess.
+- `npx github:dubsector/labyrinth` sets up a dashboard, and updates one.
+
 ## Maze 0.25.0 (trap-v0.25.0)
 
 - What bots send to a trap is kept whole and as it came: the request line, every header, cookies, the
