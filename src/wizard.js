@@ -429,6 +429,7 @@ const FEATURES = [
   ["map", "Source map", "What the portal's script was made from, with a key in it"],
   ["ask", "Approval by a colleague", "Questions about the company before an export, which an AI agent goes and looks up"],
   ["shell", "Command line", "On the old server, as if an intruder had left it. This one can get the domain listed as hacked"],
+  ["cloud", "Cloud keys", "A forgotten key file, and a storage that it opens. Needs the address of the backups"],
 ];
 // Those that need an address of their own, which the owner adds on the Sites page.
 const NAMED = [

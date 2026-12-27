@@ -22,7 +22,7 @@ const TABLES = [
 const text = new TextEncoder();
 export const dayOf = (seconds) => Math.floor(seconds / DAY);
 
-const PASSING = /^(accept|cache-control|pragma|cookie|authorization|x-api-key|api-key|x-auth-token|referer|origin|content-type|content-length|if-.*|range|x-labyrinth-test)$/;
+const PASSING = /^(accept|cache-control|pragma|cookie|authorization|x-api-key|api-key|x-auth-token|referer|origin|content-type|content-length|if-.*|range|x-amz-.*|amz-sdk-.*|x-labyrinth-test)$/;
 // client: { headerNames, transport }, as recorded (record.js)
 export function whoIs(secret, host, ip, { headerNames = "", transport = "" } = {}) {
   const names = headerNames.split(",").filter((name) => !PASSING.test(name)).join();
@@ -87,7 +87,8 @@ export async function visitsOf(env, who) {
 }
 
 // One more request. The counts are added up by the database, so that two requests at
-// once both count. Time between two of them counts as held, up to ten minutes.
+// once both count. Time between two of them counts as held, up to ten minutes. Without a
+// `state` the one there is stays.
 export async function noteVisit(env, { who, part, bot = "", variant, state, now, had = null }) {
   const day = dayOf(now);
   const db = env.LABYRINTH_DB;
@@ -96,10 +97,10 @@ export async function noteVisit(env, { who, part, bot = "", variant, state, now,
       await asked(db, () =>
         db
           .prepare(
-            "INSERT INTO maze_visits (who, part, bot, variant, at, n, ms, day, today, state) VALUES (?1, ?2, ?3, ?4, ?5, 1, 0, ?6, 1, ?7) ON CONFLICT (who, part) DO UPDATE SET " +
-              "n = n + 1, ms = ms + 1000 * min(max(excluded.at - at, 0), ?8), today = CASE WHEN day = excluded.day THEN today + 1 ELSE 1 END, day = excluded.day, at = max(at, excluded.at), state = excluded.state"
+            "INSERT INTO maze_visits (who, part, bot, variant, at, n, ms, day, today, state) VALUES (?1, ?2, ?3, ?4, ?5, 1, 0, ?6, 1, coalesce(?7, '{}')) ON CONFLICT (who, part) DO UPDATE SET " +
+              "n = n + 1, ms = ms + 1000 * min(max(excluded.at - at, 0), ?8), today = CASE WHEN day = excluded.day THEN today + 1 ELSE 1 END, day = excluded.day, at = max(at, excluded.at), state = coalesce(?7, state)"
           )
-          .bind(who, part, String(bot).slice(0, 80), variant, now, day, JSON.stringify(state), MEMORY.gap)
+          .bind(who, part, String(bot).slice(0, 80), variant, now, day, state && JSON.stringify(state), MEMORY.gap)
           .run()
       );
       return "saved";
@@ -108,7 +109,7 @@ export async function noteVisit(env, { who, part, bot = "", variant, state, now,
     }
   }
   const row = (local.get(who) && local.get(who).get(part)) || had;
-  putLocal(who, part, { variant, at: now, n: row ? row.n + 1 : 1, day, today: row && row.day === day ? row.today + 1 : 1, state });
+  putLocal(who, part, { variant, at: now, n: row ? row.n + 1 : 1, day, today: row && row.day === day ? row.today + 1 : 1, state: state || (row && row.state) || {} });
   return "remembered here";
 }
 
