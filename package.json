@@ -10,9 +10,14 @@
     "./trap": "./src/trap.js",
     "./worker": "./worker.js"
   },
+  "bin": {
+    "labyrinth": "tools/setup.mjs"
+  },
   "files": [
     "src",
-    "worker.js"
+    "worker.js",
+    "tools/setup.mjs",
+    "labyrinth-dashboard"
   ],
   "scripts": {
     "deploy": "wrangler deploy --config wrangler.private.toml",
