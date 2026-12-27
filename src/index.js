@@ -423,7 +423,7 @@ function hooks(request, env, ctx, rules, policy, said, sent = null) {
       // Who else knows this one, if the owner has that switched on. Not only the
       // dashboard's Worker: a site with one of its own binds the same database.
       if (env.LABYRINTH_DB) ctx.waitUntil(import("./arrive.js").then(({ arrived }) => arrived(env, hit.ip, { ua: c.userAgent, org: (request.cf && request.cf.asOrganization) || "" })).catch((err) => console.log("labyrinth", "not looked up on arrival:", String(err && err.message).slice(0, 120))));
-      // A cleaned copy of an attack, each different one once (payloads.js).
+      // What it sent, whole, each different one once (payloads.js).
       const payload = env.LABYRINTH_DB && !head ? import("./payloads.js").then(({ keepPayload }) => keepPayload(env, request, { sent, family: (hit.sent && hit.sent.family) || "", attack: hit.kind === "exploit" })).catch((err) => (console.log("labyrinth", "payload not kept:", String(err && err.message).slice(0, 120)), 0)) : 0;
       // Stored once the scanner has left, so the row says how long it stayed.
       ctx.waitUntil(

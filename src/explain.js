@@ -76,8 +76,10 @@ const DID = {
   visitors: "Run the attacker's script in the browser of whoever opens the page next.",
   tool: "Used a tool of the server in the owner's name.",
   model: "Used up AI time that the owner pays for.",
+  guess: "Let the attacker in, had the password been right.",
+  other: "Not clear from what was sent.",
 };
-const OF_KIND = { log4j: "command", object: "command", xml: "read", upload: "door", code: "command", command: "command", template: "command", database: "database", folder: "read", fetch: "inside", script: "visitors", tool: "tool", model: "model", pair: "admin", hole: "command" };
+const OF_KIND = { log4j: "command", object: "command", xml: "read", upload: "door", code: "command", command: "command", template: "command", database: "database", folder: "read", fetch: "inside", script: "visitors", tool: "tool", model: "model", pair: "admin", guess: "guess", other: "other", hole: "command" };
 
 // [product, what the weakness is, its CVE numbers, how the payload looks, what it would have done].
 // The look is matched against the whole payload in lower case, opened and as it came.

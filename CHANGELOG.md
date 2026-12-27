@@ -7,6 +7,22 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Maze 0.25.0 (trap-v0.25.0)
+
+- What bots send to a trap is kept whole and as it came: the request line, every header, cookies, the
+  names and passwords they tried, questions for AI models, and files, up to 64 KB of each request. Before,
+  passwords and the like were cut out. Still only of what a trap answers after the site itself said "not
+  found", and never of what the site's own pages, payment services and webhooks send.
+
+Sites with their own copy get this once they are updated. Nothing else has to be done.
+
+## Dashboard 0.47.0 (dashboard-v0.47.0)
+
+- Payloads shows all of it, with the names and passwords a bot tried in a list. A file can be downloaded,
+  and never opens by itself: it may be a real virus.
+- Two new kinds: password guesses, and things sent to a trap without the marks of a known attack.
+- All of it takes 250 MB at most. After that the oldest go first.
+
 ## Maze 0.24.0 (trap-v0.24.0)
 
 - What bots send is kept, once for each different attack: the address, the headers and, new, what was

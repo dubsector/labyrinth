@@ -1,14 +1,15 @@
-// What bots send: a cleaned copy of every different attack, kept once, and the
-// page that shows them. cut.js takes out what must not be kept before anything
-// gets here, attacks.js says which kind it is and explain.js what it means.
+// What bots send: every different request that carried something, kept once and
+// whole, and the page that shows them. cut.js takes it apart, attacks.js says which
+// kind it is and explain.js what it means.
 //
 // The copies are in D1, which every site's Worker writes to itself. How often
 // each was sent, when and by whom is not kept with it: every recorded hit
 // carries the number of its payload (double20 in record.js).
 //
-// Nothing here ever opens an address that a payload names, or runs any of it.
+// Nothing here ever opens an address that a payload names, or runs any of it. Files
+// leave this page only as a download without a type.
 import { KINDS } from "./attacks.js";
-import { payloadOf } from "./cut.js";
+import { coreOf, wholeOf } from "./cut.js";
 import { explain } from "./explain.js";
 import { esc, page, htmlResponse, secure, heading, freshNonce } from "./shell.js";
 import { sql, canQuery, readDoc, withoutIgnored, datasetOf, dashboardPages, KEYS } from "./store.js";
@@ -17,16 +18,23 @@ import { GANGS_CSS, normalizeGangs, gangName } from "./gangs.js";
 import { marksOf, readBadges } from "./badges.js";
 
 const DAY = 86400;
-export const PAYLOADS = { perDay: 500, perMinute: 30, days: 90, again: DAY / 4, remember: 2000, shown: 300, senders: 5000 };
+// bytes: the most that all of them may take, half of what a free database holds.
+export const PAYLOADS = { perDay: 500, perMinute: 30, days: 90, bytes: 250e6, again: DAY / 4, remember: 2000, shown: 200, senders: 5000 };
+// How much of what was inside a list shows (cut.js).
+const BEGIN = 4000;
+// Those of which there is no end. They have a day's most of their own, and a share of
+// the page, so that they never push out an attack.
+const ENDLESS = ["pair", "guess", "other"];
 export const TABLES = [
-  "CREATE TABLE IF NOT EXISTS payloads (id INTEGER PRIMARY KEY, skeleton INTEGER NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL) STRICT",
-  "CREATE INDEX IF NOT EXISTS payloads_first ON payloads (first)",
-  "CREATE INDEX IF NOT EXISTS payloads_last ON payloads (last)",
+  "CREATE TABLE IF NOT EXISTS requests (id INTEGER PRIMARY KEY, skeleton INTEGER NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL, endless INTEGER NOT NULL, size INTEGER NOT NULL, kind TEXT NOT NULL, meta TEXT NOT NULL, head TEXT NOT NULL, body BLOB NOT NULL) STRICT",
+  "CREATE INDEX IF NOT EXISTS requests_first ON requests (endless, first)",
+  "CREATE INDEX IF NOT EXISTS requests_last ON requests (endless, last)",
+  "CREATE INDEX IF NOT EXISTS requests_size ON requests (last, size)",
 ];
 
 // ---- keeping ----------------------------------------------------------------
 
-const fresh = () => ({ seen: new Map(), full: 0, minute: 0, inMinute: 0, tables: false });
+const fresh = () => ({ seen: new Map(), full: [0, 0], minute: 0, inMinute: 0, tables: false });
 let held = fresh();
 export const forgetPayloads = () => void (held = fresh());
 
@@ -34,12 +42,13 @@ export const forgetPayloads = () => void (held = fresh());
 // for the hit's own record; 0 for nothing. Whoever sends a lot of different
 // things is counted and no more once the day's or the minute's are used up.
 export async function keepPayload(env, request, how, now = Date.now()) {
-  const made = await payloadOf(request, new URL(request.url), how);
+  const made = await wholeOf(request, new URL(request.url), how);
   if (!made) return 0;
   const mine = held;
   const seconds = Math.floor(now / 1000);
   const today = seconds - (seconds % DAY);
-  if (seconds - (mine.seen.get(made.id) || 0) < PAYLOADS.again || mine.full === today) return made.id;
+  const endless = ENDLESS.includes(made.kind) ? 1 : 0;
+  if (seconds - (mine.seen.get(made.id) || 0) < PAYLOADS.again || mine.full[endless] === today) return made.id;
   const minute = Math.floor(seconds / 60);
   if (mine.minute !== minute) Object.assign(mine, { minute, inMinute: 0 });
   if (mine.inMinute >= PAYLOADS.perMinute) return made.id;
@@ -49,18 +58,18 @@ export async function keepPayload(env, request, how, now = Date.now()) {
     await db.batch(TABLES.map((text) => db.prepare(text)));
     mine.tables = true;
   }
-  const { text, cut, fetches, inner } = made;
+  const meta = JSON.stringify(made.meta);
   const done = await db
     .prepare(
-      "INSERT INTO payloads (id, skeleton, first, last, kind, body) SELECT ?1, ?2, ?3, ?3, ?4, ?5 WHERE EXISTS (SELECT 1 FROM payloads WHERE id = ?1) OR (SELECT count(*) FROM payloads WHERE first >= ?6) < ?7 " +
-        "ON CONFLICT (id) DO UPDATE SET last = excluded.last WHERE payloads.last < ?8"
+      "INSERT INTO requests (id, skeleton, first, last, endless, size, kind, meta, head, body) SELECT ?1, ?2, ?3, ?3, ?4, ?5, ?6, ?7, ?8, ?9 WHERE EXISTS (SELECT 1 FROM requests WHERE id = ?1) OR (SELECT count(*) FROM requests WHERE endless = ?4 AND first >= ?10) < ?11 " +
+        "ON CONFLICT (id) DO UPDATE SET last = excluded.last WHERE requests.last < ?12"
     )
-    .bind(made.id, made.skeleton, seconds, made.kind, JSON.stringify({ text, cut, fetches, ...(inner ? { inner } : {}) }), today, PAYLOADS.perDay, seconds - PAYLOADS.again)
+    .bind(made.id, made.skeleton, seconds, endless, meta.length + made.head.length + made.body.length, made.kind, meta, made.head, made.body, today, PAYLOADS.perDay, seconds - PAYLOADS.again)
     .run();
   if (!done.meta.changes) {
-    const row = await db.prepare("SELECT 1 AS is_there FROM payloads WHERE id = ?").bind(made.id).first();
+    const row = await db.prepare("SELECT 1 AS is_there FROM requests WHERE id = ?").bind(made.id).first();
     if (!row) {
-      mine.full = today;
+      mine.full[endless] = today;
       return made.id;
     }
   }
@@ -69,12 +78,20 @@ export async function keepPayload(env, request, how, now = Date.now()) {
   return made.id;
 }
 
-// Once a day, those nobody has sent for a while (hourly run in index.js).
+// Once a day, those nobody has sent for a while, and the oldest of the rest once all
+// of them take too much room (hourly run in index.js).
 export async function dropOldPayloads(env, { now = Date.now() } = {}) {
   if (!env.LABYRINTH_DB) return "no database";
   if (new Date(now).getUTCHours() !== 3) return "not now";
-  const done = await env.LABYRINTH_DB.prepare("DELETE FROM payloads WHERE last < ?").bind(Math.floor(now / 1000) - PAYLOADS.days * DAY).run().catch(() => null);
-  return done ? `${done.meta.changes} old ones dropped` : "nothing kept yet";
+  const db = env.LABYRINTH_DB;
+  const drop = (query, value) => db.prepare(query).bind(value).run().then((done) => done.meta.changes);
+  try {
+    const old = await drop("DELETE FROM requests WHERE last < ?", Math.floor(now / 1000) - PAYLOADS.days * DAY);
+    const over = await drop("DELETE FROM requests WHERE id IN (SELECT id FROM (SELECT id, sum(size) OVER (ORDER BY last DESC, id) AS so_far FROM requests) WHERE so_far > ?)", PAYLOADS.bytes);
+    return `${old + over} old ones dropped`;
+  } catch {
+    return "nothing kept yet";
+  }
 }
 
 // ---- reading ----------------------------------------------------------------
@@ -83,27 +100,49 @@ const num = (v) => Number(v) || 0;
 const ROLES = new Set(["load", "call", "test", "inside", "address"]);
 // A row is read as carefully as it was written: it is what strangers sent.
 function readRow(row) {
-  let body;
+  let meta;
   try {
-    body = JSON.parse(row.body);
+    meta = JSON.parse(row.meta);
   } catch {
     return null;
   }
-  if (!body || typeof body.text !== "string") return null;
-  const inner = body.inner && typeof body.inner.text === "string" && Array.isArray(body.inner.how) ? { text: body.inner.text, how: body.inner.how.map(String), more: body.inner.more === true } : null;
-  const fetches = (Array.isArray(body.fetches) ? body.fetches : []).filter((f) => f && typeof f.host === "string" && ROLES.has(f.role)).map((f) => ({ host: f.host, port: num(f.port), path: String(f.path || ""), role: f.role }));
-  const cut = Object.entries(body.cut && typeof body.cut === "object" ? body.cut : {}).map(([what, n]) => [what, num(n)]);
-  return { id: num(row.id), skeleton: num(row.skeleton), first: num(row.first), last: num(row.last), kind: Object.hasOwn(KINDS, row.kind) ? row.kind : "hole", text: body.text, inner, fetches, cut };
+  if (!meta || typeof meta !== "object") return null;
+  const inner = meta.inner && typeof meta.inner.text === "string" && Array.isArray(meta.inner.how) ? { text: meta.inner.text, how: meta.inner.how.map(String), more: meta.inner.more === true } : null;
+  const fetches = (Array.isArray(meta.fetches) ? meta.fetches : []).filter((f) => f && typeof f.host === "string" && ROLES.has(f.role)).map((f) => ({ host: f.host, port: num(f.port), path: String(f.path || ""), role: f.role }));
+  const file = meta.file && typeof meta.file.is === "string" ? { is: meta.file.is, print: String(meta.file.print) } : null;
+  const pair = Array.isArray(meta.pair) && meta.pair.length === 2 ? meta.pair.map(String) : null;
+  // The bytes are only there where one is read alone: a list goes by how they began.
+  const bytes = row.body ? Uint8Array.from(row.body) : null;
+  const got = num(row.got);
+  const length = Math.max(got, num(meta.length));
+  const start = String(meta.start || "");
+  const plain = file ? "" : bytes ? new TextDecoder().decode(bytes) : start;
+  const left = length - (bytes ? got : Math.min(got, BEGIN));
+  const more = left > 0 ? `\n[and ${left.toLocaleString("en-US")} more bytes]` : "";
+  const head = String(row.head);
+  return {
+    id: num(row.id), skeleton: num(row.skeleton), first: num(row.first), last: num(row.last), kind: Object.hasOwn(KINDS, row.kind) ? row.kind : "other",
+    text: head + (file ? `\n\n[${file.is}, ${length.toLocaleString("en-US")} bytes]` : plain ? `\n\n${plain}${more}` : ""),
+    core: coreOf({ line: head.split("\n")[0], odd: (Array.isArray(meta.odd) ? meta.odd : []).map(String), body: start }),
+    inner, fetches, pair, file, bytes, got, length,
+  };
 }
 
+// The newest of them, each with the start of what was inside.
+const COLUMNS = "id, skeleton, first, last, kind, meta, head, length(body) AS got";
 export async function readPayloads(env, { ids = null, limit = PAYLOADS.shown } = {}) {
   if (!env.LABYRINTH_DB) return [];
-  const query = ids
-    ? env.LABYRINTH_DB.prepare("SELECT * FROM payloads WHERE id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(ids.slice(0, 200)))
-    : env.LABYRINTH_DB.prepare("SELECT * FROM payloads ORDER BY last DESC LIMIT ?").bind(limit);
+  const some = (where, ...values) => env.LABYRINTH_DB.prepare(`SELECT ${COLUMNS} FROM requests WHERE ${where}`).bind(...values).all();
+  const queries = ids ? [some("id IN (SELECT value FROM json_each(?))", JSON.stringify(ids.slice(0, 200)))] : [0, 1].map((endless) => some("endless = ? ORDER BY last DESC LIMIT ?", endless, limit));
   // No table yet means that nothing was kept.
-  const { results = [] } = await query.all().catch(() => ({}));
-  return results.map(readRow).filter(Boolean);
+  const found = await Promise.all(queries).catch(() => []);
+  return found.flatMap(({ results = [] }) => results).map(readRow).filter(Boolean);
+}
+// One of them, all of it, or null.
+export async function readPayload(env, id) {
+  if (!env.LABYRINTH_DB || !Number.isSafeInteger(id)) return null;
+  const row = await env.LABYRINTH_DB.prepare(`SELECT ${COLUMNS}, body FROM requests WHERE id = ?`).bind(id).first().catch(() => null);
+  return row && readRow(row);
 }
 
 // Who sent which, how often and at what cost.
@@ -121,10 +160,11 @@ export function groupPayloads(rows, senders) {
   }
   const groups = new Map();
   for (const row of [...rows].sort((a, b) => b.last - a.last)) {
-    const g = groups.get(row.skeleton) || { ...row, variants: 0, n: 0, ms: 0, ips: new Map(), fetches: [] };
+    const g = groups.get(row.skeleton) || { ...row, variants: 0, n: 0, ms: 0, ips: new Map(), fetches: [], pairs: new Map() };
     groups.set(row.skeleton, g);
     g.variants++;
     g.first = Math.min(g.first, row.first);
+    if (row.pair) g.pairs.set(row.pair.join("\n"), row.pair);
     for (const f of row.fetches) if (!g.fetches.some((had) => had.host === f.host && had.path === f.path)) g.fetches.push(f);
     for (const s of by.get(row.id) || []) {
       g.n += num(s.n);
@@ -150,12 +190,11 @@ export function shownSafely(text) {
 }
 export const hostShown = (host) => host.replace(/\.(?=[^.]*$)/, "[.]");
 const DOES = { load: "to download a program", call: "to be called back", test: "a service for testing, to see whether the attack worked", inside: "inside the server's own network", address: "named in the payload" };
-const some = (n, one, more) => `${fmt(n)} ${n === 1 ? one : more}`;
 const pathOf = (text) => (/^\w+ ([^\s?]{1,200})/.exec(text) || ["", ""])[1];
 
 const COPY = `<button type="button" class="btn copy">Copy, made safe</button>`;
 export const PAYLOADS_CSS =
-  `.sent{margin:0;padding:.6rem .8rem;border:1px solid var(--edge);border-radius:4px;background:var(--bg);font:inherit;font-size:14.5px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:26rem;overflow:auto}` +
+  `.sent{margin:0;padding:.6rem .8rem;border:1px solid var(--edge);border-radius:4px;background:var(--bg);font:inherit;font-size:14.5px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:26rem;overflow:auto}.sent.whole{max-height:none}` +
   `.sent+.under{margin:.4rem 0 0;color:var(--dim)}.facts code{overflow-wrap:anywhere}`;
 export const COPY_SENT_JS = String.raw`
 for (const button of document.querySelectorAll("button.copy")) button.addEventListener("click", () => {
@@ -167,16 +206,18 @@ for (const button of document.querySelectorAll("button.copy")) button.addEventLi
 });
 `;
 
-export function drawPayloads(groups, { bot = "", marks = null, gangs = [] } = {}) {
-  const lead = `<p class="lead">What bots sent, each different thing once, with what it means. Passwords, prompts and personal details are cut out before anything is saved. Press a row to read it.</p>`;
+export function drawPayloads(groups, { here = "", bot = "", marks = null, gangs = [] } = {}) {
+  const lead = `<p class="lead">What bots sent, each different thing once, with what it means. It is kept as it came, with the passwords they tried. Press a row to read it.</p>`;
   const where = new Map(gangs.flatMap((g) => Object.keys(g.members).map((ip) => [ip, g])));
   const row = (g) => {
     const kind = KINDS[g.kind];
-    const it = explain({ kind: g.kind, text: g.text, inner: g.inner ? g.inner.text : "", fetches: g.fetches });
+    const it = explain({ kind: g.kind, text: g.core, inner: g.inner ? g.inner.text : "", fetches: g.fetches });
     const ips = [...g.ips].sort((a, b) => b[1] - a[1]).map(([ip]) => ip);
     const from = [...new Set(ips.map((ip) => where.get(ip)).filter(Boolean))];
     const lines = [
       ["Sent", `<pre class="sent">${esc(shownSafely(g.text))}</pre>`],
+      ["Name and password", [...g.pairs.values()].slice(0, 40).map((pair) => `<code>${pair.map((p) => esc(shownSafely(p)) || "(empty)").join(" / ")}</code>`).join("<br>") + (g.pairs.size > 40 ? `<br><span class="faint">and ${fmt(g.pairs.size - 40)} more</span>` : "")],
+      ["File", g.file ? `${esc(g.file.is)}, ${fmt(g.length)} bytes${g.got < g.length ? `, of which the first ${fmt(g.got)} are kept` : ""}. SHA-256 <code>${esc(g.file.print)}</code>` : ""],
       ["Hidden part, decoded", g.inner ? `<pre class="sent">${esc(shownSafely(g.inner.text))}</pre><p class="under">${esc(g.inner.how.join(", then "))}. Decoded for reading only, nothing was run.${g.inner.more ? " There are more layers, not opened." : ""}</p>` : ""],
       ["What it is", esc(it.is)],
       ["Goes after", it.goes ? esc(it.goes) : `Nothing in particular. The kind of attack fits many products.`],
@@ -186,8 +227,7 @@ export function drawPayloads(groups, { bot = "", marks = null, gangs = [] } = {}
       ["Used in real attacks", it.since ? `Yes, on CISA's list since ${esc(it.since)}` : it.cves.length ? "Not on CISA's list" : ""],
       ["Points to", g.fetches.slice(0, 8).map((f) => `<code>${esc(shownSafely(hostShown(f.host)))}${f.port ? `:${f.port}` : ""}${esc(shownSafely(f.path))}</code> ${DOES[f.role]}`).join("<br>") + (g.fetches.length > 8 ? `<br><span class="faint">and ${fmt(g.fetches.length - 8)} more</span>` : "")],
       ["Here", `Nothing was run.${g.ms ? ` It got a slow answer that says nothing, and lost ${duration(g.ms)}.` : ""}`],
-      ["Variants", g.variants > 1 ? `${fmt(g.variants)} that differ only in addresses, numbers or random names` : ""],
-      ["Cut out", esc(g.cut.map(([what, n]) => some(n, what, what.endsWith("s") ? what : `${what}s`)).join(", "))],
+      ["Variants", g.variants > 1 ? `${fmt(g.variants)} that differ only in ${g.pairs.size > 1 ? "the name and password" : "addresses, numbers or random names"}` : ""],
       ["Technique", `${esc(kind.attck)} in MITRE ATT&amp;CK`],
       ["First seen", when(g.first)],
       ["Campaigns", from.slice(0, 5).map((c) => `<a href="${bot}?campaign=${c.id}">${esc(gangName(c))}</a>`).join(", ")],
@@ -203,7 +243,7 @@ export function drawPayloads(groups, { bot = "", marks = null, gangs = [] } = {}
       numCell(ips.length || 1),
       { html: when(g.last), sort: g.last },
     ];
-    cells.more = `<div><dl class="facts">${lines.filter(([, html]) => html).map(([name, html]) => `<dt>${name}</dt><dd>${html}</dd>`).join("")}</dl>${COPY}</div>`;
+    cells.more = `<div><dl class="facts">${lines.filter(([, html]) => html).map(([name, html]) => `<dt>${name}</dt><dd>${html}</dd>`).join("")}</dl><p class="line">${COPY}${!g.file && g.got > BEGIN ? `<a class="btn" href="${here}?id=${g.id}">Show all of it</a>` : ""}${g.got ? `<a class="btn" href="${here}?id=${g.id}&amp;get=1" download>Download what was inside</a>` : ""}</p></div>`;
     return cells;
   };
   return (
@@ -225,15 +265,33 @@ export function drawPayloads(groups, { bot = "", marks = null, gangs = [] } = {}
               { name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true, sorted: true },
             ],
             groups.map(row)
-          ) + note(`A CVE is the public number of a known hole. It is only shown when the payload matches the exploit for it. How serious a hole is comes from the U.S. National Vulnerability Database, and which are used in real attacks from the U.S. agency CISA. Kept for ${PAYLOADS.days} days after it was last sent.`),
+          ) + note(`A CVE is the public number of a known hole. It is only shown when the payload matches the exploit for it. How serious a hole is comes from the U.S. National Vulnerability Database, and which are used in real attacks from the U.S. agency CISA. Kept for ${PAYLOADS.days} days after it was last sent, the oldest for less once all of them take ${PAYLOADS.bytes / 1e6} MB. Of one request, the first 64 KB are kept. A file that a bot sent may be a real virus: it only leaves this page as a download that does not open by itself.`),
           "full"
         )
-      : card("Nothing yet", `<p>As soon as a bot sends an attack, a cleaned copy of it is here. Older visits were recorded without one.</p>`, "full")) +
+      : card("Nothing yet", `<p>As soon as a bot sends an attack, a copy of it is here. Older visits were recorded without one.</p>`, "full")) +
     `</div>`
   );
 }
 
+// One request, whole: on a page of its own, or what was inside it as a file. That one
+// never has a type or a name that something would open.
+async function onePayload(env, ctx, id) {
+  const one = await readPayload(env, id);
+  if (one && ctx.url.searchParams.has("get"))
+    return new Response(one.bytes, {
+      headers: {
+        "content-type": "application/octet-stream", "content-disposition": `attachment; filename="payload-${one.id}.bin"`, "x-content-type-options": "nosniff",
+        "content-security-policy": "default-src 'none'; sandbox", "cache-control": "no-store", "x-robots-tag": "noindex",
+      },
+    });
+  const nonce = freshNonce();
+  const back = `<p><a href="${ctx.base}/payloads">Back to all of them</a></p>`;
+  const body = heading(ctx.session, ctx.base, "payloads") + back + (one ? card("All of it", `<pre class="sent whole">${esc(shownSafely(one.text))}</pre>`, "full") : card("Not here", "<p>That one is not kept any more.</p>", "full"));
+  return htmlResponse(page("Labyrinth: payload", body, { css: REPORT_CSS + PAYLOADS_CSS, script: "", nonce }), one ? 200 : 404, [secure(nonce)]);
+}
+
 export async function payloads(request, env, ctx) {
+  if (ctx.url && ctx.url.searchParams.has("id")) return onePayload(env, ctx, Number(ctx.url.searchParams.get("id")));
   let failure = "";
   const [rows, senders, gangs, badges] = await Promise.all([
     readPayloads(env),
@@ -244,7 +302,7 @@ export async function payloads(request, env, ctx) {
   const body =
     heading(ctx.session, ctx.base, "payloads") +
     (failure ? `<p class="flash">${failure}</p>` : "") +
-    (env.LABYRINTH_DB ? drawPayloads(groupPayloads(rows, senders), { bot: dashboardPages(ctx.base).bot, marks: badges && marksOf(badges), gangs }) : card("Not set up", `<p>Bind a D1 database as <code>LABYRINTH_DB</code>, and what bots send is kept there.</p>`, "full")) +
+    (env.LABYRINTH_DB ? drawPayloads(groupPayloads(rows, senders), { here: `${ctx.base}/payloads`, bot: dashboardPages(ctx.base).bot, marks: badges && marksOf(badges), gangs }) : card("Not set up", `<p>Bind a D1 database as <code>LABYRINTH_DB</code>, and what bots send is kept there.</p>`, "full")) +
     `<div id="tip" hidden></div>`;
   const nonce = freshNonce();
   return htmlResponse(page("Labyrinth: payloads", body, { css: REPORT_CSS + GANGS_CSS + PAYLOADS_CSS, script: REPORT_JS + COPY_SENT_JS, nonce }), 200, [secure(nonce)]);
