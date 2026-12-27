@@ -14,6 +14,7 @@
 import { IMPORT_PER_DAY, IMPORT_WAYS, importAt } from "./fetch-box.js";
 import { showsKey } from "./api.js";
 import { KEYS } from "./store.js";
+import { near } from "./near.js";
 import { MEMORY, whoIs, visitsOf, noteVisit, noteWord, turnOf, dayOf, forgetVisits } from "./memory.js";
 import { pickVariant } from "./variants.js";
 import { LINE_WAYS } from "./line.js";
@@ -82,7 +83,7 @@ async function known(env) {
   const kv = env.LABYRINTH_KV;
   if (kv && (held.kv !== kv || Date.now() - held.at > FRESH_MS)) {
     try {
-      const [doc, usage] = await Promise.all([KEYS.maze, KEYS.usage].map((key) => kv.get(key, { type: "json", cacheTtl: 300 })));
+      const [doc, usage] = await near(env, [KEYS.maze, KEYS.usage]);
       held = { kv, at: Date.now(), doc: normalizeMaze(doc), usage };
     } catch (err) {
       console.log("labyrinth", "could not read what the maze learned:", String(err && err.message));

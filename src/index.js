@@ -51,6 +51,7 @@
 // Only the trap and what it needs on every request are loaded up front. The
 // dashboard and the daily job are imported when they are first asked for, so a
 // scanner's request, or a visitor's, never pays for code it does not use.
+import { near } from "./near.js";
 import { labyrinth, serve, isBait, markedTool, toolFor } from "./trap.js";
 import { pace, voiceFor, normalizePolicy, defaultPolicy, DEFAULTS, READER_FILE_MS } from "./pacing.js";
 import { normalizeRules, emptyRules, learnedBait, neverBait } from "./rules.js";
@@ -132,20 +133,20 @@ export async function learned(env, { fresh = false, ctx = null } = {}) {
     if (ctx && typeof ctx.waitUntil === "function") {
       if (!reading) {
         held = { ...held, at: now };
-        reading = refresh(env, kv, false).finally(() => (reading = null));
+        reading = refresh(env, kv, false, ctx).finally(() => (reading = null));
         ctx.waitUntil(reading);
       }
       return held;
     }
   }
-  return refresh(env, kv, fresh);
+  return refresh(env, kv, fresh, ctx);
 }
 
-async function refresh(env, kv, fresh) {
+async function refresh(env, kv, fresh, ctx) {
   const now = Date.now();
   try {
-    const options = fresh ? { type: "json" } : { type: "json", cacheTtl: 300 };
-    const [rules, policy, decisions, returning, sites, mine] = await Promise.all([KEYS.rules, KEYS.pacing, KEYS.decisions, KEYS.returning, KEYS.sites, KEYS.mine].map((key) => kv.get(key, options)));
+    const keys = [KEYS.rules, KEYS.pacing, KEYS.decisions, KEYS.returning, KEYS.sites, KEYS.mine];
+    const [rules, policy, decisions, returning, sites, mine] = fresh ? await Promise.all(keys.map((key) => kv.get(key, { type: "json" }))) : await near(env, keys, { ctx });
     held = { at: now, kv, rules: withDecisions(normalizeRules(rules), decisions), policy: normalizePolicy(policy, bounds(env)), stages: stagesOf(returning), limits: limitsOf(returning), groups: groupsOf(returning), wild: wildSites(sites), api: apiSites(sites), mine: normalizeMine(mine) };
   } catch (err) {
     console.log("labyrinth", "could not read what was learned:", String(err && err.message));

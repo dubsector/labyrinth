@@ -27,6 +27,7 @@
 import { KEYS, isIgnored } from "./store.js";
 import { CLAIMS, checkClaim, knownBot, numberOf } from "./known.js";
 import { loadMine } from "./mine.js";
+import { nearOne } from "./near.js";
 import { withFresh } from "./fresh.js";
 import { COMPARED, COMPARED_AT, keptLists, noteCompared } from "./badges.js";
 import { ask, askingOf, askThere, CLEAN, hasKey, switchesOf } from "./outside.js";
@@ -64,7 +65,7 @@ export async function arrived(env, address, { now = Date.now(), ua = "", org = "
   if (!db || !env.LABYRINTH_KV || mine.seen.get(ip) > seconds || !ADDRESS.test(ip) || !numberOf(ip) || isIgnored(env, ip)) return "skipped";
   if (mine.full === today) return "enough for today";
   if (!mine.on || now - mine.onAt > ARRIVE.switchesFor) {
-    mine.on = switchesOf(await env.LABYRINTH_KV.get(KEYS.outside, { type: "json", cacheTtl: 300 }), env);
+    mine.on = switchesOf(await nearOne(env, KEYS.outside), env);
     mine.onAt = now;
   }
   const key = String(env.ABUSEIPDB_API_KEY || "").trim();
@@ -78,8 +79,9 @@ export async function arrived(env, address, { now = Date.now(), ua = "", org = "
   if (mine.minute !== minute) Object.assign(mine, { minute, inMinute: 0 });
   if (mine.inMinute >= ARRIVE.perMinute) return "enough for this minute";
   mine.inMinute++;
-  // Read anew, as the owner may have signed in from it a moment ago.
-  if (isIgnored(await loadMine(withFresh({ ...env })), ip)) return "skipped";
+  // Read anew, as the owner may have signed in from it a moment ago. The database knows
+  // of what changed in the last ten minutes, and what is older is near.
+  if (isIgnored(await loadMine(withFresh({ ...env, LABYRINTH_KV: { get: (name) => nearOne(env, name) } })), ip)) return "skipped";
   if (mine.seen.size >= ARRIVE.remember) mine.seen.clear();
   mine.seen.set(ip, seconds + ARRIVE.retry);
 
