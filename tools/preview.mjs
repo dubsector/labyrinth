@@ -451,7 +451,7 @@ const changed = [
 ].map(([h, who, what]) => ({ at: now - h * 3600, who, what }));
 // Health: one that keeps failing, one number that fell to nothing, and the rest well.
 const { CHECKS } = await import("../src/runs.js");
-const SAID = { "known bots": "15 bots, 102 addresses checked", campaigns: "25 campaigns, 212 addresses", "most wanted": "10 of 212 addresses ranked", allowance: "16204 of 100000 requests today", cisa: "1867 holes on the list, 48 of them known here", ipsum: "168204 addresses", "outside lookups": "12 looked up, 4 waiting", "the key": "works", maze: "nothing new", "newer version": "this is the newest", history: "saved 2026-12-26: 4579 probes", "hourly run": "bait: 12 paths worth trapping" };
+const SAID = { "known bots": "15 bots, 102 addresses checked", campaigns: "25 campaigns, 212 addresses", "most wanted": "10 of 212 addresses ranked", allowance: "16204 of 100000 requests today", store: "today 21040 of 100000 reads, 212 of 1000 writes; before: 30112 and 341, 28754 and 302, 26980 and 288", cisa: "1867 holes on the list, 48 of them known here", ipsum: "168204 addresses", "outside lookups": "12 looked up, 4 waiting", "the key": "works", maze: "nothing new", "newer version": "this is the newest", history: "saved 2026-12-26: 4579 probes", "hourly run": "bait: 12 paths worth trapping" };
 const runOf = (name) => ({ name, began: now - 1500, ended: now - 1500, good: now - 1500 - (CHECKS[name][2] > 1 ? 3600 : 0), bad: 0, state: "good", note: SAID[name] || "nothing new", error: "" });
 const health = {
   now,

@@ -16,6 +16,7 @@ export const CHECKS = {
   "the key": ["Cloudflare key", "Whether Cloudflare still takes the key that reads the numbers", 1],
   payloads: ["Old payloads", "Clears old ones away, once a day", 1, true],
   allowance: ["Free requests", "How many of today's free Cloudflare requests are gone", 1],
+  store: ["Free storage", "How many of today's free reads and writes are gone", 1],
   "outside lookups": ["Lookups", "Asks Shodan and AbuseIPDB about bots that were missed", 1],
   "dangerous site lists": ["Dangerous sites", "Whether one of your sites is on a list of dangerous ones", 1, true],
   campaigns: ["Campaigns", "Who works together, every three hours", 3],
