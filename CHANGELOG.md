@@ -7,6 +7,14 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Dashboard 0.44.1 (dashboard-v0.44.1)
+
+- A bot that says who it is has just that name as its headline, with a badge next to it: "Verified",
+  "Not verified" or "Fake". Pointing at the badge says how that is known. This is on a bot's page, on
+  shared pages and in the preview over an address.
+
+Sites do not need to do anything.
+
 ## Maze 0.22.0 (trap-v0.22.0)
 
 - How long the way to a bot takes is kept with each hit, together with how far away its address is

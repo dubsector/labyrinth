@@ -21,7 +21,7 @@ function panel({ said = { abuse, shodan }, on = both, known = null, mark = 0, li
 }
 const verdict = (more) => {
   const html = panel(more);
-  return [/class="level">(.*?)</, /<strong>(.*?)</, /class="told">(.*?)</].map((part) => (part.exec(html) || ["", ""])[1]).join("|");
+  return [/class="level">(.*?)</, /<strong>(.*?)<\/strong>/, /class="told">(.*?)</].map((part) => (part.exec(html) || ["", ""])[1]).join("|");
 };
 
 test("the score first, in words, with the reports behind it", () => {
@@ -44,8 +44,9 @@ test("it never says more than is known", () => {
   assert.doesNotMatch(verdict({ here: quiet, mark: 1, listed: (bit) => bit === 1 }), /Known attacker/);
   assert.match(verdict({ here: quiet, said: null, mark: 1, listed: (bit) => bit === 1 }), /\|Hides behind Tor\|Not looked up yet/);
   assert.match(verdict({ said: null, mark: 2, listed: (bit) => bit === 2 }), /\|Its network is on a list of criminal ones/);
-  assert.match(verdict({ known: { name: "Googlebot", verdict: "real" } }), /^Known bot\|The real Googlebot/);
-  assert.match(verdict({ known: { name: "Googlebot", verdict: "fake" } }), /\|Pretends to be Googlebot/);
+  assert.match(verdict({ known: { name: "Googlebot", verdict: "real" } }), /^\|Googlebot <span class="badge sure" title="Proven to be who it says it is">Verified</);
+  assert.match(verdict({ here: quiet, said: null, known: { name: "Googlebot", verdict: "open" } }), /\|Googlebot <span class="badge" title="[^"]+">Not verified</);
+  assert.match(verdict({ known: { name: "Googlebot", verdict: "fake" } }), /^\w+\|Googlebot <span class="badge false" title="[^"]+">Fake</);
   assert.ok(panel({ known: { name: "Googlebot", verdict: "open" }, verdictWord: "cannot be checked" }).includes("Googlebot, which cannot be checked."));
   // A gang has no score of its own.
   assert.ok(!panel({ gang: { id: 1 }, rated: null }).includes("class=\"ring"));
