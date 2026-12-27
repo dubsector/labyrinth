@@ -86,7 +86,7 @@ const namelessIn = (json, listed = false, depth = 0) => {
 // The cleaned text of one, or "" when it cannot be made.
 export async function cleanedOf(row) {
   // What came without a mark of an attack may be somebody's own words.
-  if (row.kind === "other" && row.bytes.length) return "";
+  if ((row.kind === "other" || (row.said && row.said.method !== "tools/call")) && row.bytes.length) return "";
   try {
     const [line, ...heads] = row.text.split("\n\n")[0].split("\n");
     const [method, target] = line.split(" ");
