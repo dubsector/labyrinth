@@ -19,6 +19,7 @@ import { kitId, kitInWords, kitName, kitsIn } from "./kits.js";
 import { normalizeJob, tick, STEPS } from "./daily.js";
 import { bounds, forget } from "./index.js";
 import { mayBe } from "./people.js";
+import { wordsOf } from "./memory.js";
 
 const seconds = (ms) => `${(Number(ms) / 1000).toFixed(Number(ms) < 10000 ? 1 : 0)} s`;
 const date = (ms) => (Number(ms) > 0 ? new Date(Number(ms)).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "never");
@@ -222,6 +223,12 @@ function taughtSection(ctx, rules) {
   );
 }
 
+// What bots typed on the fake command line that it has no answer for (command-line.js).
+const wordsSection = (words) =>
+  words.length
+    ? `<section class="card full"><h2>Commands with no answer yet</h2><p>Typed on the fake command line, which said "Permission denied". The next release can answer them. The whole lines are on the Payloads page.</p><p>${words.map((w) => `<code>${esc(w.word)}</code> ${plural(w.n, "time")}`).join(" · ")}</p></section>`
+    : "";
+
 function jobSection(ctx, env, job, inbox, rules) {
   const r = inbox.research;
   const lines = job.log.slice(0, 6).map((e) => `<li>${esc(date(e.at))}: ${esc(e.step)} ${e.ok ? "" : "failed: "}${esc(e.note)}</li>`).join("");
@@ -362,6 +369,7 @@ export async function learn(request, env, ctx) {
     decidedSection(ctx, decided, handled, rules, bound, caught, kitsIn(gangsDoc && gangsDoc.kits, rules)) +
     pacingSection(ctx, policy, rules, bound) +
     taughtSection(ctx, rules) +
+    wordsSection(await wordsOf(env)) +
     jobSection(ctx, env, job, inbox, rules) +
     `</div>`;
   // The page's only script sorts nothing and sends nothing: it saves the

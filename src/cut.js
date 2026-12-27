@@ -336,6 +336,7 @@ export async function wholeOf(request, url, { sent = null, family = "", attack =
   if (!kind && /packed Java|program/.test(is)) kind = /Java object/.test(is) ? "object" : "upload";
   if (!kind && call) kind = "tool";
   if (!kind && chat && bytes.length) kind = "model";
+  if (!kind && family === "shell") kind = "command";
   if (!kind && attack) kind = "hole";
   if (!kind && pair) kind = isFactoryPair(...pair) ? FACTORY : "guess";
   if (!kind) kind = bytes.length || signIn ? "other" : "";

@@ -13,10 +13,11 @@
 import { hmac } from "./hmac.js";
 
 const DAY = 86400;
-export const MEMORY = { perDay: 150, rows: 5000, keepDays: 30, waitMs: 2000, gap: 600, local: 500 };
+export const MEMORY = { perDay: 150, rows: 5000, keepDays: 30, waitMs: 2000, gap: 600, local: 500, words: 200 };
 const TABLES = [
   "CREATE TABLE IF NOT EXISTS maze_visits (who TEXT NOT NULL, part TEXT NOT NULL, bot TEXT NOT NULL, variant INTEGER NOT NULL, at INTEGER NOT NULL, n INTEGER NOT NULL, ms INTEGER NOT NULL, day INTEGER NOT NULL, today INTEGER NOT NULL, state TEXT NOT NULL, PRIMARY KEY (who, part)) STRICT, WITHOUT ROWID",
   "CREATE TABLE IF NOT EXISTS maze_groups (grp INTEGER NOT NULL, part TEXT NOT NULL, n INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (grp, part)) STRICT, WITHOUT ROWID",
+  "CREATE TABLE IF NOT EXISTS maze_words (word TEXT PRIMARY KEY, n INTEGER NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL) STRICT, WITHOUT ROWID",
 ];
 const text = new TextEncoder();
 export const dayOf = (seconds) => Math.floor(seconds / DAY);
@@ -125,6 +126,35 @@ export async function turnOf(env, group, part, now) {
   }
 }
 
+// Commands that nobody has written an answer for yet (command-line.js): the first word
+// alone, and how often it was typed. There are 200 of them at most.
+export async function noteWord(env, word, now) {
+  const db = env.LABYRINTH_DB;
+  if (!db) return;
+  try {
+    await asked(db, () =>
+      db
+        .prepare(
+          "INSERT INTO maze_words (word, n, first, last) SELECT ?1, 1, ?2, ?2 WHERE EXISTS (SELECT 1 FROM maze_words WHERE word = ?1) OR (SELECT count(*) FROM maze_words) < ?3 " +
+            "ON CONFLICT (word) DO UPDATE SET n = n + 1, last = excluded.last"
+        )
+        .bind(word, now, MEMORY.words)
+        .run()
+    );
+  } catch (err) {
+    failed("could not note a command", err);
+  }
+}
+export async function wordsOf(env, limit = 30) {
+  if (!env.LABYRINTH_DB) return [];
+  try {
+    const { results = [] } = await soon(env.LABYRINTH_DB.prepare("SELECT word, n, last FROM maze_words ORDER BY n DESC, last DESC LIMIT ?1").bind(limit).all());
+    return results.map((r) => ({ word: String(r.word), n: count(r.n), last: count(r.last) }));
+  } catch {
+    return [];
+  }
+}
+
 // For the daily job: how each variant did with each kind of bot, and old rows gone.
 export async function sumsOf(env, now) {
   const db = env.LABYRINTH_DB;
@@ -139,6 +169,7 @@ export async function clearOld(env, now) {
       db.prepare("DELETE FROM maze_visits WHERE at < ?1").bind(before),
       db.prepare("DELETE FROM maze_visits WHERE at < (SELECT at FROM maze_visits ORDER BY at DESC LIMIT 1 OFFSET ?1)").bind(MEMORY.rows - 1),
       db.prepare("DELETE FROM maze_groups WHERE at < ?1").bind(before),
+      db.prepare("DELETE FROM maze_words WHERE last < ?1").bind(before),
     ])
   );
 }

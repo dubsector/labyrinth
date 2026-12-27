@@ -70,6 +70,7 @@ export const TRAPS = {
   builds: "Fake build server",
   queue: "Fake waiting line",
   old: "Fake forgotten server",
+  shell: "Fake command line",
   graphql: "Fake GraphQL server",
   exploit: "Break-in attempt, held",
   php: "Fake PHP config",

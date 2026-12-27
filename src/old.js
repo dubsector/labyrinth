@@ -9,9 +9,10 @@
 // that looks like the output of a program is text like the others. The version in
 // it is as old as the server, and without the last number, so it is no release to look up.
 import { HTML, dayOf, escapeHtml } from "./decoys.js";
-import { HOLDERS, errorLog, oldServer, pointersIn, shellHistory } from "./files.js";
+import { shellAt } from "./command-line.js";
+import { HOLDERS, errorLog, pageAt, oldServer, pointersIn, shellHistory } from "./files.js";
 import { hashUnit } from "./pacing.js";
-import { world } from "./world.js";
+import { has, world } from "./world.js";
 
 const TEXT = "text/plain; charset=utf-8";
 const DAY = 86400;
@@ -78,11 +79,14 @@ export function oldDecoy(pathname, visit, { secret, host, names, planting }) {
   const to = HOLDERS.includes(what) ? pointersIn(what, variant, { host, names, keyAt: (place) => (planting && planting.lures.password(null, planting.who, place)) || "" }) : {};
   if (to.key) Object.assign(more, { lure: { shown: ["P1"], note: "", place: what } });
   if (what === "info") return left(visit, info(its, to), action, { ...more, type: HTML, styled: true });
-  return left(visit, what === "errors" ? errorLog(secret, host, now, to) : shellHistory(secret, host, to), action, more);
+  return left(visit, what === "errors" ? errorLog(secret, host, now, to) : shellHistory(secret, host, { ...to, page: has("shell") ? pageAt(secret, host) : "" }), action, more);
 }
 
+const sentOn = (location) => ({ kind: "old", family: "old", type: TEXT, status: 302, body: "Moved\n", quick: true, action: "was sent on to the old server", headers: { location } });
 // Asked for on the domain itself, it is on the old server.
 export function sentToOld(pathname, names) {
+  const page = names.old && has("shell") ? shellAt(pathname) : "";
+  if (page) return sentOn(`https://${names.old}/${page}`);
   const what = names.old ? leftAt(pathname) : "";
-  return what && what !== "front" ? { kind: "old", family: "old", type: TEXT, status: 302, body: "Moved\n", quick: true, action: "was sent on to the old server", headers: { location: `https://${names.old}${NAMED[what]}` } } : null;
+  return what && what !== "front" ? sentOn(`https://${names.old}${NAMED[what]}`) : null;
 }

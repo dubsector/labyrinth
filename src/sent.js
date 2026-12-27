@@ -19,6 +19,7 @@ import { graphqlReply, GRAPHQL_PATHS } from "./graphql.js";
 import { apiReply, API_SENDS } from "./api.js";
 import { portalReply, PORTAL_SENDS } from "./portal.js";
 import { signinReply, SIGNIN_SENDS } from "./signin.js";
+import { shellAt, shellDecoy } from "./command-line.js";
 import { mcpReply, modelReply, loginReply, MODEL_PATHS, LOGIN_PATHS } from "./replies.js";
 
 // What is trapped, one entry a kind of server being played:
@@ -28,6 +29,13 @@ import { mcpReply, modelReply, loginReply, MODEL_PATHS, LOGIN_PATHS } from "./re
 // readSent() made of the request and gives a decoy as decoys.js makes them
 // ({ kind, type, body } and, if needed, status and headers), or null.
 const SESSION = /^[0-9a-f]{16}$/;
+// A command for the page on the old server of a made-up company (command-line.js).
+// Where that is switched off, it is an attack like any other.
+function shellReply(sent, ctx) {
+  if (ctx.visit && ctx.visit.part === "shell") return shellDecoy(ctx.url, ctx.visit, { text: sent.text, secret: ctx.secret, host: ctx.host.toLowerCase().replace(/^www\./, ""), names: ctx.names, planting: ctx.planting });
+  const attack = exploitOf(ctx.request, ctx.url) || (kindIn(sent.text) && KINDS[kindIn(sent.text)].name);
+  return attack ? { ...exploitDecoy(attack), family: "exploit" } : null;
+}
 export const FAMILIES = [
   { name: "mcp", path: /^\/(api\/|v1\/)?(mcp|sse)\/?$|^\/mcp\/sse\/?$/, answer: mcpReply },
   // Where a stream from /sse says to send things. The name alone is too
@@ -39,6 +47,8 @@ export const FAMILIES = [
   // belongs behind it.
   { name: "login", path: LOGIN_PATHS, wild: true, answer: loginReply },
   { name: "graphql", path: GRAPHQL_PATHS, answer: graphqlReply },
+  // By the name alone, as the list of sites may not be read yet when a copy is made.
+  { name: "shell", path: /\.php$/, api: true, company: true, only: (url) => /^old\./i.test(url.hostname) && shellAt(url.pathname) !== "", answer: shellReply },
   // Known attacks, whatever they are aimed at (exploits.js). `blind`: the answer
   // does not depend on what was sent. It is only read to be kept (payloads.js).
   { name: "exploit", path: /^\//, only: (url, request) => exploitOf(request, url) !== "", blind: true, answer: (sent, ctx) => exploitDecoy(ctx.attack) },
@@ -215,7 +225,7 @@ export function presented(request) {
 // nothing is there; null when there is none to give. `who` is the client's
 // address with the site, and only ever goes into a number.
 // `lures` (lures.js) knows a password of ours when it sees one.
-export async function sentDecoy(taken, request, url, { bait, lures = null, voice = "wordy", wild = false, site, secret = "", home = "", mail = null, now = Date.now() }) {
+export async function sentDecoy(taken, request, url, { bait, lures = null, voice = "wordy", wild = false, site, secret = "", home = "", mail = null, visit = null, names = {}, now = Date.now() }) {
   const { family } = taken;
   const sent = await readSent(taken, request.method);
   // From here on nothing is waited for, so the site stays the one in force.
@@ -236,6 +246,9 @@ export async function sentDecoy(taken, request, url, { bait, lures = null, voice
     secret,
     host: home,
     mail,
+    // Who asks a module of the maze (maze.js), or null.
+    visit,
+    names,
     attack: family.blind ? exploitOf(request, url) : "",
     sse: url.searchParams.get("alt") === "sse",
     bait,
@@ -243,5 +256,5 @@ export async function sentDecoy(taken, request, url, { bait, lures = null, voice
     via,
     planting,
   });
-  return made && { decoy: { ...made, family: family.name }, via, planting, sent };
+  return made && { decoy: { ...made, family: made.family || family.name }, via, planting, sent };
 }
