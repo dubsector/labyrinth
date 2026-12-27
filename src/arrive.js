@@ -19,7 +19,8 @@
 //
 // A free Worker that runs out of time is stopped halfway, and then nobody asks. So
 // an address is marked (OPEN) until there are answers, and is asked about again when it
-// comes back after a minute, or when the next new bot arrives.
+// comes back after a minute, or when the next new bot arrives. Each try adds a mark, and
+// there are three at most.
 //
 // The answers are put with the others by the hourly run (lookUp). Until then
 // only that bot's own page reads them here.
@@ -33,6 +34,7 @@ import { ask, askingOf, askThere, CLEAN, hasKey, switchesOf } from "./outside.js
 const DAY = 86400;
 export const ARRIVE = { perDay: 600, perMinute: 20, again: DAY, days: 3, switchesFor: 60000, listsFor: 3600000, remember: 5000, retry: 60, later: 600, leftovers: 2 };
 const OPEN = "?";
+const AGAIN = "('?', '??')";
 const ADDRESS = /^[0-9a-f:.]{3,45}$/;
 const TABLES = [
   "CREATE TABLE IF NOT EXISTS arrived (ip TEXT PRIMARY KEY, at INTEGER NOT NULL, body TEXT NOT NULL) STRICT, WITHOUT ROWID",
@@ -85,18 +87,22 @@ export async function arrived(env, address, { now = Date.now(), ua = "", org = "
     mine.tables = true;
   }
   const claim = await db
-    .prepare("INSERT INTO arrived (ip, at, body) SELECT ?1, ?2, ?6 WHERE (SELECT count(*) FROM arrived WHERE at >= ?3) < ?4 ON CONFLICT (ip) DO UPDATE SET at = excluded.at, body = excluded.body WHERE arrived.at < ?5 OR (arrived.body = '?' AND arrived.at <= ?7)")
+    .prepare("INSERT INTO arrived (ip, at, body) SELECT ?1, ?2, ?6 WHERE (SELECT count(*) FROM arrived WHERE at >= ?3) < ?4 ON CONFLICT (ip) DO UPDATE SET at = excluded.at, body = CASE WHEN arrived.at < ?5 THEN excluded.body ELSE arrived.body || '?' END WHERE arrived.at < ?5 OR (arrived.body IN " + AGAIN + " AND arrived.at <= ?7)")
     .bind(ip, seconds, today, ARRIVE.perDay, seconds - ARRIVE.again, asking.length ? OPEN : "", seconds - ARRIVE.retry)
     .run();
   if (!claim.meta.changes) {
-    mine.seen.set(ip, seconds + ARRIVE.later);
-    if ((await arrivedToday(env, now)) >= ARRIVE.perDay) mine.full = today;
+    // Another copy of the Worker asks about it, or has. Only one still open is worth a second look.
+    const row = await db.prepare("SELECT body FROM arrived WHERE ip = ?").bind(ip).first();
+    const open = !row || row.body === "?" || row.body === "??";
+    mine.seen.set(ip, open ? seconds + ARRIVE.later : Infinity);
+    if (open && (await arrivedToday(env, now)) >= ARRIVE.perDay) mine.full = today;
     return "not now";
   }
   const askAll = async (one) => {
     const said = {};
     const answers = await Promise.allSettled(asking.map(async (what) => void (said[what] = await twice(() => (what === "abuse" && there ? askThere(there, one) : ask(what, one, seconds, key))))));
-    if (Object.keys(said).length) await db.prepare("UPDATE arrived SET body = ? WHERE ip = ?").bind(JSON.stringify(said), one).run();
+    // Also when nobody answered: a service that is down is for the hourly run.
+    await db.prepare("UPDATE arrived SET body = ? WHERE ip = ?").bind(Object.keys(said).length ? JSON.stringify(said) : "", one).run();
     return answers.every((a) => a.status === "fulfilled");
   };
   const compare = async () => {
@@ -112,9 +118,13 @@ export async function arrived(env, address, { now = Date.now(), ua = "", org = "
   const answers = await Promise.allSettled([...(listed ? [compare()] : []), ...(claims ? [checkClaim(env, claims, ip, String(org || ""), now)] : []), askAll(ip).then((all) => all || Promise.reject(new Error("not all answered")))]);
   const all = answers.every((a) => a.status === "fulfilled");
   if (all) mine.seen.set(ip, Infinity);
-  // Those that were left halfway. One of a few days ago is for the hourly run.
+  // Those that were left halfway, each taken by one copy of the Worker alone. One of a
+  // few days ago is for the hourly run.
   if (asking.length) {
-    const { results = [] } = await db.prepare("SELECT ip FROM arrived WHERE body = '?' AND at <= ? AND at > ? AND ip != ? ORDER BY at DESC LIMIT ?").bind(seconds - ARRIVE.retry, seconds - ARRIVE.again, ip, ARRIVE.leftovers).all();
+    const { results = [] } = await db
+      .prepare(`UPDATE arrived SET at = ?1, body = body || '?' WHERE ip IN (SELECT ip FROM arrived WHERE body IN ${AGAIN} AND at <= ?2 AND at > ?3 AND ip != ?4 ORDER BY at DESC LIMIT ?5) AND body IN ${AGAIN} AND at <= ?2 RETURNING ip`)
+      .bind(seconds, seconds - ARRIVE.retry, seconds - ARRIVE.again, ip, ARRIVE.leftovers)
+      .all();
     for (const r of results) await askAll(String(r.ip));
   }
   // Who did not answer is asked again by the hourly run.
@@ -150,7 +160,7 @@ const read = (body) => {
 // The answers nobody has put away yet, by address; or the one of a single bot.
 export async function answersHeld(env, ip = "") {
   if (!env.LABYRINTH_DB) return {};
-  const query = ip ? env.LABYRINTH_DB.prepare("SELECT ip, body FROM arrived WHERE ip = ? AND body NOT IN ('', '?')").bind(ip) : env.LABYRINTH_DB.prepare("SELECT ip, body FROM arrived WHERE body NOT IN ('', '?') LIMIT 400");
+  const query = ip ? env.LABYRINTH_DB.prepare("SELECT ip, body FROM arrived WHERE ip = ? AND body LIKE '{%'").bind(ip) : env.LABYRINTH_DB.prepare("SELECT ip, body FROM arrived WHERE body LIKE '{%' LIMIT 400");
   const { results = [] } = await query.all().catch(() => ({}));
   return Object.fromEntries(results.map((r) => [String(r.ip), read(r.body)]));
 }
@@ -162,5 +172,6 @@ export async function putAway(env, ips, now = Date.now()) {
   await db.batch([
     db.prepare("UPDATE arrived SET body = '' WHERE ip IN (SELECT value FROM json_each(?))").bind(JSON.stringify(ips)),
     db.prepare("DELETE FROM arrived WHERE at < ?").bind(Math.floor(now / 1000) - ARRIVE.days * DAY),
-  ]);
+    // No table yet means nobody arrived.
+  ]).catch(() => null);
 }

@@ -156,10 +156,10 @@ export async function readSources(env, { limit = 300 } = {}) {
   return results.map((r) => ({ host: String(r.host), port: num(r.port), path: String(r.path || ""), first: num(r.first), last: num(r.last), ids: String(r.ids || "").split(",").map(num) }));
 }
 
-// The attacks that were new after a time, the oldest of them first, or the newest of all.
-export async function readNewer(env, after) {
+// The attacks that were new after a time, the oldest of them first.
+export async function readNewer(env, after, limit = 40) {
   if (!env.LABYRINTH_DB) return [];
-  const { results = [] } = await env.LABYRINTH_DB.prepare(`SELECT ${COLUMNS} FROM requests WHERE endless = 0 AND first > ? ORDER BY first ${after ? "" : "DESC "}LIMIT 100`).bind(after).all().catch(() => ({}));
+  const { results = [] } = await env.LABYRINTH_DB.prepare(`SELECT ${COLUMNS} FROM requests WHERE endless = 0 AND first > ? ORDER BY first LIMIT ?`).bind(after, limit).all().catch(() => ({}));
   return results.map(readRow).filter(Boolean);
 }
 
@@ -170,9 +170,9 @@ export async function mostSince(env, after) {
 }
 
 // Who sent which, how often and at what cost.
-export const sendersQuery = (env) =>
+export const sendersQuery = (env, limit = PAYLOADS.senders) =>
   `SELECT double20 AS id, index1 AS ip, sum(_sample_interval) AS n, sum(double2 * _sample_interval) AS ms, max(toUnixTimestamp(timestamp)) AS last ` +
-  `FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${PAYLOADS.days}' DAY AND double20 > 0${withoutIgnored(env)} GROUP BY id, ip ORDER BY last DESC LIMIT ${PAYLOADS.senders}`;
+  `FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${PAYLOADS.days}' DAY AND double20 > 0${withoutIgnored(env)} GROUP BY id, ip ORDER BY last DESC LIMIT ${limit}`;
 
 // Those with the same skeleton as one, the newest of them standing for all.
 export function groupPayloads(rows, senders) {

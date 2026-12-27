@@ -125,3 +125,50 @@ test("Mondays there is one report of the week", async () => {
   await w.run(monday + 3600e3);
   assert.ok(!w.sent.slice(so).some((s) => /your week/.test(s.body.title)));
 });
+
+test("what was there already is learned first, however much, and only then is one new", async () => {
+  const w = world();
+  const rows = [attack(1, S - 9000, "GET /z?q=1", "database"), ...Array.from({ length: 100 }, (_, i) => attack(i + 2, S - 8000 + i, "GET /x?a=;id"))];
+  w.env.LABYRINTH_DB = { prepare: () => ({ bind: (after, limit) => ({ all: async () => ({ results: rows.filter((r) => r.first > after).slice(0, limit) }) }) }) };
+  for (let i = 0; i < 4; i++) assert.equal(await w.run(NOW + i * 3600e3), "nothing new");
+  rows.push(attack(200, S + 9000, "GET /w?q=2", "database"));
+  assert.equal(await w.run(NOW + 5 * 3600e3), "nothing new", "that one came before");
+  rows.push(attack(201, S + 19000, "GET /w?q=2", "file"));
+  assert.equal(await w.run(NOW + 6 * 3600e3), "1 of 1 sent");
+});
+
+test("when one message fails, those that went out are not told again", async () => {
+  const w = world();
+  await w.run();
+  w.kept[KEYS.flags] = { v: 1, sites: { "shop.example": { at: S, asked: ["cloudflare"], on: ["cloudflare"] } } };
+  w.kept[KEYS.gangs].gangs.push(gang(2, "203.0.113.2"));
+  let n = 0;
+  w.state.answer = () => (n++ === 0 ? OK() : new Response("", { status: 429 }));
+  assert.match(await w.run(NOW + 3600e3), /^failed/);
+  w.state.answer = OK;
+  w.sent.length = 0;
+  assert.equal(await w.run(NOW + 7200e3), "1 of 1 sent");
+  assert.match(w.sent[0].body.title, /campaign/);
+});
+
+test("after a pause, old attacks are not told as new", async () => {
+  const w = world();
+  const rows = [];
+  w.env.LABYRINTH_DB = lines(rows);
+  await w.run();
+  rows.push(attack(1, S + 86400, "GET /z?q=1", "database"));
+  assert.equal(await w.run(NOW + 30 * 86400e3), "nothing new");
+});
+
+test("a run that is stopped over what a bot sent does not start on the same again", async () => {
+  const w = world();
+  const rows = [];
+  w.env.LABYRINTH_DB = lines(rows);
+  await w.run();
+  rows.push(attack(1, S + 60, "GET /z?q=1", "database"));
+  const put = w.env.LABYRINTH_KV.put;
+  let first;
+  w.env.LABYRINTH_KV.put = async (k, v) => ((first ||= JSON.parse(v)), put(k, v));
+  await w.run(NOW + 3600e3);
+  assert.equal(first.through, S + 60);
+});

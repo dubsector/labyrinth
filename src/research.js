@@ -233,7 +233,8 @@ const lastText = (response) => {
 
 // One research run. Returns { status, note, findings, suspect, usd, searches }.
 // status: "done" | "declined" | "failed" | "blocked". Throws only for trouble
-// worth trying again later (the network, an overloaded service).
+// worth trying again later (the network, an overloaded service), and only while
+// nothing has been paid for.
 export async function research(key, model, suggestions, options = {}) {
   const send = options.fetch || fetch;
   const body = options.body || buildRequest(model, patternsFrom(suggestions));
@@ -241,12 +242,21 @@ export async function research(key, model, suggestions, options = {}) {
   let usd = 0;
   let searches = 0;
   for (let round = 0; round <= MAX_CONTINUES; round++) {
-    const res = await send(ENDPOINT, {
-      method: "POST",
-      headers: { "x-api-key": key, "anthropic-version": API_VERSION, "content-type": "application/json" },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(options.timeoutMs || 480000),
-    });
+    const busy = (note) => {
+      if (!usd) throw new Error(note);
+      return { status: "failed", note, usd, searches };
+    };
+    let res;
+    try {
+      res = await send(ENDPOINT, {
+        method: "POST",
+        headers: { "x-api-key": key, "anthropic-version": API_VERSION, "content-type": "application/json" },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(options.timeoutMs || 480000),
+      });
+    } catch (err) {
+      return busy(tidy(err && err.message, 200) || "no answer");
+    }
     if (!res.ok) {
       let message = "";
       try {
@@ -256,7 +266,7 @@ export async function research(key, model, suggestions, options = {}) {
         // No readable message; the status says enough.
       }
       // The service being busy or broken is worth another try on a later run.
-      if (res.status === 408 || res.status === 409 || res.status >= 500) throw new Error(`Claude API ${res.status}${message ? `: ${message}` : ""}`);
+      if (res.status === 408 || res.status === 409 || res.status >= 500) return busy(`Claude API ${res.status}${message ? `: ${message}` : ""}`);
       // Anything else (a bad key, a spending limit, a refused request) will not get better by itself.
       return { status: "blocked", note: `The Claude API answered ${res.status}${message ? `: ${message}` : ""}`, usd, searches };
     }
