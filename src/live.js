@@ -367,9 +367,8 @@ const diamond = (x, y, s) => { g.moveTo(x, y - s); g.lineTo(x + s, y); g.lineTo(
 const within = (v) => Math.max(0, Math.min(1, v));
 // From 0 behind the globe to 1 in front of it, so that nothing pops up at its edge.
 const side = (z) => within((z + 0.08) / 0.16);
-function draw(now) {
-  // Whatever comes or goes does so little by little, by the time since the last picture.
-  const past = within((now - drawn) / 1000) * 1000;
+// Whatever comes or goes does so little by little, by the time since the last picture.
+function draw(now, past = within((now - drawn) / 1000) * 1000) {
   drawn = now;
   sin = Math.sin(spin); cos = Math.cos(spin); CT = Math.cos(tilt); ST = Math.sin(tilt);
   const r = R * zoom;
@@ -484,11 +483,12 @@ function under(e) {
 }
 // ---- turned by hand ----
 // It turns by itself, slowly, until somebody takes it, and again a while after they let go.
+// So it does with reduced motion, which many phones ask for to save the battery: "Pause" stops it.
 const REST = 20000, FLAT = 80 * RAD;
 const fingers = new Map();
-let tick = 0, since = -REST, moved = 0, taken = false, apart = 0;
+let tick = 0, since = -REST, before = since, moved = 0, taken = false, apart = 0;
 // While the page is paused, the time on the globe stands still, also when somebody turns it.
-function redraw() { if (!running()) draw(drawn || clock()); else if (still.matches) draw(clock()); }
+function redraw() { if (!running()) draw(drawn || clock()); }
 function turnBy(x, y) {
   spin += x / (R * zoom);
   tilt = Math.max(-FLAT, Math.min(FLAT, tilt + y / (R * zoom)));
@@ -519,7 +519,7 @@ canvas.addEventListener("pointerdown", (e) => {
   if (e.button) return;
   fingers.set(e.pointerId, [e.clientX, e.clientY]);
   if (canvas.setPointerCapture) canvas.setPointerCapture(e.pointerId);
-  if (fingers.size === 1) moved = 0;
+  if (fingers.size === 1) [moved, before] = [0, since];
   if (fingers.size === 2) apart = between();
   taken = true;
   canvas.className = "held";
@@ -544,7 +544,9 @@ function lift(e) {
   since = tick;
   if (!fingers.size) canvas.className = "";
 }
-for (const what of ["pointerup", "pointercancel"]) canvas.addEventListener(what, lift);
+canvas.addEventListener("pointerup", lift);
+// The browser took the finger to scroll the page, so nobody has taken the globe.
+canvas.addEventListener("pointercancel", (e) => { lift(e); if (!fingers.size) since = before; });
 // A click on a dot opens the page of the bot, but not at the end of a drag.
 canvas.addEventListener("click", (e) => { const b = moved < 5 && under(e); if (b) location.href = pageOf(b); });
 // The wheel belongs to the page until the globe was clicked, and again when the mouse has left
@@ -619,7 +621,7 @@ function take(got) {
   const now = clock(), begun = !first;
   first = false;
   step(now, begun);
-  // Standing still, it shows the side that most of them come from.
+  // With reduced motion it begins with the side that most of them come from.
   if (!begun && still.matches && fresh.length) {
     const [x, z] = fresh.reduce(([x, z], b) => { const p = b.at ? xyz(b.at[0], b.at[1]) : [0, 0, 0]; return [x + p[0], z + p[2]]; }, [0, 0]);
     spin = -Math.atan2(x, z);
@@ -645,11 +647,13 @@ let last = 0;
 function frame(t) {
   requestAnimationFrame(frame);
   tick = t;
-  // Thirty pictures a second are enough, which is every second one of most screens, and one a
-  // second where nothing moves.
-  if (!running() || t - last < (still.matches ? 1000 : 24)) return;
-  if (!still.matches && !fingers.size) spin += (Math.min(100, t - last) * 0.00006 * within((t - since - REST) / 3000)) / zoom;
+  // Thirty pictures a second are enough, which is every second one of most screens.
+  if (paused || document.hidden || t - last < 24) return;
+  const past = Math.min(100, t - last);
+  if (!fingers.size) spin += (past * 0.00006 * within((t - since - REST) / 3000)) / zoom;
   last = t;
+  // Where nothing is asked for any more, the bots stay as they were and only the globe turns.
+  if (!running()) return draw(drawn || clock(), past);
   const now = clock();
   step(now, true);
   draw(now);
