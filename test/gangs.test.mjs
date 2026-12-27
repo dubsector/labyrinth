@@ -287,3 +287,12 @@ test("two that test for a trap with the same kind of name are one, from any addr
   nameTesters(rows, null);
   assert.deepEqual(normalizeGangs({ testers: { [A]: "<b>", x: "reconx" }, gangs: [{ id: 1, mark: "<b>" }] }).testers, {});
 });
+
+test("only a password that was sent raises the score of a campaign, not a login page that was opened", () => {
+  const nets = [net(A), net(B)];
+  const of = (login) => {
+    const paths = [A, B].flatMap((ip) => asked(ip, LIST).map((r) => ({ ...r, kind: "login", login })));
+    return mergeGangs({}, findGangs({ nets, paths }), { nets, paths, used: [] }, emptyRules(), NOW).gangs[0].score;
+  };
+  assert.ok(of(1) > of(0), `${of(1)} ${of(0)}`);
+});
