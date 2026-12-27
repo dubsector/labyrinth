@@ -310,6 +310,9 @@ const ADDED = /^(cf-|cdn-loop$|x-real-ip$|x-forwarded-proto$)/;
 const MOST_HEAD = 16000;
 const FACTORY = "pair";
 
+// An address, or a program that fetches or connects.
+const OUTWARD = /\/dev\/(?:tcp|udp)\/|:\/\/|\b\d{1,3}(?:\.\d{1,3}){3}\b|\b(?:socat|telnet|tftp|ftpget|fetch|perl|ruby|python\d?|chmod|base64)\b/i;
+
 // The same request with nothing cut out, or null when it carried nothing: a plain visit
 // is in the log already. { kind, head, body, meta, id, skeleton }: head is the request
 // line and the headers, body the bytes that came after (as many as were read), and meta
@@ -336,9 +339,10 @@ export async function wholeOf(request, url, { sent = null, family = "", attack =
   if (!kind && /packed Java|program/.test(is)) kind = /Java object/.test(is) ? "object" : "upload";
   if (!kind && call) kind = "tool";
   if (!kind && chat && bytes.length) kind = "model";
-  // Typed on the made-up command line, and nothing that attacks anything.
-  const typed = !kind && family === "shell";
-  if (typed) kind = "command";
+  // Typed on the made-up command line. Without an address or a way to fetch something it
+  // attacks nothing, and does not count as one.
+  const typed = !kind && family === "shell" && !OUTWARD.test(`${line} ${start}`.replace(/%([2-7][0-9a-f])/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16))));
+  if (!kind && family === "shell") kind = "command";
   if (!kind && attack) kind = "hole";
   if (!kind && pair) kind = isFactoryPair(...pair) ? FACTORY : "guess";
   if (!kind) kind = bytes.length || signIn ? "other" : "";

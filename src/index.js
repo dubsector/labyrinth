@@ -254,7 +254,8 @@ function namesOf(env, hostname) {
 function mailOf(env, hostname) {
   if (!isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, hostname) || !apiOf(env, hostname)) return null;
   const host = `mail.${homeOf(hostname.toLowerCase()).replace(/^www\./, "")}`;
-  return partOf(host) === "mail" && !offIn(env, "mail") ? { host, here: hostname.toLowerCase() === host, build: buildFrom(env.LABYRINTH_MAIL_BUILD, Date.now()) } : null;
+  const here = hostname.toLowerCase() === host;
+  return partOf(host) === "mail" && (here || isAdded(host)) && !offIn(env, "mail") ? { host, here, build: buildFrom(env.LABYRINTH_MAIL_BUILD, Date.now()) } : null;
 }
 const siteOf = (env, hostname) => worldOf(env.LABYRINTH_SEED, homeOf(hostname.toLowerCase()), { story: env[STORY] || null, hosts: env.LABYRINTH_COMPANY_HOSTS, wild: isWild(hostname) });
 

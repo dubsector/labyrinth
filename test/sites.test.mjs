@@ -227,6 +227,12 @@ test("a name of a made-up company answers from its first minute, before it is on
   normalizeSites({ v: 1, sites: [site({ daedalus: 1 })] });
   assert.deepEqual(PARTS.filter((name) => partOf(`${name}.firm.test`) !== name), ["ci"]);
   assert.deepEqual(PARTS.filter((name) => isAdded(`${name}.firm.test`)), ["api"], "nothing points to one before it is there");
+  // One that only answers early can still be a site of its own, and is then left alone.
+  const saved = applySite({ v: 1, sites: [site({ daedalus: 1 })] }, { do: "save", host: "mail.firm.test", name: "Post" }, 5);
+  assert.deepEqual(normalizeSites(saved.doc).sites.map((s) => s.host).sort(), ["firm.test", "mail.firm.test"]);
+  assert.equal(partOf("mail.firm.test"), "main");
+  assert.match(applySite({ v: 1, sites: [site({ daedalus: 1 })] }, { do: "save", host: "api.firm.test" }, 5).error, /one of the names/);
+  assert.ok(applySite({ v: 1, sites: [site({ daedalus: 1 })] }, { do: "calm", host: "mail.firm.test" }, 5).doc.sites.find((s) => s.host === "firm.test").minotaur);
   // Any other site: those that were added, and the next on offer.
   normalizeSites({ v: 1, sites: [site()] });
   assert.deepEqual(PARTS.filter((name) => partOf(`${name}.firm.test`) === name), ["api", "staging"]);
