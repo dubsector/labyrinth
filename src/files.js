@@ -167,7 +167,7 @@ export function diskOf(secret, host, now, { pages = [], programs = [], made = []
   if (to.key && to.keyFile === "bak") put("/var/www/html/config.php.bak", `; copy from before the move\naddress = https://${host}/api/v1\nkey = ${to.key}\n`, { who: "www-data" });
   for (const one of pages) put(`/var/www/html/${one}`, "<?php include '/var/tmp/.cache/s.inc'; ?>\n", { who: "www-data", at: lately - of(one).between(2, 9) * DAY - of(one).next(DAY) });
   put("/var/tmp/.cache/s.inc", null, { mode: "-rw-------", size: 412, at: lately - 10 * DAY });
-  put(`/tmp/${app}-files.tar.gz`, null, { who: its.who, mode: "-rw-------", size: of("tar").between(2e6, 8e6), at: lately - 12 * DAY });
+  put(`/tmp/${app}-files.tar.gz`, null, { who: its.who, mode: "-rw-------", size: of("tar").between(2e6, 8e6), at: lately - 12 * DAY + of("archive").next(DAY) });
   for (const name of programs) put(`/usr/bin/${name}`, null, { mode: ["mount", "passwd", "su", "sudo"].includes(name) ? "-rwsr-xr-x" : "-rwxr-xr-x", at: its.replaced - 1100 * DAY });
   for (const m of made) if (!m.dir) put(`/tmp/${m.name}`, "", { who: "www-data", at: m.at });
 
@@ -180,6 +180,11 @@ export function diskOf(secret, host, now, { pages = [], programs = [], made = []
   folder("/var/www/html", { who: "www-data", group: "www-data" });
   for (const name of people) folder(`/home/${name}`, { who: name, group: name, mode: name === its.who ? "drwxr-xr-x" : "drwx------" });
   for (const m of made) if (m.dir) folder(`/tmp/${m.name}`, { who: "www-data", group: "www-data", at: m.at });
+  // A folder is at least as new as the files in it, but for those that only grow.
+  for (const [path, { at }] of files) {
+    const above = folders.get(path.slice(0, path.lastIndexOf("/")));
+    if (above && above.at < at && !/^\/(?:proc|var\/log)\//.test(path)) above.at = at;
+  }
   for (const [name, target] of [["bin", "usr/bin"], ["lib", "usr/lib"], ["sbin", "usr/sbin"]]) files.set(`/${name}`, { mode: "lrwxrwxrwx", who: "root", group: "root", at: folders.get("/usr").at, size: target.length, body: null, to: target });
   return { files, folders, barred: ["/root", ...people.filter((name) => name !== its.who).map((name) => `/home/${name}`)] };
 }
