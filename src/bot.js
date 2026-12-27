@@ -3,7 +3,7 @@
 // dashboard. It only reads what was recorded. What it asks outside is the
 // address's host name, which LABYRINTH_LOOKUP_OFF turns off, and, when the owner
 // presses the button, the services switched on (outside.js).
-import { BROWSER, DRIVEN, SCRIPT, SWEEP, TOOK_PAGES, aimOf, browserIn, dressOf, reachOf, wornIn } from "./aims.js";
+import { BROWSER, DRIVEN, SCRIPT, SWEEP, TOOK_PAGES, aimOf, browserIn, dressOf, isLogin, reachOf, wornIn } from "./aims.js";
 import { esc, page, htmlResponse, secure, heading, freshNonce, BUSY_JS } from "./shell.js";
 import { sql, canQuery, readDoc, withoutIgnored, isIgnored, ignoredIps, datasetOf, KEYS } from "./store.js";
 import { card, note, table, cell, numCell, when, fmt, duration, trapName, lureText, addressCell, badges, REPORT_CSS, REPORT_JS } from "./report.js";
@@ -21,7 +21,7 @@ import { readBadges, badgeOne } from "./badges.js";
 import { othersPanel, peekOf, OTHERS_CSS } from "./others.js";
 import { score } from "./score.js";
 import { farInWords, judge } from "./distance.js";
-import { normalizeKnown, readKnown, numberOf, hostNames, knownBot } from "./known.js";
+import { knownAs, readKnown, numberOf, hostNames, knownBot } from "./known.js";
 import { nameIn, normalizeNames } from "./names.js";
 import { shareMenu, sharingOn, normalizeShares, shareBot, stopSharing, ledTo, ownWords, mentions, COPY_JS } from "./share.js";
 import { answersHeld } from "./arrive.js";
@@ -165,6 +165,21 @@ function asked(s) {
 
 // What the score goes by, of what was recorded here. Which files it was after
 // comes from everything there is, the rest from the latest steps.
+// The secret things it asked for by itself. Once a site has shown it a page with links of
+// ours, what it asks for there may be one of those, which following them explains.
+const SECRET = new Set(["Passwords and keys", "Backups and database dumps"]);
+const LINKING = new Set(["front", "company", "trail", "rest", "login", "mail", "index", "locked", "part", "folder"]);
+function secretsIn(steps) {
+  const linked = new Set();
+  const out = new Map();
+  for (const s of [...steps].sort((a, b) => num(a.t) - num(b.t))) {
+    const what = targetFor(s.path, text(s.kind));
+    if (LINKING.has(text(s.kind))) linked.add(text(s.site));
+    else if (SECRET.has(what) && !num(s.lure) && !linked.has(text(s.site))) out.set(s.path, { path: s.path, what, last: num(s.t) });
+  }
+  return [...out.values()];
+}
+
 function seenHere({ who, steps, did, totals }, clients) {
   const last = num(totals.last);
   const latest = (rows, is) => rows.reduce((most, r) => (is(r) ? Math.max(most, num(r.t) || num(r.last) || last) : most), 0);
@@ -178,8 +193,9 @@ function seenHere({ who, steps, did, totals }, clients) {
     after: [...after].map(([what, at]) => ({ what, last: at })),
     marked: latest(steps, marked),
     markedOther: steps.some((s) => marked(s) && !(num(s.flags) & 1)),
+    secrets: secretsIn(steps),
     attack: latest(did, (r) => text(r.kind) === "exploit"),
-    login: latest(did, (r) => text(r.kind) === "login"),
+    login: latest(steps, isLogin),
     followed: latest(steps, (s) => num(s.lure) && !marked(s) && num(s.flags) & 6),
     person: latest(steps, (s) => num(s.flags) & 8),
     browser: clients[0] === BROWSER && (dressIn(who) || {}).how === SCRIPT ? last : 0,
@@ -238,9 +254,10 @@ function modelOf(data, { ip = "", gang = null, inGang = null, kit = null, known 
     after: all.some((word) => !UNSAID.has(word)) ? all.filter((word) => word !== "Other") : all,
     byWhat: gang ? "" : knownBy(who, sign),
     sentKinds: data.sentKinds || [],
+    signs: who.some((r) => text(r.headers).split(",").includes("signature-agent")),
     distance: gang ? null : farInWords(judge(steps.map((s) => s.far)), countryName(text((who.find((r) => text(r.country)) || {}).country))),
     // How fast it uses what it reads (reaction.js). A checked crawler is no mystery.
-    ...(known && known.verdict === "real" ? { uses: [], pace: "", reads: null } : { uses: usesOf(steps, data.handed).map((u) => useInWords(u, { asn: who.length ? text(who[0].asn) : "", nameOf: networkName })), pace: gang ? "" : paceInWords(paceOf(steps)), reads: gang ? null : readsOf(steps, { script: clients.length > 0 && (isScript(clients[0]) || clients[0] === "Unknown") }) }),
+    ...(known && known.verdict === "real" && known.role === "crawler" ? { uses: [], pace: "", reads: null } : { uses: usesOf(steps, data.handed).map((u) => useInWords(u, { asn: who.length ? text(who[0].asn) : "", nameOf: networkName })), pace: gang ? "" : paceInWords(paceOf(steps)), reads: gang ? null : readsOf(steps, { script: clients.length > 0 && (isScript(clients[0]) || clients[0] === "Unknown") }) }),
     dress: dressIn(who), reach: did.length ? reachOf(data) : null, back: cameBack(steps),
     aim: !gang && clients[0] === BROWSER ? aimOf(did.map((r) => [afterFor(rules)(r.path, text(r.kind)), r.n])) : null,
     traps: ranked(did, (r) => (num(r.ms) ? trapName(text(r.kind)) : ""), "ms"),
@@ -262,7 +279,7 @@ export function factsToShare(data, { words = [], ...more }) {
   const led = ledTo([...data.did, ...data.steps]);
   const { rated, on, said, ipsum, hosts } = m.panel;
   return {
-    ...m, traps: [], kit: null, byWhat: "", distance: null, sentKinds: null, uses: [], pace: "", reads: null, reach: null, aim: null, back: 0, clients: clean(m.clients), registered: clean(m.registered), networks: clean(m.networks), campaign: clean([m.campaign])[0] || "", twins: m.twins.length,
+    ...m, traps: [], kit: null, byWhat: "", signs: false, distance: null, sentKinds: null, uses: [], pace: "", reads: null, reach: null, aim: null, back: 0, clients: clean(m.clients), registered: clean(m.registered), networks: clean(m.networks), campaign: clean([m.campaign])[0] || "", twins: m.twins.length,
     what: m.what && !mentions(Object.values(m.what).join(" "), words) ? m.what : null,
     steps: m.steps.map((s) => {
       const base = { t: s.t, ms: s.ms, stayed: s.stayed };
@@ -293,7 +310,6 @@ async function wordsOf(env, { sites, steps, host, email = "" }) {
   });
 }
 const docOf = (env, key) => (key === KEYS.badges ? readBadges(env) : key === KEYS.known ? readKnown(env) : readDoc(env, key));
-const knownAs = (doc, ip) => normalizeKnown(doc).bots.filter((b) => Object.hasOwn(b.ips, ip)).map((b) => ({ name: b.name, kind: b.kind, verdict: b.ips[ip][0], proof: b.ips[ip][2] || "" })).at(-1) || null;
 
 // What a shared page says of one address as of now, or null if nothing is left
 // of it. Read from what is recorded here: nobody else is asked, but for the
@@ -345,10 +361,12 @@ function ratingOf(data, { ip, known, inGang, worn, outside, clients, network }) 
 const facts = (rows) => `<dl class="facts">${rows.filter(([, html]) => html).map(([name, html]) => `<dt>${name}</dt><dd>${html}</dd>`).join("")}</dl>`;
 
 const words = (list, most = 1) => list.slice(0, most).join(", ") + (list.length > most ? ` and ${fmt(list.length - most)} more` : "");
+// What it says it is, without the "Says it's" of a headline.
+const claimOf = (known) => known.name.replace(/^Says it's /, "");
 // Who it is, as the start of a sentence and as text.
 function whoItIs(m, gang = null) {
   const { known, clients: [client] } = m;
-  const is = known && !gang ? (known.verdict === "fake" ? `A bot that falsely says it is ${known.name}` : known.verdict === "real" ? `${known.name}${known.kind ? ` (${known.kind.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())})` : ""}, confirmed` : `A bot that says it is ${known.name}`)
+  const is = known && !gang ? (known.role === "network" ? known.name : known.verdict === "fake" ? `A bot that falsely says it is ${claimOf(known)}` : known.verdict === "real" ? `${known.name}, verified` : `A bot that says it is ${claimOf(known)}`)
     : gang ? `${times(Object.keys(gang.members).length, "address", "addresses")} that look like the same people`
     : isScript(client) ? (/^[A-Z.]/.test(client) && client !== "Other script" ? `A ${client}` : client === "Other script" ? "A script" : `A script that uses ${client}`) : client === "Unknown" || !client ? "A bot" : client === "No user agent" ? "A bot that gives no name" : client === "Claims to be a browser" ? "A bot dressed up as a browser" : client.startsWith("Looks like ") ? `A bot that l${client.slice(1)}` : saysOf(client) ? `A bot that calls itself ${saysOf(client)}` : client;
   return `${is}${m.networks.length ? `, from ${words(m.networks)}` : ""}${m.countries.length ? ` in ${words(m.countries)}` : ""}`;
@@ -410,6 +428,7 @@ export function drawModel(m, { gang = null, look = () => "", share = "", names =
     ["Looks like", looksLike(clients, m.dress, person)],
     ["Known by", esc(m.byWhat || "")],
     ["Sent", m.sentKinds && m.sentKinds.length ? `${m.sentKinds.map(([kind, n]) => `${esc(kind)}${n > 1 ? ` (${fmt(n)})` : ""}`).join(", ")}${home ? `. <a href="${home === "/" ? "" : home}/payloads">Payloads</a>` : ""}` : ""],
+    ["Signature", m.signs ? "It signs its requests, as some AI agents do. Who signed was not checked" : ""],
     ["Distance", m.distance ? `${m.distance[0] ? `<b>${esc(m.distance[0])}</b>. ` : ""}${esc(m.distance[1])}` : ""],
     ["Used keys from", (m.uses || []).slice(0, 3).map(([strong, rest]) => `${strong ? `<b>${esc(strong)}</b>: ` : ""}${esc(rest)}`).join("<br>") + ((m.uses || []).length > 3 ? `<br><span class="faint">and ${fmt(m.uses.length - 3)} more</span>` : "")],
     ["How it reads", [m.reads && m.reads.is ? `<b>${m.reads.is}</b>` : "", ...((m.reads && m.reads.lines) || []), m.pace].filter(Boolean).join("<br>")],

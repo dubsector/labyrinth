@@ -149,7 +149,7 @@ export async function blockList(env) {
   ]);
   const fake = new Set();
   const spared = new Set(ignoredIps(env).map(blockable));
-  for (const b of normalizeKnown(known).bots) for (const [ip, [verdict]] of Object.entries(b.ips)) verdict === "fake" ? fake.add(ip) : spared.add(blockable(ip));
+  for (const b of normalizeKnown(known).bots) for (const [ip, [verdict]] of Object.entries(b.ips)) verdict === "fake" ? fake.add(ip) : b.role === "network" || spared.add(blockable(ip));
   const nets = new Map();
   for (const r of rows) {
     const net = blockable(text(r.ip));

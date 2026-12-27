@@ -5,25 +5,26 @@
 //
 // A user agent is a claim, and anybody can write "Googlebot" there. Any
 // of these proves it:
-//   owner  the network is registered to the operator itself, which Cloudflare says
-//          with every request, and the operator rents none of it out (makers.js)
 //   list   the operator publishes the addresses its bot uses, and this is one
 //   name   the address has a name under the operator's own domain, and that name
 //          leads back to the same address, which only the operator can arrange
+// That the network belongs to the operator (`owner`) proves less: whoever uses its AI
+// or its machines comes from there too. And a link in a user agent is no name at all.
 // An address that fails both is only called a fake where the operator says that all
 // of its own would pass (`strict`). Otherwise it is shown as one that cannot be checked.
 import { esc, page, htmlResponse, secure, heading, freshNonce } from "./shell.js";
 import { sql, canQuery, readDoc, writeDoc, withoutIgnored, datasetOf, KEYS } from "./store.js";
 import { addressCell, card, note, table, cell, numCell, when, fmt, duration, REPORT_CSS, REPORT_JS } from "./report.js";
 import { serviceFor } from "./classify.js";
-import { BOTS, makerIn } from "./makers.js";
+import { BOTS, makerAt, makerIn, ownerOf } from "./makers.js";
 
 const DAY = 86400;
 export const KNOWN_WINDOW = 30;
-export const KNOWN_LIMITS = { bots: 60, addresses: 80, hidden: 300, names: 8, lists: 3 };
+export const KNOWN_LIMITS = { bots: 60, addresses: 80, hidden: 300, names: 8, lists: 5 };
 const ADDRESS = /^[0-9a-f:.]{3,45}$/;
 
 const SCAN = "Scanning service";
+const ONLY_A_LINK = "Only a link";
 const OWN_ADDRESS = "Gives its own address";
 const SCANNERS = {
   LeakIX: ["Looks for data that was left open, and tells the owner", "leakix.org", "leakix.net"],
@@ -43,26 +44,40 @@ const SCANNERS = {
 
 // Which known bot a user agent says it is, or null. One that only gives an
 // address of its own is known by that address.
-export function knownBot(userAgent) {
+// `claim` is what it says, before anything is checked, and the name shownAs() gives it.
+// One that says nothing, from a network that is a maker's own (org), is somebody there.
+export function knownBot(userAgent, org = "") {
   const ua = String(userAgent || "").slice(0, 400);
-  if (!ua) return null;
-  const bot = makerIn(ua);
-  if (bot) return bot;
-  const service = serviceFor(ua);
-  if (!service) return null;
+  const bot = ua && makerIn(ua);
+  if (bot) return { ...bot, claim: bot.name };
+  const service = ua && serviceFor(ua);
+  if (!service) {
+    const owner = org && ownerOf(org);
+    return owner ? { ...fromNetwork(owner.maker || owner.name, owner.ai), claim: "", at: [] } : null;
+  }
   if (Object.hasOwn(SCANNERS, service)) {
     const [about, ...at] = SCANNERS[service];
-    return { name: service, kind: SCAN, about, at };
+    return { name: service, kind: SCAN, about, at, claim: service, given: service };
   }
-  return { name: service, kind: OWN_ADDRESS, about: "", at: service.includes("/") ? [] : [registered(service)] };
+  const maker = makerAt(service);
+  return { name: service, kind: ONLY_A_LINK, about: "", role: "link", maker, claim: service, given: "", at: service.includes("/") ? [] : maker ? BOTS.find((b) => b.maker === maker).at : [registered(service)] };
 }
+const fromNetwork = (maker, ai) => ({ name: ai ? `Probably somebody using ${maker}'s AI` : `From ${maker}'s network`, kind: ai ? "Somebody's agent" : "Unknown", about: "", role: "network", given: "" });
 // The part of a host that somebody registered: example.org for bots.example.org.
 // Three parts are kept where the second is as short as the one of example.co.uk.
 function registered(host) {
   const parts = host.split(".");
   return parts.slice(-1 - (parts.at(-2).length > 3 ? 1 : 2)).join(".");
 }
-const kindOf = (name) => (BOTS.find((b) => b.name === name) || (Object.hasOwn(SCANNERS, name) ? { kind: SCAN } : { kind: OWN_ADDRESS })).kind;
+// What goes with a name that verdictOf() gave.
+function partsOf(name) {
+  const bot = BOTS.find((b) => b.name === name);
+  if (bot) return { kind: bot.kind, role: bot.role || "crawler" };
+  if (Object.hasOwn(SCANNERS, name)) return { kind: SCAN, role: "crawler" };
+  const owner = BOTS.find((b) => b.own && fromNetwork(b.maker || b.name, b.ai).name === name);
+  if (owner) return { kind: fromNetwork("", owner.ai).kind, role: "network" };
+  return name.startsWith("Says it's ") && !name.startsWith("Says it's from ") ? { kind: "Borrowed name", role: "" } : { kind: name.startsWith("Says it's ") ? ONLY_A_LINK : OWN_ADDRESS, role: "link" };
+}
 
 // ---- real or fake -----------------------------------------------------------
 
@@ -91,6 +106,12 @@ export function inRange(ip, range) {
   const rest = BigInt(a[0] - bits);
   return a[1] >> rest === b[1] >> rest;
 }
+// The same for a long list: whether any holds it. Most are told apart by how they
+// begin, which costs next to nothing.
+export function inAny(ip, ranges) {
+  const starts = ip.includes(":") ? `${ip.split(":")[0].toLowerCase()}:` : `${ip.split(".")[0]}.`;
+  return ranges.some((range) => (range.startsWith(starts) || Number(range.split("/")[1]) < (ip.includes(":") ? 16 : 8)) && inRange(ip, range));
+}
 const reversed = (ip) => {
   const [bits, value] = numberOf(ip);
   return bits === 32 ? `${String(ip).split(".").reverse().join(".")}.in-addr.arpa` : `${[...value.toString(16).padStart(32, "0")].reverse().join(".")}.ip6.arpa`;
@@ -116,28 +137,42 @@ async function published(url) {
   return prefixes.map((p) => p.ipv4Prefix || p.ipv6Prefix).filter(Boolean);
 }
 
-// [verdict, how] for one address: "real", "fake" or "open", and what proved it. org is
-// who its network is registered to. Throws when something that was
+// [verdict, how, name] for one address: "real", "fake" or "open", what proved it, and who
+// it is then. org is who its network is registered to. Throws when something that was
 // asked did not answer: then nothing is concluded, and it is tried again.
 async function verdictOf(ip, bot, listOf, org = "") {
-  if (!numberOf(ip)) return ["open", ""];
-  if (bot.own && bot.own.test(org)) return ["real", "owner"];
+  if (bot.role === "network") return ["open", "owner", bot.name];
+  const unsure = `Says it's ${bot.role === "link" ? "from " : ""}${bot.given || bot.name}`;
+  if (!numberOf(ip)) return ["open", "", unsure];
   // A list that cannot be read proves nothing against anybody.
   let sure = bot.strict === true;
-  for (const url of bot.lists || []) {
-    const ranges = await listOf(url);
-    if (!ranges) sure = false;
-    else if (ranges.some((range) => inRange(ip, range))) return ["real", "list"];
-  }
-  if (bot.at.length) {
-    for (const name of (await dns(reversed(ip), "PTR")).slice(0, 2)) {
-      if (!HOST.test(name) || !under(name, bot.at)) continue;
-      const back = await dns(name, ip.includes(":") ? "AAAA" : "A");
-      const mine = numberOf(ip)[1];
-      if (back.some((a) => numberOf(a) && numberOf(a)[1] === mine)) return ["real", "name"];
+  // Its own list first, then those of what else its maker sends out: the list says
+  // which of them it is, whatever name it gives.
+  const family = bot.maker ? BOTS.filter((b) => b.maker === bot.maker).sort((a, b) => (b.name === bot.name) - (a.name === bot.name)) : [bot];
+  const read = new Set();
+  for (const one of family) {
+    for (const url of one.lists || []) {
+      if (read.has(url)) continue;
+      read.add(url);
+      const ranges = await listOf(url);
+      if (!ranges) sure = false;
+      else if (inAny(ip, ranges)) return ["real", "list", one.name];
     }
   }
-  return [sure ? "fake" : "open", ""];
+  const at = [...new Set(family.flatMap((one) => one.at).concat(bot.at))];
+  if (at.length) {
+    for (const name of (await dns(reversed(ip), "PTR")).slice(0, 2)) {
+      if (!HOST.test(name) || !under(name, at)) continue;
+      const back = await dns(name, ip.includes(":") ? "AAAA" : "A");
+      const mine = numberOf(ip)[1];
+      if (!back.some((a) => numberOf(a) && numberOf(a)[1] === mine)) continue;
+      // Google gives the machines that fetch for a person a name of their own.
+      if (bot.maker === "Google") return ["real", "name", family.find((one) => one.role === (/^google-proxy-|\.gae\.googleusercontent\.com$/.test(name) ? "asked" : bot.role === "agent" ? "agent" : "crawler")).name];
+      return ["real", "name", bot.name];
+    }
+  }
+  if (bot.own && bot.own.test(org)) return ["open", "owner", unsure];
+  return [sure ? "fake" : "open", "", unsure];
 }
 
 // The lists operators publish, as last read: { url: { at, ranges } }. The hourly run
@@ -151,13 +186,13 @@ function normalizeMakers(doc, now) {
   }
   return { v: 1, lists };
 }
-const LISTS = BOTS.flatMap((b) => b.lists || []);
+const LISTS = [...new Set(BOTS.flatMap((b) => b.lists || []))];
 
 // ---- as one arrives ---------------------------------------------------------
 
 // Many copies of the Worker write here at once, so it is a table. The hourly run
 // puts what it says into the document, and rows go after a month.
-export const CLAIMS = "CREATE TABLE IF NOT EXISTS claims (ip TEXT PRIMARY KEY, at INTEGER NOT NULL, name TEXT NOT NULL, verdict TEXT NOT NULL, proof TEXT NOT NULL) STRICT, WITHOUT ROWID";
+export const CLAIMS = "CREATE TABLE IF NOT EXISTS said (ip TEXT NOT NULL, claim TEXT NOT NULL, at INTEGER NOT NULL, name TEXT NOT NULL, verdict TEXT NOT NULL, proof TEXT NOT NULL, PRIMARY KEY (ip, claim)) STRICT, WITHOUT ROWID";
 let makers = { doc: null, at: 0 };
 export const forgetMakers = () => void (makers = { doc: null, at: 0 });
 
@@ -172,14 +207,14 @@ export async function checkClaim(env, bot, ip, org, now = Date.now()) {
     if (!one) missing = true;
     return one ? one.ranges : null;
   };
-  let found = ["", ""];
+  let found = ["", "", bot.name];
   try {
     found = await verdictOf(ip, bot, listOf, org);
-    if (missing && found[0] !== "real") found = ["", ""];
+    if (missing && found[0] !== "real" && bot.role !== "network") found = ["", "", bot.name];
   } catch {
     // Nobody answered, so nothing is known yet.
   }
-  await env.LABYRINTH_DB.prepare("INSERT OR REPLACE INTO claims (ip, at, name, verdict, proof) VALUES (?, ?, ?, ?, ?)").bind(ip, Math.floor(now / 1000), bot.name, ...found).run();
+  await env.LABYRINTH_DB.prepare("INSERT OR REPLACE INTO said (ip, claim, at, name, verdict, proof) VALUES (?, ?, ?, ?, ?, ?)").bind(ip, bot.claim, Math.floor(now / 1000), found[2], found[0], found[1]).run();
   return found[0];
 }
 
@@ -188,17 +223,25 @@ export async function readKnown(env) {
   const [had, rows] = await Promise.all([
     readDoc(env, KEYS.known),
     // No table yet means nobody arrived.
-    env.LABYRINTH_DB ? env.LABYRINTH_DB.prepare("SELECT ip, at, name, verdict, proof FROM claims ORDER BY at DESC LIMIT 500").all().then((r) => r.results || [], () => []) : [],
+    env.LABYRINTH_DB ? env.LABYRINTH_DB.prepare("SELECT ip, claim, at, name, verdict, proof FROM said ORDER BY at DESC LIMIT 500").all().then((r) => r.results || [], () => []) : [],
   ]);
   if (!rows.length) return had;
   const doc = normalizeKnown(had);
   for (const r of rows) {
     const [ip, at, name] = [String(r.ip), count(r.at), clean(r.name, 60)];
     if (!ADDRESS.test(ip) || !name) continue;
+    const claim = clean(r.claim, 60);
+    // Under another name than when it was looked at last.
+    const before = doc.bots.find((b) => Object.hasOwn(b.ips, ip) && b.ips[ip][3] === claim);
+    if (before && before.name !== name) {
+      if (before.ips[ip][0] && before.ips[ip][1] >= at) continue;
+      delete before.ips[ip];
+      before.addresses = Math.max(0, before.addresses - 1);
+    }
     let bot = doc.bots.find((b) => b.name === name);
     if (!bot) {
       if (doc.bots.length >= KNOWN_LIMITS.bots) continue;
-      doc.bots.push((bot = { name, kind: kindOf(name), about: "", addresses: 0, probes: 0, ms: 0, last: at, ips: {} }));
+      doc.bots.push((bot = { name, ...partsOf(name), about: "", given: "", addresses: 0, probes: 0, ms: 0, last: at, ips: {} }));
     }
     const mine = bot.ips[ip];
     if (mine && mine[0] && mine[1] >= at) continue;
@@ -207,16 +250,31 @@ export async function readKnown(env) {
       bot.probes++;
       bot.last = Math.max(bot.last, at);
     }
-    bot.ips[ip] = [VERDICTS.has(r.verdict) ? r.verdict : "", at, PROOFS.has(r.proof) ? r.proof : ""];
+    bot.ips[ip] = [VERDICTS.has(r.verdict) ? r.verdict : "", at, PROOFS.has(r.proof) ? r.proof : "", claim];
   }
-  return doc;
+  return { ...doc, bots: doc.bots.filter((b) => Object.keys(b.ips).length) };
 }
 
-// What was found out about each address, for a page that lists them.
+// What was found out about each address, for a page that lists them. Several come
+// from one address now and then, and `all` holds what each of them says it is.
 export function verdictsOf(doc) {
   const out = new Map();
-  for (const b of normalizeKnown(doc).bots) for (const [ip, [verdict]] of Object.entries(b.ips)) if (verdict) out.set(ip, { name: b.name, verdict });
+  for (const b of normalizeKnown(doc).bots) {
+    for (const [ip, [verdict, , , claim]] of Object.entries(b.ips)) {
+      if (!verdict) continue;
+      const one = { name: b.name, verdict, claim: claim === undefined ? b.name : claim, role: b.role };
+      const all = [...((out.get(ip) || {}).all || []), one];
+      out.set(ip, { ...one, all });
+    }
+  }
   return out;
+}
+// The one that says the most against an address, for a page about nothing else. What it
+// is held to is never less than what any other client there would be.
+const WORST = (one) => (one.verdict === "fake" ? 0 : one.role === "network" ? 1 : one.verdict !== "real" ? 2 : one.role !== "crawler" ? 3 : 4);
+export function knownAs(doc, ip) {
+  const all = normalizeKnown(doc).bots.filter((b) => Object.hasOwn(b.ips, ip)).map((b) => ({ name: b.name, kind: b.kind, role: b.role, given: b.given, verdict: b.ips[ip][0], proof: b.ips[ip][2] || "" }));
+  return all.sort((a, b) => WORST(a) - WORST(b))[0] || null;
 }
 
 // ---- the hourly run ---------------------------------------------------------
@@ -225,27 +283,29 @@ const clean = (value, max) => String(value === undefined || value === null ? "" 
 const count = (value) => Math.max(0, Math.round(Number(value) || 0));
 const VERDICTS = new Set(["real", "fake", "open"]);
 const PROOFS = new Set(["owner", "list", "name"]);
+const ROLE = new Set(["crawler", "asked", "agent", "network", "link", ""]);
 
 export function normalizeKnown(doc) {
-  const out = { v: 1, at: 0, bots: [] };
+  const out = { v: 2, at: 0, bots: [] };
   if (!doc || typeof doc !== "object") return out;
   out.at = count(doc.at);
   for (const b of (Array.isArray(doc.bots) ? doc.bots : []).slice(0, KNOWN_LIMITS.bots)) {
     if (!b || typeof b !== "object" || !clean(b.name, 60)) continue;
     const ips = {};
     for (const [ip, had] of Object.entries(b.ips && typeof b.ips === "object" ? b.ips : {}).slice(0, KNOWN_LIMITS.addresses)) {
-      if (ADDRESS.test(ip)) ips[ip] = Array.isArray(had) && VERDICTS.has(had[0]) ? [had[0], count(had[1]), PROOFS.has(had[2]) ? had[2] : ""] : ["", 0, ""];
+      if (ADDRESS.test(ip)) ips[ip] = Array.isArray(had) && VERDICTS.has(had[0]) ? [had[0], count(had[1]), PROOFS.has(had[2]) ? had[2] : "", ...(typeof had[3] === "string" ? [clean(had[3], 60)] : [])] : ["", 0, ""];
     }
-    out.bots.push({ name: clean(b.name, 60), kind: clean(b.kind, 40), about: clean(b.about, 120), addresses: count(b.addresses), probes: count(b.probes), ms: count(b.ms), last: count(b.last), ips });
+    out.bots.push({ name: clean(b.name, 60), kind: clean(b.kind, 40), role: ROLE.has(b.role) ? b.role : "crawler", given: clean(b.given, 40), about: clean(b.about, 120), addresses: count(b.addresses), probes: count(b.probes), ms: count(b.ms), last: count(b.last), ips });
   }
   return out;
 }
 
 // The addresses to leave out when known bots are hidden. One that only
-// pretends is not a known bot, and stays in sight.
+// pretends is not a known bot, and stays in sight, like somebody who only comes from
+// a maker's network.
 export function knownAddresses(doc) {
   const out = [];
-  for (const b of normalizeKnown(doc).bots) for (const [ip, [verdict]] of Object.entries(b.ips)) if (verdict !== "fake" && out.length < KNOWN_LIMITS.hidden) out.push(ip);
+  for (const b of normalizeKnown(doc).bots) for (const [ip, [verdict]] of Object.entries(b.ips)) if (verdict !== "fake" && b.role !== "network" && out.length < KNOWN_LIMITS.hidden) out.push(ip);
   return out;
 }
 
@@ -258,27 +318,28 @@ export function withoutKnown(doc) {
 
 export async function noteKnown(env, { now = Date.now() } = {}) {
   if (!env.LABYRINTH_KV || !canQuery(env)) return "skipped";
-  const before = await readKnown(env);
-  if (before && new Date(now).getUTCHours() % 3 !== 0 && !normalizeKnown(before).bots.some((b) => Object.values(b.ips).some(([v]) => !v))) return "not due";
+  const [had, before] = await Promise.all([readDoc(env, KEYS.known), readKnown(env)]);
+  if (before && had && had.v === 2 && new Date(now).getUTCHours() % 3 !== 0 && !normalizeKnown(before).bots.some((b) => Object.values(b.ips).some(([v]) => !v))) return "not due";
   const seconds = Math.floor(now / 1000);
   const rows = await sql(
     env,
     `SELECT index1 AS ip, blob4 AS ua, blob6 AS org, sum(_sample_interval) AS n, sum(double2 * _sample_interval) AS ms, max(toUnixTimestamp(timestamp)) AS last ` +
-      `FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${KNOWN_WINDOW}' DAY AND blob4 != ''${withoutIgnored(env)} GROUP BY ip, ua, org ORDER BY n DESC LIMIT 1500`
+      `FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${KNOWN_WINDOW}' DAY${withoutIgnored(env)} GROUP BY ip, ua, org ORDER BY n DESC LIMIT 1500`
   );
-  const was = new Map(normalizeKnown(before).bots.map((b) => [b.name, b.ips]));
-  const bots = new Map();
+  // What each address said it was, and what came of it.
+  const was = new Map(normalizeKnown(before).bots.flatMap((b) => Object.entries(b.ips).map(([ip, one]) => [`${ip} ${one[3]}`, [...one.slice(0, 3), b.name]])));
+  const claims = new Map();
   for (const r of rows) {
-    const bot = ADDRESS.test(String(r.ip)) ? knownBot(r.ua) : null;
+    const bot = ADDRESS.test(String(r.ip)) ? knownBot(r.ua, String(r.org || "")) : null;
     if (!bot) continue;
-    if (!bots.has(bot.name)) bots.set(bot.name, { bot, probes: 0, ms: 0, last: 0, ips: new Map() });
-    const b = bots.get(bot.name);
-    b.probes += count(r.n);
-    b.ms += count(r.ms);
-    b.last = Math.max(b.last, count(r.last));
-    b.ips.set(String(r.ip), String(r.org || "") || b.ips.get(String(r.ip)) || "");
+    const key = `${r.ip} ${bot.claim}`;
+    const c = claims.get(key) || { bot, ip: String(r.ip), org: "", probes: 0, ms: 0, last: 0 };
+    claims.set(key, c);
+    c.org ||= String(r.org || "");
+    c.probes += count(r.n);
+    c.ms += count(r.ms);
+    c.last = Math.max(c.last, count(r.last));
   }
-  const listed = [...bots.values()].sort((a, b) => b.probes - a.probes).slice(0, KNOWN_LIMITS.bots);
 
   // The free plan allows a run only so many questions to the outside, so a few
   // addresses are checked each time and the answers are kept: what was proved
@@ -301,55 +362,57 @@ export async function noteKnown(env, { now = Date.now() } = {}) {
   };
   let left = KNOWN_LIMITS.names;
   let checked = 0;
-  const out = [];
-  for (const { bot, probes, ms, last, ips } of listed) {
-    const said = {};
-    const had = was.get(bot.name) || {};
-    for (const [ip, org] of [...ips].slice(0, KNOWN_LIMITS.addresses)) {
-      const [verdict, at, how] = had[ip] || ["", 0, ""];
-      said[ip] = [verdict, at, how];
-      if (verdict && seconds - at < (verdict === "real" ? 30 : 3) * DAY) continue;
-      if (!bot.at.length && !bot.lists) {
-        said[ip] = ["open", seconds, ""];
-        continue;
-      }
-      if (left <= 0) continue;
-      left--;
-      try {
-        const [now, proof] = await verdictOf(ip, bot, listOf, org);
-        said[ip] = [now, seconds, proof];
-        checked++;
-      } catch {
-        // No answer is not an answer: what was known stands.
+  const bots = new Map();
+  for (const { bot, ip, org, probes, ms, last } of [...claims.values()].sort((a, b) => b.probes - a.probes)) {
+    let [verdict, at, how, name] = was.get(`${ip} ${bot.claim}`) || ["", 0, "", bot.name];
+    if (!verdict || seconds - at >= (verdict === "real" ? 30 : 3) * DAY) {
+      // Where there is nothing to ask, the answer is free.
+      const free = bot.role === "network" || (!bot.at.length && !bot.lists);
+      if (free || left > 0) {
+        if (!free) left--;
+        try {
+          [verdict, how, name] = await verdictOf(ip, bot, listOf, org);
+          at = seconds;
+          if (!free) checked++;
+        } catch {
+          // No answer is not an answer: what was known stands.
+        }
       }
     }
-    out.push({ name: bot.name, kind: bot.kind, about: bot.about, addresses: ips.size, probes, ms, last, ips: said });
+    if (!bots.has(name)) bots.set(name, { name, ...partsOf(name), about: (BOTS.find((b) => b.name === name) || (name === bot.name ? bot : { about: "" })).about, given: "", addresses: 0, probes: 0, ms: 0, last: 0, ips: {} });
+    const b = bots.get(name);
+    b.given ||= bot.given || "";
+    b.addresses++;
+    b.probes += probes;
+    b.ms += ms;
+    b.last = Math.max(b.last, last);
+    if (Object.keys(b.ips).length < KNOWN_LIMITS.addresses) b.ips[ip] = [verdict, at, how, bot.claim];
   }
+  const out = [...bots.values()].sort((a, b) => b.probes - a.probes).slice(0, KNOWN_LIMITS.bots);
   // Whatever room is left goes to the lists that are a day old, so that they are
   // here when somebody arrives.
   if (env.LABYRINTH_DB) await Promise.all(LISTS.filter((url) => !kept.lists[url] || seconds - kept.lists[url].at >= DAY).slice(0, Math.max(0, KNOWN_LIMITS.lists - read)).map((url) => listOf(url)));
   if (read) await writeDoc(env, KEYS.makers, kept);
-  if (env.LABYRINTH_DB) await env.LABYRINTH_DB.prepare("DELETE FROM claims WHERE at < ?").bind(seconds - 30 * DAY).run().catch(() => null);
-  await writeDoc(env, KEYS.known, { v: 1, at: seconds, bots: out });
+  if (env.LABYRINTH_DB) await env.LABYRINTH_DB.prepare("DELETE FROM said WHERE at < ?").bind(seconds - 30 * DAY).run().catch(() => null);
+  await writeDoc(env, KEYS.known, { v: 2, at: seconds, bots: out });
   return `${out.length} bots, ${checked} addresses checked`;
 }
 
 // ---- the page ---------------------------------------------------------------
 
-function realness(ips) {
-  const all = Object.values(ips).map(([v]) => v);
-  const [real, fake] = ["real", "fake"].map((v) => all.filter((x) => x === v).length);
-  const parts = [];
-  if (real) parts.push(`<span class="real">${fake || real < all.length ? `${fmt(real)} confirmed` : "Confirmed"}</span>`);
-  if (fake) parts.push(`<span class="fake">${fake < all.length ? `${fmt(fake)} false` : "False claim"}</span>`);
-  if (!parts.length) parts.push(`<span class="open">${all.some((v) => !v) ? "Being checked" : "Cannot be checked"}</span>`);
-  return { html: parts.join(", "), sort: fake ? 2 : real ? 0 : 1 };
+const CHECKED = { real: ["real", "Verified"], fake: ["fake", "Fake"], open: ["open", "Not verified"], "": ["open", "Being checked"] };
+const HOW = { list: "Published list", name: "Name leads back", owner: "Network owner only" };
+function checkedOf({ ips, role }) {
+  const all = Object.values(ips);
+  const verdict = ["fake", "real", "open", ""].find((v) => all.some(([had]) => had === v)) || "";
+  const [cls, word] = role === "network" ? ["open", "From its network"] : CHECKED[verdict];
+  const how = [...new Set(all.map(([, , proof]) => HOW[proof]).filter(Boolean))].join(", ") || (verdict === "fake" ? "On no list" : verdict !== "open" ? "" : role === "link" ? "A link proves nothing" : "Nothing to check it by");
+  return { word: { html: `<span class="${cls}">${word}</span>`, sort: word }, how, score: verdict === "real" && role === "crawler" ? "Capped at 15" : "Not capped" };
 }
-const SAYS = { real: "confirmed", fake: "false claim", open: "cannot be checked", "": "being checked" };
 
 export function drawKnown(doc, bot = "", marks = null) {
   const { bots, at } = normalizeKnown(doc);
-  const lead = `<p class="lead">Search engines, AI crawlers and scanning services that say who they are, from the probes of the last ${KNOWN_WINDOW} days. They are trapped and counted like any other bot.</p>`;
+  const lead = `<p class="lead">Bots that say who they are, what each is here for, and whether that could be checked. From the probes of the last ${KNOWN_WINDOW} days: they are trapped and counted like any other bot.</p>`;
   if (!bots.length) return lead + card("No known bots yet", `<p>${at ? "None has asked for bait so far." : "The list is made within the hour."}</p>`, "full");
   return (
     lead +
@@ -359,29 +422,40 @@ export function drawKnown(doc, bot = "", marks = null) {
         "known",
         "known-bots",
         [
-          { name: "Name" },
-          { name: "What it is" },
-          { name: "What it does", wide: true },
-          { name: "Is it true" },
-          { name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true },
+          { name: "Who" },
+          { name: "Here to" },
+          { name: "Name it gives" },
+          { name: "Checked" },
+          { name: "Score" },
           { name: "Addresses", num: true },
           { name: "Probes", num: true, sorted: true },
-          { name: "Time wasted", key: "Time wasted (ms)", num: true },
+          { name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true },
         ],
-        bots.map((b) => [
-          cell(b.name),
-          cell(b.kind),
-          cell(b.about),
-          realness(b.ips),
-          { html: when(b.last), sort: b.last },
-          { html: `${fmt(b.addresses)}<details><summary>Show</summary>${Object.entries(b.ips).map(([ip, [v]]) => `${addressCell(ip, bot, marks).html}, ${SAYS[v]}`).join("<br>")}</details>`, sort: b.addresses },
-          numCell(b.probes),
-          { html: duration(b.ms), sort: b.ms },
-        ])
+        bots.map((b) => {
+          const is = checkedOf(b);
+          const cells = [
+            { html: `<details><summary>${esc(b.name)}</summary></details>`, sort: b.name },
+            cell(b.kind),
+            cell(b.given || "none"),
+            is.word,
+            cell(is.score),
+            numCell(b.addresses),
+            numCell(b.probes),
+            { html: when(b.last), sort: b.last },
+          ];
+          const lines = [
+            ["What it does", esc(b.about)],
+            ["How it was checked", is.how],
+            ["Time wasted", duration(b.ms)],
+            ["Addresses", `<span class="ips">${Object.keys(b.ips).map((ip) => `<span>${addressCell(ip, bot, marks).html}</span>`).join("")}</span>`],
+          ];
+          cells.more = `<div><dl class="facts">${lines.filter(([, html]) => html).map(([name, html]) => `<dt>${name}</dt><dd>${html}</dd>`).join("")}</dl></div>`;
+          return cells;
+        })
       ) +
         note(
-          `Anybody can call a bot Googlebot. <b>Confirmed</b> means its network belongs to the owner, or the address is on the list the owner publishes, or has a name that only the owner can give it. ` +
-            `<b>False claim</b> means it is none of these, for an owner whose own bots always pass. The rest cannot be told either way.${at ? ` Last looked at ${when(at)}.` : ""}`
+          `Anybody can call a bot Googlebot. <b>Verified</b> means the address is on the list its maker publishes, or has a host name that only its maker can give it. ` +
+            `<b>Fake</b> means it is neither, for a maker whose own bots always are. A verified crawler's score is capped at 15, unless it does what no crawler does. Whatever fetches for a person, or only comes from a company's network, is judged by what it does.${at ? ` Last looked at ${when(at)}.` : ""}`
         ),
       "full"
     )
@@ -391,9 +465,9 @@ export function drawKnown(doc, bot = "", marks = null) {
 export const KNOWN_CSS = `.real{color:var(--green)}.fake{color:var(--bad);font-weight:600}.open{color:var(--dim)}td details summary{display:list-item;cursor:pointer;color:var(--dim)}`;
 
 export async function known(request, env, ctx) {
-  const { marksOf, readBadges } = await import("./badges.js");
+  const [{ marksOf, readBadges }, { GANGS_CSS }] = await Promise.all([import("./badges.js"), import("./gangs.js")]);
   const [doc, badges] = await Promise.all([readKnown(env), readBadges(env)]);
   const body = heading(ctx.session, ctx.base, "known") + drawKnown(doc, `${ctx.base}/bot`, marksOf(badges)) + `<div id="tip" hidden></div>`;
   const nonce = freshNonce();
-  return htmlResponse(page("Labyrinth: known bots", body, { css: REPORT_CSS + KNOWN_CSS, script: REPORT_JS, nonce }), 200, [secure(nonce)]);
+  return htmlResponse(page("Labyrinth: known bots", body, { css: REPORT_CSS + GANGS_CSS + KNOWN_CSS, script: REPORT_JS, nonce }), 200, [secure(nonce)]);
 }

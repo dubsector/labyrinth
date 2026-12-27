@@ -21,7 +21,7 @@ import { esc } from "./shell.js";
 import { EXPORT_LIB, TABLE_JS, tableTools } from "./tables.js";
 import { providerFor } from "./providers.js";
 import { afterFor, shownAs } from "./classify.js";
-import { BROWSER, DRESS_SQL, DRIVEN, REACH_SQL, SCRIPT, STEPS, TOOK_SQL, TOOK_WHERE, namesFor, stepOf } from "./aims.js";
+import { BROWSER, DRESS_SQL, DRIVEN, REACH_SQL, SCRIPT, STEPS, TOOK_SQL, TOOK_WHERE, namesFor, stepOf, verdictFor } from "./aims.js";
 import { oneSite, nameOf, placeOf, isName, addressesOf } from "./sites-list.js";
 
 const HOUR = 3600;
@@ -327,12 +327,14 @@ export const numCell = (n) => ({ html: fmt(n), sort: Number(n) });
 const BADGES = [[1, "Tor exit", "Traffic from the Tor network comes out here: whoever it is, this is not where they are"], [2, "Criminal network", "On Spamhaus's DROP list: a network that was hijacked, or is leased by spam or cybercrime operations. It says nothing about this one address"]];
 // Who a bot is, as a cell: name is what shownAs() calls it, and one says what was
 // found out about its address (verdictsOf in known.js), if anything was.
-const PROVED = { real: ["Confirmed", "Checked against its maker's own network, list or host names"], fake: ["False claim", "Its maker says that all of its own bots can be recognized, and this is none of them"] };
-export function whoCell(name, one) {
-  const says = name.startsWith("Says: ") ? name.slice(6) : name;
-  if (!one || one.name !== says || !Object.hasOwn(PROVED, one.verdict)) return cell(name);
-  const [word, title] = PROVED[one.verdict];
-  return { html: `${esc(one.verdict === "real" ? says : name)} <span class="badge ${one.verdict === "real" ? "sure" : "false"}" title="${title}">${word}</span>`, sort: `${says} (${word.toLowerCase()})` };
+const PROVED = { real: ["sure", "Verified", "Its address is on the list its maker publishes, or has a host name that only its maker can give"], fake: ["false", "Fake", "Its maker says that all of its own bots can be recognized, and this is none of them"] };
+export function whoCell(name, verdicts) {
+  const one = verdictFor(verdicts, name);
+  if (!one) return cell(name);
+  if (one.role === "network") return { html: `${esc(name)} <span class="badge" title="It comes from this company's own network. That says where it runs, not who sent it">${esc(one.name)}</span>`, sort: `${name} (${one.name})` };
+  if (!Object.hasOwn(PROVED, one.verdict)) return cell(name);
+  const [cls, word, title] = PROVED[one.verdict];
+  return { html: `${esc(one.name)} <span class="badge ${cls}" title="${title}">${word}</span>`, sort: `${one.name} (${word.toLowerCase()})` };
 }
 export const badges = (n) => BADGES.map(([bit, name, title]) => (n & bit ? ` <span class="badge" title="${title}">${name}</span>` : "")).join("");
 export function addressCell(ip, bot, marks) {

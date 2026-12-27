@@ -93,9 +93,13 @@ test("a campaign, a checked name and a real tool all come before what it goes fo
   assert.equal(named({ ua: "Nuclei/3.1" }), "Nuclei");
   assert.equal(named({ tool: "openhack" }), "OpenHack");
   const claude = { ua: "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; ClaudeBot/1.0; +claudebot@anthropic.com)" };
-  assert.equal(named(claude, { name: "Anthropic", verdict: "real" }), "Anthropic, confirmed");
-  assert.equal(named(claude, { name: "Anthropic", verdict: "fake" }), "Says Anthropic, is not");
-  assert.equal(named(claude), "Says: Anthropic");
+  assert.equal(named(claude, { name: "Anthropic crawler", claim: "Anthropic crawler", verdict: "real" }), "Anthropic crawler, verified");
+  assert.equal(named(claude, { name: "Says it's ClaudeBot", claim: "Anthropic crawler", verdict: "fake" }), "Says it's ClaudeBot, fake");
+  assert.equal(named(claude), "Says: Anthropic crawler");
+  // From a maker's own network without its name: a script is somebody there, a tool is still that tool.
+  const there = { name: "Probably somebody using Anthropic's AI", claim: "", role: "network", verdict: "open" };
+  assert.equal(named({ ua: "Nuclei/3.1" }, there), "Nuclei");
+  assert.equal(named(claude, there), "Says: Anthropic crawler");
   // No name of a program without a match: those from here say what it does.
   const alone = namesFor({ clients: [client()], asks: rows });
   assert.equal(alone.tool(client()), "Secrets hunter");

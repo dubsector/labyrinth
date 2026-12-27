@@ -72,6 +72,15 @@ export function wornIn(headers, transport) {
 
 // ---- names for a page of probes ----------------------------------------------
 
+// Of what was found out about an address (verdictsOf in known.js), the one that a client shown as `name` is, or null. Nobody's name and a
+// network that is a maker's own go together, so that one fits any client without.
+export function verdictFor(one, name) {
+  if (!one) return null;
+  const says = name.startsWith("Says: ") ? name.slice(6) : name;
+  const all = one.all || [one];
+  return all.find((v) => v.claim === says) || (name.startsWith("Says: ") ? null : all.find((v) => v.role === "network")) || null;
+}
+
 // clients: { ip, tool, ua, sig, stack, n, worn, bare, mute }, asks: { ip, path, kind, n } of those that
 // claim to be a browser, kits: ip -> name (kits.js), verdicts: verdictsOf (known.js).
 // Returns { name(r), tool(r), dress(ip), of(ip) }: what one probe's bot is called, the same as the
@@ -105,11 +114,12 @@ export function namesFor({ clients = [], asks = [], kits = null, verdicts = null
   };
   const tool = (r) => {
     const kind = name(r);
-    const one = verdicts && verdicts.get(text(r.ip));
-    const says = kind.startsWith("Says: ") ? kind.slice(6) : kind;
-    if (!one || one.name !== says) return kind;
-    if (one.verdict === "fake") return `Says ${says}, is not`;
-    return one.verdict === "real" && says !== kind ? `${says}, confirmed` : kind;
+    const one = verdictFor(verdicts && verdicts.get(text(r.ip)), kind);
+    if (!one) return kind;
+    // Nothing better is known of a script or a browser from there. A tool keeps its name.
+    if (one.role === "network") return isScript(kind) || OPEN.has(kind) || kind === TOO_LITTLE ? one.name : kind;
+    if (one.verdict === "fake") return `${one.name}, fake`;
+    return one.verdict === "real" ? `${one.name}, verified` : kind;
   };
   const most = new Map();
   const dressed = new Map();
@@ -151,6 +161,10 @@ export const TOOK_WHERE = `blob2 IN (${inList(DATA)})`;
 
 export const stepOf = ({ paths, found, pages, used, tried }) => STEPS[num(tried) ? 5 : num(used) ? 4 : num(pages) >= TOOK_PAGES ? 3 : num(found) ? 2 : num(paths) > 1 ? 1 : 0][0];
 
+// Whether it sent a name and a password. Opening a login page is no more than
+// following a link, which every search engine does.
+export const isLogin = (s) => (text(s.kind) === "login" && text(s.sent).startsWith("POST")) || text(s.sent).includes("login refused");
+
 // The same for one address, from what the Bot page has read, with what it goes by.
 //   did { path, kind, stayed, longest }   steps { sent, lure, path, kind }
 export function reachOf({ did, steps }) {
@@ -158,7 +172,6 @@ export function reachOf({ did, steps }) {
   const read = did.filter((r) => SECRETS.includes(text(r.kind)) && num(r.stayed)).sort((a, b) => num(b.longest) - num(a.longest))[0];
   const pages = new Set(did.filter((r) => DATA.includes(text(r.kind))).map((r) => r.path));
   const used = steps.find((s) => num(s.lure));
-  const isLogin = (s) => (s.kind === "login" && text(s.sent).startsWith("POST")) || text(s.sent).includes("login refused");
   const logins = steps.filter((s) => num(s.lure) !== 20 && isLogin(s)).length;
   const attack = did.find((r) => r.kind === "exploit");
   const step = stepOf({ paths: paths.size, found: read ? 1 : 0, pages: pages.size, used: used ? 1 : 0, tried: logins || attack ? 1 : 0 });
