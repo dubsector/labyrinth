@@ -123,9 +123,9 @@ export function answerFor(company, request, url, part = "main") {
 
 // Every answer of a company's host says it is not for search engines, the
 // trap's too.
-export function hidden(response) {
+export function hidden(response, robots = "noindex, nofollow") {
   if (response.headers.has("x-robots-tag")) return response;
   const out = new Response(response.body, response);
-  out.headers.set("x-robots-tag", "noindex, nofollow");
+  out.headers.set("x-robots-tag", robots);
   return out;
 }

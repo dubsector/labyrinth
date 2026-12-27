@@ -14,8 +14,8 @@
 //   - 20 files a day, after that the server refuses
 import { HTML, escapeHtml, fileDecoy } from "./decoys.js";
 import { exploitDecoy } from "./exploits.js";
-import { hmac } from "./hmac.js";
-import { settledInNotes } from "./trail.js";
+import { hmac, utf8 } from "./hmac.js";
+import { sha1 } from "./sha1.js";
 import { has, world } from "./world.js";
 
 export const VITE_WAYS = [{ holdMs: 5000 }, { holdMs: 10000 }, { holdMs: 16000 }];
@@ -107,7 +107,7 @@ const PLAIN = "";
 //   its: { secret, host, names, who }, and key and cloud, the planted keys, or "" for none
 function fileOf(path, { secret, host, names, key, cloud, who }) {
   const root = rootOf();
-  const { staging } = settledInNotes();
+  const staging = `${world.app}-staging-1`;
   const api = `https://${host}/api/v1`;
   const token = (about, size = 16) => hexOf(secret, `${about}|${who}`, size);
   if (path.startsWith(`${root}/`)) {
@@ -192,7 +192,9 @@ function isBroken(said) {
 
 const small = (value, most) => (Number.isInteger(value) && value > 0 ? Math.min(value, most) : 0);
 const say = (visit, type, body, action, more = {}) => {
-  const print = `${body.length.toString(16)}-${visit.who.slice(0, 11)}`;
+  // By what is in it, as the packages of such a server make one.
+  const bytes = utf8(body);
+  const print = `${bytes.length.toString(16)}-${btoa(String.fromCharCode(...sha1(bytes))).slice(0, 27)}`;
   return { kind: "vite", family: "vite", type, body, action, quick: true, tag: `maze:vite:${visit.variant + 1}`, headers: { "cache-control": "no-cache", vary: "Origin", etag: `W/"${print}"` }, ...more };
 };
 const bare = { "cache-control": "no-cache", vary: "Origin" };

@@ -1,0 +1,138 @@
+// Two installations of this public code must not look alike, or one search finds them all.
+// Asks made-up installations for the same addresses and compares what they say.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { withLabyrinth } from "../src/index.js";
+import { KEYS } from "../src/store.js";
+import { mannerOf } from "../src/manner.js";
+
+console.log = () => {};
+const NOW = Date.UTC(2026, 11, 27, 9, 30);
+Date.now = () => NOW;
+const HOST = "firm.test";
+const NAMES = ["api", "staging", "docs", "backup", "ci", "status", "old", "portal"];
+const sites = { v: 1, sites: [{ host: HOST, name: "", at: 1, minotaur: true, api: true, names: NAMES.map((name) => ({ name, at: 1 })) }] };
+// The same story for all of them. What differs is then the installation's own doing.
+const story = {
+  name: "Firm Example",
+  app: "orders",
+  on: ["vite", "shell"],
+  people: ["Ann", "Ben", "Cid", "Dan", "Eve"].map((name) => ({ name, role: "Support" })),
+  servers: [["db", "Main database"], ["web", "Website"], ["files", "Shared files"]].map(([kind, use]) => ({ name: `orders-${kind}-1`, use })),
+};
+const SEEDS = ["0123456789abcdef", "f00dfeedcafe4321", "1a2b3c4d5e6f7081", "9b8a7c6d5e4f3021", "77aa66bb55cc44dd"].map((s) => s.repeat(4));
+const [A, B] = SEEDS;
+
+async function ask(seed, path, { method = "GET", headers = {} } = {}) {
+  const waits = [];
+  const env = {
+    LABYRINTH_SEED: seed, LABYRINTH_KEY: seed.slice(0, 40), LABYRINTH_COMPANY_HOSTS: HOST,
+    LABYRINTH_DELAY_MS: "2", LABYRINTH_MIN_DELAY_MS: "1", LABYRINTH_MAX_DELAY_MS: "3",
+    LABYRINTH_NET_BURST: "100000", LABYRINTH_NET_DAY: "100000", LABYRINTH_DEEP_DAY: "100000",
+    LABYRINTH_KV: { get: async (key) => (key === KEYS.sites ? sites : null) },
+  };
+  const [, name, rest] = /^([a-z]*)(\/.*)$/.exec(path);
+  const request = new Request(`https://${name ? `${name}.` : ""}${HOST}${rest}`, { method, headers: { "cf-connecting-ip": "203.0.113.9", "user-agent": "x", ...headers } });
+  const site = withLabyrinth({ fetch: async () => new Response("", { status: 404 }) }, { story });
+  const res = await site.fetch(request, env, { waitUntil: (p) => waits.push(p) });
+  const body = await res.text();
+  await Promise.all(waits);
+  return { status: res.status, headers: Object.fromEntries(res.headers), body };
+}
+
+// How many of a hundred lines may be the same in two installations. This is where the code
+// stands, and a number may only go down. Going up needs a reason, written next to it.
+const MOST = {
+  "/.env": 80, "/.env.bak": 77, "/config.json": 88, "/config.yml": 87, "/wp-config.php": 80, "/backup.sql": 62,
+  // What the format or the program itself writes.
+  "/.git/config": 100, "/.aws/config": 100, "/.claude/settings.json": 72, "/.cursor/mcp.json": 82, "/wp-login.php": 100, "staging/@vite/client": 96, "staging/package.json": 90,
+  "/.git/logs/HEAD": 0, "/.aws/credentials": 67, "/.vscode/sftp.json": 86,
+  "/swagger.json": 98, "/openapi.json": 98, "/swagger/": 92, "/api/v1/users": 0, "/api/v1/customers": 0, "/api/v1/orders": 0, "/api/v1/export/invoices.csv": 0, "/api/v1/admin/keys": 0, "/v1/models": 0, "/api/tags": 0, "/actuator/env": 0,
+  "/login": 92, "/admin": 38, "/intranet/": 43, "/docs/environments.md": 67,
+  "old/": 94, "old/info.php": 96, "old/server-status": 97, "old/logs/error.log": 0, "old/.bash_history": 60,
+  "backup/": 44, "ci/": 50, "status/": 91, "docs/": 91, "api/": 0, "portal/portal": 100,
+};
+const linesOf = (text) => [...new Set(text.split("\n").map((line) => line.trim()).filter((line) => line.length > 3))];
+
+test("the same address says something else in another installation, and the same in this one", async () => {
+  await Promise.all(
+    Object.entries(MOST).map(async ([path, most]) => {
+      const [one, two, again] = await Promise.all([ask(A, path), ask(B, path), ask(A, path)]);
+      assert.equal(one.body, again.body, `${path} changes between visits`);
+      assert.ok(one.status !== 404 && one.body, `${path} is not there any more`);
+      const theirs = new Set(linesOf(two.body));
+      const mine = linesOf(one.body);
+      const share = Math.round((100 * mine.filter((line) => theirs.has(line)).length) / mine.length);
+      assert.ok(share <= most, `${path}: ${share} of 100 lines are the same, at most ${most} were`);
+      for (const got of [one, two]) assert.doesNotMatch(got.body + JSON.stringify(got.headers), /labyrinth|minotaur|daedalus/i, path);
+    })
+  );
+});
+
+test("no header is the same in five of them, and JSON is not laid out alike", async () => {
+  const layouts = new Set();
+  for (const path of ["/.env", "/login", "/api/v1/users", "api/nothing"]) {
+    const all = await Promise.all(SEEDS.map((seed) => ask(seed, path)));
+    for (const name of new Set(all.flatMap((got) => Object.keys(got.headers)))) {
+      if (["content-type", "x-content-type-options", "content-length"].includes(name)) continue;
+      assert.ok(new Set(all.map((got) => got.headers[name])).size > 1, `${path}: ${name} is ${all[0].headers[name]} in each`);
+    }
+    if (path.includes("api")) for (const got of all) layouts.add((/^[[{](\n[ \t]+)?/.exec(got.body) || [])[1] || "one line");
+  }
+  assert.ok(layouts.size >= 3, [...layouts].map((l) => JSON.stringify(l)).join());
+  assert.ok(!layouts.has("\n "), "one space, as nobody writes it");
+});
+
+test("waits are not whole half seconds, nor the same elsewhere", () => {
+  for (const path of ["/.env", "/backup.sql", "/wp-login.php", "/api/v1/users"]) {
+    const all = SEEDS.map((seed) => mannerOf(seed, HOST).time(45000, path, { random: () => 0.5 }));
+    assert.equal(new Set(all).size, SEEDS.length);
+    assert.ok(all.filter((ms) => ms % 500 === 0).length < 2, String(all));
+  }
+});
+
+test("a HEAD says what the GET says, and a mark that is sent is honored", async () => {
+  let marked = 0;
+  await Promise.all(
+    [A, B].flatMap((seed) => Object.keys(MOST).map(async (path) => {
+      const [head, get] = await Promise.all([ask(seed, path, { method: "HEAD" }), ask(seed, path)]);
+      // A place in the line is given on a GET only.
+      const same = (got) => Object.fromEntries(Object.entries(got.headers).filter(([name]) => !/request-id|trace-id|correlation-id/.test(name) && !(name === "content-length" && path.includes("/export/"))));
+      assert.deepEqual([head.status, same(head)], [get.status, same(get)], path);
+      if (get.status !== 200) return;
+      const { etag, "last-modified": at } = get.headers;
+      for (const [name, value] of [["if-none-match", etag], ["if-modified-since", etag ? "" : at]]) {
+        if (!value) continue;
+        marked++;
+        const got = await ask(seed, path, { headers: { [name]: value } });
+        assert.deepEqual([got.status, got.body, got.headers.etag, got.headers["content-type"], got.headers["content-length"]], [304, "", etag, undefined, undefined], path);
+        const other = await ask(seed, path, { headers: { [name]: name === "if-none-match" ? '"other"' : "Mon, 01 Jan 2001 00:00:00 GMT" } });
+        assert.deepEqual([other.status, other.body], [200, get.body], path);
+      }
+    }))
+  );
+  assert.ok(marked > 10, String(marked));
+});
+
+test("everything on the API's name has one way of answering, a thing that is not there too", async () => {
+  for (const seed of SEEDS) {
+    const all = await Promise.all(["api/", "api/nothing", "api/api/v1/users", "api/api/v1/orders", "api/api/v1/admin/keys", "api/api/v1/export/invoices.csv"].map((path) => ask(seed, path)));
+    const ways = new Set(all.map((got) => JSON.stringify([got.headers["cache-control"], got.headers["x-robots-tag"], got.headers.vary, got.headers["content-type"], Object.keys(got.headers).filter((name) => /-id$/.test(name)), (/^[[{](\n[ \t]+)?/.exec(got.body) || [])[1]])));
+    assert.equal(ways.size, 1, [...ways].join("\n"));
+    assert.deepEqual([all[1].status, JSON.parse(all[1].body)], [404, { error: "not found" }]);
+  }
+});
+
+test("an old server names one PHP on its page and in its headers, and files are marked by what is in them", async () => {
+  const seen = new Set();
+  for (const seed of SEEDS) {
+    const got = await ask(seed, "old/info.php");
+    const [, version] = /PHP Version (7\.4\.\d\d)</.exec(got.body);
+    assert.equal(got.headers["x-powered-by"], `PHP/${version}`);
+    seen.add(version);
+  }
+  assert.ok(seen.size > 1);
+  const marks = await Promise.all(["staging/@vite/client", "staging/package.json"].map(async (path) => (await ask(A, path)).headers.etag));
+  for (const mark of marks) assert.match(mark, /^W\/"[0-9a-f]+-[A-Za-z0-9+/]{27}"$/);
+  assert.notEqual(marks[0].split("-")[1], marks[1].split("-")[1]);
+});

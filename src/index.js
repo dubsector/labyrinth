@@ -268,6 +268,7 @@ function mailOf(env, hostname) {
   const here = hostname.toLowerCase() === host;
   return partOf(host) === "mail" && (here || isAdded(host)) && !offIn(env, "mail") ? { host, here, build: buildFrom(env.LABYRINTH_MAIL_BUILD, Date.now()) } : null;
 }
+const mannerFor = (env, hostname) => mannerOf((usableSeed(env.LABYRINTH_SEED) && env.LABYRINTH_SEED) || env.LABYRINTH_KEY || "", hostname, homeOf(hostname.toLowerCase()));
 const siteOf = (env, hostname) => worldOf(env.LABYRINTH_SEED, homeOf(hostname.toLowerCase()), { story: env[STORY] || null, hosts: env.LABYRINTH_COMPANY_HOSTS, wild: isWild(hostname) });
 
 // Those that another web server passes on.
@@ -408,7 +409,7 @@ function hooks(request, env, ctx, rules, policy, said, sent = null) {
     mail: mailOf(env, new URL(request.url).hostname),
     names: namesOf(env, new URL(request.url).hostname),
     // How this installation differs from any other (manner.js).
-    manner: mannerOf((usableSeed(env.LABYRINTH_SEED) && env.LABYRINTH_SEED) || env.LABYRINTH_KEY || "", new URL(request.url).hostname),
+    manner: mannerFor(env, new URL(request.url).hostname),
     relayed: passedOn.has(request),
     delayMs: bounds(env).baseMs,
     maxMs: longest,
@@ -639,7 +640,7 @@ export function withLabyrinth(site, { story = null } = {}) {
       if (company && (company.off || !part)) return answerFor(company, request, url, part);
       const site = company ? { fetch: async () => answerFor(company, request, url, part) } : handler;
       const answer = await inFront(site, request, rawEnv, env, url, ctx);
-      return company && answer ? hidden(answer) : answer;
+      return company && answer ? hidden(answer, mannerFor(env, url.hostname).robots) : answer;
     },
     async scheduled(controller, env, ctx) {
       if (typeof handler.scheduled === "function") await handler.scheduled(controller, env, ctx);
@@ -679,9 +680,17 @@ async function inFront(site, request, rawEnv, env, url, ctx) {
   if (!trapped) {
     labyrinthMiss(request, rawEnv);
     // Which names there are is only known once the list has been read.
-    if (url.hostname.toLowerCase().startsWith("mail.") && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname)) await learned(env, { ctx });
+    if (/^(?:mail|api)\./i.test(url.hostname) && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname)) await learned(env, { ctx });
+    if (env.LABYRINTH_OFF) return response;
     const mail = mailOf(env, url.hostname);
-    return mail && mail.here && !env.LABYRINTH_OFF ? nothingHere() : response;
+    if (mail && mail.here) return nothingHere();
+    // An API says so in JSON, whatever the pages of the site do.
+    const host = url.hostname.toLowerCase();
+    if (partOf(host) !== "api" || !isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, host) || offIn(env, "api")) return response;
+    const manner = mannerFor(env, host);
+    const headers = { "content-type": "application/json; charset=utf-8", "x-content-type-options": "nosniff" };
+    manner.dress(headers, { is: "api", path: url.pathname });
+    return new Response(request.method === "HEAD" ? null : manner.layout('{\n "error": "not found"\n}\n'), { status: 404, headers });
   }
   if (response.body) ctx.waitUntil(response.body.cancel().catch(() => {}));
   return trapped;

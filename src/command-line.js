@@ -592,7 +592,7 @@ export const ANSWERS = {
     s.failed ||= !found.length;
     return joined(found.map((name) => `/usr/bin/${name}`));
   },
-  php: (a, s) => (a.some((one) => /^(?:-v|--version)$/.test(one)) ? "PHP 7.4 (cli) (NTS)\n" : a.some((one) => /sock|curl|fopen\(.{0,3}http/i.test(one)) ? ((s.slow = true), err(s, "PHP Warning:  Connection timed out\n")) : ""),
+  php: (a, s) => (a.some((one) => /^(?:-v|--version)$/.test(one)) ? `PHP ${world.php} (cli) (NTS)\n` : a.some((one) => /sock|curl|fopen\(.{0,3}http/i.test(one)) ? ((s.slow = true), err(s, "PHP Warning:  Connection timed out\n")) : ""),
   // A command in a command, one level deep.
   sh: (a, s) => {
     // What it gets to read are commands too.
