@@ -338,12 +338,12 @@ async function trapSent(request, env, url, ctx, taken) {
     said = voiceFor(policy, { type: clientFor(firmTool(toolFor(request, url.pathname)), c.userAgent, rules, c.sig, c.stack), ip: request.headers.get("cf-connecting-ip") || "" });
   }
   const made = await sentDecoy(taken, request, url, { bait: isBait, lures: luresOf(env), voice: said.voice, wild: isWild(url.hostname), site: siteOf(env, url.hostname), secret, home: homeOf(url.hostname), mail: mailOf(env, url.hostname) });
-  return made ? serve(request, url, made.decoy, hooks(request, env, ctx, rules, policy, said.tag), { via: made.via, planting: made.planting }) : null;
+  return made ? serve(request, url, made.decoy, hooks(request, env, ctx, rules, policy, said.tag, made.sent), { via: made.via, planting: made.planting }) : null;
 }
 
 // What every decoy goes through on its way out: the budget, the pacing and
 // the record.
-function hooks(request, env, ctx, rules, policy, said) {
+function hooks(request, env, ctx, rules, policy, said, sent = null) {
   const head = request.method === "HEAD";
   let client;
   const who = () => (client ||= clientOf(request));
@@ -423,15 +423,17 @@ function hooks(request, env, ctx, rules, policy, said) {
       // Who else knows this one, if the owner has that switched on. Not only the
       // dashboard's Worker: a site with one of its own binds the same database.
       if (env.LABYRINTH_DB) ctx.waitUntil(import("./arrive.js").then(({ arrived }) => arrived(env, hit.ip, { ua: c.userAgent, org: (request.cf && request.cf.asOrganization) || "" })).catch((err) => console.log("labyrinth", "not looked up on arrival:", String(err && err.message).slice(0, 120))));
+      // A cleaned copy of an attack, each different one once (payloads.js).
+      const payload = env.LABYRINTH_DB && !head ? import("./payloads.js").then(({ keepPayload }) => keepPayload(env, request, { sent, family: (hit.sent && hit.sent.family) || "", attack: hit.kind === "exploit" })).catch((err) => (console.log("labyrinth", "payload not kept:", String(err && err.message).slice(0, 120)), 0)) : 0;
       // Stored once the scanner has left, so the row says how long it stayed.
       ctx.waitUntil(
-        stay.then((how) => {
+        Promise.all([stay, payload]).then(([how, id]) => {
           // An answer that was not paced says nothing about patience.
           if (known && !head && hit.pace.tag) {
             const kept = patienceOf().note(known, { plannedMs: hit.delayMs, ...how, lead: hit.pace.tag.startsWith("lead:") }, longest);
             if (kept) ctx.waitUntil(kept);
           }
-          return recordHit(env, { ...hit, ...how, readMs }, request, c);
+          return recordHit(env, { ...hit, ...how, readMs, payload: id }, request, c);
         })
       );
     },
@@ -539,6 +541,12 @@ export async function labyrinthScheduled(controller, rawEnv, ctx) {
     console.log("labyrinth", "the key:", await noteKey(env, { now }));
   } catch (err) {
     console.log("labyrinth", "the key failed:", String(err && err.message));
+  }
+  try {
+    const { dropOldPayloads } = await import("./payloads.js");
+    console.log("labyrinth", "payloads:", await dropOldPayloads(env, { now }));
+  } catch (err) {
+    console.log("labyrinth", "payloads failed:", String(err && err.message));
   }
   try {
     const { noteUsage } = await import("./usage.js");

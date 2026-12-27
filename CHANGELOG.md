@@ -7,6 +7,22 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Maze 0.24.0 (trap-v0.24.0)
+
+- What bots send is kept, once for each different attack: the address, the headers and, new, what was
+  inside. Only of what a trap answers after the site itself said "not found". What the site's own pages,
+  payment services and webhooks send is never read. Passwords, keys, prompts, names, mail addresses and
+  other personal details are cut out before anything is saved. It needs the D1 database (`LABYRINTH_DB`).
+
+Sites with their own copy get this once they are updated. Nothing else has to be done.
+
+## Dashboard 0.46.0 (dashboard-v0.46.0)
+
+- A new page, Payloads, shows what bots sent: what kind of attack it is, what it goes after, the known
+  hole it uses where one matches, what it would have done, where it points to and who sent it. Nothing
+  of it is ever run or opened. Kept for 90 days after it was last sent.
+- The page of a bot says what kinds of attacks it sent.
+
 ## Maze 0.23.0 (trap-v0.23.0)
 
 - A bot that says who it is, is checked by what it does for its maker as it comes: a crawler that goes

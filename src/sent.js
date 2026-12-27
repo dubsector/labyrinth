@@ -13,6 +13,7 @@
 import { exchangeReply, EXCHANGE_SENDS } from "./exchange.js";
 import { isCompanyHost } from "./world.js";
 import { exploitOf, exploitDecoy } from "./exploits.js";
+import { KINDS, kindIn } from "./attacks.js";
 import { turnWorld } from "./decoys.js";
 import { graphqlReply, GRAPHQL_PATHS } from "./graphql.js";
 import { apiReply, API_SENDS } from "./api.js";
@@ -39,8 +40,9 @@ export const FAMILIES = [
   { name: "login", path: LOGIN_PATHS, wild: true, answer: loginReply },
   { name: "graphql", path: GRAPHQL_PATHS, answer: graphqlReply },
   // Known attacks, whatever they are aimed at (exploits.js). `blind`: what was
-  // sent is not even read.
-  { name: "exploit", path: /^\//, only: (url, request) => exploitOf(request, url) !== "", blind: true, answer: (sent, ctx) => exploitDecoy(ctx.attack) },
+  // sent is not even read. `open`: but it is, for the
+  // cleaned copy that payloads.js keeps. The answer never depends on it.
+  { name: "exploit", path: /^\//, only: (url, request) => exploitOf(request, url) !== "", blind: true, open: true, answer: (sent, ctx) => exploitDecoy(ctx.attack) },
   // The made-up company's API (api.js). `api`: only on a site where the owner
   // switched it on. What is sent is read for a sign-in and for nothing else.
   { name: "api", path: /^\/api\/v1\/auth\/login\/?$/, api: true, answer: apiReply },
@@ -55,6 +57,17 @@ export const FAMILIES = [
   // that is all made up. No page there is anybody's own, so its form may be sent
   // with a browser too. What is typed is not read.
   { name: "exchange", path: EXCHANGE_SENDS, api: true, company: true, blind: true, answer: exchangeReply },
+  // Anything else that is sent to such a host, where what was sent is an attack.
+  // Without one the site's own 404 stands.
+  {
+    name: "exploit",
+    path: /^\//,
+    company: true,
+    answer: (sent) => {
+      const kind = kindIn(sent.text);
+      return kind ? exploitDecoy(KINDS[kind].name) : null;
+    },
+  },
 ];
 
 export const MOST_BYTES = 8192;
@@ -123,7 +136,8 @@ export function takeCopy(request, url, env = {}) {
   if (!family || (family.company ? switchedOff(env, url) || isSigned(request) : neverSent(request, url, env))) return null;
   const said = request.headers.get("content-length");
   const length = said !== null && /^\d{1,15}$/.test(said) ? Number(said) : -1;
-  const readable = !family.blind && length > 0 && length <= MOST_BYTES && request.body && !request.bodyUsed;
+  const closed = family.blind && !family.open;
+  const readable = !closed && length > 0 && length <= MOST_BYTES && request.body && !request.bodyUsed;
   return { family, copy: readable ? request.clone() : null, length };
 }
 
@@ -136,10 +150,11 @@ export function dropCopy(taken) {
 // as, or undefined. All of it is hostile text: a family may choose an answer
 // by it and never repeat it.
 export async function readSent(taken, method) {
-  const out = { method, read: false, length: taken.length, text: "", json: undefined };
+  const out = { method, read: false, length: taken.length, text: "", bytes: null, json: undefined };
   if (!taken.copy) return out;
   try {
-    out.text = await taken.copy.text();
+    out.bytes = new Uint8Array(await taken.copy.arrayBuffer());
+    out.text = new TextDecoder().decode(out.bytes);
     out.read = true;
   } catch {
     return out;
@@ -204,5 +219,5 @@ export async function sentDecoy(taken, request, url, { bait, lures = null, voice
     via,
     planting,
   });
-  return made && { decoy: { ...made, family: family.name }, via, planting };
+  return made && { decoy: { ...made, family: family.name }, via, planting, sent };
 }
