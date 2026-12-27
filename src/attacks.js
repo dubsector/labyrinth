@@ -32,7 +32,7 @@ export const KINDS = {
   fetch: { name: "Address for the server to open", to: "Reach inside", attck: "T1190", how: "An address inside the server's own network. If the server opens it, the attacker sees what only the server can." },
   script: { name: "Script in a page", to: "Attack visitors", attck: "T1059.007", how: "A script that a careless site would show to its next visitor, whose browser then runs it." },
   tool: { name: "Tool call", to: "Use a connected tool", attck: "T1190", how: "A request to an AI tool server to run one of its tools, as if the sender were allowed to." },
-  model: { name: "Model request", to: "Use somebody's AI for free", attck: "T1496", how: "A question for an AI model that somebody else pays for." },
+  model: { name: "Model request", to: "Use AI for free", attck: "T1496", how: "A question for an AI model that somebody else pays for." },
   pair: { name: "Factory sign-in", to: "Get in", attck: "T1078.001", how: "A name and password a product is delivered with. It works wherever nobody changed them." },
   guess: { name: "Password guess", to: "Get in", attck: "T1110", how: "A name and password tried on a login, usually one of a long list." },
   other: { name: "Something else", to: "Not clear", attck: "T1595", how: "Sent to a trap, without the marks of an attack that is known here." },

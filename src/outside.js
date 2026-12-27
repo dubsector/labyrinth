@@ -42,14 +42,15 @@ const words = (list, shape) => (Array.isArray(list) ? list : []).map((w) => plai
 // ---- the switches ------------------------------------------------------------
 // A document of their own, which the hourly run never writes. names is whether
 // Claude is asked about an unknown name (names.js): on, unless it was switched
-// off, because it already takes a key of the owner's. So are the lists of Tor and
+// off, because it already takes a key of the owner's. unknown is the same for attacks
+// that nothing here explains (unknown.js), and off until it is switched on. So are the lists of Tor and
 // Spamhaus.
 export const hasKey = (env) => Boolean(String(env.ABUSEIPDB_API_KEY || "").trim());
 export function switchesOf(doc, env = {}) {
   const is = (what) => Boolean(doc && typeof doc === "object" && doc[what] === true);
   const unless = (what) => !(doc && doc[what] === false);
   const lists = !env.LABYRINTH_LISTS_OFF;
-  return { shodan: is("shodan"), abuse: is("abuse"), ipsum: is("ipsum"), drop: lists && unless("drop"), tor: lists && unless("tor"), names: unless("names") };
+  return { shodan: is("shodan"), abuse: is("abuse"), ipsum: is("ipsum"), drop: lists && unless("drop"), tor: lists && unless("tor"), names: unless("names"), unknown: is("unknown") };
 }
 // The services that are asked about an address, of those that are on.
 // `there`: the dashboard's Worker can be asked to ask, with its key.
@@ -57,7 +58,7 @@ export const askingOf = (env, on, there = false) => Object.keys(OUTSIDE).filter(
 export async function setSwitch(env, what, on) {
   if (!Object.hasOwn(switchesOf(null), what) && what !== "share") return "There is no such service.";
   if (on && what === "abuse" && !hasKey(env)) return "AbuseIPDB needs your own free key first, in the secret ABUSEIPDB_API_KEY.";
-  if (on && what === "names" && !env.LABYRINTH_CLAUDE_KEY) return "This needs your own Claude key first, in the secret LABYRINTH_CLAUDE_KEY.";
+  if (on && (what === "names" || what === "unknown") && !env.LABYRINTH_CLAUDE_KEY) return "This needs your own Claude key first, in the secret LABYRINTH_CLAUDE_KEY.";
   const had = await readDocForChange(env, KEYS.outside);
   // share.js: until the owner chose, it says nothing.
   const share = had && typeof had.share === "boolean" ? { share: had.share } : {};
@@ -136,8 +137,8 @@ export async function botsWaiting(env, now = Date.now()) {
 }
 const mayAsk = (env, ip) => ADDRESS.test(ip) && Boolean(numberOf(ip)) && !isIgnored(env, ip);
 const trappedLately = async (env, only) => (await trappedRows(env, only)).map((r) => r.ip);
-async function trappedRows(env, only = "", days = 1) {
-  const rows = await sql(env, `SELECT index1 AS ip, sum(_sample_interval) AS n, min(toUnixTimestamp(timestamp)) AS first FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${only ? 90 : days}' DAY${only ? ` AND index1 = '${only}'` : ""}${withoutIgnored(env)} GROUP BY ip ORDER BY n DESC LIMIT 500`);
+async function trappedRows(env, only = "", days = 1, most = 500) {
+  const rows = await sql(env, `SELECT index1 AS ip, sum(_sample_interval) AS n, min(toUnixTimestamp(timestamp)) AS first FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${only ? 90 : days}' DAY${only ? ` AND index1 = '${only}'` : ""}${withoutIgnored(env)} GROUP BY ip ORDER BY n DESC LIMIT ${most}`);
   return rows.map((r) => ({ ip: String(r.ip || "").toLowerCase(), first: count(r.first) })).filter((r) => mayAsk(env, r.ip));
 }
 
@@ -187,14 +188,17 @@ export const lookups = {
     if (!on.abuse) return new Response(null, { status: 400 });
     try {
       return Response.json(await askAbuse(ip, Math.floor(Date.now() / 1000), String(env.ABUSEIPDB_API_KEY).trim()));
-    } catch {
-      return new Response(null, { status: 502 });
+    } catch (err) {
+      // A refusal is passed on as one, so that it is not asked again at once.
+      const [, refused] = /^answered (4\d\d)$/.exec(String(err && err.message)) || [];
+      return new Response(null, { status: Number(refused) || 502 });
     }
   },
 };
 export async function askThere(there, ip) {
   const res = await there.fetch("https://lookups/", { method: "POST", body: ip, signal: AbortSignal.timeout(8000) });
-  const answer = res.ok ? cleanAbuse(await jsonOf(res)) : null;
+  if (!res.ok) throw new Error(`answered ${res.status}`);
+  const answer = cleanAbuse(await jsonOf(res));
   if (!answer) throw new Error(NO_ANSWER);
   return answer;
 }
@@ -235,6 +239,7 @@ export async function lookUp(env, { now = Date.now(), most = OUTSIDE_LIMITS.perP
   let looked = 0;
   let waited = 0;
   let left = 0;
+  let done = [];
   const failed = new Set();
   const silent = new Set();
   const answered = new Set();
@@ -260,10 +265,13 @@ export async function lookUp(env, { now = Date.now(), most = OUTSIDE_LIMITS.perP
       const badness = (ip) => ((doc.ips[ip] || {}).abuse || {}).score || 0;
       const old = (ip) => asking.some((what) => doc.ips[ip][what] && seconds - doc.ips[ip][what].at >= DAY);
       const active = (await trappedRows(env, "", OUTSIDE_LIMITS.active)).map((r) => r.ip).filter((ip) => badness(ip) && !todo.includes(ip));
+      // Those of long ago that nobody ever asked about, as long as there is room to keep them.
+      const never = () => (Object.keys(doc.ips).length + todo.length + OUTSIDE_LIMITS.perPress > OUTSIDE_LIMITS.kept ? [] : trappedRows(env, "", 90, 500 + OUTSIDE_LIMITS.kept));
       for (const ip of active.sort((a, b) => badness(b) - badness(a)).slice(0, worst).filter(old).slice(0, spare)) {
         anew.add(ip);
         todo.push(ip);
       }
+      if (todo.length < Math.min(most, room)) todo.push(...(await never()).map((r) => r.ip).filter((ip) => !doc.ips[ip] && !todo.includes(ip)).slice(0, Math.min(most, room) - todo.length));
     }
     // No answer at all, or a fault on their side, is worth asking once more. A
     // refusal ("too many requests") is not.
@@ -279,6 +287,7 @@ export async function lookUp(env, { now = Date.now(), most = OUTSIDE_LIMITS.perP
     };
     waited = waiting.length;
     looked = todo.length;
+    done = todo;
     doc.asked += looked;
     await Promise.all(
       todo.flatMap((ip) =>
@@ -300,7 +309,7 @@ export async function lookUp(env, { now = Date.now(), most = OUTSIDE_LIMITS.perP
   }
   // Nothing new is nothing to write: an hour with no new bot costs no write.
   if (looked || JSON.stringify(doc) !== JSON.stringify(stored)) await writeDoc(env, KEYS.others, normalizeOutside(doc, now));
-  await putAway(env, Object.keys(held), now);
+  await putAway(env, [...Object.keys(held), ...done], now);
   const note = asking.length ? `${looked} addresses looked up${failed.size ? `; ${[...failed].join(", ")}` : ""}` : "switched off, and what was known is dropped";
   return { note, looked, failed: [...failed], down: [...silent].filter((what) => !answered.has(what)), waiting: waited, left, asking };
 }

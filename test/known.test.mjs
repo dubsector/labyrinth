@@ -81,7 +81,31 @@ test("no answer proves nothing, and what was found out is not asked again", asyn
 test("one run never asks for more than the free plan allows", async () => {
   const uas = [G, L, "bingbot/2.0", "Applebot/0.1", "GPTBot/1.2", "ClaudeBot/1.0", "AhrefsBot/7.0"];
   const { asked } = await run(uas.flatMap((ua, i) => Array.from({ length: 30 }, (_, j) => row(`198.51.${100 + i}.${j + 1}`, ua))));
-  assert.ok(asked.length <= KNOWN_LIMITS.names * 3 + KNOWN_LIMITS.lists, String(asked.length));
+  assert.ok(asked.length <= KNOWN_LIMITS.questions + KNOWN_LIMITS.lists, String(asked.length));
+});
+
+test("one with dozens of addresses does not keep the others waiting", async () => {
+  const many = Array.from({ length: 40 }, (_, i) => row(`203.0.113.${i + 1}`, L, 100));
+  const rows = [...many, row("192.0.2.3", G), row("198.51.100.7", G), row("198.51.100.8", "ExampleBot/1.0 (+https://bots.probe.example)")];
+  const names = Object.fromEntries(many.map((r) => [`${r.ip.split(".").reverse().join(".")}.in-addr.arpa`, `a${r.ip.split(".")[3]}.scan.leakix.org`]));
+  const back = Object.fromEntries(many.map((r) => [`a${r.ip.split(".")[3]}.scan.leakix.org`, r.ip]));
+  let { doc } = await run(rows, { names, back });
+  const first = verdicts(doc);
+  assert.deepEqual([first["192.0.2.3"], first["198.51.100.7"], first["198.51.100.8"]], ["real", "fake", "open"]);
+  const done = () => Object.values(verdicts(doc)).filter(Boolean).length;
+  let runs = 1;
+  for (let had = done(); done() < rows.length; had = done(), runs++) {
+    doc = (await run(rows, { names, back, before: doc, now: NOW + runs * 3600000 })).doc;
+    assert.ok(done() > had, "every run gets further, and loses nothing");
+  }
+  assert.ok(runs <= 6, String(runs));
+});
+
+test("one that only gives a link is not shown as being checked", () => {
+  const at = (role) => drawKnown({ v: 2, at: 1, bots: [{ name: "probe.example", kind: "x", role, ips: { "192.0.2.1": ["", 0, "", "probe.example"] } }] });
+  assert.match(at("link"), />Not verified</);
+  assert.doesNotMatch(at("link"), /Being checked/);
+  assert.match(at("crawler"), />Being checked</);
 });
 
 test("a stored list that was tampered with is made safe", () => {

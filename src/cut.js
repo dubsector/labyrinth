@@ -68,7 +68,7 @@ class Cutter {
     return text
       .replace(/(name="([^"\n]{1,60})"\r?\n(?:content-[^\n]{0,200}\n)?\r?\n)([^\r\n]{0,4000})/gi, (m, lead, name, value) => lead + this.field(name, value))
       .replace(/<([\w:-]{1,60})>([^<>]{1,2000})<\//g, (m, name, value) => `<${name}>${this.field(name.replace(/^.*:/, ""), value)}</`)
-      .replace(/(\\?["'])([\w.[\]-]{1,60})\1(\s{0,3}:\s{0,3})(\\?["'])((?:(?!\4)[^\n]){0,4000})\4/g, (m, q, name, colon, w, value) => `${q}${name}${q}${colon}${w}${this.field(name, value)}${w}`)
+      .replace(/(\\?["'])([\w.[\]-]{1,60})\1(\s{0,3}:\s{0,3})(\\?["'])((?:(?!\4)(?:\\[^]|[^\\])){0,9000})(?:\4|$)/g, (m, q, name, colon, w, value) => `${q}${name}${q}${colon}${w}${this.field(name, value)}${w}`)
       .replace(/(^|[?&;\s,({])([\w.[\]%-]{1,60})(\s?[=:]\s?)("[^"\n]{0,2000}"|'[^'\n]{0,2000}'|[^&\s"'<>]{1,4000})/g, (m, lead, name, is, value) => {
         const quote = /^["']/.test(value) ? value[0] : "";
         return lead + name + is + quote + this.field(opened(name).replace(/^.*[.[]|\]$/g, ""), quote ? value.slice(1, -1) : value) + quote;
@@ -84,7 +84,7 @@ class Cutter {
   }
   json(value, name = "", depth = 0) {
     if (depth > 8) return "[…]";
-    if (typeof value === "string") return this.field(name, value) === value ? this.text(value) : this.field(name, value);
+    if (typeof value === "string") return this.field(name, value) === value ? this.text(value.slice(0, 8192)) : this.field(name, value);
     if (typeof value === "number") return SECRET.test(name) ? this.away("password", value) : value;
     if (Array.isArray(value)) return value.slice(0, 50).map((v) => this.json(v, name, depth + 1));
     if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).slice(0, 60).map(([k, v]) => [this.text(k.slice(0, 200)), this.json(v, k, depth + 1)]));
@@ -299,7 +299,7 @@ export async function payloadOf(request, url, { sent = null, family = "", attack
   if (found) {
     const plain = cutter.text(found.text);
     if (plain !== found.text) text = (text.includes(found.pack) ? text : opened(text)).split(found.pack).join("[wrapped up, with something that was cut out]");
-    if (found.worth) inner = { text: plain.slice(0, 2000), how: found.how, more: found.more };
+    if (found.worth) inner = { text: plain.slice(0, 2000), how: found.how, more: found.more, pack: found.pack };
   }
   const own = host.split(".").slice(-2).join(".");
   return { kind, text, cut: cutter.cut, fetches: chat ? [] : fetchesIn(`${text}\n${inner ? inner.text : ""}`, own), inner, id: await numberFor(text), skeleton: await numberFor(bones(`${kind}\n${text}`)) };

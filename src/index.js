@@ -612,6 +612,12 @@ export async function labyrinthScheduled(controller, rawEnv, ctx) {
   } catch (err) {
     console.log("labyrinth", "new names failed:", String(err && err.message));
   }
+  try {
+    const { noteUnknown } = await import("./unknown.js");
+    console.log("labyrinth", "unknown attacks:", await noteUnknown(env, { now }));
+  } catch (err) {
+    console.log("labyrinth", "unknown attacks failed:", String(err && err.message));
+  }
   // Last, so that a run out of time costs nothing else, and only once the
   // day's own steps are done: those look at the same documents.
   if (idle) {

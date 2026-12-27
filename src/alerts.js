@@ -1,6 +1,7 @@
 // A message to the owner's phone, through an ntfy server they chose, when
 // something happens that is worth one: a marked password was used, a new campaign
-// turned up, or a site is on a list of dangerous ones. Off until switched on.
+// turned up, an attack came that never came before, or a site is on a list of
+// dangerous ones. Mondays it says how the week was. Off until switched on.
 //
 // The message names no address and nothing a scanner sent. Whoever wants to
 // know more opens the dashboard. At most ALERTS.perDay go out in a day.
@@ -8,9 +9,14 @@ import { sql, canQuery, readDoc, readDocForChange, writeDoc, withoutIgnored, dat
 import { normalizeOptions } from "./options.js";
 import { normalizeGangs, gangName } from "./gangs.js";
 import { flagged } from "./flags.js";
+import { mostSince, readNewer } from "./payloads.js";
+import { explain } from "./explain.js";
+import { KINDS } from "./attacks.js";
+import { duration } from "./report.js";
 import { cleanHost, oneSite } from "./sites-list.js";
 
-export const ALERTS = { perDay: 20, told: 100 };
+// hour: of Mondays, in UTC, for the week's report.
+export const ALERTS = { read: 40, text: 1500, perDay: 20, told: 100, hour: 13 };
 const count = (value) => Math.max(0, Math.round(Number(value) || 0));
 const dayOf = (now) => new Date(now).toISOString().slice(0, 10);
 
@@ -26,6 +32,12 @@ export function normalizeAlerts(doc, now = Date.now()) {
     since: count(had.since),
     gang: count(had.gang),
     flagged: (Array.isArray(had.flagged) ? had.flagged : []).map(cleanHost).filter(Boolean).slice(0, ALERTS.told),
+    // The attacks that came before, by name, and how far they were looked through.
+    known: (Array.isArray(had.known) ? had.known : []).filter((k) => typeof k === "string" && k).map((k) => k.slice(0, 120)).slice(0, 400),
+    through: count(had.through),
+    // Whether it got to the end of what was there already: until then nothing is new.
+    learned: had.learned === true,
+    week: String(had.week || "").slice(0, 10),
     failed: String(had.failed || "").slice(0, 300),
   };
 }
@@ -78,13 +90,36 @@ export const TEST = { title: "Labyrinth: test", message: "Alerts reach this phon
 const many = (n, one, more) => (n === 1 ? `1 ${one}` : `${n} ${more}`);
 const names = (list) => (list.length > 3 ? `${list.slice(0, 3).join(", ")} and ${list.length - 3} more` : list.join(", "));
 
+// Mondays: the seven days before, next to the seven before those.
+async function weekOf(env, now, gangs) {
+  const start = Math.floor(now / 1000) - 7 * 86400;
+  const about = (from, to) => sql(env, `SELECT sum(_sample_interval) AS n, count(DISTINCT index1) AS ips, sum(double2 * _sample_interval) AS ms FROM ${datasetOf(env)} WHERE toUnixTimestamp(timestamp) > ${from} AND toUnixTimestamp(timestamp) <= ${to}${withoutIgnored(env)}`);
+  const [[week = {}], [before = {}], most] = await Promise.all([about(start, start + 7 * 86400), about(start - 7 * 86400, start), mostSince(env, start)]);
+  const n = (v) => count(v).toLocaleString("en-US");
+  if (!count(week.n)) return null;
+  const change = count(before.ms) ? Math.round((count(week.ms) / count(before.ms) - 1) * 100) : null;
+  const fresh = gangs.filter((g) => g.first > start).length;
+  return {
+    title: "Labyrinth: your week",
+    message: [
+      `${n(week.ips)} bots lost ${duration(count(week.ms))} in ${n(week.n)} visits${change === null ? "" : change === 0 ? ", as much time as the week before" : `, ${n(Math.abs(change))}% ${change > 0 ? "more" : "less"} time than the week before`}.`,
+      fresh ? `${many(fresh, "new campaign", "new campaigns")}.` : "",
+      most ? `Most new attacks were of the kind "${most}".` : "",
+    ].filter(Boolean).join(" "),
+    tags: ["bar_chart"],
+    priority: 3,
+  };
+}
+
 export async function noteAlerts(env, { now = Date.now() } = {}) {
   if (!env.LABYRINTH_KV || !canQuery(env)) return "skipped";
   const { ntfy } = normalizeOptions(await readDoc(env, KEYS.settings));
   if (!ntfy.on) return "off";
   const had = normalizeAlerts(await readDocForChange(env, KEYS.alerts), now);
   const seconds = Math.floor(now / 1000);
-  const [gangsDoc, flagsDoc, used] = await Promise.all([
+  const [came, gangsDoc, flagsDoc, used] = await Promise.all([
+    // After a pause those of long ago are old news.
+    readNewer(env, had.learned ? Math.max(had.through, seconds - 2 * 86400) : had.through, ALERTS.read),
     readDoc(env, KEYS.gangs),
     readDoc(env, KEYS.flags),
     had.since
@@ -94,26 +129,52 @@ export async function noteAlerts(env, { now = Date.now() } = {}) {
   const gangs = normalizeGangs(gangsDoc).gangs;
   const on = flagged(flagsDoc);
   const next = { ...had, since: Math.max(had.since || seconds, ...used.map((r) => count(r.last))), gang: Math.max(had.gang, ...gangs.map((g) => g.id)), flagged: on };
+  // Only ever names from this program's own lists: nothing a bot sent.
+  next.through = Math.max(had.through, ...came.map((p) => p.first));
+  next.learned = had.learned || came.length < ALERTS.read;
+  // Written down first: what a bot sent can be a lot of work to read, and a run that is
+  // stopped over it must not get stuck on the same ones every hour.
+  if (came.length) await writeDoc(env, KEYS.alerts, { ...had, through: next.through });
+  const attacks = new Map();
+  for (const p of came) {
+    const it = explain({ kind: p.kind, text: p.core.slice(0, ALERTS.text), inner: p.inner ? p.inner.text.slice(0, ALERTS.text) : "", fetches: p.fetches });
+    const name = it.goes || KINDS[p.kind].name;
+    if (!had.known.includes(name)) attacks.set(name, it.cves.length === 1 ? `${name} (${it.cves[0]})` : name);
+  }
+  next.known = [...attacks.keys(), ...had.known].slice(0, 400);
   const out = [];
   if (had.since) {
     const bad = on.filter((site) => !had.flagged.includes(site));
-    if (bad.length) out.push({ title: "Labyrinth: a site is flagged", message: `${names(bad)} is on a list of dangerous sites. Visitors may be warned away.`, tags: ["rotating_light"], priority: 5 });
+    if (bad.length) out.push({ settles: ["flagged"], title: "Labyrinth: a site is flagged", message: `${names(bad)} is on a list of dangerous sites. Visitors may be warned away.`, tags: ["rotating_light"], priority: 5 });
     if (used.length) {
       const n = used.reduce((sum, r) => sum + count(r.n), 0);
-      out.push({ title: "Labyrinth: a marked password was used", message: `${many(n, "time", "times")}, on ${names([...new Set(used.map((r) => oneSite(cleanHost(r.site)) || "a site"))])}. It opens nothing.`, tags: ["key"], priority: 4 });
+      out.push({ settles: ["since"], title: "Labyrinth: a marked password was used", message: `${many(n, "time", "times")}, on ${names([...new Set(used.map((r) => oneSite(cleanHost(r.site)) || "a site"))])}. It opens nothing.`, tags: ["key"], priority: 4 });
     }
     const fresh = gangs.filter((g) => g.id > had.gang);
-    if (fresh.length) out.push({ title: fresh.length === 1 ? "Labyrinth: a new campaign" : `Labyrinth: ${fresh.length} new campaigns`, message: `${names(fresh.map((g) => `${gangName(g)} (${many(Object.keys(g.members).length, "address", "addresses")})`))}.`, tags: ["busts_in_silhouette"], priority: 3 });
+    if (fresh.length) out.push({ settles: ["gang"], title: fresh.length === 1 ? "Labyrinth: a new campaign" : `Labyrinth: ${fresh.length} new campaigns`, message: `${names(fresh.map((g) => `${gangName(g)} (${many(Object.keys(g.members).length, "address", "addresses")})`))}.`, tags: ["busts_in_silhouette"], priority: 3 });
+  }
+  if (had.learned && attacks.size) out.push({ settles: ["known", "through"], title: attacks.size === 1 ? "Labyrinth: an attack not seen before" : `Labyrinth: ${attacks.size} attacks not seen before`, message: `${names([...attacks.values()])}. Nothing was run. It is on the Payloads page.`, tags: ["new"], priority: 3 });
+  const monday = new Date(now).getUTCDay() === 1 && new Date(now).getUTCHours() >= ALERTS.hour && had.week !== dayOf(now);
+  if (monday) {
+    const report = await weekOf(env, now, gangs).catch(() => null);
+    if (report) {
+      next.week = dayOf(now);
+      out.push({ settles: ["week"], ...report });
+    }
   }
   let sent = 0;
-  for (const message of out) {
+  // What each message is about counts as told once that message is out.
+  const pick = (from, keys) => Object.fromEntries(keys.map((key) => [key, from[key]]));
+  const told = { ...next, ...pick(had, out.flatMap((m) => m.settles)) };
+  for (const { settles, ...message } of out) {
     if (next.sent >= ALERTS.perDay) break;
     const failed = await sendAlert(env, ntfy, message);
     // Not told, so it is told next hour.
     if (failed) {
-      await writeDoc(env, KEYS.alerts, { ...had, sent: next.sent, last: next.last, failed });
+      await writeDoc(env, KEYS.alerts, { ...told, sent: next.sent, last: next.last, failed });
       return `failed: ${failed}`;
     }
+    Object.assign(told, pick(next, settles));
     sent++;
     next.sent++;
     next.last = seconds;

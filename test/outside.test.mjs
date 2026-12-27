@@ -43,7 +43,7 @@ async function run({ press = null, on = {}, others = null, ips = ["192.0.2.7"], 
 }
 
 // What is on until somebody says otherwise: the lists of old, and the names.
-const OFF = { shodan: false, abuse: false, ipsum: false, drop: true, tor: true, names: true };
+const OFF = { shodan: false, abuse: false, ipsum: false, drop: true, tor: true, names: true, unknown: false };
 
 test("a key alone asks nobody anything", async () => {
   const { said, asked, saved } = await run();

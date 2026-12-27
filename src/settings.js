@@ -18,6 +18,7 @@ import { setupState, noteKey } from "./setup.js";
 import { DASHBOARD_VERSION, TRAP_VERSION } from "./version.js";
 import { HOW } from "./update.js";
 import { NAME_LIMITS, lookUpNames, namesWaiting } from "./names.js";
+import { UNKNOWN_LIMITS } from "./unknown.js";
 import { normalizeShares, sharingOn, stopSharing, linkOf, copyButton, COPY_JS } from "./share.js";
 
 const WIKI = "https://github.com/dubsector/labyrinth/wiki";
@@ -207,6 +208,11 @@ export function drawSettings(env, { mine = { on: true, count: 1 }, options, on, 
           claude ? `When a bot goes by a name Labyrinth does not know, Claude looks up what it is, within the hour. ${names.today} of ${NAME_LIMITS.perDay} used today.` : "Claude looks up what it is when a bot goes by a name Labyrinth does not know. Needs your own key, in the secret <code>LABYRINTH_CLAUDE_KEY</code>.",
           claude ? onOff({ do: "outside", what: "names" }, on.names, "Unknown names") : out(workerPage(env), "Open the Worker's settings")
         ) +
+        row(
+          "Unknown attacks",
+          `When an attack is one that nothing here explains, Claude looks up what it is aimed at: once a day, ${UNKNOWN_LIMITS.perDay} at most, from the same monthly budget. It gets a copy without passwords, prompts or addresses.${claude ? "" : " Needs your own key, in the secret <code>LABYRINTH_CLAUDE_KEY</code>."}`,
+          claude ? onOff({ do: "outside", what: "unknown" }, on.unknown, "Unknown attacks") : out(workerPage(env), "Open the Worker's settings")
+        ) +
         (look ? row("Look up now", `<b id="waiting"${waiting ? ` class="wait"` : ""}>${waiting || NONE_WAITS}</b> New ones are looked up by themselves. This is for those that were missed.`, look) : ""),
       "full"
     ) +
@@ -216,7 +222,7 @@ export function drawSettings(env, { mine = { on: true, count: 1 }, options, on, 
         "Alerts to your phone",
         (server ? `Through ntfy, to ${esc(topic)} on ${esc(server.replace("https://", ""))}. ${alerts.sent} of ${ALERTS.perDay} sent today.${alerts.last ? ` Last one ${when(alerts.last)}.` : ""}` : "Through ntfy. Fill in your server and a topic below.") + (failed ? ` <span class="warn">The last alert did not go out. ${esc(alerts.failed)}</span>` : ""),
         server ? onOff({ do: "ntfy" }, options.ntfy.on, "Alerts") : "",
-        `<details${server ? "" : " open"}><summary>Server, topic and test</summary>${address}<p class="note">Sends when a marked password is used, a new campaign turns up or a site is flagged as dangerous. Never an IP address. ${tokenSet ? "Your access token is set, as a Worker secret." : "If your server wants an access token, put it in the secret <code>LABYRINTH_NTFY_TOKEN</code>."}</p>${server ? `<form method="post" action="${here}">${hidden({ do: "test" })}<button type="submit">Send a test</button></form>` : ""}</details>`
+        `<details${server ? "" : " open"}><summary>Server, topic and test</summary>${address}<p class="note">Sends when a marked password is used, a new campaign turns up, an attack comes that never came before or a site is flagged as dangerous, and on Mondays how the week was. Never an IP address. ${tokenSet ? "Your access token is set, as a Worker secret." : "If your server wants an access token, put it in the secret <code>LABYRINTH_NTFY_TOKEN</code>."}</p>${server ? `<form method="post" action="${here}">${hidden({ do: "test" })}<button type="submit">Send a test</button></form>` : ""}</details>`
       ) +
         row(
           "Data feed",

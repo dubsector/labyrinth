@@ -20,7 +20,7 @@ import { BOTS, makerAt, makerIn, ownerOf } from "./makers.js";
 
 const DAY = 86400;
 export const KNOWN_WINDOW = 30;
-export const KNOWN_LIMITS = { bots: 60, addresses: 80, hidden: 300, names: 8, lists: 5 };
+export const KNOWN_LIMITS = { bots: 60, addresses: 80, hidden: 300, questions: 20, lists: 5 };
 const ADDRESS = /^[0-9a-f:.]{3,45}$/;
 
 const SCAN = "Scanning service";
@@ -140,7 +140,7 @@ async function published(url) {
 // [verdict, how, name] for one address: "real", "fake" or "open", what proved it, and who
 // it is then. org is who its network is registered to. Throws when something that was
 // asked did not answer: then nothing is concluded, and it is tried again.
-async function verdictOf(ip, bot, listOf, org = "") {
+async function verdictOf(ip, bot, listOf, org = "", ask = dns) {
   if (bot.role === "network") return ["open", "owner", bot.name];
   const unsure = `Says it's ${bot.role === "link" ? "from " : ""}${bot.given || bot.name}`;
   if (!numberOf(ip)) return ["open", "", unsure];
@@ -161,9 +161,9 @@ async function verdictOf(ip, bot, listOf, org = "") {
   }
   const at = [...new Set(family.flatMap((one) => one.at).concat(bot.at))];
   if (at.length) {
-    for (const name of (await dns(reversed(ip), "PTR")).slice(0, 2)) {
+    for (const name of (await ask(reversed(ip), "PTR")).slice(0, 2)) {
       if (!HOST.test(name) || !under(name, at)) continue;
-      const back = await dns(name, ip.includes(":") ? "AAAA" : "A");
+      const back = await ask(name, ip.includes(":") ? "AAAA" : "A");
       const mine = numberOf(ip)[1];
       if (!back.some((a) => numberOf(a) && numberOf(a)[1] === mine)) continue;
       // Google gives the machines that fetch for a person a name of their own.
@@ -327,7 +327,7 @@ export async function noteKnown(env, { now = Date.now() } = {}) {
       `FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${KNOWN_WINDOW}' DAY${withoutIgnored(env)} GROUP BY ip, ua, org ORDER BY n DESC LIMIT 1500`
   );
   // What each address said it was, and what came of it.
-  const was = new Map(normalizeKnown(before).bots.flatMap((b) => Object.entries(b.ips).map(([ip, one]) => [`${ip} ${one[3]}`, [...one.slice(0, 3), b.name]])));
+  const was = new Map(normalizeKnown(before).bots.flatMap((b) => Object.entries(b.ips).map(([ip, one]) => [`${ip} ${one[3] ?? b.name}`, [...one.slice(0, 3), b.name]])));
   const claims = new Map();
   for (const r of rows) {
     const bot = ADDRESS.test(String(r.ip)) ? knownBot(r.ua, String(r.org || "")) : null;
@@ -341,9 +341,10 @@ export async function noteKnown(env, { now = Date.now() } = {}) {
     c.last = Math.max(c.last, count(r.last));
   }
 
-  // The free plan allows a run only so many questions to the outside, so a few
-  // addresses are checked each time and the answers are kept: what was proved
-  // for a month, the rest for three days.
+  // The free plan allows a run only so many questions to the outside, so the answers
+  // are kept: what was proved for a month, the rest for three days. Being on a list
+  // that is here costs no question. Those never checked come first, and one of every
+  // bot before the second of any: some have dozens of addresses.
   const lists = new Map();
   const kept = normalizeMakers(await readDoc(env, KEYS.makers), now);
   let read = 0;
@@ -360,23 +361,32 @@ export async function noteKnown(env, { now = Date.now() } = {}) {
     }
     return lists.get(url);
   };
-  let left = KNOWN_LIMITS.names;
+  let questions = 0;
+  const ask = (name, type) => {
+    if (questions >= KNOWN_LIMITS.questions) throw new Error("enough for this run");
+    questions++;
+    return dns(name, type);
+  };
   let checked = 0;
   const bots = new Map();
-  for (const { bot, ip, org, probes, ms, last } of [...claims.values()].sort((a, b) => b.probes - a.probes)) {
-    let [verdict, at, how, name] = was.get(`${ip} ${bot.claim}`) || ["", 0, "", bot.name];
-    if (!verdict || seconds - at >= (verdict === "real" ? 30 : 3) * DAY) {
+  const turns = new Map();
+  for (const c of [...claims.values()].sort((a, b) => b.probes - a.probes)) {
+    c.had = was.get(`${c.ip} ${c.bot.claim}`) || ["", 0, "", c.bot.name];
+    c.due = !c.had[0] || seconds - c.had[1] >= (c.had[0] === "real" ? 30 : 3) * DAY;
+    if (c.due) turns.set(c.bot.claim, (c.turn = (turns.get(c.bot.claim) || 0) + 1));
+  }
+  const order = (c) => (c.had[0] ? 1e6 : 0) + (c.turn || 0);
+  for (const { bot, ip, org, probes, ms, last, had, due } of [...claims.values()].sort((a, b) => order(a) - order(b) || b.probes - a.probes)) {
+    let [verdict, at, how, name] = had;
+    if (due) {
       // Where there is nothing to ask, the answer is free.
       const free = bot.role === "network" || (!bot.at.length && !bot.lists);
-      if (free || left > 0) {
-        if (!free) left--;
-        try {
-          [verdict, how, name] = await verdictOf(ip, bot, listOf, org);
-          at = seconds;
-          if (!free) checked++;
-        } catch {
-          // No answer is not an answer: what was known stands.
-        }
+      try {
+        [verdict, how, name] = await verdictOf(ip, bot, listOf, org, ask);
+        at = seconds;
+        if (!free) checked++;
+      } catch {
+        // No answer is not an answer: what was known stands.
       }
     }
     if (!bots.has(name)) bots.set(name, { name, ...partsOf(name), about: (BOTS.find((b) => b.name === name) || (name === bot.name ? bot : { about: "" })).about, given: "", addresses: 0, probes: 0, ms: 0, last: 0, ips: {} });
@@ -404,7 +414,7 @@ const CHECKED = { real: ["real", "Verified"], fake: ["fake", "Fake"], open: ["op
 const HOW = { list: "Published list", name: "Name leads back", owner: "Network owner only" };
 function checkedOf({ ips, role }) {
   const all = Object.values(ips);
-  const verdict = ["fake", "real", "open", ""].find((v) => all.some(([had]) => had === v)) || "";
+  const verdict = ["fake", "real", "open", ""].find((v) => all.some(([had]) => had === v)) || (role === "link" ? "open" : "");
   const [cls, word] = role === "network" ? ["open", "From its network"] : CHECKED[verdict];
   const how = [...new Set(all.map(([, , proof]) => HOW[proof]).filter(Boolean))].join(", ") || (verdict === "fake" ? "On no list" : verdict !== "open" ? "" : role === "link" ? "A link proves nothing" : "Nothing to check it by");
   return { word: { html: `<span class="${cls}">${word}</span>`, sort: word }, how, score: verdict === "real" && role === "crawler" ? "Capped at 15" : "Not capped" };

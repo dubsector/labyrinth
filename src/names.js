@@ -87,8 +87,6 @@ export function normalizeNames(doc, now = Date.now()) {
   }
   return out;
 }
-// Research shares one budget: what both ways of asking have spent this month.
-export const spentOnNames = (doc, now) => normalizeNames(doc, now).spentUsd;
 
 // A run that was cut short leaves "asking" behind, which is a failure after a while.
 const open = (entry, now) => !entry || ((entry.state === "failed" || (entry.state === "asking" && now - entry.at > 900000)) && entry.tries < NAME_LIMITS.tries);
@@ -141,8 +139,8 @@ export async function lookUpNames(env, { now = Date.now(), ask = null } = {}) {
 
   const { research, DEFAULT_MODEL, DEFAULT_BUDGET_USD, RUN_RESERVE_USD } = await import("./research.js");
   const budget = Number(env.LABYRINTH_CLAUDE_BUDGET_USD) > 0 ? Number(env.LABYRINTH_CLAUDE_BUDGET_USD) : DEFAULT_BUDGET_USD;
-  const other = normalizeInbox(inboxDoc).research;
-  if (doc.spentUsd + (other.month === doc.month ? other.spentUsd : 0) + RUN_RESERVE_USD > budget) return { note: "monthly budget reached, skipped", error: `This month's budget of $${budget} is used up.` };
+  const { spentInAll } = await import("./unknown.js");
+  if (spentInAll({ unknown: await readDocForChange(env, KEYS.unknown), names: doc, inbox: inboxDoc }, now) + RUN_RESERVE_USD > budget) return { note: "monthly budget reached, skipped", error: `This month's budget of $${budget} is used up.` };
 
   const sigs = asked.map((a) => a.sig).filter(Boolean);
   if (sigs.length) {

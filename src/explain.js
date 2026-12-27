@@ -63,7 +63,7 @@ export const CVES = {
 };
 
 // What it would have done: only ever one of these.
-const DID = {
+export const WOULD = {
   command: "Run the attacker's commands on the machine.",
   load: "Made the machine download a program from the address below and run it. Programs fetched this way usually turn it into another bot, or mine coins on it.",
   test: "Only shown that the hole is there. The real attack comes later, on the machines that answered.",
@@ -160,7 +160,7 @@ export function explain({ kind, text = "", inner = "", fetches = [] }) {
     is: rule ? rule[1] : known.how,
     goes: rule ? rule[0] : "",
     cves,
-    did: DID[did],
+    did: WOULD[did],
     serious: top ? `${words(top[0])}, ${top[0].toFixed(1)} of 10` : "",
     since,
   };
