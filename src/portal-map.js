@@ -64,7 +64,7 @@ const given = (visit, body, action, more = {}) => ({ kind: "map", family: "map",
 //   visit: from maze.js. planting as in trap.js, or null. names: { backup: "backup.example.com", ... }
 export function mapDecoy(pathname, visit, { host, names, planting }) {
   const what = mapAt(pathname);
-  if (!what || !visit || visit.closed) return null;
+  if (!what || !has("map") || !visit || visit.closed) return null;
   const { now, variant } = visit;
   const had = visit.row ? visit.row.state : {};
   const ended = Number(had.end) > now - DAY ? Number(had.end) : visit.over ? now : 0;
