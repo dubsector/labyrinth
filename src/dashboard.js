@@ -462,6 +462,7 @@ const PAGES = {
   known: { back: true, show: async (request, env, context) => (await import("./known.js")).known(request, env, context) },
   bot: { post: true, show: async (request, env, context) => (await import("./bot.js")).bot(request, env, context) },
   gangs: { post: true, back: true, show: async (request, env, context) => (await import("./gangs.js")).gangs(request, env, context) },
+  reports: { post: true, back: true, show: async (request, env, context) => (await import("./reports.js")).reports(request, env, context) },
   wanted: { post: true, back: true, show: async (request, env, context) => (await import("./wanted.js")).wanted(request, env, context) },
   way: { back: true, show: async (request, env, context) => (await import("./way.js")).way(request, env, context) },
   inter: { refuse: true, show: async (request) => (await import("./fonts.js")).font(request, "inter") },

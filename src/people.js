@@ -27,7 +27,7 @@ export const mayBe = (role, least) => (Object.hasOwn(RANK, role || "") ? RANK[ro
 // that is not here is an owner's.
 const OPENS = {
   home: "viewer", live: "viewer", liveNew: "viewer", learn: "viewer", way: "viewer", gangs: "viewer", wanted: "viewer", known: "viewer", history: "viewer", bot: "viewer", settings: "viewer", inter: "viewer", mono: "viewer", app: "viewer", icon192: "viewer", icon512: "viewer", maskable: "viewer",
-  payloads: "analyst", export: "analyst", feed: "analyst", sites: "analyst", daedalus: "analyst",
+  payloads: "analyst", reports: "analyst", export: "analyst", feed: "analyst", sites: "analyst", daedalus: "analyst",
   setup: "owner",
 };
 export const mayOpen = (role, page) => mayBe(role, Object.hasOwn(OPENS, page) ? OPENS[page] : "owner");
@@ -39,6 +39,7 @@ const PRESSES = {
   settings: { theme: "viewer", font: "viewer", others: "viewer" },
   bot: { "": "analyst", share: "analyst", unshare: "analyst" },
   gangs: { "": "analyst" },
+  reports: { sent: "analyst", unsent: "analyst" },
 };
 export function mayPress(role, page, act) {
   const list = Object.hasOwn(PRESSES, page) ? PRESSES[page] : {};
@@ -290,6 +291,7 @@ const SAYS = {
   bot: { "": () => "", share: () => "shared a bot's page", unshare: () => "turned off a shared link" },
   gangs: { "": (f) => (f.get("name") ? `named a campaign ${tidy(f.get("name"), 40)}` : "took a campaign's name back") },
   wanted: { unwant: () => "took one off the Most wanted list" },
+  reports: { sent: (f) => `reported ${tidy(f.get("ip"), 45)} to its hosting company`, unsent: (f) => `took back that ${tidy(f.get("ip"), 45)} was reported` },
   payloads: { "": (f) => `marked a guess about an attack as ${f.get("word") === "right" ? "right" : "wrong"}` },
 };
 // What a press did, in words, or "" for one that is not worth a line. One that
