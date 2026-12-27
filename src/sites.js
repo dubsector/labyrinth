@@ -235,7 +235,10 @@ function meter({ used, workers, error }, limit) {
 
 // The other names of a made-up company (parts.js): the ones there are, and the
 // next one with what to do at Cloudflare. Labyrinth changes nothing there itself.
-const SHOWS = { api: "The fake API", staging: "A copy of the pages, with its own .env", docs: "The developer notes", dev: "Another copy of the pages", status: "A plain status page", intranet: "The fake intranet", mail: "The fake mail server", backup: "The fake backups", ci: "The fake build server", old: "The forgotten server" };
+const SHOWS = { api: "The fake API", staging: "A copy of the pages, with its own .env", docs: "The developer notes", dev: "Another copy of the pages", status: "A plain status page", intranet: "The fake intranet", mail: "The fake mail server", backup: "The fake backups", ci: "The fake build server", old: "The forgotten server", portal: "The customer portal" };
+// These show it only for a made-up company. Whether a site with a Worker of its own is one is
+// not known here, so the page says it and offers the name all the same.
+const COMPANY_ONLY = new Set(["mail", "backup", "ci", "old", "portal"]);
 // Minotaur mode matters too much for one wrong click, so it asks first.
 function question(s, { here, hidden }) {
   if (!s) return "";
@@ -261,7 +264,7 @@ function namesOf(s, { here, hidden, now, worker }) {
     const took = seen ? seen.first - Math.floor(n.at / 1000) : 0;
     return [
       cell(`${n.name}.${s.host}`),
-      cell(SHOWS[n.name]),
+      cell(`${SHOWS[n.name]}${!s.daedalus && COMPANY_ONLY.has(n.name) ? ", for a fake company only" : ""}`),
       { html: when(Math.floor(n.at / 1000)), sort: Math.floor(n.at / 1000) },
       { html: !seen ? "Not yet" : took < 0 ? "Before you were back here" : `After ${lasted(took)}`, sort: seen ? took : 1e12 },
       numCell(seen ? seen.week : 0),
@@ -275,6 +278,7 @@ function namesOf(s, { here, hidden, now, worker }) {
     (rows.length ? table(id, "subdomains", [{ name: "Address" }, { name: "Shows" }, { name: "Added", key: "Added (UTC)", x: "t", desc: true, sorted: true }, { name: "First hit" }, { name: "Hits, 7 days", num: true }, { name: "Change", x: "skip" }], rows) : "") +
     (next
       ? `<p class="next"><b>Next: ${esc(address)}</b>${names.length && from > now ? `, best from ${when(Math.floor(from))}` : ""}</p>` +
+        (!s.daedalus && COMPANY_ONLY.has(next) ? note(`${SHOWS[next]} is only there for a fake company. On any other site this name has only the other traps.`) : "") +
         `<ol><li>In the Cloudflare dashboard, open <b>Workers &amp; Pages</b>, then ${worker}.</li><li>Open <b>Settings</b>, then <b>Domains &amp; Routes</b>, press <b>Add</b> and pick <b>Custom domain</b>. Not a route: that would not publish the name.</li>` +
         `<li>Enter <code>${esc(address)}</code> and save.</li><li>Come back here and press the button.</li></ol>` +
         `<form method="post" action="${here}" data-named="https://${esc(address)}/">${hidden({ do: "named", host: s.host, name: next })}<p><button type="submit">I added it</button></p><p class="result" role="status"></p></form>` +

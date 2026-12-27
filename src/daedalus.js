@@ -10,7 +10,7 @@
 import { KEYS } from "./store.js";
 import { normalizeSites, oneSite } from "./sites-list.js";
 import { isOffIn, readStory } from "./world.js";
-import { showsPages, marked } from "./parts.js";
+import { showsPages, linked, marked } from "./parts.js";
 
 export const companyKey = (host) => `labyrinth/company/${host}`;
 const FRESH_MS = 5 * 60 * 1000;
@@ -105,7 +105,7 @@ export function answerFor(company, request, url, part = "main") {
   if (company.off || !part || (part !== "main" && off.includes(part))) return plain("Not found\n", 404);
   // Without its website it has no page of its own for this either.
   const site = !off.includes("website");
-  const missing = () => !site || !company.missing ? plain("Not found\n", 404) : new Response(company.missing, { status: 404, headers: { ...HEADERS, "cache-control": "no-store", "content-type": "text/html; charset=utf-8", "content-security-policy": POLICY } });
+  const missing = () => !site || !company.missing ? plain("Not found\n", 404) : new Response(linked(company.missing, part, company.host), { status: 404, headers: { ...HEADERS, "cache-control": "no-store", "content-type": "text/html; charset=utf-8", "content-security-policy": POLICY } });
   if (request.method !== "GET" && request.method !== "HEAD") return missing();
   const html = site && showsPages(part) && marked(company.pages.get(pathname) || "", part);
   // A page of the development server names its script, by which scanners know one

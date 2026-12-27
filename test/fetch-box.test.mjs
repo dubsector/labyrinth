@@ -314,3 +314,27 @@ test("a job is found by the browser that sent it, whatever headers it adds, and 
   assert.notEqual(String(next.id || next.job), id);
   assert.match((await ask(`/api/v1/import/${id}`)).text, /connection refused/);
 });
+
+test("a long name in many letters is no address, and is told so quickly", () => {
+  const many = String.fromCharCode(...Array.from({ length: 1990 }, (_, i) => 0x4e00 + i));
+  const from = process.hrtime.bigint();
+  assert.equal(placeOf(`http://${many}`, "firm.test"), null);
+  assert.ok(Number(process.hrtime.bigint() - from) / 1e6 < 5);
+  assert.equal(placeOf("http://１２７.0.0.1/").sort, "inner");
+});
+
+test("the field url comes first, a file has no host, and only names made for it hold an address", () => {
+  const url = new URL("https://firm.test/api/v1/import/orders");
+  assert.equal(addressIn(url, { json: { source: "portal", url: "https://evil.test/1.csv" } }), "https://evil.test/1.csv");
+  assert.equal(addressIn(url, { text: "file=orders.csv&url=http://a.test" }), "http://a.test");
+  for (const text of ["file:///etc/passwd", "file:/etc/passwd", "url:file:///etc/passwd"]) assert.deepEqual([placeOf(text).sort, placeOf(text).host, placeOf(text).path], ["inner", "", "/etc/passwd"], text);
+  assert.equal(placeOf("file://localhost/etc/passwd").host, "localhost");
+  for (const host of ["127.0.0.1.evil.test", "10-1-2-3.oast.fun"]) assert.equal(placeOf(`http://${host}/`).sort, "own", host);
+  for (const host of ["127.0.0.1.nip.io", "app-10-0-0-1.sslip.io", "ip-10-0-0-1.eu-west-1.compute.internal"]) assert.equal(placeOf(`http://${host}/`).sort, "inner", host);
+});
+
+test("without the API an attack sent to its address is one like anywhere else", async () => {
+  const { ask } = firm({ off: ["api"] });
+  assert.equal((await ask("/api/v1/import/orders?url=file:///etc/passwd")).status, 500);
+  assert.equal((await ask("/api/v1/import/orders", { method: "POST", type: "application/x-www-form-urlencoded", body: "url=file:///etc/passwd" })).status, 500);
+});

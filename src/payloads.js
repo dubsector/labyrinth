@@ -25,7 +25,7 @@ export const PAYLOADS = { perDay: [2000, 500], perMinute: [300, 30], days: 90, b
 const BEGIN = 4000;
 // Those of which there is no end. They have a day's most of their own, and a share of
 // the page, so that they never push out an attack.
-const ENDLESS = ["pair", "guess", "other"];
+const ENDLESS = ["pair", "guess", "prompt", "other"];
 export const TABLES = [
   "CREATE TABLE IF NOT EXISTS requests (id INTEGER PRIMARY KEY, skeleton INTEGER NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL, endless INTEGER NOT NULL, size INTEGER NOT NULL, kind TEXT NOT NULL, meta TEXT NOT NULL, head TEXT NOT NULL, body BLOB NOT NULL) STRICT",
   "CREATE INDEX IF NOT EXISTS requests_first ON requests (endless, first)",
