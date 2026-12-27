@@ -11,8 +11,7 @@
 //
 // After 40 commands the connection is reset, and the page is gone for a day.
 import { HTML, dayOf, escapeHtml } from "./decoys.js";
-import { MOUNTS, diskOf, oldServer, pageAt, workersAt } from "./files.js";
-import { repositoryPath } from "./repository.js";
+import { MOUNTS, diskOf, oldServer, pageAt, waysOn, workersAt } from "./files.js";
 import { has, world } from "./world.js";
 
 const DAY = 86400;
@@ -814,20 +813,12 @@ export function shellDecoy(url, visit, { text = "", secret, host, names, plantin
     visit.next = { n: count, made: kept(made) };
     return answer(visit, page(path, oldServer(secret, host).name, ""), "found the command line", { holdMs });
   }
-  const key = (has("api") && planting && planting.lures.password(null, planting.who, "prompt")) || "";
-  const s = stateOf(secret, host, now, {
-    path, made,
-    to: {
-      key, keyFile,
-      backup: names.backup ? `https://${names.backup}/` : "",
-      ci: names.ci ? `https://${names.ci}/builds` : "",
-      line: has("api") && has("line") ? `https://${host}/api/v1/export/invoices.csv` : "",
-      code: has("code") ? `https://${host}${repositoryPath()}` : "",
-    },
-  });
+  const keyIn = (place) => (has("api") && planting && planting.lures.password(null, planting.who, place)) || "";
+  const [key, stored] = [keyIn("prompt"), keyIn("stored")];
+  const s = stateOf(secret, host, now, { path, made, to: { key, keyFile, stored, ...waysOn({ host, names }) } });
   const out = run(typed, s);
   visit.next = { n: count + 1, made: kept(s.made) };
   if (s.unknown && sure) visit.word = s.unknown;
-  const showsKey = Boolean(key) && out.includes(key);
-  return answer(visit, page(path, s.its.name, out), `typed command ${count + 1} of ${SHELL_COMMANDS}: ${s.known || "one with no answer"}`, { holdMs: s.slow ? DOWNLOAD_MS : holdMs, ...(showsKey ? { lure: { shown: ["P1"], note: "", place: "prompt" } } : {}) });
+  const place = key && out.includes(key) ? "prompt" : stored && out.includes(stored) ? "stored" : "";
+  return answer(visit, page(path, s.its.name, out), `typed command ${count + 1} of ${SHELL_COMMANDS}: ${s.known || "one with no answer"}`, { holdMs: s.slow ? DOWNLOAD_MS : holdMs, ...(place && { lure: { shown: ["P1"], note: "", place } }) });
 }

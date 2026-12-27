@@ -13,7 +13,7 @@ import { dayOf } from "./decoys.js";
 import { hmac, utf8 } from "./hmac.js";
 import { hashUnit } from "./pacing.js";
 import { repositoryPath } from "./repository.js";
-import { has, numbers, world } from "./world.js";
+import { has, mailOf, numbers, world } from "./world.js";
 
 const DAY = 86400;
 const seeded = (secret, said) => numbers(hmac(secret, utf8(`old server|${said}`)).reduce((h, b) => Math.imul(h ^ b, 0x01000193) >>> 0, 0x811c9dc5));
@@ -29,19 +29,20 @@ export function oldServer(secret, host) {
 
 // ---- what points on ------------------------------------------------------------------------
 
+// The addresses there are to name, and "" for each that is switched off or was never added.
+export const waysOn = ({ host, names = {} }) => ({
+  backup: names.backup ? `https://${names.backup}/` : "",
+  ci: names.ci ? `https://${names.ci}/builds` : "",
+  line: has("api") && has("line") ? `https://${host}/api/v1/export/invoices.csv` : "",
+  code: has("code") ? `https://${host}${repositoryPath()}` : "",
+});
 export const HOLDERS = ["info", "errors", "shell"];
 const GROUPS = [["key"], ["backup", "ci"], ["line", "code"]];
 // Which of them a file holds: { key: "app-...", backup: "https://...", ... }
 export function pointersIn(file, variant, { host, names = {}, keyAt }) {
-  const all = {
-    key: () => (has("api") ? keyAt(file) : ""),
-    backup: () => (names.backup ? `https://${names.backup}/` : ""),
-    ci: () => (names.ci ? `https://${names.ci}/builds` : ""),
-    line: () => (has("api") && has("line") ? `https://${host}/api/v1/export/invoices.csv` : ""),
-    code: () => (has("code") ? `https://${host}${repositoryPath()}` : ""),
-  };
   const its = GROUPS[(HOLDERS.indexOf(file) + variant) % GROUPS.length];
-  return Object.fromEntries(its.map((id) => [id, all[id]()]).filter(([, value]) => value));
+  const all = { key: its.includes("key") && has("api") ? keyAt(file) : "", ...waysOn({ host, names }) };
+  return Object.fromEntries(its.map((id) => [id, all[id]]).filter(([, value]) => value));
 }
 
 // ---- the files -------------------------------------------------------------------------------
@@ -90,6 +91,23 @@ export function errorLog(secret, host, now, to) {
   return `${rows.filter(([at]) => at < now).sort((a, b) => a[0] - b[0]).map(([at, level, what]) => `[${dayOf(at)} ${clock(at)}] [${level}] [pid ${1200 + (at % 7000)}] ${what}`).join("\n")}\n`;
 }
 
+// Six files, by their names and in that order, as diskOf() has them: { size, body }, with
+// null for the one that nobody gets. The storage holds the same six (cloud.js).
+// `stored`: the key that one of them holds, the rest from waysOn().
+export const SHARED_BIG = "customers-old.csv";
+export function sharedFiles(secret, host, { stored = "", ci = "", line = "", code = "" }) {
+  const n = seeded(secret, `shared|${host}`);
+  const files = new Map();
+  const put = (name, body, size = body.length) => files.set(name, { size, body });
+  put("README.txt", `Shared files of the office.\n\n${SHARED_BIG} is large and is kept in the archive. Getting it back takes a few minutes.\nNew customers are in the application only.\n`);
+  put(SHARED_BIG, null, n.between(200000, 900000));
+  put("import.ini", `; settings of the nightly import\n[import]\nfolder = /srv/${world.app}/files\nlist = ${SHARED_BIG}\nstarts = 0${n.between(1, 4)}:${n.between(10, 59)}\n${stored ? `\n[api]\naddress = https://${host}/api/v1\nkey = ${stored}\n` : ""}`);
+  put("labels.csv", `order,parcels,service\n${Array.from({ length: 24 }, (_, i) => `${world.orderWord}-${world.order + i},${n.between(1, 4)},${n.one(["standard", "standard", "express"])}`).join("\n")}\n`);
+  put("night-jobs.txt", `What runs at night, times in UTC\n\n01:40  import, settings in import.ini\n02:11  copy of this folder\n${line ? `02:50  export of all invoices, ${line}\n` : ""}${ci ? `03:20  builds, ${ci}\n` : ""}${code ? `\nThe source of all jobs: ${code}\n` : ""}`);
+  put("staff.csv", `name,role,mail\n${world.staff.slice(0, 40).map(([name, role]) => `${name},${role},${mailOf(name)}`).join("\n")}\n`);
+  return files;
+}
+
 // ---- the whole disk ----------------------------------------------------------------------------
 
 // What the page with the command line is called there (command-line.js).
@@ -117,7 +135,7 @@ export const MOUNTS = [["/dev/sda1", "/", "ext4", "rw,relatime"], ["proc", "/pro
 //   barred: the folders that the web server may not even look into.
 // pages: the pages with a command line, by path below the web folder. programs: what lies in
 // /usr/bin. made: { name, at, dir, run } of what a visitor made in /tmp. to: { key, keyFile,
-// backup, ci, line, code }, where not switched off. The date and size of a file go by its
+// stored, backup, ci, line, code }, where not switched off. The date and size of a file go by its
 // path, so they are the same for everybody and do not move with the clock.
 export function diskOf(secret, host, now, { pages = [], programs = [], made = [], to = {} }) {
   const its = oldServer(secret, host);
@@ -170,8 +188,7 @@ export function diskOf(secret, host, now, { pages = [], programs = [], made = []
   put(`/srv/${app}/config/production.ini`, `[app]\nname = ${app}\ndebug = no\n\n[database]\nhost = ${inner(its.db)}\nname = ${app}\nuser = ${app}\n; The password is asked for at the start.\n${key("ini", (k) => `\n[api]\naddress = https://${host}/api/v1\nkey = ${k}\n`)}${to.ci ? `\n[builds]\naddress = ${to.ci}\n` : ""}`);
   if (to.key && to.keyFile === "env") put(`/srv/${app}/.env`, `APP_NAME=${app}\nDB_HOST=${inner(its.db)}\nAPI_URL=https://${host}/api/v1\nAPI_KEY=${to.key}\n`);
   if (to.code) put(`/srv/${app}/source.txt`, `The source has moved to ${to.code}\nAsk for a token first.\n`);
-  put(`/srv/${app}/files/customers-old.csv`, null, { ...closed, group: its.who, size: of("customers").between(200000, 900000) });
-  put(`/srv/${app}/files/labels.pdf`, null, { ...closed, group: its.who, size: of("labels").between(40000, 300000) });
+  for (const [name, { size, body }] of sharedFiles(secret, host, to)) put(`/srv/${app}/files/${name}`, body, { ...(body === null && closed), group: its.who, size });
   put("/var/log/web/error.log", () => errorLog(secret, host, now, {}), { at: now - (now % 1900), group: "adm" });
   put("/var/log/web/access.log", null, { ...closed, at: now - (now % 60), size: of("access").between(2e6, 9e6) + (now % DAY) * 3 });
   put("/var/www/html/index.html", frontPage(its, host), { who: "www-data", at: its.replaced + 36000 + of("front").next(20000) });
