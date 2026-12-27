@@ -138,10 +138,6 @@ export function neverSent(request, url, env = {}) {
   return fromOwnPage(request, url.hostname);
 }
 
-// Before the site is asked: null for a request that is none of our business,
-// or { family, copy, length }. `copy` is null when the body is too long or
-// does not say how long it is; it is then never read, and the path and the
-// headers are all there is to go by.
 // A known attack is no page's own request, whatever it says it comes from: tools set
 // the referer to the site itself. Only a server action may be a real page's.
 const isForged = (family, request, url) => family.name === "exploit" && exploitOf(request, url) !== SERVER_ACTION;
@@ -153,6 +149,10 @@ function leaveAlone(family, request, url, env) {
   return switchedOff(env, url) || isSigned(request) || (!ours && CALLED_BACK.test(url.pathname)) || /^same-(origin|site)$/i.test(request.headers.get("sec-fetch-site") || "");
 }
 
+// Before the site is asked: null for a request that is none of our business,
+// or { family, copy, length }. `copy` is null when the body is too long or
+// does not say how long it is; it is then never read, and the path and the
+// headers are all there is to go by.
 export function takeCopy(request, url, env = {}) {
   if (!SENDS.has(request.method) || env.LABYRINTH_OFF || url.pathname.length > 512) return null;
   const path = url.pathname.toLowerCase();

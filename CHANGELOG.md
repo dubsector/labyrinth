@@ -7,6 +7,19 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Maze 0.31.0 (trap-v0.31.0)
+
+- New in a made-up company: the source map of the customer portal. The sign-in page names a script, the script names its map, and the map holds what the script was made from: a list of addresses, settings with a planted key, and a note about the old server. Bots put `.map` behind the name of any script they find, and the usual names lead to it as well.
+- Every address in it is one of the company's own traps, and only those that are there are named. The record says when an address or a key was read in the map.
+- The map is a sound one for the programs that read such files. The script does nothing, and no browser may run it.
+- Three variants differ in what the list begins with and in how long the map takes. After 10 answers in a day the maps are off until tomorrow.
+
+Only a domain in Daedalus mode has it. Other sites need to do nothing.
+
+## Dashboard 0.59.0 (dashboard-v0.59.0)
+
+- A company has a 19th feature, "Source map", with a switch like the others. It is on.
+
 ## Maze 0.30.0 (trap-v0.30.0)
 
 - A known attack is trapped and kept whatever page it says it comes from. Tools often name the site itself as the page before, and such requests were taken for the site's own. A browser that really is on the site says so in a header of its own, and those are still left alone, as are signed requests, payment services and webhooks.
