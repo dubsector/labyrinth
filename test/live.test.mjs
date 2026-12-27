@@ -481,26 +481,31 @@ test("a computer whose clock is set back goes on asking", async () => {
   assert.equal(page.asks.length, had + 1);
 });
 
-test("a bot that asks one thing after the other is one arc that flies once, and its name stays", async () => {
+test("a bot that asks one thing after the other is one arc that is drawn once, its name stays, and a dot keeps running along it", async () => {
   const start = 1798300000;
   // One visit of 2 to 5 seconds after the other, for 60 seconds, each written down late, and the polls overlap.
   const visits = Array.from({ length: 16 }, (_, i) => ({ seen: start - 60 + i * 4 + (i * 7) % 23, row: row({ t: start - 60 + i * 4, ms: 2000 + (i % 4) * 1000, path: i % 5 === 4 ? "/.git/config" : "/.env", kind: i % 5 === 4 ? "git" : "env" }) }));
   const page = browser({ answer: answers((now) => visits.filter((v) => v.seen <= now / 1000).map((v) => v.row).sort((a, b) => b.t - a.t)) });
   await page.settle();
-  let flights = 0, flew = false, there = 0, gone = 0;
+  let runs = 0, ran = false, there = 0, gone = 0, drawn = 0, length = 0;
   const names = [];
   for (let i = 0; i < 1100; i++) {
     await page.pass(0.1, 0.1);
     const flies = page.canvasCalls.all.some(([k, , , r]) => k === "arc" && r === 10);
-    if (flies && !flew) flights++;
-    flew = flies;
+    if (flies && !ran) runs++;
+    ran = flies;
     const arcs = page.canvasCalls.strokes.filter(([, width]) => width === 6.5);
     assert.ok(arcs.length <= 1);
+    // The arc grows from one picture to the next until it is there, and that happens once.
+    const whole = arcs.length ? page.canvasCalls.all.filter(([k, , y]) => k === "lineTo" && Math.abs(y - 146) < 0.01).length : 0;
+    if (whole && !length) drawn++;
+    length = whole;
     const at = page.canvasCalls.text.findIndex(([said]) => said === "Passwords and keys");
     if (arcs.length) { there++; names.push(at < 0 ? 0 : page.canvasCalls.bright[at]); } else if (there) gone++;
     assert.ok(!page.canvasCalls.text.some(([said]) => said === "Source code"), "a single other request does not change its name");
   }
-  assert.ok(flights <= 1, String(flights));
+  assert.equal(drawn, 1);
+  assert.ok(runs >= 25, String(runs));
   assert.ok(there > 600 && gone > 0, there + " " + gone);
   // It comes, stays, and goes, each once.
   const full = names.indexOf(1), end = names.lastIndexOf(1);
