@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { afterFor, targetFor, wantedAs, BY_TRAP } from "../src/classify.js";
-import { votes, noteSorts } from "../src/sort.js";
+import { votes, noteSorts, guessTargets } from "../src/sort.js";
 import { TRAPS } from "../src/report.js";
 import { TARGETS, applyAction, emptyRules, sortId } from "../src/rules.js";
 import { normalizeDecisions, withDecisions } from "../src/decide.js";
@@ -15,18 +15,23 @@ test("every trap has its place, or is known to answer to any name", () => {
   assert.deepEqual(Object.keys(TRAPS).filter((kind) => !Object.hasOwn(BY_TRAP, kind)), [], "add the new trap to BY_TRAP");
   for (const what of Object.values(BY_TRAP)) assert.ok(what === null || TARGETS.includes(what), what);
   const kinds = {
-    "Passwords and keys": ["/.git-credentials", "/.composer/auth.json", "/aws-credentials.json", "/gcp-service-account.json", "/.aws/ecs-task-credentials.json"],
-    "Config files": ["/docker-compose.yml", "/docker-compose.prod.yaml", "/compose.yml"],
-    "AI tools and models": ["/AGENTS.md", "/CLAUDE.md", "/.github/copilot-instructions.md"],
-    "Admin logins": ["/console/", "/login.action", "/login", "/___proxy_subdomain_whm/login", "/___proxy_subdomain_cpanel"],
+    "Passwords and keys": ["/.git-credentials", "/.composer/auth.json", "/aws-credentials.json", "/gcp-service-account.json", "/.aws/ecs-task-credentials.json", "/blog.env", "/.env.dev.local", "/.env~", "/.bash_history", "/.s3cfg", "/%2f%2eenv", "/secrets.txt_old", "/config/aws.yml", "/api_keys.json"],
+    "Config files": ["/docker-compose.yml", "/docker-compose.prod.yaml", "/compose.yml", "/WEB-INF/web.xml", "/env-config.js", "/firebase-config.json", "/config.php~", "/vite.config.js", "/wrangler.toml"],
+    "Server details": ["/storage/logs/laravel.log", "/actuator;/heapdump", "/old_phpinfo.php", "/phpinfo.php~", "/_ignition/health-check"],
+    "AI tools and models": ["/AGENTS.md", "/CLAUDE.md", "/.github/copilot-instructions.md", "/mcp_config.json", "/bedrock.yml"],
+    "Admin logins": ["/console/", "/login.action", "/login", "/___proxy_subdomain_whm/login", "/___proxy_subdomain_cpanel", "/auth/realms/master/protocol/openid-connect/certs", "/admin.php", "/adminer.php", "/Shibboleth.sso/SAML2/POST"],
     "Mail server": ["/owa/auth/logon.aspx", "/ecp/Current/exporttool/x.application", "/autodiscover/autodiscover.xml"],
-    "Source code": ["/README.md", "/vendor/"],
-    Other: ["/", "/intranet/", "/something", "/docs/deploy.md"],
+    "Source code": ["/README.md", "/vendor/", "/.gitmodules", "/.github/workflows/deploy.yml", "/package.json", "/node_modules/vite/bin/vite.js", "/.vite/manifest.json", "/CVS/Root", "/%2egit/%63onfig", "/api/composer.json"],
+    "Planted backdoors": ["/ok.php", "/mini.php", "/_layouts/15/spinstall0.aspx", "/images/images/cache.php", "/comments/feed/index.php", "/css/index.php", "/alfanew.PhP7", "/87.php"],
+    "Break-in attempts": ["/vendor/phpunit/phpunit/src/Util/PHP/eval-stdin.php", "/s/123/_/;/META-INF/maven/x/pom.properties", "/_layouts/15/ToolPane.aspx", "/@id/__vite-browser-external:x", "/proc/self/environ"],
+    Other: ["/", "/intranet/", "/something", "/docs/deploy.md", "/index.php", "/contact.php", "/blog/index.php", "/shop", "/%c0", "/2024", "/keyboard", "/ok", "/awesome", "/documentary", "/s3cret-garden", "/monkey"],
   };
   for (const [kind, paths] of Object.entries(kinds)) for (const path of paths) assert.equal(targetFor(path), kind, path);
   assert.equal(targetFor("/", "mail"), "Mail server");
   assert.equal(targetFor("/", "front"), "Fake company");
   assert.equal(targetFor("/.env", "company"), "Passwords and keys", "an address that says it goes first");
+  assert.equal(targetFor("/odd.php", "exploit"), "Break-in attempts", "a trap that is sure goes before a program nobody knows");
+  assert.equal(targetFor("/ok.php", "php"), "Planted backdoors");
   for (const odd of ["constructor", "__proto__", "", null, undefined]) assert.equal(targetFor("/x", odd), "Other");
   assert.deepEqual([wantedAs("API details"), wantedAs("Source code"), wantedAs("Other"), wantedAs("Fake company")], ["API details", "source code", "", ""]);
 });
@@ -90,6 +95,30 @@ test("once an hour the unknown ones are sorted, which can be undone", async () =
     globalThis.fetch = real;
   }
   for (const bad of [{ path: "x" }, { path: "/a b", target: "Source code" }, { path: "/a", target: "Other" }, { path: "/a", target: "<b>" }, null]) assert.deepEqual(normalizeDecisions({ v: 1, sorts: [bad] }).sorts, []);
+});
+
+test("a waiting path nobody knows is guessed by the company it keeps", async () => {
+  const env = { CF_ACCOUNT_ID: "a", LABYRINTH_AE_TOKEN: "t" };
+  const open = [{ path: "/odd/thing", target: "Other" }, { path: "/ok.php", target: "Planted backdoors" }, { path: "/it's", target: "Other" }, { path: "/walk", target: "Other" }];
+  const rows = [{ path: "/Odd/thing" }, { path: "/ok.php" }, { path: "/it's" }, { path: "/walk" }];
+  const real = globalThis.fetch;
+  const asks = [];
+  globalThis.fetch = async (url, { body }) => {
+    asks.push(body);
+    assert.ok(!body.includes("it's") && !body.includes("ok.php"));
+    // One network of three addresses is one bot, and that is enough for a guess.
+    if (/blob1 IN/.test(body)) return Response.json({ data: [1, 2, 3].map((n) => ({ path: "/Odd/thing", ip: `198.51.1.${n}` })).concat({ path: "/walk", ip: ip(9) }) });
+    return Response.json({ data: [did(1, "/.git/config"), did(1, "/.env", 1), did(9, "/intranet/", 9, "company")] });
+  };
+  try {
+    assert.equal(await guessTargets(env, open, rows, "FROM misses WHERE blob2 = 'GET'", emptyRules()), 1);
+    assert.deepEqual(open.map((s) => [s.target, Boolean(s.guess)]), [["Source code", true], ["Planted backdoors", false], ["Other", false], ["Other", false]]);
+    asks.length = 0;
+    assert.equal(await guessTargets(env, [open[1]], rows, "", emptyRules()), 0);
+    assert.equal(asks.length, 0, "nothing is asked when every name is known");
+  } finally {
+    globalThis.fetch = real;
+  }
 });
 
 test("walking through the made-up company is no threat by itself, and is on no shared page", () => {

@@ -16,7 +16,7 @@ export const SWEEP = "Wide sweep";
 const HUNTERS = {
   WordPress: "WordPress scanner", "Passwords and keys": "Secrets hunter", "Source code": "Source code hunter", "Config files": "Config hunter",
   "API details": "API prober", [EXPLORING]: "Site walker", "Mail server": "Site walker", "Backups and database dumps": "Backup hunter",
-  "Admin logins": "Login hunter", "AI tools and models": "AI tool hunter", "Server details": "Server prober", "Break-in attempts": "Break-in tool",
+  "Admin logins": "Login hunter", "AI tools and models": "AI tool hunter", "Server details": "Server prober", "Break-in attempts": "Break-in tool", "Planted backdoors": "Backdoor hunter",
 };
 
 // asks: [[what it was after, how often]]. Returns { name, n, of, what }, where n of

@@ -16,7 +16,7 @@ const times = (n, one, many) => `${fmt(n)} ${n === 1 ? one : many}`;
 
 // What it went after, in the words of classify.js. Only the strongest counts.
 const AFTER = {
-  "Passwords and keys": 0.35, "Backups and database dumps": 0.35, "Source code": 0.3, "AI tools and models": 0.3, "Admin logins": 0.25, "Config files": 0.25, WordPress: 0.2,
+  "Passwords and keys": 0.35, "Backups and database dumps": 0.35, "Source code": 0.3, "AI tools and models": 0.3, "Admin logins": 0.25, "Config files": 0.25, "Planted backdoors": 0.25, WordPress: 0.2,
 };
 const ANYTHING = 0.15;
 const HACKED = ["compromised", "malware", "c2", "doublepulsar"];
