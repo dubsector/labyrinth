@@ -1,6 +1,6 @@
 // What asking Claude has cost, and the two limits in dollars the owner sets on the
-// Settings page. All three ways of asking (new names, tools without a name, attacks
-// that nothing explains) share them. The amounts are estimates, from the usage each
+// Settings page. All ways of asking (new names, tools without a name, attacks
+// that nothing explains, paths left to the owner) share them. The amounts are estimates, from the usage each
 // answer reports.
 //
 // Nothing is asked unless what it usually costs still fits both limits, and that much is
@@ -11,7 +11,7 @@ import { normalizeOptions } from "./options.js";
 
 export const SPEND = { month: 20, day: 2, most: 1000, sure: 3 };
 // What one usually costs, until a few have shown it.
-export const PAID = { names: { name: "Unknown names", each: 0.13 }, tools: { name: "Tools without a name", each: 0.06 }, attacks: { name: "Unknown attacks", each: 0.06 } };
+export const PAID = { names: { name: "Unknown names", each: 0.13 }, tools: { name: "Tools without a name", each: 0.06 }, attacks: { name: "Unknown attacks", each: 0.06 }, paths: { name: "Unknown paths", each: 0.06 } };
 
 const num = (value) => (Number(value) > 0 ? Number(value) : 0);
 const money = (value) => Math.round(num(value) * 10000) / 10000;

@@ -211,6 +211,7 @@ const stored = new Map([
   [KEYS.pacing, pacingDoc],
   [KEYS.job, jobDoc],
   [KEYS.decisions, decisionsDoc],
+  [KEYS.looked, { v: 1, paths: { "/old/": { at: nowMs - HOUR, state: "found", goes: "No product, a common folder name", what: "Where people move the last version of a website before they put up a new one. Scanners try it because such a copy is forgotten and never updated.", who: "both", sure: "medium", sources: ["https://owasp.org/www-project-web-security-testing-guide/"] } } }],
 ]);
 const env = {
   LABYRINTH_KV: { get: async (key) => (stored.has(key) ? structuredClone(stored.get(key)) : null) },

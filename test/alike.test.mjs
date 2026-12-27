@@ -83,6 +83,36 @@ test("no header is the same in five of them, and JSON is not laid out alike", as
   assert.ok(!layouts.has("\n "), "one space, as nobody writes it");
 });
 
+// One owner's sites, with one secret for all. Nobody is to see that they belong together.
+test("two sites of one installation do not look alike either", async () => {
+  const hosts = ["one.test", "two-shop.test", "third.example.net", "four.test", "fifth.test"];
+  const list = { v: 1, sites: hosts.map((host) => ({ host, name: "", at: 1, minotaur: false, api: false, names: [] })) };
+  const visit = async (host, path) => {
+    const waits = [];
+    const env = { LABYRINTH_SEED: A, LABYRINTH_KEY: "k".repeat(40), LABYRINTH_DELAY_MS: "2", LABYRINTH_MIN_DELAY_MS: "1", LABYRINTH_MAX_DELAY_MS: "3", LABYRINTH_KV: { get: async (key) => (key === KEYS.sites ? list : null) } };
+    const res = await withLabyrinth({ fetch: async () => new Response("", { status: 404 }) }).fetch(new Request(`https://${host}${path}`, { headers: { "cf-connecting-ip": "203.0.113.9", "user-agent": "x" } }), env, { waitUntil: (p) => waits.push(p) });
+    const body = await res.text();
+    await Promise.all(waits);
+    return { body, headers: Object.fromEntries(res.headers) };
+  };
+  // These two are the same on every real server as well.
+  const everywhere = ["/.git/HEAD", "/wp-login.php"];
+  const layouts = new Set();
+  for (const path of ["/.env", "/config.json", "/config.yml", "/wp-config.php", "/backup.sql", "/.git/config", "/.git/logs/HEAD", "/.aws/credentials", "/.vscode/sftp.json", "/id_rsa", "/admin", "/v1/models", "/api/tags", "/backup.zip", ...everywhere]) {
+    const all = await Promise.all(hosts.map((host) => visit(host, path)));
+    // Where only the name of the app differs, two of five may draw the same one.
+    if (!everywhere.includes(path)) assert.ok(new Set(all.map((got) => got.body)).size >= hosts.length - (path === "/.git/config" ? 1 : 0), `${path} is the same on two sites`);
+    for (const name of new Set(all.flatMap((got) => Object.keys(got.headers)))) {
+      if (["content-type", "x-content-type-options", "content-length"].includes(name)) continue;
+      assert.ok(new Set(all.map((got) => got.headers[name])).size > 1, `${path}: ${name} is ${all[0].headers[name]} on each`);
+    }
+    if (path === "/v1/models") for (const got of all) layouts.add((/^[[{](\n[ \t]+)?/.exec(got.body) || [])[1] || "one line");
+  }
+  assert.ok(layouts.size > 1);
+  const waits = hosts.map((host) => mannerOf(A, host).time(45000, "/.env", { random: () => 0.5 }));
+  assert.equal(new Set(waits).size, hosts.length);
+});
+
 test("waits are not whole half seconds, nor the same elsewhere", () => {
   for (const path of ["/.env", "/backup.sql", "/wp-login.php", "/api/v1/users"]) {
     const all = SEEDS.map((seed) => mannerOf(seed, HOST).time(45000, path, { random: () => 0.5 }));

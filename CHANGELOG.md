@@ -9,6 +9,15 @@ added at the end, never moved or reused. The one exception is `double1` of a
 probe, which was always 1 before Maze 0.43.0. Count probes with
 `sum(_sample_interval)`.
 
+## Dashboard 0.73.0 (dashboard-v0.73.0)
+
+- Claude looks up what an attack does and what it is aimed at within the hour, not once a day. It says how sure it is and names its sources. An attack that is not explained yet says why.
+- New: a path that Learning leaves to you is looked up as well, with what it belongs to and whether only scanners ask for it. Only the path is sent. It decides nothing. It has a switch of its own in the Settings, "Unknown paths", and counts toward the same limits. It is on where a Claude key is set.
+- Labyrinth itself explains three more kinds of request: back doors that run what stands in the address, WordPress's old door for programs, and the page for running code in Jenkins. A harmless command such as `id` is called what it is, a test.
+- "Check for new patterns now" is at the top of the Learning page.
+
+Sites need to do nothing.
+
 ## Dashboard 0.72.0 (dashboard-v0.72.0)
 
 - New page "Live": a turning globe that shows the bots as they come in. A dot is where a bot's address is registered, a green diamond is the Cloudflare data center that caught it, and the color says what the bot was after. The list next to it says the same in words, and each line leads to the bot's page.
