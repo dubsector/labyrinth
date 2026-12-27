@@ -261,7 +261,7 @@ const tidy = (value, most = 80) =>
     .trim()
     .slice(0, most);
 const onOff = (form) => (form.get("on") === "1" ? "on" : "off");
-const NAMES = { shodan: "Shodan", abuse: "AbuseIPDB", ipsum: "IPsum", cisa: "CISA", drop: "Spamhaus", tor: "Tor", names: "Unknown names", unknown: "Unknown attacks", paths: "Unknown paths", share: "Sharing", learning: "Learning", deciding: "Learning's own decisions", pacing: "Pacing" };
+const NAMES = { shodan: "Shodan", abuse: "AbuseIPDB", ipsum: "IPsum", cisa: "CISA", drop: "Spamhaus", tor: "Tor", names: "Unknown names", unknown: "Unknown attacks", paths: "Unknown paths", texts: "New versions for the maze", note: "The weekly note", share: "Sharing", learning: "Learning", deciding: "Learning's own decisions", pacing: "Pacing" };
 const named = (what) => (Object.hasOwn(NAMES, what || "") ? NAMES[what] : tidy(what, 30));
 const roleOf = (form) => (Object.hasOwn(ROLES, form.get("role") || "") ? ROLES[form.get("role")][0] : "");
 const host = (form) => tidy(form.get("host"), 60);
@@ -279,7 +279,7 @@ const SAYS = {
     ntfy: (f) => `turned alerts ${onOff(f)}`,
     mine: (f) => `turned leaving out the team's own visits ${onOff(f)}`,
     server: () => "changed where alerts go",
-    claude: (f) => `set Claude's limits to $${tidy(f.get("month"), 8)} a month and $${tidy(f.get("day"), 8)} a day`,
+    claude: (f) => `set Claude's limits to $${tidy(f.get("month"), 8)} a month and $${tidy(f.get("day"), 8)} a day${f.get("texts") && f.get("note") ? `, of that $${tidy(f.get("texts"), 8)} a month for new versions and $${tidy(f.get("note"), 8)} for the weekly note` : ""}`,
     unshare: () => "turned off a shared link",
     add: (f) => `added ${emailOf(f.get("email"))} as ${roleOf(f)}`,
     role: (f) => `made ${emailOf(f.get("email"))} ${roleOf(f)}`,
@@ -300,6 +300,7 @@ const SAYS = {
   trials: {
     switch: (f) => `turned the maze's experiments ${onOff(f)}`, putback: (f) => `put back: ${placeInWords(f.get("place"))}`,
     research: (f) => `set the research group to ${tidy(f.get("size"), 2)} in 10`,
+    takeout: (f) => `took out a line that Claude wrote: ${placeInWords(f.get("place"))}, number ${tidy(f.get("choice"), 3)}`,
   },
   reports: { sent: () => "reported a bot to its hosting company", unsent: () => "took back that a bot was reported" },
   payloads: { "": (f) => `marked a guess about an attack as ${f.get("word") === "right" ? "right" : "wrong"}` },

@@ -8,7 +8,7 @@ import { dashboard } from "../src/dashboard.js";
 import { RESEARCH_LIB, drawTrials, expectInWords, monthsOf, rangeInWords, standingOf } from "../src/experiments.js";
 import { researchGuide, researchQuery } from "../src/export.js";
 import { placeInWords, readChanges, saidOf } from "../src/people.js";
-import { PLACES } from "../src/places.js";
+import { PLACES, WAYS } from "../src/places.js";
 import { KEYS } from "../src/store.js";
 import { EXPORT_LIB } from "../src/tables.js";
 import { normalizeBoard } from "../src/trials.js";
@@ -143,7 +143,7 @@ test("the page with nothing, while the days are written down, and with a full bo
   const html = draw({ board, plan, log, months: ["2026-12"] });
   for (const words of ["Won and confirmed", "No difference", "Waits its turn", "Put back", "5% to 60% longer", "of 100 went one step further", "about 3 in 100 are still called a winner within 90 days", "checked again from 28 days on", "for a request in this module", "on a visitor's first day, up to 10 minutes", "2 weeks if one is twice as good, 10 weeks", "Half of the answers take longer", "Download the research data"]) assert.ok(html.includes(words), words);
   // One bar for each way, and a row for each place.
-  assert.equal((html.match(/class="way"/g) || []).length, Object.values(PLACES).reduce((sum, place) => sum + place.choices.length, 0));
+  assert.equal((html.match(/class="way"/g) || []).length, WAYS.reduce((sum, place) => sum + place.choices.length, 0));
   for (const text of [html, writing, draw({})]) assert.doesNotMatch(textOf(text), /\b(variant|arm|sample|undefined|null|NaN)s?\b/i);
   // What the numbers cannot carry is not said.
   const tiles = (mix) => textOf(draw({ board: { ...board, tiles: { ...board.tiles, mix, was: null } }, plan })).match(/Learning against an even mix (.*?) Experiments running/)[1];

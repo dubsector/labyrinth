@@ -4,6 +4,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { JOBS, OFTEN, labyrinthScheduled } from "../src/index.js";
+import { readRuns, sickRuns } from "../src/health.js";
+import { CHECKS, judge } from "../src/runs.js";
 
 const HOUR = 3600000;
 const START = Date.UTC(2026, 11, 20);
@@ -140,6 +142,32 @@ test("the run of the experiments stays below 40 with both stores counted, in eve
   assert.ok(statements <= 45, `${statements} statements, and the free plan allows 50`);
 });
 
+// On a busy day the experiments need many hours one after the other, and the lines and the note wait for them.
+test("a piece that has to wait for the experiments is no trouble under Health", async () => {
+  const real = globalThis.fetch;
+  const log = console.log;
+  console.log = () => {};
+  try {
+    for (const isOn of [false, true]) {
+      const its = world();
+      if (isOn) its.stored.set("labyrinth/outside", JSON.stringify({ v: 1, texts: true, note: true }));
+      globalThis.fetch = its.fetching;
+      const slot = JOBS.findIndex(([name]) => name === "maze") * 180000;
+      const sick = [];
+      for (let hour = 0; hour < 24 * 14; hour++) {
+        its.clock.now = START + hour * HOUR + slot;
+        await labyrinthScheduled({ cron: OFTEN, scheduledTime: its.clock.now }, its.env, { waitUntil() {} });
+        // As late in the hour as anything can look.
+        for (const { title } of sickRuns(await readRuns(its.env), Math.floor((START + (hour + 1) * HOUR + slot) / 1000) - 60)) sick.push(`hour ${hour}: ${title}`);
+      }
+      assert.deepEqual(sick, [], isOn ? "on" : "off");
+    }
+  } finally {
+    globalThis.fetch = real;
+    console.log = log;
+  }
+});
+
 test("called once an hour, everything still runs, in the same order", async () => {
   const its = world();
   const real = globalThis.fetch;
@@ -158,4 +186,15 @@ test("called once an hour, everything still runs, in the same order", async () =
   // There is no room for a step of the experiments then.
   assert.equal(its.stored.has("labyrinth/maze") && JSON.parse(its.stored.get("labyrinth/maze")).trials, null);
   assert.ok(!its.stored.has("labyrinth/trials"));
+});
+
+test("what the lines that Claude writes and the weekly note say is taken for what it is", () => {
+  const said = {
+    good: ["nothing new", "judged the lines up to 2027-01-05: nothing decided", "a draft did not pass: Old server, a line on the front page: a date or a long number", "a draft did not pass: Builds, a line below the builds: the check says could_harm", "a new line is given out: The API, a line on the front page, about $0.12", "the lines are not given out from now on", "the note for the week from 2026-12-28 is there, about $0.10"],
+    quiet: ["not now, as yesterday is not added up yet", "not now, as the last question had no answer", "not due until Monday", "not due, as there were too few visitors for a note"],
+    off: ["switched off", "no company", "not set up, skipped", "the experiments are off, skipped", "Less than $0.50 is left of its own limit of $8.00 for this month, and one can cost that much. Skipped", "The rest of the shared limit is kept for the lookups. Skipped"],
+    bad: ["failed: the model that writes declined", "failed: The answer was cut short (max_tokens).", "blocked: The Claude API answered 401"],
+  };
+  for (const [state, list] of Object.entries(said)) for (const one of list) assert.equal(judge(one), state, one);
+  assert.deepEqual([CHECKS["new versions"][0], CHECKS["weekly note"][0]], ["New versions", "Weekly note"]);
 });

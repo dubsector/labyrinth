@@ -19,6 +19,7 @@ import { stagesOf } from "./returning.js";
 import { networkOf } from "./budget.js";
 import { oneSite, addressesOf, normalizeSites } from "./sites-list.js";
 import { COLUMNS as RESEARCH, askTables } from "./trial-tables.js";
+import { mayBe } from "./people.js";
 
 // What a row of each dataset holds, by the position it was stored at (the
 // lists at the top of record.js), and the name it is given on the way out.
@@ -233,9 +234,18 @@ const TABLES = {
   "experiment-plans": { table: "experiment_plans", order: "at", time: "s", lines: 10, page: 50 },
   "experiment-log": { table: "experiment_log", order: "id", time: "s", lines: 250, page: 2500 },
   "experiment-choices": { table: "experiment_choices", order: "part, place, choice, print", time: "", lines: 1000, page: 5000 },
+  "experiment-texts": { table: "experiment_texts", order: "day", time: "day", lines: 50, page: 500 },
+  "experiment-notes": { table: "experiment_notes", order: "week", time: "day", column: "week", lines: 10, page: 50 },
 };
-// Who pressed something is nobody else's business.
-const INSTEAD = { "experiment_log.who": "CASE WHEN who = 'itself' THEN who ELSE 'a person' END" };
+// Who pressed something is nobody else's business. And a line that Claude wrote stays out of the file while bots get it, or whoever
+// publishes the file would hand them the list of what to look for. A draft that is still being checked may be one in a minute, and
+// a fingerprint is enough to tell a line by. A draft that did not pass can be the same line once more, or nearly, and what was thought about
+// any line, also one that is long gone, can quote another. So while there is one in use, all of that stays out, whatever is in it.
+const USED = "IN ('asked', 'ready', 'in', 'lead')";
+const ANY = `EXISTS (SELECT 1 FROM experiment_texts AS used WHERE used.state ${USED})`;
+const WORDS = `state ${USED} OR (state NOT IN ('out', 'removed') AND ${ANY})`;
+const IN_USE = Object.fromEntries(Object.entries({ text: WORDS, print: WORDS, idea: ANY, answers: ANY }).map(([name, hidden]) => [`experiment_texts.${name}`, `CASE WHEN ${hidden} THEN '' ELSE ${name} END`]));
+const INSTEAD = { "experiment_log.who": "CASE WHEN who = 'itself' THEN who ELSE 'a person' END", ...IN_USE };
 // One field as the database writes it: text in quotes, a number as it is, nothing for what is
 // missing. A text that a spreadsheet would run gets an apostrophe in front, as in tables.js.
 const fieldSql = (is) => `CASE typeof(${is}) WHEN 'null' THEN '' WHEN 'text' THEN '"' || CASE WHEN substr(${is}, 1, 1) IN ('=', '+', '-', '@', char(9), char(13)) THEN '''' ELSE '' END || replace(${is}, '"', '""') || '"' ELSE ${is} END`;
@@ -245,17 +255,19 @@ const monthStart = (month, on = 0) => new Date(Date.UTC(Number(month.slice(0, 4)
 
 // The one question a page of a table asks, as [text, ...values], or { error }. Every name in it is
 // from the lists above and from trial-tables.js; what was asked for only ever is a value.
-export function researchQuery({ what, month, page = "1" }) {
+//   all   with the lines in use, for an owner only
+export function researchQuery({ what, month, page = "1", all = false }) {
   if (!Object.hasOwn(TABLES, what || "")) return { error: "There is no such table." };
-  const { table, order, time, lines, page: size } = TABLES[what];
+  const { table, order, time, column = time === "s" ? "at" : "day", lines, page: size } = TABLES[what];
   if (time && !/^20\d\d-(0[1-9]|1[0-2])$/.test(month || "")) return { error: "Ask for a month, as in month=2026-12." };
   if (!/^[1-9]\d{0,3}$/.test(page)) return { error: "Ask for a page: 1, 2 and so on." };
   const names = RESEARCH[table].map(([name]) => name);
   const edges = !time ? [] : [monthStart(month), monthStart(month, 1)].map((at) => (time === "day" ? at.toISOString().slice(0, 10) : at.getTime() / 1000));
-  const where = time ? ` WHERE ${time === "day" ? "day" : "at"} >= ?1 AND ${time === "day" ? "day" : "at"} < ?2` : "";
-  const line = joined(names.map((name) => fieldSql(Object.hasOwn(INSTEAD, `${table}.${name}`) ? `(${INSTEAD[`${table}.${name}`]})` : name)));
+  const where = time ? ` WHERE ${column} >= ?1 AND ${column} < ?2` : "";
+  const instead = (key) => Object.hasOwn(INSTEAD, key) && !(all && Object.hasOwn(IN_USE, key));
+  const line = joined(names.map((name) => fieldSql(instead(`${table}.${name}`) ? `(${INSTEAD[`${table}.${name}`]})` : name)));
   return {
-    names, size, file: `labyrinth-${what}${time ? `-${month}` : ""}-${page}.csv`,
+    names, size, file: `labyrinth-${what}${all ? "-all" : ""}${time ? `-${month}` : ""}-${page}.csv`,
     ask: [
       `SELECT (i - 1) / ${lines} AS b, count(*) AS n, group_concat(line, char(13) || char(10)) AS text FROM (SELECT row_number() OVER (ORDER BY ${order}) AS i, ${line} AS line FROM ${table}${where} ORDER BY ${order} LIMIT ${size} OFFSET ?${edges.length + 1}) GROUP BY b ORDER BY b`,
       ...edges, (Number(page) - 1) * size,
@@ -263,16 +275,36 @@ export function researchQuery({ what, month, page = "1" }) {
   };
 }
 // The meanings of all columns, as a text to read.
+const ABOUT_CLAUDE = [
+  "Two kinds of things are tried. The ways in experiment_choices were written by hand. The lines in experiment_texts were written by Claude, one a day at the most, and written_by says by which model. So the two can be compared, but they are judged by different rules: a line comes and goes within weeks, and what counts for it is at most 60 seconds of a visitor's time.",
+  "A line in experiment_texts has a place and a number, as a way has a place and a choice. In experiment_visitors and experiment_days it is counted under that number. Number 0 is no line. While a line is in use or being checked, its text and its fingerprint are left out here, so that nobody can tell bots what to look for. For as long as there is any such line, so are the text and the fingerprint of every draft that did not pass, and in all rows the idea and what the check said, as these can repeat a line in use. A line that has left keeps its text and its fingerprint. All of it is in the file once no line is in use, and an owner can download it at any time.",
+  "The notes in experiment_notes were written by Claude from numbers alone. They can be wrong, and nothing is decided by them.",
+].join("\n");
 export const researchGuide = () =>
-  `The research data of the experiments. A time is in UTC. An empty field means that it is not known, or was not shown.\n\n${Object.values(TABLES).map(({ table }) => `${table}\n${RESEARCH[table].map(([name, meaning]) => `  ${name}: ${meaning}`).join("\n")}\n`).join("\n")}`;
+  `The research data of the experiments. A time is in UTC. An empty field means that it is not known, or was not shown.\n\n${ABOUT_CLAUDE}\n\n${Object.values(TABLES).map(({ table }) => `${table}\n${RESEARCH[table].map(([name, meaning]) => `  ${name}: ${meaning}`).join("\n")}\n`).join("\n")}`;
 
-// GET {base}/export?what=experiment-visitors&month=2026-12&page=1, or what=experiment-columns.
+// One weekly note as a text to read.
+async function notePage(request, env, asked) {
+  const week = asked.get("week") || "";
+  if (!/^20\d\d-\d\d-\d\d$/.test(week)) return htmlResponse(plain("Ask for a week by its Monday, as in week=2026-12-21."), 400);
+  if (!env.LABYRINTH_DB) return htmlResponse(plain("There is no database: bind one as LABYRINTH_DB."), 503);
+  const { noteAsText } = await import("./text-page.js");
+  const [row] = await askTables(env, "SELECT * FROM experiment_notes WHERE week = ?1", week);
+  const text = row && noteAsText(row);
+  return text ? new Response(request.method === "HEAD" ? null : text, { headers: fileHeaders(`labyrinth-note-${week}.txt`, "text/plain") }) : htmlResponse(plain("There is no note about that week."), 404);
+}
+
+// GET {base}/export?what=experiment-visitors&month=2026-12&page=1, or what=experiment-columns, or
+// what=experiment-note&week=2026-12-21. With what=experiment-texts an owner may add all=1.
 // The database writes the lines, so that a page of them costs this Worker little.
 // x-labyrinth-more says that there is another page.
-async function researchPage(request, env, asked) {
+async function researchPage(request, env, asked, role) {
   const what = asked.get("what");
+  const all = asked.has("all");
+  if (all && !mayBe(role, "owner")) return htmlResponse(plain("Only an owner may have the lines that are in use."), 403);
+  if (what === "experiment-note") return notePage(request, env, asked);
   if (what === "experiment-columns") return new Response(request.method === "HEAD" ? null : researchGuide(), { headers: fileHeaders("labyrinth-experiment-columns.txt", "text/plain") });
-  const query = researchQuery({ what, month: asked.get("month"), page: asked.get("page") || "1" });
+  const query = researchQuery({ what, month: asked.get("month"), page: asked.get("page") || "1", all: all && what === "experiment-texts" });
   if (query.error) return htmlResponse(plain(query.error), 400);
   if (!env.LABYRINTH_DB) return htmlResponse(plain("There is no database: bind one as LABYRINTH_DB."), 503);
   const headers = fileHeaders(query.file, "text/csv");
@@ -306,7 +338,7 @@ const fileHeaders = (name, type = "application/x-ndjson") => ({
 export async function exportPage(request, env, ctx) {
   const asked = ctx.url.searchParams;
   const what = asked.get("what");
-  if (/^experiment-/.test(what || "")) return researchPage(request, env, asked);
+  if (/^experiment-/.test(what || "")) return researchPage(request, env, asked, (ctx.session && ctx.session.role) || "owner");
   if (what === "addresses" || what === "columns") {
     let rows = columnRows();
     if (what === "addresses") {

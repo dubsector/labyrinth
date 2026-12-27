@@ -557,6 +557,8 @@ function fileAt(path, planting) {
 
 // What this visitor gets at a place, and the first choice where nothing is tried.
 const triedAt = ({ trials }, part, id) => valueOf(part, id, ((trials && trials(part)) || { choice: {} }).choice[id]);
+// The line that Claude wrote for a place of a name, or "". Whoever shows it escapes it.
+const lineAt = ({ trials }, part, id) => ((trials && trials(part)) || { texts: {} }).texts[id] || "";
 // What an answer has of it: { part, shows, given }, or null. `given` is what choose() in
 // trials.js gave, `shows` the places that can be seen in this answer. A decoy says both in
 // `trial`. For a module with a single way it is in the tag, and it shows where there is a wait.
@@ -565,6 +567,8 @@ const isTooSlow = (part, id, maxMs) => id === "wait" && maxMs > 0 && PARTS[part]
 function trialIn(decoy, trials, maxMs = 0) {
   const { part, shows } = decoy.trial || { part: (/^maze:([a-z]+):/.exec(decoy.tag || "") || [])[1], shows: decoy.holdMs ? ["way"] : [] };
   const given = part && trials ? trials(part) : null;
+  // A part with nothing but a line is no part of the experiments before that is in the plan.
+  if (given && PARTS[part].places.every(({ id, slot }) => slot && !given.on[id])) return null;
   return given && { part, shows: shows.filter((id) => !isTooSlow(part, id, maxMs)), given };
 }
 // How many bytes of a text there are up to the last of `values` in it, and on to the end of
@@ -595,7 +599,7 @@ export function labyrinth(request, options = {}) {
   // bait list would have made of it: such a path is somebody guessing, or a
   // word lifted from a note, and the site's own 404 is the answer to both.
   const lures = options.lures && typeof options.lures.read === "function" ? options.lures : null;
-  const planting = lures && { lures, who: { host: options.home || url.hostname, ip: request.headers.get("cf-connecting-ip") || "", now: Date.now(), beside: besideOf(options.trials) } };
+  const planting = lures && { lures, who: { host: options.home || url.hostname, ip: request.headers.get("cf-connecting-ip") || "", now: Date.now(), ...besideOf(options.trials) } };
   const via = planting ? lures.read(pathname, planting.who) : null;
   if (via && via.miss) return null;
   // The made-up company's mail server, on its own name and pointed to from the others.
@@ -665,7 +669,7 @@ export function labyrinth(request, options = {}) {
       const part = partDecoy(request, pathname, its);
       return part && serve(request, url, part, options, { planting });
     }
-    const front = pathname === "/" ? frontPage(options.part, options.now || Date.now()) : null;
+    const front = pathname === "/" ? frontPage(options.part, options.now || Date.now(), lineAt(options, "api", "notice")) : null;
     const told = trailDecoy(pathname, url.hostname) || noteDecoy(pathname, planting) || withTests(front, { ...its, path: options.part, leads: options.part !== "status" });
     if (told) return serve(request, url, told, options, { planting });
     if (pathname.toLowerCase() === "/.env" && Object.hasOwn(LOOSE, options.part || "")) return serve(request, url, fileDecoy(LOOSE[options.part], planting && dresser(planting, null)), options, { planting });
@@ -684,7 +688,7 @@ export function labyrinth(request, options = {}) {
       return made && serve(request, url, withTests(made, its), options, { planting });
     }
     if (world.story && (pathname === "/" || isStore(pathname))) {
-      const made = storeDecoy(request, pathname, { part: options.part, names: options.names || {}, secret, host: home, now: options.now || Date.now(), tag, ip: request.headers.get("cf-connecting-ip") || "" });
+      const made = storeDecoy(request, pathname, { part: options.part, names: options.names || {}, line: lineAt(options, options.part, "line"), secret, host: home, now: options.now || Date.now(), tag, ip: request.headers.get("cf-connecting-ip") || "" });
       if (made) return serve(request, url, made, options, { planting });
     }
     if (isOn(pathname) && isNamed(pathname, secret, home)) {
@@ -703,7 +707,7 @@ export function labyrinth(request, options = {}) {
       const copy = fileDecoy(pathname.toLowerCase(), planting && dresser(planting, null, "copy"));
       if (copy && typeof copy.body === "string") return serve(request, url, { ...copy, body: copy.body + envLines(secret, home, tag), plants: "copy" }, options, { planting });
     }
-    const more = moreDecoy(url, { host: home, planting, dress: planting && dresser(planting, null) });
+    const more = moreDecoy(url, { host: home, planting, dress: planting && dresser(planting, null), notice: lineAt(options, "api", "notice") });
     if (more) return serve(request, url, more, options, { planting });
     if (isSettings(pathname)) {
       const made = fileDecoy(`${pathname.replace(/\.json$/, "")}.json`, planting && dresser(planting, null));

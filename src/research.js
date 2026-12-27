@@ -227,8 +227,9 @@ const lastText = (response) => {
   return "";
 };
 
-// One research run. Returns { status, note, findings, suspect, usd, searches }.
-// status: "done" | "declined" | "failed" | "blocked". Throws only for trouble
+// One research run. Returns { status, note, findings, suspect, usd, searches, model }.
+// status: "done" | "declined" | "failed" | "blocked". model: the one that answered, as the answer names it, "" without an answer.
+// options.continues: how often a long turn may go on, which is paid for each time. Throws only for trouble
 // worth trying again later (the network, an overloaded service), and only while
 // nothing has been paid for.
 export async function research(key, model, suggestions, options = {}) {
@@ -236,12 +237,17 @@ export async function research(key, model, suggestions, options = {}) {
   const body = options.body || buildRequest(model, patternsFrom(suggestions));
   const responses = [];
   let usd = 0;
+  let sofar = 0; // the tokens of the last answer, all of which the next round reads again
   let searches = 0;
-  for (let round = 0; round <= MAX_CONTINUES; round++) {
-    // free: the service said no, so there is nothing to pay. Without any answer nobody knows.
+  let by = "";
+  const { continues = MAX_CONTINUES } = options;
+  for (let round = 0; round <= continues; round++) {
+    // free: the service said no before it did anything, so there is nothing to pay. Without any answer nobody knows.
     const busy = (note, free) => {
       if (!usd) throw Object.assign(new Error(note), { free });
-      return { status: "failed", note, usd, searches };
+      // What the rounds before cost is known. This one may have cost up to so much on top.
+      const most = free ? 0 : costUsd(model, { input_tokens: sofar, output_tokens: body.max_tokens, server_tool_use: { web_search_requests: body.tools ? MAX_SEARCHES : 0 } });
+      return { status: "failed", note, usd: usd + most, searches, model: by };
     };
     let res;
     try {
@@ -262,29 +268,40 @@ export async function research(key, model, suggestions, options = {}) {
       } catch {
         // No readable message; the status says enough.
       }
-      // The service being busy or broken is worth another try on a later run.
-      if (res.status === 408 || res.status === 409 || res.status >= 500) return busy(`Claude API ${res.status}${message ? `: ${message}` : ""}`, true);
+      // The service being busy or broken is worth another try on a later run. These three turned the question away. With any other, such as
+      // a time that was up, it may have been worked on first, and nobody says whether that is paid for.
+      if (res.status === 408 || res.status === 409 || res.status >= 500) return busy(`Claude API ${res.status}${message ? `: ${message}` : ""}`, [409, 503, 529].includes(res.status));
       // Anything else (a bad key, a spending limit, a refused request) will not get better by itself.
-      return { status: "blocked", note: `The Claude API answered ${res.status}${message ? `: ${message}` : ""}`, usd, searches };
+      return { status: "blocked", note: `The Claude API answered ${res.status}${message ? `: ${message}` : ""}`, usd, searches, model: by };
     }
-    const response = await res.json();
+    let response;
+    try {
+      response = await res.json();
+    } catch (err) {
+      // It broke off on the way, or the time was up.
+      return busy(tidy(err && err.message, 200) || "no answer", false);
+    }
     responses.push(response);
+    by = tidy(response.model, 60);
     usd += costUsd(model, response.usage);
+    sofar = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"].reduce((sum, name) => sum + (Number(response.usage && response.usage[name]) || 0), 0);
     searches += Number(response.usage && response.usage.server_tool_use && response.usage.server_tool_use.web_search_requests) || 0;
-    if (response.stop_reason === "pause_turn" && round < MAX_CONTINUES) {
+    if (response.stop_reason === "pause_turn" && round < continues) {
       // The service paused a long turn: hand back what it wrote, unchanged, and let it finish.
       body.messages = [...body.messages, { role: "assistant", content: response.content }];
       continue;
     }
     if (response.stop_reason === "refusal") {
       const category = tidy(response.stop_details && response.stop_details.category, 40);
-      return { status: "declined", note: `Claude declined to answer${category ? ` (${category})` : ""}.`, usd, searches };
+      return { status: "declined", note: `Claude declined to answer${category ? ` (${category})` : ""}.`, usd, searches, model: by };
     }
-    if (response.stop_reason !== "end_turn") return { status: "failed", note: `The answer was cut short (${tidy(response.stop_reason, 40)}).`, usd, searches };
+    // It never came to the shape that was asked for. What there is of it is not to be used.
+    if (response.stop_reason === "schema_enforcement_failed") return { status: "failed", note: "The answer did not keep to the form that was asked for.", usd, searches, model: by };
+    if (response.stop_reason !== "end_turn") return { status: "failed", note: `The answer was cut short (${tidy(response.stop_reason, 40)}).`, usd, searches, model: by };
     const text = lastText(response);
     const read = options.read ? options.read(text, responses) : readAnswer(text, suggestions, responses);
-    if (!read) return { status: "failed", note: "The answer was not in the expected form.", usd, searches };
-    return { status: "done", note: read.notes, findings: read.findings, suspect: read.suspect, usd, searches };
+    if (!read) return { status: "failed", note: "The answer was not in the expected form.", usd, searches, model: by };
+    return { status: "done", note: read.notes, findings: read.findings, suspect: read.suspect, usd, searches, model: by };
   }
-  return { status: "failed", note: "The answer was still unfinished after two continuations.", usd, searches };
+  return { status: "failed", note: "The answer was still unfinished after two continuations.", usd, searches, model: by };
 }

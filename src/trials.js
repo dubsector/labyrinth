@@ -19,21 +19,24 @@
 //
 //   the plan   the field `trials` of KEYS.maze, what serving goes by:
 //     { v: 1, salt: "32 hex digits", on: true,
+//       texts: false,                  whether lines that Claude wrote are given out. Only `true` is on, and it holds at once, with `was` too
 //       asOf: "2026-12-28",            the day whose scores it was made from, or ""
 //       research: 2,                   how many networks in 10 are for research, 0 to 3
 //       now: { "old.wait": { "*": [0.5, 0.3, 0.2], "Nmap": [0.7, 0.2, 0.1] }, ... },
-//                                      "*" is always there. Kinds of bots only in parts with a row
+//                                      "*" is always there. Kinds of bots only in parts with a row.
+//                                      For a slot (places.js) it is { v: 1, list: [[0, 0], [7, 0.8, "A line."], ...] } instead: texts.js
 //       from: 1798350000000,           milliseconds: until then `was` holds in place of `now` and `research`
 //       was: { research: 2, now: {...} } or null,
-//       pins: { "old.wait": 1800942000 },   unix seconds. Put back: choice 0 for as long as the entry
+//       pins: { "old.wait": 1800942000 },   unix seconds, never for a slot. Put back: choice 0 for as long as the entry
 //                                      is there. The time is for the plan step, which takes it out
 //       kept: { files: { "a1b2c3d4e5f6": 0 }, onward: {}, sent: {} },   visitor: choice. Holds with `was` too
 //       want: { on: true, research: 2 },   asked for on the page, taken over by the next plan step
-//       pressed: { at, why, key } or null }   the last press that held at once: unix seconds, "switch" or "back", and which
-//                                      place. If the database did not take it down, the daily work does it (mendPlan)
+//       pressed: { at, why, key } or null }   the last press that held at once: unix seconds, "switch", "back" or "text", and which
+//                                      place. If the database did not take it down, the daily work does it (mendPlan). "text" is
+//                                      for the lines: with the key of a slot one was taken out, and with "" all were turned off
 //     While it is being made ready it is { salt, on: true } and `now` is empty: everybody is group 0.
 //
-//   the board   KEYS.trials, written by the daily scores step and read by the page:
+//   the board   KEYS.trials, written by the daily scores step and read by the page. It has no slots:
 //     { v: 1, salt, at: unix seconds, day, sums: day,
 //       places: { "old.wait": entry, ... },
 //       tiles: { mix: { n, from, to } | null, was: { n, from, to } | null, running, won, dropped, visitors } }
@@ -61,7 +64,8 @@
 import { networkOf } from "./budget.js";
 import { hmacSha256, sha256, utf8 } from "./hmac.js";
 import { hashUnit } from "./pacing.js";
-import { PARTS, PLACES, placeOf } from "./places.js";
+import { PARTS, PLACES, ROWLESS, WAYS, placeOf } from "./places.js";
+import { TEXTS, chanceOfText, dayNo, safeText, sharesIn, textFor } from "./texts.js";
 
 export const TRIALS = {
   asItWas: 0.1, research: 2, researchMost: 3, //          of 10; the first is PATIENCE.holdout
@@ -113,8 +117,10 @@ export function groupOf(ip, research) {
 // its share weighs, and the smallest wins. So when shares move, hardly more visitors
 // change than the shares did. A choice with a share of 0 is never picked.
 //   place: the key
-export const pickBy = (list, visitor, place) => pickOf(list, drawsOf(list.length, visitor, place));
-const drawsOf = (count, visitor, place) => Array.from({ length: count }, (_, c) => -Math.log(hashUnit(`${visitor}|${place}|${c}`) + 1e-12));
+// The draw of a choice nobody gets is left out, as the list of a slot has many of those.
+export const pickBy = (list, visitor, place) => pickOf(list, list.map((share, c) => (share > 0 ? drawOf(visitor, place, c) : 0)));
+const drawOf = (visitor, place, c) => -Math.log(hashUnit(`${visitor}|${place}|${c}`) + 1e-12);
+const drawsOf = (count, visitor, place) => Array.from({ length: count }, (_, c) => drawOf(visitor, place, c));
 function pickOf(list, draws) {
   let best = 0;
   let least = Infinity;
@@ -152,9 +158,12 @@ const isMet = (place, can) => place.needs.every((need) => [].concat(need).some((
 //   stored  the number that is written down for the visitor or its network (memory.js), or null where there is none
 //   can     (need) => whether that is there at this host, for the `needs` in places.js
 //   now     milliseconds
-// Returns { group, choice, on, old, pack }:
-//   choice  { wait: 0, names: 2, lead: 1 }, for valueOf(part, id, choice.wait). Every place of the part is in it
-//   on      { wait: true, names: false, lead: true }: whether the place is recorded. codeOf() looks at it
+// Returns { group, choice, on, texts, old, pack }:
+//   choice  { wait: 0, names: 2, lead: 1, note: 7 }, for valueOf(part, id, choice.wait). Every place of the part is in it. For a
+//           slot it is the number of its line, 0 for none
+//   on      { wait: true, names: false, lead: true, note: true }: whether the place is recorded. codeOf() looks at it. A slot is
+//           on wherever it is in the plan that holds, so an answer without a line is recorded as well, as number 0
+//   texts   { note: "The line." }, for the slots of the part only, {} without one. "" for no line. It still has to be escaped
 //   old     null, or the number of a way from before there were places. The part then answers as it
 //           did for that visitor (OLD_WAYS[old]), and `choice` is not to be used
 //   pack    the number to write down: what it gets now, so that it goes on with what it saw last
@@ -162,6 +171,9 @@ const isMet = (place, can) => place.needs.every((need) => [].concat(need).some((
 // Without a plan, or before the part is in it, whoever is new gets choice 0 as group 0, and whoever has something
 // written down keeps that. The same goes for a way from before places. With a plan that is off it is choice 0 for
 // everybody. All of it is recorded: whoever saw a choice keeps it later on (keptFor).
+//
+// A slot is dealt anew each time by the plan that holds, in the group that all places go by. What is stored and `kept` say nothing
+// about it, and 0 is written down for it. So who comes back can see another line. Only a first visit counts, and nothing has to be remembered.
 export function choose(plan, part, { ip, bot = "", stored = null, can = () => true, now }) {
   const places = placesOf(part);
   const had = stored === null || stored === undefined ? null : unpack(stored);
@@ -171,7 +183,7 @@ export function choose(plan, part, { ip, bot = "", stored = null, can = () => tr
   const old = had && !isOff ? had.old : null;
   const holds = had !== null && old === null && !isOff;
   const group = old !== null || !(running || holds) ? 0 : had ? had.group : networkOf(ip) ? groupOf(ip, force.research) : 0;
-  const visitor = running && !had && group > 1 ? namer(plan.salt)(ip) : "";
+  const visitor = running && group > 1 && (!had || plan.texts) ? namer(plan.salt)(ip) : "";
   const picked = (place) => {
     if (had) return had.choices[place.at];
     if (group < 2) return 0;
@@ -182,8 +194,18 @@ export function choose(plan, part, { ip, bot = "", stored = null, can = () => tr
   };
   const choice = {};
   const on = {};
+  const texts = {};
   const gets = [];
   for (const place of places) {
+    if (place.slot) {
+      const entry = running && old === null && Object.hasOwn(force.now, place.key) ? force.now[place.key] : null;
+      on[place.id] = entry !== null && isMet(place, can);
+      const [number, , text] = on[place.id] && plan.texts ? textFor(entry, group, visitor, place.key, pickBy) : [0, 0, ""];
+      choice[place.id] = number;
+      texts[place.id] = text;
+      gets.push(0);
+      continue;
+    }
     const there = !running || holds || Object.hasOwn(force.now, place.key);
     const pinned = plan && Object.hasOwn(plan.pins, place.key) && group !== 2;
     const c = (running || holds) && old === null && there && !pinned ? picked(place) : 0;
@@ -192,7 +214,7 @@ export function choose(plan, part, { ip, bot = "", stored = null, can = () => tr
     on[place.id] = old === null && there && isMet(place, can);
     choice[place.id] = on[place.id] ? gets.at(-1) : 0;
   }
-  return { group, choice, on, old, pack: old !== null ? stored : pack(had ? had.group : group, gets) };
+  return { group, choice, on, texts, old, pack: old !== null ? stored : pack(had ? had.group : group, gets) };
 }
 
 // The chance with which a visitor of group 2 or 3 got a choice, both groups taken together, or
@@ -202,10 +224,18 @@ export function choose(plan, part, { ip, bot = "", stored = null, can = () => tr
 //           hand in the plan before it. A row of experiment_plans is one with { on: live, research, now: lists }
 //   place   the key
 //   kind    the kind of bot that serving went by (kind_first)
-export function chanceOf(plan, place, kind, choice) {
+//   group   only looked at for a slot, and needed there: 1, 2 or 3. A line has the chance within the visitor's own group, as group 3
+//           rarely gets a new one and stays longer because of other places (texts.js). null for any other group
+export function chanceOf(plan, place, kind, choice, group = 0) {
   const one = placeOf(place);
   const { research, now, pins = {} } = plan;
   if (!one || !Object.hasOwn(now, place)) return null;
+  if (one.slot) {
+    if (plan.on === false) return choice === 0 ? 1 : 0;
+    const its = now[place];
+    // In a row of experiment_plans it is { "0": 0, "7": 0.8 } already, as sharesIn() makes it.
+    return chanceOfText(Array.isArray(its.list) ? sharesIn(its, plan.texts === true) : its, group, choice);
+  }
   const list = listOf(now[place], one, kind);
   if (plan.on === false) return choice === 0 ? 1 : 0;
   if (!(choice >= 0 && choice < list.length)) return 0;
@@ -287,11 +317,15 @@ function safeList(place, list) {
 // The lists of one place: { "*": [...], "Nmap": [...] }, or null without a good one for everybody.
 function safeLists(key, value) {
   const place = placeOf(key);
+  if (place && place.slot) return null;
   const all = place && safeList(place, its(value)["*"]);
   if (!all) return null;
   const kinds = !place.row ? [] : Object.entries(value).filter(([bot]) => bot !== "*" && bot !== "__proto__" && bot.length <= 100).map(([bot, list]) => [bot, safeList(place, list)]);
   return { "*": all, ...Object.fromEntries(kinds.filter(([, list]) => list && list.length === all.length).slice(0, TRIALS.kinds)) };
 }
+
+// What `now` has of a place: the lists of a way, or the lines of a slot.
+const safePlace = (key, value) => (placeOf(key) && placeOf(key).slot ? safeText(placeOf(key), value) : safeLists(key, value));
 
 const VISITOR = /^[0-9a-f]{12}$/;
 // A safe copy of the plan, whole, or null where there is none or its salt is damaged. Only `on: true`
@@ -300,12 +334,12 @@ export function normalizePlan(value) {
   const d = its(value);
   const salt = saltOf(d.salt);
   if (!salt) return null;
-  const was = d.was && typeof d.was === "object" && !Array.isArray(d.was) ? { research: tenths(d.was.research), now: only(d.was.now, safeLists) } : null;
+  const was = d.was && typeof d.was === "object" && !Array.isArray(d.was) ? { research: tenths(d.was.research), now: only(d.was.now, safePlace) } : null;
   const on = d.on === true;
   const research = tenths(d.research);
   const kept = {};
-  for (const [part, { row, places }] of Object.entries(PARTS)) {
-    if (row) continue;
+  for (const part of ROWLESS) {
+    const { places } = PARTS[part];
     const from = its(its(d.kept)[part]);
     const isGood = (visitor) => VISITOR.test(visitor) && Number.isInteger(from[visitor]) && from[visitor] >= 0 && from[visitor] < places[0].choices.length;
     // There can be thousands of them, so what is good already is taken as it is, and nobody changes it in place.
@@ -314,10 +348,10 @@ export function normalizePlan(value) {
   }
   const { at, why, key } = its(d.pressed);
   return {
-    v: 1, salt, on, asOf: isDay(d.asOf) ? d.asOf : "", research, now: only(d.now, safeLists), from: whole(d.from), was,
-    pins: only(d.pins, (key, until) => (placeOf(key) && whole(until) ? until : null)), kept,
+    v: 1, salt, on, texts: d.texts === true, asOf: isDay(d.asOf) ? d.asOf : "", research, now: only(d.now, safePlace), from: whole(d.from), was,
+    pins: only(d.pins, (key, until) => (placeOf(key) && !placeOf(key).slot && whole(until) ? until : null)), kept,
     want: { on: typeof its(d.want).on === "boolean" ? d.want.on : on, research: whole(its(d.want).research, TRIALS.researchMost, research) },
-    pressed: whole(at) && ["switch", "back"].includes(why) ? { at, why, key: placeOf(key) ? key : "" } : null,
+    pressed: whole(at) && ["switch", "back", "text"].includes(why) ? { at, why, key: placeOf(key) ? key : "" } : null,
   };
 }
 
@@ -329,7 +363,7 @@ const tile = (value) => (range(value) ? { n: whole(value.n), from: value.from, t
 function safeEntry(key, value) {
   const place = placeOf(key);
   const d = its(value);
-  if (!place || !STATES.includes(d.state)) return null;
+  if (!place || place.slot || !STATES.includes(d.state)) return null;
   const count = place.choices.length;
   const all = (list) => (Array.isArray(list) ? list.slice(0, count) : []);
   return {
@@ -352,7 +386,7 @@ export function normalizeBoard(value) {
 
 // ---- scores, verdicts and the next plan -------------------------------------------------------
 //
-// In what order the daily work calls these, for every place in the order of PLACES:
+// In what order the daily work calls these, for every place in the order of WAYS. None of them knows a slot, but for sureOf():
 //   1. judge() gives the entry and what is to be written into the log
 //   2. listsFor() gives entry.next, from the chances (chancesAt) for everybody and for each kind of bot
 //   3. gainOf() and tileOf() give the numbers for the page
@@ -374,9 +408,10 @@ const RANGE = 1.645;
 //   sums   by choice { n, f1, f2, fx, fxx }. For a verdict hand in { n: gn, f1: g1, f2: g2, fx: gx, fxx: gxx }
 //   all    for one kind of bot: what beliefsOf() gave for all bots, which is added with the weight of TRIALS.prior
 //          visitors. Otherwise null
+//   prior  another weight than that
 // Returns by choice { n, mean, error }: visitors, milliseconds, and how far the mean may be off (one standard error).
 // A choice is never taken for steadier than all of them are, or a few short visits would look like a sure thing.
-export function beliefsOf(sums, all = null) {
+export function beliefsOf(sums, all = null, prior = TRIALS.prior) {
   const its = sums.map(({ f1, f2, fx, fxx }) => (f1 > 0 ? { f1, size: (f1 * f1) / f2, mean: fx / f1, spread: Math.max(0, fxx / f1 - (fx / f1) ** 2) } : { f1: 0, size: 0, mean: 0, spread: 0 }));
   const weight = total(its.map((one) => one.f1));
   const middle = weight ? total(its.map((one) => one.f1 * one.mean)) / weight : 0;
@@ -384,7 +419,7 @@ export function beliefsOf(sums, all = null) {
   return its.map(({ size, mean, spread }, c) => {
     const n = sums[c].n || 0;
     if (!size && !all) return { n, mean: middle, error: Math.max(middle, 1000) };
-    const more = all ? TRIALS.prior : 0;
+    const more = all ? prior : 0;
     const is = more ? (size * mean + more * all[c].mean) / (size + more) : mean;
     return { n, mean: is, error: Math.max(1, Math.sqrt(Math.max(spread, common, (0.25 * is) ** 2) / (size + more))) };
   });
@@ -424,6 +459,15 @@ export function chancesOf(beliefs, { coarse = false } = {}) {
   });
   const sum = total(wins) || 1;
   return beliefs.map((one) => (one ? wins[alive.indexOf(one)] / sum : 0));
+}
+
+// How likely the second of two lines of a slot holds visitors longer than the first, 0 to 1: what judgeSlot() and proofOf() of texts.js
+// want as `sureOf`.
+//   sums   [first, second], each { f1, f2, fx, fxx } as in beliefsOf(). Neither may be without visitors
+// Both begin at the mean of the two with the weight of TEXTS.prior visitors, so a few of them do not decide anything.
+export function sureOf(sums) {
+  const both = { mean: total(sums.map(({ fx }) => fx)) / (total(sums.map(({ f1 }) => f1)) || 1) };
+  return chancesOf(beliefsOf(sums, [both, both], TEXTS.prior))[1];
 }
 
 const livingOf = (place, count, dropped) => Array.from({ length: count }, (_, c) => !dropped.includes(c) && !place.choices[c].gone);
@@ -501,13 +545,6 @@ export function listsFor(place, entry, { count, chances = null, kinds = {}, crow
   return { "*": all, ...Object.fromEntries([...crowd, ...own.filter(([kind]) => !crowds.includes(kind))].slice(0, TRIALS.kinds)) };
 }
 
-// The number of a day, to count from one to another. The year begins in March here, so that a leap day is its last.
-function dayNo(day) {
-  const [y, m, d] = day.split("-").map(Number);
-  const year = m < 3 ? y - 1 : y;
-  return 365 * year + Math.floor(year / 4) - Math.floor(year / 100) + Math.floor(year / 400) + Math.floor((153 * ((m + 9) % 12) + 2) / 5) + d;
-}
-
 // Whether research did not get every choice alike, which chance alone does less than once in 1,000 times. Then something
 // is wrong with the picking, or visitors of one choice are lost more often than others.
 function splitOf(place, sums) {
@@ -570,7 +607,7 @@ export function judge(before, { place: key, day, next, count, sums, perDay, pass
   const runs = (one) => one.key !== key && Object.hasOwn(others, one.key) && others[one.key].state === "running";
   const start = () => {
     if (perDay < TRIALS.quiet) {
-      const from = Object.values(PLACES).find((one) => place.like && one.like === place.like && one.key !== key && Object.hasOwn(others, one.key) && others[one.key].state === "won" && others[one.key].confirmed && others[one.key].lead < count);
+      const from = WAYS.find((one) => place.like && one.like === place.like && one.key !== key && Object.hasOwn(others, one.key) && others[one.key].state === "won" && others[one.key].confirmed && others[one.key].lead < count);
       if (!from) return blank("quiet");
       const { lead } = others[from.key];
       if (!before || before.state !== "taken" || before.from !== from.key || before.lead !== lead) say("taken", lead, { from: from.key });
@@ -639,7 +676,7 @@ export function judge(before, { place: key, day, next, count, sums, perDay, pass
   if (judged) {
     const alive = livingOf(place, count, before.dropped);
     if (sure >= TRIALS.won && strict.every(({ n }, c) => !alive[c] || n >= TRIALS.wonLeast)) {
-      say("won", entry.lead, { sure: four(sure), visitors, running: 1 + Object.values(PLACES).filter(runs).length });
+      say("won", entry.lead, { sure: four(sure), visitors, running: 1 + WAYS.filter(runs).length });
       return { entry: { ...entry, state: "won", wonDay: day }, events };
     }
     chances.forEach((chance, c) => (entry.low[c] = alive[c] && chance < TRIALS.drop && strict[c].n >= TRIALS.dropLeast ? entry.low[c] + 1 : 0));
@@ -690,7 +727,7 @@ export function crowdOf(yesterday, before) {
   return found;
 }
 
-// Who has to be named in the plan so that nothing changes for them, for the parts without a row.
+// Who has to be named in the plan so that nothing changes for them, for the parts without a row (ROWLESS), and there for the first place.
 //   plan       the new one, with `was`, `from`, `now` and `research` as they will be written, and its own `kept` still empty.
 //              A place whose pin ends now stands in was.now as [1, 0], and after an "Off" was.now is {}
 //   visitors   [{ part, visitor, group, choice, research }], the newest first and each once for a part: its group, the choice that it
@@ -701,7 +738,7 @@ export function crowdOf(yesterday, before) {
 // (it was 0, the size was another, or `research` was not handed in) both research and learned have to give the same. Leaving
 // `research` out is safe, but names far more than needed. Group 1 is never in it.
 export function keptFor(plan, visitors, most = TRIALS.kept) {
-  const kept = Object.fromEntries(Object.entries(PARTS).filter(([, { row }]) => !row).map(([part]) => [part, {}]));
+  const kept = Object.fromEntries(ROWLESS.map((part) => [part, {}]));
   const forces = plan.was ? [plan, plan.was] : [plan];
   const known = Object.fromEntries(Object.keys(kept).map((part) => {
     const [place] = placesOf(part);

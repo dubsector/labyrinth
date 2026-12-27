@@ -2,150 +2,20 @@
 // real handlers answer them, what those record goes into a small stand-in for Analytics Engine, the real
 // hourly run makes tables and plans from it on a real SQLite, and the next visitors are served by those.
 // What each visitor saw is read off the answer itself, and has to agree with everything that is written down.
-import { test, mock } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createHmac } from "node:crypto";
-import { DatabaseSync } from "node:sqlite";
 import { networkOf } from "../src/budget.js";
-import { dashboard } from "../src/dashboard.js";
 import { RESEARCH_LIB } from "../src/experiments.js";
 import { EXPORT_LIB } from "../src/tables.js";
-import { JOBS, OFTEN, labyrinthScheduled, withLabyrinth } from "../src/index.js";
+import { JOBS, OFTEN, labyrinthScheduled } from "../src/index.js";
 import { whoIs } from "../src/memory.js";
 import { NAMES } from "../src/onward.js";
-import { PARTS, PLACES } from "../src/places.js";
+import { PARTS, PLACES, WAYS } from "../src/places.js";
 import { clientOf } from "../src/record.js";
 import { KEYS } from "../src/store.js";
 import { groupOf, kindOf, namer, readCode } from "../src/trials.js";
 import { TRAP_VERSION } from "../src/version.js";
-
-const [HOUR, DAY] = [3600, 86400];
-const at = (text) => Date.parse(text) / 1000;
-const dayOf = (seconds) => new Date(seconds * 1000).toISOString().slice(0, 10);
-const UPDATE = at("2027-01-10T00:00:00Z");
-const SEED = "0123456789abcdef".repeat(4);
-const SECRET = "k".repeat(40);
-const OWNER = "owner@site.test";
-
-// ---- time, chance and the two databases ------------------------------------------------------------------
-
-console.log = () => {};
-mock.timers.enable({ apis: ["Date"], now: UPDATE * 1000 });
-const real = { set: globalThis.setTimeout };
-// Nobody waits here: whoever sleeps for so long moves the clock by as much. A timer that only guards something is a
-// real one, and is never due.
-const isSleep = (run) => /\[native code\]/.test(String(run));
-globalThis.setTimeout = (run, ms, ...more) => {
-  if (!isSleep(run)) return real.set(run, ms, ...more).unref();
-  mock.timers.setTime(Date.now() + ms);
-  return setImmediate(run, ...more);
-};
-let seed = 4;
-const random = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
-Math.random = random;
-// The salt of the names as well, so that every run of this test is the same.
-crypto.getRandomValues = (bytes) => bytes.fill(0).map(() => Math.floor(random() * 256));
-
-const db = new DatabaseSync(":memory:");
-const wrap = (text, values = []) => {
-  const all = async () => ({ results: db.prepare(text).all(...values).map((r) => ({ ...r })), meta: {} });
-  return { bind: (...more) => wrap(text, more), all, first: async () => db.prepare(text).get(...values) || null, run: async () => ({ results: [], meta: { changes: Number(db.prepare(text).run(...values).changes) } }), now: () => db.prepare(text).all(...values) };
-};
-const D1 = {
-  prepare: (text) => wrap(text),
-  async batch(list) {
-    db.exec("BEGIN");
-    try {
-      const out = list.map((one) => ({ results: one.now(), meta: {} }));
-      db.exec("COMMIT");
-      return out;
-    } catch (err) {
-      db.exec("ROLLBACK");
-      throw err;
-    }
-  },
-};
-const rowsOf = (text, ...values) => db.prepare(text).all(...values).map((r) => ({ ...r }));
-
-const engine = new DatabaseSync(":memory:");
-const [BLOBS, DOUBLES] = ["blob", "double"].map((name) => Array.from({ length: 20 }, (_, i) => `${name}${i + 1}`));
-engine.exec(`CREATE TABLE labyrinth (timestamp INTEGER, index1 TEXT, _sample_interval INTEGER, ${BLOBS.map((b) => `${b} TEXT`).join(", ")}, ${DOUBLES.map((d) => `${d} REAL`).join(", ")}); CREATE INDEX t ON labyrinth (timestamp)`);
-engine.function("toUnixTimestamp", { deterministic: true }, (t) => t);
-engine.function("startsWith", { deterministic: true }, (a, b) => (String(a).startsWith(b) ? 1 : 0));
-const PUT = engine.prepare(`INSERT INTO labyrinth VALUES (?, ?, 1, ${[...BLOBS, ...DOUBLES].map(() => "?").join(", ")})`);
-const record = (t, ip, blobs, doubles) => PUT.run(Math.floor(t), ip, ...BLOBS.map((_, i) => String(blobs[i] ?? "")), ...DOUBLES.map((_, i) => Number(doubles[i]) || 0));
-
-globalThis.fetch = async (url, init) => {
-  if (String(url).endsWith("/openid-configuration")) return Response.json({ issuer: "https://id.test", authorization_endpoint: "https://id.test/authorize", token_endpoint: "https://id.test/token", jwks_uri: "https://id.test/jwks" });
-  if (/analytics_engine\/sql$/.test(String(url))) return Response.json({ data: engine.prepare(String(init.body).replace(/ FORMAT JSON$/, "")).all().map((r) => ({ ...r })) });
-  throw new Error(`nobody asks ${url}`);
-};
-
-// ---- the company, its visitors and its owner --------------------------------------------------------------
-
-const names = ["api", "staging", "docs", "backup", "ci", "old", "portal"].map((name) => ({ name, at: 1 }));
-const store = new Map([
-  [KEYS.sites, JSON.stringify({ v: 1, sites: [{ host: "firm.test", name: "", at: 1, minotaur: true, api: true, daedalus: 1, names }] })],
-  [KEYS.settings, JSON.stringify({ v: 1, ready: true })],
-]);
-const KV = {
-  get: async (key, how) => (store.has(key) ? (how && (how.type || how) === "json" ? JSON.parse(store.get(key)) : store.get(key)) : null),
-  put: async (key, value) => void store.set(key, String(value)),
-  delete: async (key) => void store.delete(key),
-};
-const doc = (key) => JSON.parse(store.get(key) || "null");
-const STORY = {
-  name: "Example Co", app: "floor", on: ["onward"],
-  people: ["Ann", "Ben", "Cid", "Dan", "Eve"].map((name, i) => ({ name, role: i ? "Support" : "Operations" })),
-  servers: [{ name: "floor-db-1", use: "Main database" }, { name: "floor-web-1", use: "Website" }],
-};
-const worker = withLabyrinth({ fetch: async () => new Response("the site", { status: 404 }) }, { story: STORY });
-let last = null;
-const SITE = {
-  LABYRINTH_SEED: SEED, LABYRINTH_KEY: SECRET, LABYRINTH_COMPANY_HOSTS: "firm.test", LABYRINTH_DB: D1, LABYRINTH_KV: KV, LABYRINTH_NET_BURST: "100000", LABYRINTH_NET_DAY: "100000", LABYRINTH_DEEP_DAY: "100000",
-  LABYRINTH_AE: { writeDataPoint: ({ blobs, doubles, indexes }) => (record(Date.now() / 1000, indexes[0], blobs, doubles), (last = { t: Math.floor(Date.now() / 1000), blobs, doubles })) },
-};
-const LAB = {
-  LABYRINTH_ROLE: "dashboard", LABYRINTH_DASHBOARD_HOST: "lab.test", LABYRINTH_DASHBOARD_PATH: "/", LABYRINTH_DATASET: "labyrinth", CF_ACCOUNT_ID: "a", LABYRINTH_AE_TOKEN: "t", LABYRINTH_DB: D1, LABYRINTH_KV: KV,
-  OIDC_ISSUER: "https://id.test", OIDC_CLIENT_ID: "c", OIDC_CLIENT_SECRET: "s", LABYRINTH_COOKIE_SECRET: SECRET, LABYRINTH_ALLOWED_EMAILS: OWNER,
-};
-const seconds = () => Date.now() / 1000;
-const setClock = (t) => t > seconds() && mock.timers.setTime(Math.round(t * 1000));
-
-const requestOf = (url, ip, ua) => new Request(url, { headers: { "cf-connecting-ip": ip, "user-agent": ua } });
-// One request of a bot that gives up after so many seconds.
-async function ask(url, { ip, ua, patience = Infinity }) {
-  const waits = [];
-  const began = seconds();
-  last = null;
-  const res = await worker.fetch(requestOf(url, ip, ua), SITE, { waitUntil: (p) => waits.push(p) });
-  const pieces = [];
-  let whole = true;
-  if (res.body) {
-    const reader = res.body.getReader();
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      pieces.push(value);
-      if (seconds() - began <= patience) continue;
-      whole = false;
-      await reader.cancel();
-      break;
-    }
-  }
-  for (let i = 0; i < waits.length; i++) await waits[i];
-  return { status: res.status, to: res.headers.get("location") || "", text: Buffer.concat(pieces).toString(), first: pieces.length ? Buffer.from(pieces[0]).toString() : "", whole, row: last };
-}
-
-const b64 = (s) => createHmac("sha256", SECRET).update(s).digest("base64url");
-function lab(path, form = null) {
-  const exp = Math.floor(seconds()) + 3600;
-  const payload = Buffer.from(JSON.stringify({ email: OWNER, at: Date.now(), exp })).toString("base64url");
-  const headers = { cookie: `labyrinth_session=${payload}.${b64(payload)}`, "cf-connecting-ip": "203.0.113.7" };
-  if (!form) return dashboard(new Request(`https://lab.test${path}`, { headers }), LAB);
-  const body = new URLSearchParams({ token: b64(`form.${OWNER}.${exp}`), ...form }).toString();
-  return dashboard(new Request(`https://lab.test${path}`, { method: "POST", body, headers: { ...headers, origin: "https://lab.test", "content-type": "application/x-www-form-urlencoded", "content-length": String(body.length) } }), LAB);
-}
+import { DAY, HOUR, LAB, SEED, UPDATE, ask, dayOf, db, doc, engine, lab, random, record, requestOf, rowsOf, seconds, setClock } from "./whole-world.mjs";
 
 // ---- what can be seen in an answer --------------------------------------------------------------------------
 
@@ -344,6 +214,8 @@ function tablesHold() {
       const place = `${part}.${id}`;
       // Before the first plan after an "On" holds. Those have been here before, so they count for nothing.
       if (!now[place]) return assert.equal(r.fresh, 0, `${key} ${id}`);
+      // Nobody writes lines here, so everybody has none of them for sure.
+      if (PLACES[place].slot) return assert.deepEqual([c, p], [0, 1], `${key} ${id}`);
       const list = now[place][r.kind_first] || now[place]["*"];
       const share = held[place] ? (c ? 0 : 1) : list[c];
       const chance = (research / list.length + (9 - research) * share) / 9;
@@ -370,8 +242,8 @@ async function pageShows() {
   assert.doesNotMatch(html, /\b10\.2\d\.\d+/, "no address of a visitor");
   const text = wordsOf(html);
   const { places } = doc(KEYS.trials);
-  for (const [key, place] of Object.entries(PLACES)) {
-    const { part, id, at: i, name, choices } = place;
+  for (const place of WAYS) {
+    const { key, part, id, at: i, name, choices } = place;
     const { state, since } = places[key];
     // Before a place has won only those from its first whole day on are counted.
     let [{ n }] = rowsOf(`SELECT count(*) AS n FROM experiment_visitors WHERE part = ? AND fresh = 1 AND grp > 1 AND c${i + 1} IS NOT NULL AND day >= ?`, part, state === "won" ? "" : since || "-");

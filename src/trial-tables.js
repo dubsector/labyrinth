@@ -1,11 +1,13 @@
 // The tables of the experiments (trials.js), in the database that LABYRINTH_DB names, and what
-// every writer of the plan goes through. trial-day.js fills them, experiments.js shows them and
-// export.js hands them out.
+// every writer of the plan goes through. trial-day.js fills them, and text-day.js those of the lines that Claude writes.
+// experiments.js shows them and export.js hands them out.
 //
 // No table holds an address, a network or the salt that the names of the visitors are made with.
 // The tables make themselves on the first use. A column that comes later goes to the end, with an
 // ALTER TABLE where the database says "no such column", as the tables are there by then.
 import { normalizeMaze } from "./maze.js";
+import { SLOTS, placeOf } from "./places.js";
+import { dayNo, sharesIn, sharesOf } from "./texts.js";
 import { KEYS, readDocForChange, writeDoc } from "./store.js";
 import { TRAP_VERSION } from "./version.js";
 
@@ -29,13 +31,22 @@ const TABLES = [
   written_by TEXT NOT NULL, first TEXT NOT NULL, gone TEXT NOT NULL, PRIMARY KEY (part, place, choice, print)) STRICT, WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS experiment_steps (day TEXT NOT NULL, step TEXT NOT NULL, slice INTEGER NOT NULL, slices INTEGER NOT NULL, n INTEGER NOT NULL, done INTEGER NOT NULL, at INTEGER NOT NULL,
   PRIMARY KEY (day, step, slice)) STRICT, WITHOUT ROWID`,
+  // One draft a day, and the day is the key: whoever comes second that day is turned away before anything is paid for. The number of a
+  // line is empty until the draft has passed, and an empty one is like no other, so there can be any number of those.
+  `CREATE TABLE IF NOT EXISTS experiment_texts (day TEXT PRIMARY KEY, at INTEGER NOT NULL, part TEXT NOT NULL, place TEXT NOT NULL, slot INTEGER NOT NULL,
+  choice INTEGER, text TEXT NOT NULL, print TEXT NOT NULL, idea TEXT NOT NULL, lever TEXT NOT NULL,
+  written_by TEXT NOT NULL, checked_by TEXT NOT NULL, ask INTEGER NOT NULL, rules INTEGER NOT NULL, shown TEXT NOT NULL,
+  faults TEXT NOT NULL, answers TEXT NOT NULL, state TEXT NOT NULL, counts_from TEXT NOT NULL, led TEXT NOT NULL, proved TEXT NOT NULL,
+  ended TEXT NOT NULL, why TEXT NOT NULL, numbers TEXT NOT NULL, usd REAL NOT NULL, UNIQUE (part, place, slot, choice)) STRICT`,
+  `CREATE TABLE IF NOT EXISTS experiment_notes (week TEXT PRIMARY KEY, at INTEGER NOT NULL, written_by TEXT NOT NULL, ask INTEGER NOT NULL, state TEXT NOT NULL,
+  note TEXT NOT NULL, numbers TEXT NOT NULL, names TEXT NOT NULL, unsure TEXT NOT NULL, usd REAL NOT NULL) STRICT`,
 ];
 
 // What is in each table that can be downloaded, column by column, in the order they are there: the one
 // list behind the files and the text that says what they mean. experiment_steps is only the notebook
 // of the daily work, and is not handed out.
 const PLACE_OF_IT = "the place, one thing in the module that can differ";
-const CHOICE_OF_IT = "the number of the choice, 0 is how it was before there were any";
+const CHOICE_OF_IT = "the number of the choice, 0 is how it was before there were any. Where Claude writes the lines it is the number of a line, and 0 is no line";
 const GROUP = "0 does not count, 1 everything as it was, 2 research, 3 learned";
 const KIND = "the kind of bot, as Labyrinth names it. \"Unknown\" also for a name with unusual signs";
 const four = (name, say) => [1, 2, 3, 4].map((i) => [`${name}${i}`, say(["first", "second", "third", "fourth"][i - 1])]);
@@ -48,9 +59,9 @@ export const COLUMNS = {
     ["grp", `the group of the visitor: ${GROUP}`],
     ["at", "the first request of that day, in seconds since 1970"],
     ...four("c", (nth) => `the choice it got first that day at the ${nth} place of the module. Empty: it was not shown that day`),
-    ...four("l", (nth) => `the choice it got last that day at the ${nth} place. It goes on with that one the next time`),
-    ...four("p", (nth) => `the chance with which it got the choice at the ${nth} place, 0 to 1. Always 1 in group 1, empty in group 0`),
-    ["mixed", "1 if a place showed two choices that day. The first one is what it is counted for"],
+    ...four("l", (nth) => `the choice it got last that day at the ${nth} place. It goes on with that one the next time, unless it is a line that Claude wrote`),
+    ...four("p", (nth) => `the chance with which it got the choice at the ${nth} place, 0 to 1. Always 1 in group 1, empty in group 0. For a line that Claude wrote it is the chance within its own group`),
+    ["mixed", "1 if any place of the module showed two choices that day. The first one is what it is counted for. A line that Claude wrote may change with each visit"],
     ["fresh", "1 if it was not seen at this module in the 30 days before"],
     ["kind_first", `${KIND}. At the first request, which is what the choice went by`],
     ["kind", `${KIND}. The one with the most requests that day`],
@@ -93,7 +104,7 @@ export const COLUMNS = {
     ["visitors", "how many visitors, a campaign counted once"],
     ["networks", "the same, with every network of a campaign"],
     ["firsts", "how many of the networks were not there in the 30 days before"],
-    ["mixed", "how many of the networks were shown two choices"],
+    ["mixed", "how many of the networks were shown two choices, in any place of the module. A line that Claude wrote may change with each visit, so there this says little"],
     ["requests", "their requests in this module"],
     ["answers", "those that showed one of the places"],
     ["ms", "how long they were held in this module, in milliseconds"],
@@ -114,8 +125,8 @@ export const COLUMNS = {
     ["version", "the version of Labyrinth that made it"],
     ["live", "1 if the experiments were on. 0: everybody got choice 0"],
     ["research", "how many networks in 10 were in the research group, which gets every choice evenly"],
-    ["lists", "the shares of the choices for the learned group, by place and kind of bot, as JSON. \"*\" is for all other kinds"],
-    ["why", "daily: made from the scores of the day. switch: an owner changed something. back: an owner put a place back, or the time for that was over"],
+    ["lists", "the shares of the choices for the learned group, by place and kind of bot, as JSON. \"*\" is for all other kinds. Where Claude writes the lines, the share of each number"],
+    ["why", "daily: made from the scores of the day. switch: an owner changed something. back: an owner put a place back, or the time for that was over. text: a line that Claude wrote came or went, or they were turned on or off"],
   ],
   experiment_log: [
     ["id", "a number"],
@@ -140,6 +151,45 @@ export const COLUMNS = {
     ["written_by", "who wrote it"],
     ["first", "the day it was first known here, in UTC"],
     ["gone", "the day from which nobody new gets it. Empty: it is in use"],
+  ],
+  experiment_texts: [
+    ["day", "the day it was written, in UTC. There is one a day at the most"],
+    ["at", "when that began, in seconds since 1970"],
+    ["part", "the module of the maze"],
+    ["place", PLACE_OF_IT],
+    ["slot", "the version of what stands around the line. The numbers begin anew with each"],
+    ["choice", "the number of the line, as in the visitors. Empty: it never got one, as it did not pass"],
+    ["text", "the line, or the draft. Left out while it is in use or being checked, and with a draft that did not pass for as long as there is any such line, as it can be nearly the same"],
+    ["print", "a fingerprint of the line: the first 16 hex digits of its SHA-256. It is left out whenever the line is, as whoever has the print can tell the line by it"],
+    ["idea", "what is different about it, in the words of the model that wrote it. Left out in all rows while any line is in use or being checked, as it can quote one"],
+    ["lever", "the kind of reason it gives to stay, picked by that model from a fixed list"],
+    ["written_by", "the model that wrote it, as the answer named it. What is written by hand is in experiment_choices"],
+    ["checked_by", "the model that checked it, as the answer named it. Empty: it was not asked"],
+    ["ask", "the version of the questions to both models"],
+    ["rules", "the version of the rules that the program checks"],
+    ["shown", "the figures that the writer saw, as JSON: the number, state, visitors, seconds and sureness of each line of that place"],
+    ["faults", "what the program found wrong, as a JSON list. Empty: it was not checked"],
+    ["answers", "what the checking model answered, as JSON. Left out like the idea. Otherwise empty: it was not asked"],
+    ["state", "asked: no answer yet. failed: it did not pass. declined: a model refused. broken: no answer came, or none that could be read. ready, in: it is given out. lead: most visitors get it. out: it left. removed: an owner took it out"],
+    ["counts_from", "the first whole day on which it was given out, in UTC. Empty: never"],
+    ["led", "the first whole day on which most visitors got it, in UTC. Empty: never. That is no proof that it is better"],
+    ["proved", "the day on which it was proved better than no line, among research visitors only, in UTC. Empty: it is not"],
+    ["ended", "the day on which it left, in UTC. Empty: it did not"],
+    ["why", "why it did not pass or left, in words"],
+    ["numbers", "how it did when it was last counted, as JSON. what: the verdict, lead, out or end, empty while there is none. n and nLead: its visitors and those of what it was held against, which is \"against\". seconds: how long each stayed, at most 60. whole: the same, at most 600. sure: how likely it is better. from and to: how many seconds longer, nine times in ten"],
+    ["usd", "what both questions cost, in US dollars, worked out from the tokens. The most it can have been where no answer came"],
+  ],
+  experiment_notes: [
+    ["week", "the Monday of the week it is about, in UTC"],
+    ["at", "when it was asked for, in seconds since 1970"],
+    ["written_by", "the model that wrote it, as the answer named it"],
+    ["ask", "the version of the question"],
+    ["state", "asked: no answer yet. done: it is there. failed: it could not be used. declined: the model refused"],
+    ["note", "the note, as JSON: headline, changed, worth_trying and doubt. Nothing is ever decided by it"],
+    ["numbers", "all that the model was given, as JSON"],
+    ["names", "which kind of bot \"kind 1\" and so on are, as JSON. The model did not get them"],
+    ["unsure", "the numbers in the note that are not in what it was given, as a JSON list"],
+    ["usd", "what it cost, in US dollars, worked out from the tokens"],
   ],
 };
 
@@ -172,18 +222,21 @@ export const logLine = ({ key, at, part = "", place = "", what, choice = null, k
 // out, so each plan needs one, and so does each change of `on` or `pins` by hand.
 //   force   the plan itself, or its `was`: { research, now }
 //   at      unix seconds from which it holds
-//   why     "daily", "switch" or "back"
+//   why     "daily", "switch", "back" or "text"
 // A place that was put back stands there as choice 0 only. Research is dealt by the length of a list, so
-// it is the same for research.
+// it is the same for research. Of a slot only the shares are written down, never a line.
 const onlyFirst = (list) => list.map((_, c) => (c ? 0 : 1));
 export function planLine(plan, force, at, why) {
-  const lists = Object.fromEntries(Object.entries(force.now).map(([key, kinds]) => [key, Object.hasOwn(plan.pins, key) ? { "*": onlyFirst(kinds["*"]) } : kinds]));
+  const listOf = (key, its) => (placeOf(key).slot ? sharesIn(its, plan.texts) : Object.hasOwn(plan.pins, key) ? { "*": onlyFirst(its["*"]) } : its);
+  const lists = Object.fromEntries(Object.entries(force.now).map(([key, its]) => [key, listOf(key, its)]));
   return ["INSERT OR REPLACE INTO experiment_plans (at, version, live, research, lists, why) VALUES (?1, ?2, ?3, ?4, ?5, ?6)", at, TRAP_VERSION, plan.on ? 1 : 0, force.research, JSON.stringify(lists), why];
 }
 // What a press on the page has to write, given the plan after it, for putTables(). In the minutes before a new plan
 // holds, the press changes both the one before it and the new one.
 //   now   milliseconds
 export function pressLines(plan, now, why) {
+  // Before the first daily plan nobody is in a group, and none may be made up here. Off is written down all the same (register in trial-day.js).
+  if (!plan.from && plan.on) return [];
   const at = Math.floor(now / 1000);
   return plan.was && now < plan.from ? [planLine(plan, plan.was, at, why), planLine(plan, plan, Math.ceil(plan.from / 1000), why)] : [planLine(plan, plan, at, why)];
 }
@@ -205,4 +258,44 @@ export async function changeMaze(env, change) {
   const doc = normalizeMaze(stored);
   if ((await change(doc)) !== false) await writeDoc(env, KEYS.maze, doc);
   return doc;
+}
+
+// ---- the lines that Claude writes ----------------------------------------------------------
+
+export const isLiving = (state) => ["ready", "in", "lead"].includes(state);
+// An entry for the plan: sharesOf() with the lines. lines: { "7": "The line." }, leader: a number, or 0
+export const entryOf = (place, lines, leader) => ({ v: place.slot.v, list: sharesOf(Object.keys(lines).map(Number), leader).map(([number, share]) => (number ? [number, share, lines[number]] : [number, share])) });
+
+// Takes one line out of a plan, for everybody and at once: out of what holds now and of what held before. If it led, no line leads.
+// Returns whether it was there. For the button, inside changeMaze(). With it go pressed: { at, why: "text", key }, pressLines(plan, now, "text"),
+// a line of the log with what: "textremoved", and lineRemoved().
+export function takeOut(plan, key, number) {
+  const place = placeOf(key);
+  let found = false;
+  for (const force of [plan, plan.was]) {
+    const entry = force && place && place.slot && Object.hasOwn(force.now, key) ? force.now[key] : null;
+    if (!number || !entry || !entry.list.some(([one]) => one === number)) continue;
+    found = true;
+    const others = entry.list.filter(([one]) => one && one !== number);
+    const leader = others.reduce((best, one) => (one[1] > (best ? best[1] : 0.5) ? one : best), null);
+    force.now[key] = entryOf(place, Object.fromEntries(others.map(([one, , line]) => [one, line])), leader ? leader[0] : 0);
+  }
+  return found;
+}
+// Writes down that a line was taken out, for putTables(). day: today
+export const lineRemoved = (key, number, day) => [
+  "UPDATE experiment_texts SET state = 'removed', ended = ?5, why = 'An owner took it out.' WHERE part = ?1 AND place = ?2 AND slot = ?3 AND choice = ?4 AND state IN ('ready', 'in', 'lead')",
+  placeOf(key).part, placeOf(key).id, placeOf(key).slot.v, number, day,
+];
+
+// New visitors a day at each slot over the last 14 days, { "old.note": 12.5 }, for turnsOf() and freeSlots() of texts.js. One that is there for less
+// is counted by the days it has, though never by fewer than three, as one busy day says little. last: the last day that is written down
+const [BUSY_DAYS, BUSY_LEAST] = [14, 3];
+export async function perDayAt(env, last) {
+  const rows = await askTables(
+    env,
+    "SELECT part || '.' || place AS key, min(day) AS first, sum(firsts) AS new FROM experiment_days WHERE day > date(?1, '-' || ?2 || ' days') AND day <= ?1 AND part || '.' || place IN (SELECT value FROM json_each(?3)) GROUP BY 1",
+    last, BUSY_DAYS, JSON.stringify(SLOTS.map(({ key }) => key))
+  );
+  return Object.fromEntries(rows.map((r) => [r.key, Math.round((10 * r.new) / Math.max(BUSY_LEAST, dayNo(last) - dayNo(r.first) + 1)) / 10]));
 }

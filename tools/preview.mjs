@@ -28,7 +28,8 @@ import { forOwner } from "../src/suggest.js";
 import { withDecisions } from "../src/decide.js";
 import { KEYS } from "../src/store.js";
 import { FONTS } from "../src/fonts.js";
-import { world, answers, trialDocs } from "./fixtures.mjs";
+import { world, answers, textsRead, trialDocs } from "./fixtures.mjs";
+import { TEXTS_CSS } from "../src/text-page.js";
 
 const out = new URL("../preview-out/", import.meta.url);
 // THEME=paper, gray or dark draws them in those colors.
@@ -312,9 +313,9 @@ const trialsPage = page(
   "Labyrinth: experiments",
   heading(session, "/lab", "learn", { learn: waitingCount }) +
     views("/lab", "trials") +
-    drawTrials({ board: tries.board, plan: tries.plan, log: tries.log, months: ["2026-12", "2026-11"] }, { here: "/lab/learn/experiments", token: "preview", owner: true, exportAt: "/lab/export" }) +
+    drawTrials({ board: tries.board, plan: tries.plan, log: tries.log, months: ["2026-12", "2026-11"], texts: textsRead(now) }, { here: "/lab/learn/experiments", token: "preview", owner: true, exportAt: "/lab/export", settings: "/lab/settings" }) +
     `<div id="tip" hidden></div>`,
-  { css: REPORT_CSS + VIEWS_CSS + TRIALS_CSS, script: REPORT_JS, nonce: "preview" }
+  { css: REPORT_CSS + VIEWS_CSS + TRIALS_CSS + TEXTS_CSS, script: REPORT_JS, nonce: "preview" }
 );
 const wantedPage = (() => {
   const gang = (id, name, addresses) => ({ id: `campaign-${id}`, gang: id, name, addresses });

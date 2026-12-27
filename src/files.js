@@ -9,7 +9,7 @@
 //
 // The rules at the top of decoys.js hold here too. No text is longer than 8 KB, and
 // the commands in the history do nothing but ask this company's own addresses.
-import { dayOf } from "./decoys.js";
+import { dayOf, escapeHtml } from "./decoys.js";
 import { hmac, utf8 } from "./hmac.js";
 import { hashUnit } from "./pacing.js";
 import { repositoryPath } from "./repository.js";
@@ -120,9 +120,9 @@ export const workersAt = (host, now) => Array.from({ length: 14 }, (_, i) => 120
 
 export const framed = (title, body) => `<!DOCTYPE html>\n<html lang="en">\n<head><meta charset="utf-8"><title>${title}</title>\n<style>body{font:14px/1.5 sans-serif;margin:24px;color:#222}table{border-collapse:collapse;margin:0 0 20px;min-width:640px}td,th{border:1px solid #888;padding:3px 8px;text-align:left;vertical-align:top}th{background:#99c}td:first-child{background:#ccf;font-weight:700}pre{font:12px/1.4 monospace}</style></head>\n<body>\n${body}\n</body>\n</html>\n`;
 export const PAGES = { info: "/info.php", status: "/server-status", errors: "/logs/error.log", shell: "/.bash_history" };
-// Its front page, which is also the file index.html.
-export const frontPage = (its, host) =>
-  framed(its.name, `<h1>${its.name}</h1>\n<p>This server was replaced on ${dayOf(its.replaced)}. The new one is at <a href="https://${host}/">${host}</a>.</p>\n<p>To be switched off once the last jobs have moved. Until then:</p>\n<ul>\n<li><a href="${PAGES.status}">What it is doing</a></li>\n<li><a href="${PAGES.info}">Settings</a></li>\n<li><a href="${PAGES.errors}">Errors</a></li>\n</ul>`);
+// Its front page, which is also the file index.html. `note` is the line that Claude wrote for it, or "" (places.js).
+export const frontPage = (its, host, note = "") =>
+  framed(its.name, `<h1>${its.name}</h1>\n<p>This server was replaced on ${dayOf(its.replaced)}. The new one is at <a href="https://${host}/">${host}</a>.</p>\n${note && `<p>${escapeHtml(note)}</p>\n`}<p>To be switched off once the last jobs have moved. Until then:</p>\n<ul>\n<li><a href="${PAGES.status}">What it is doing</a></li>\n<li><a href="${PAGES.info}">Settings</a></li>\n<li><a href="${PAGES.errors}">Errors</a></li>\n</ul>`);
 
 // What there is of the system itself: folders, and files by name alone.
 const FLAT = ["/", "/boot", "/dev", "/dev/pts", "/dev/shm", "/etc/cron.hourly", "/home", "/media", "/mnt", "/opt", "/opt/sites", "/proc", "/proc/self", "/run", "/run/lock", "/sys", "/sys/class", "/sys/kernel", "/tmp", "/usr", "/usr/lib", "/usr/lib/ssl", "/usr/lib/x86_64-linux-gnu", "/usr/sbin", "/usr/share", "/usr/share/doc", "/usr/share/man", "/usr/share/zoneinfo", "/var", "/var/cache", "/var/lib", "/var/www"];
@@ -150,8 +150,9 @@ export const typedAt = (secret, host, now) => droppedAt(byPath(secret, host), pa
 // /usr/bin. made: { name, at, dir, run } of what a visitor made in /tmp. to: { key, keyFile,
 // stored, backup, ci, line, code }, where not switched off. The date and size of a file go by its
 // path, so they are the same for everybody and do not move with the clock. write: how a page of
-// this installation is written (manner.js), as the file is what the web hands out.
-export function diskOf(secret, host, now, { pages = [], programs = [], made = [], to = {}, write = (html) => html }) {
+// this installation is written (manner.js), as the file is what the web hands out. note: the line on
+// the front page, for the same reason.
+export function diskOf(secret, host, now, { pages = [], programs = [], made = [], to = {}, note = "", write = (html) => html }) {
   const its = oldServer(secret, host);
   const of = byPath(secret, host);
   const [app, home] = [world.app, `/home/${its.who}`];
@@ -207,7 +208,7 @@ export function diskOf(secret, host, now, { pages = [], programs = [], made = []
   for (const path of ["/var/log/web/error.log", "/var/www/html/logs/error.log"]) put(path, () => errorLog(secret, host, now, ways), { at: now - (now % 1900), group: "adm" });
   put("/var/www/html/.bash_history", shellHistory(secret, host, { ...ways, page: pageAt(secret, host) }), { who: "www-data", at: typedAt(secret, host, now) });
   put("/var/log/web/access.log", null, { ...closed, at: now - (now % 60), size: of("access").between(2e6, 9e6) + (now % DAY) * 3 });
-  put("/var/www/html/index.html", write(frontPage(its, host)), { who: "www-data", at: its.replaced + 36000 + of("front").next(20000) });
+  put("/var/www/html/index.html", write(frontPage(its, host, note)), { who: "www-data", at: its.replaced + 36000 + of("front").next(20000) });
   put("/var/www/html/info.php", "<?php phpinfo(); ?>\n", { who: "www-data" });
   if (to.key && to.keyFile === "bak") put("/var/www/html/config.php.bak", `; copy from before the move\naddress = https://${host}/api/v1\nkey = ${to.key}\n`, { who: "www-data" });
   for (const one of pages) put(`/var/www/html/${one}`, "<?php include '/var/tmp/.cache/s.inc'; ?>\n", { who: "www-data", at: droppedAt(of, one, now) });
