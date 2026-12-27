@@ -63,8 +63,9 @@ export async function setup({ ask, say, run = runIn, cwd = process.cwd(), templa
 
   if (!existsSync(join(folder, ".npmrc"))) writeFileSync(join(folder, ".npmrc"), REMOTE);
 
+  // Nothing here needs the scripts that packages bring along, so none of them is run.
   say("Fetching what it needs. This takes a minute.");
-  if (!run(folder, "npm", ["install", "--no-audit", "--no-fund"]).ok) throw new Stop("npm could not install it. What it said is above.");
+  if (!run(folder, "npm", ["install", "--no-audit", "--no-fund", "--ignore-scripts"]).ok) throw new Stop("npm could not install it. What it said is above.");
 
   let env = {};
   const wrangler = (args, options = {}) => run(folder, "wrangler", args, { ...options, env: { ...env, ...options.env } });

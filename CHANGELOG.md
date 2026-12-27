@@ -7,6 +7,13 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Dashboard 0.54.0 (dashboard-v0.54.0)
+
+- Set up a dashboard with one command: `npx --allow-git=root github:dubsector/labyrinth`. It makes the folder with the settings, signs you in to Cloudflare, deploys, makes the secret that signs the login, and says what is left to do. Run again, it moves your dashboard to the newest release and keeps your settings and secrets. It asks before it replaces a Worker that is not Labyrinth. Tried on npm 11 and 12.
+- No key goes through that program: Cloudflare's own tool asks for the one there is. Scripts that other packages bring along are not run.
+
+Sites need to do nothing.
+
 ## Dashboard 0.53.0 (dashboard-v0.53.0)
 
 - Your username is shown in place of your e-mail address: at the top, in the sign-in history and in the change log. The list of users has the address in small print. The name comes from your login server at the next sign-in, and is only shown: who may sign in goes by the address and the account, as before. Cloudflare Access sends no username, so the address stays there.
