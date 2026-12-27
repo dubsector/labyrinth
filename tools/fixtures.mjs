@@ -161,6 +161,8 @@ export function answers(probes, { bucket = 6 * HOUR, recent = 300, earlier = [] 
         (g, p) => {
           g.seen.add(p.path);
           if (p.stayed && ["env", "git", "json"].includes(p.kind)) g.found = 1;
+          if (p.kind === "exploit") g.tried = 1;
+          if (p.used) g.used = 1;
         }
       ).map(({ seen, ...row }) => ({ ...row, paths: seen.size })),
     },
@@ -215,7 +217,22 @@ const TELLS = [
   ["blob1 AS k,", "paths"],
   ["blob2 AS k,", "traps"],
   ["AS mute", "clients"],
+  ["blob1 AS path, blob2 AS kind", "asks"],
+  ["SELECT index1 AS ip, SUM(_sample_interval) AS n FROM", "sources"],
 ];
+// The same for questions that are only about some of the probes: by address, network,
+// country, path or trap (picked.js).
+export function picking(probes, options) {
+  return async (sql) => {
+    let some = probes;
+    for (const [column, field] of [["index1", "ip"], ["blob5", "asn"], ["blob7", "country"], ["blob1", "path"], ["blob2", "kind"]]) {
+      const m = sql.match(new RegExp(` AND ${column} (?:IN \\(([^)]*)\\)|= ('[^']*'))`));
+      const values = m && new Set([...(m[1] || m[2]).matchAll(/'([^']*)'/g)].map((v) => v[1]));
+      if (values && !(column === "blob2" && sql.includes("AS pages"))) some = some.filter((p) => values.has(p[field]));
+    }
+    return runner(answers(some, options))(sql);
+  };
+}
 export function runner(results) {
   return async (sql) => {
     const tell = TELLS.find(([piece]) => sql.includes(piece));
