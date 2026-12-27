@@ -9,6 +9,17 @@ added at the end, never moved or reused. The one exception is `double1` of a
 probe, which was always 1 before Maze 0.43.0. Count probes with
 `sum(_sample_interval)`.
 
+## Dashboard 0.75.0 (dashboard-v0.75.0)
+
+- **The globe on the Live page can be turned by hand.** Drag it with the mouse or a finger, or use the arrow keys. A while after you let go, it turns by itself again.
+- **It can be zoomed.** Use the buttons, two fingers, or plus and minus. After a click on the globe, the mouse wheel zooms too. Before that, the wheel moves the page as always.
+- **It shows the countries**, with their coasts, borders and names. More names appear from near. The names of what the bots are after stay on top. Lines that Natural Earth has as disputed are drawn as dashes.
+- The list is now called "Latest visits", and the line above it says "About 90 seconds behind".
+- The outlines come from Natural Earth, which is in the public domain. They are part of the dashboard, so nothing is loaded from another place.
+- The dots in the far north are on land now. Some of them were in the sea between Greenland and Norway, and most of northern Siberia had none.
+
+Sites need to do nothing.
+
 ## Dashboard 0.74.0 (dashboard-v0.74.0)
 
 - New: the dashboard can be installed as an app on a phone. Open it in Chrome, sign in, and pick "Install app" or "Add to Home screen" in the menu. It has the minotaur as its icon and opens without the browser's bar. Nothing of the dashboard is stored on the phone, and you sign in as before.
