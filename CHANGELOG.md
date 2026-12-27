@@ -7,6 +7,10 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Dashboard 0.43.4 (dashboard-v0.43.4)
+
+- The status page and the notes of a made-up company speak of services and servers, not of parts.
+
 ## Dashboard 0.43.3 (dashboard-v0.43.3)
 
 - The front page of a made-up software company says "modules" where it said "parts".
