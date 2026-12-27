@@ -132,7 +132,7 @@ const SERVER_ROLES = [[["db", "sql", "data"], "Main database"], [["db", "sql", "
 // from the day it was `made`. `off`: parts of the maze it does without. `texts`: what
 // the owner wrote. `given`: facts that a company had before it came here, which
 // take the place of what would be picked.
-export function makeStory(seed, host, { name, kind, draw = {}, site = "small", made = 0, off = [], texts = {}, given = null }) {
+export function makeStory(seed, host, { name, kind, draw = {}, site = "small", made = 0, off = [], on = [], texts = {}, given = null }) {
   const { look: hadLook, past: hadPast, ...had } = given || {};
   const table = KIND_TABLES[kind];
   const from = (part, times = 0) => {
@@ -173,6 +173,7 @@ export function makeStory(seed, host, { name, kind, draw = {}, site = "small", m
     ...had,
     look,
     off,
+    on,
     texts,
     ...(full && { site, ...(hadPast || pastOf(from("past"), made)) }),
   };
@@ -201,8 +202,8 @@ export function givenOf(facts) {
 }
 // The part of it that the traps tell (readStory in world.js).
 export const toldOf = (story) => {
-  const { name, app, people, servers, products, numbers: n, off = [], releases, incidents } = story;
-  return { name, app, people, servers, products: products.map((p) => p.name), numbers: n, off, ...(releases && { releases, incidents, ...(!off.includes("website") && { frame: makePages(story).frame }) }) };
+  const { name, app, people, servers, products, numbers: n, off = [], on = [], releases, incidents } = story;
+  return { name, app, people, servers, products: products.map((p) => p.name), numbers: n, off, ...(on.length && { on }), ...(releases && { releases, incidents, ...(!off.includes("website") && { frame: makePages(story).frame }) }) };
 };
 export const lookOf = ({ look, site }) => `Layout ${look.layout} of ${site === "full" ? FULL_LAYOUTS : LAYOUTS}, ${PALETTES[look.palette][0]}`;
 

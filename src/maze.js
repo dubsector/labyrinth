@@ -12,10 +12,11 @@
 // longest, and switches itself off on a domain that is on a list of dangerous
 // sites (maze-day.js).
 import { KEYS } from "./store.js";
-import { MEMORY, whoIs, visitsOf, noteVisit, turnOf, dayOf, forgetVisits } from "./memory.js";
+import { MEMORY, whoIs, visitsOf, noteVisit, noteWord, turnOf, dayOf, forgetVisits } from "./memory.js";
 import { pickVariant } from "./variants.js";
 import { LINE_WAYS } from "./line.js";
 import { OLD_PER_DAY, OLD_WAYS, leftAt } from "./old.js";
+import { SHELL_COMMANDS, SHELL_WAYS, shellAt } from "./command-line.js";
 import { FULL_AT, shareToday } from "./usage.js";
 
 const DAY = 86400;
@@ -26,6 +27,7 @@ const FRESH_MS = 5 * 60 * 1000;
 export const MODULES = {
   line: { at: (pathname) => /^\/(?:portal\/export|api\/v1\/(?:export\/invoices\.csv|queue))(?:\/[1-9]\d{3})?\/?$/.test(pathname), variants: LINE_WAYS.length },
   old: { part: "old", at: leftAt, variants: OLD_WAYS.length, perDay: OLD_PER_DAY },
+  shell: { part: "old", at: shellAt, variants: SHELL_WAYS.length, perDay: 2 * SHELL_COMMANDS },
 };
 export const MAZE = Object.keys(MODULES);
 export const moduleAt = (pathname, part = "") => MAZE.find((id) => (!MODULES[id].part || MODULES[id].part === part) && MODULES[id].at(pathname)) || "";
@@ -77,6 +79,6 @@ export async function openMaze(env, { part, secret, host, ip, client, bot = "", 
   const count = MODULES[part].variants;
   const group = doc.groups[ip] || 0;
   visit.variant = row && row.variant < count ? row.variant : pickVariant({ part, count, who, bot, shares: doc.shares, group, turn: group && !look ? await turnOf(env, group, part, seconds) : null });
-  visit.save = () => (visit.next ? noteVisit(env, { who, part, bot, variant: visit.variant, state: visit.next, now: seconds, had: row }) : "nothing to save");
+  visit.save = () => (visit.next ? noteVisit(env, { who, part, bot, variant: visit.variant, state: visit.next, now: seconds, had: row }).then((said) => (visit.word ? noteWord(env, visit.word, seconds).then(() => said) : said)) : "nothing to save");
   return visit;
 }

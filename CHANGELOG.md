@@ -7,6 +7,20 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Maze 0.29.0 (trap-v0.29.0)
+
+- New in a made-up company, and off until you switch it on: the command line. On the forgotten server lies a page with one box for a command, as if an intruder had left it there. Bots ask for such pages by name on every site. About 70 commands get the answer of a made-up server, a download "times out", and everything else is "Permission denied". After 40 commands the connection is reset, and the page is gone for a day.
+- Nothing that is typed is run, no address in it is opened, and none of it is said back. Only the names of up to 10 files that a visitor made are shown again, to that visitor alone.
+- A planted key lies in one of three files on it, and the record says when a key came from there.
+- The memory that the modules share now also works for requests that send something.
+
+Be careful with the switch: a domain that has such a page may be listed as hacked. Only a domain in Daedalus mode has it, and only with the address `old.`. Other sites need to do nothing.
+
+## Dashboard 0.57.0 (dashboard-v0.57.0)
+
+- A company has an 18th feature, "Command line". It is off until you switch it on.
+- Every command that a bot types is kept on the Payloads page. The Learning page lists the commands that have no answer yet.
+
 ## Maze 0.28.0 (trap-v0.28.0)
 
 - New in a made-up company: the forgotten server, on a name of its own, `old.`. It still shows a page of its settings, a page of its latest requests, an error log of two days and the history of what was typed there. Bots ask for these four by name on every site. Asked for on the domain itself, they lead there.
