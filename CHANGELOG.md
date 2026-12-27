@@ -7,12 +7,22 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Maze 0.25.1 (trap-v0.25.1)
+
+- Looking up a new bot as it comes in could be cut short halfway, and then nobody asked again. Now it is
+  finished when that bot is back or when the next new one comes.
+
+Sites with their own copy get this once they are updated. Nothing else has to be done.
+
 ## Dashboard 0.48.0 (dashboard-v0.48.0)
 
 - **Malware sources**, a list under Payloads: every address that attacks would have made a machine download from, with CSV and JSON.
 - An alert when an attack comes that never came before, and a report of the week on Mondays, for those who have alerts switched on.
 - **Unknown attacks**, a new switch under Outside sources, off until you press On: Claude looks up what an attack is aimed at when nothing here explains it, six a day at most, from the monthly budget there already is. It gets a copy without passwords, prompts or addresses, and its answer is shown as a guess.
 - `npx github:dubsector/labyrinth` sets up a dashboard, and updates one.
+- Known bots: every bot gets its turn. One with dozens of addresses kept the others at "Being checked" for hours. A bot that only gives a link says "Not verified" at once.
+- Lookups that were cut short are finished, and older bots that nobody ever asked about are caught up on, a few every hour.
+- The table under Payloads fits on narrower screens.
 
 ## Maze 0.25.0 (trap-v0.25.0)
 
