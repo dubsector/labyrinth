@@ -238,6 +238,10 @@ test("the owner's own test is remembered, but nothing is learned from it", async
   assert.equal(rows.length, 0);
   assert.equal(db.db.prepare("SELECT bot FROM maze_visits").get().bot, "");
   assert.deepEqual(await sumsOf({ LABYRINTH_DB: db }, TUESDAY / 1000), []);
+  // Nor from what the same visitor did without the seal. Others count as before.
+  const env = { LABYRINTH_DB: db }, [{ who }] = db.db.prepare("SELECT who FROM maze_visits").all();
+  for (const one of [who, "somebody else"]) await noteVisit(env, { who: one, part: "map", bot: "Claims to be a browser", variant: 1, state: {}, now: TUESDAY / 1000 });
+  assert.deepEqual((await sumsOf(env, TUESDAY / 1000)).map((r) => [r.part, r.visitors]), [["map", 1]]);
 });
 
 test("the places fit every variant, whoever asks, and are more on a Monday", () => {
