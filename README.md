@@ -30,6 +30,9 @@ in front of your sites, and the **Dashboard**. It runs on Cloudflare Workers and
 4. On the dashboard's Sites page, press **Check connection**. The Setup page shows
    what is still missing, and is gone once everything works.
 
+Rather in a terminal? `npx --allow-git=root github:dubsector/labyrinth` does steps 1 and 2
+with you, and run again it updates your dashboard. It needs [Node](https://nodejs.org) and Git.
+
 Other ways, for sites that are not on Cloudflare too:
 [Add it to a site](https://github.com/dubsector/labyrinth/wiki/Add-it-to-a-site).
 
