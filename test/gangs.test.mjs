@@ -401,7 +401,7 @@ test("neighbors at work in the same minutes are one, strangers beside each other
   const same = { ua: "same/1" };
   const start = NOW - 7200;
   const found = (one, two, asks = paths([C, "c"], [D, "d"])) => short(findGangs({ nets: [one, two], paths: asks }));
-  assert.deepEqual(found(at(C, start), at(D, start + 60)), [[[C, D], ["network", "wave"], "likely"]], "within two minutes, with any program");
+  assert.deepEqual(found(at(C, start), at(D, start + 60)), [[[C, D], ["network", "wave"], "possible"]], "within two minutes, with any program");
   assert.deepEqual(found(at(C, start), at(D, start + 600)), [], "ten minutes apart they can be strangers");
   assert.deepEqual(found(at(C, start, same), at(D, start + 3000, same)), [[[C, D], ["network", "tool"], "likely"]], "with the same program an hour will do");
   assert.deepEqual(found(at(C, start, same), at(D, start + 4000, same)), [], "and no longer than that");
@@ -433,8 +433,10 @@ test("one whose paths were not looked at has not left its campaign", () => {
 });
 
 test("the newest are looked at first, as many as fit", () => {
-  assert.deepEqual(whoFits([A, B, C, D], new Map([[A, 5], [B, 5], [C, 3], [D, 2]]), 10), [A, B]);
-  assert.deepEqual(whoFits([A, B, C], new Map([[A, 5], [B, 9], [C, 3]]), 10), [A, C], "one that is too long is passed over");
+  assert.deepEqual(whoFits([A, B, C, D], new Map([[A, 25], [B, 25], [C, 25], [D, 25]]), 80), [], "no single one gets more than a quarter");
+  const [E, F] = ["10.0.0.5", "10.0.0.6"];
+  assert.deepEqual(whoFits([A, B, C, D, E, F], new Map([[A, 20], [B, 20], [C, 15], [D, 20], [E, 20], [F, 5]]), 80), [A, B, C, D, F]);
+  assert.deepEqual(whoFits([A, B, C], new Map([[A, 5], [B, 90], [C, 3]]), 100), [A, C], "one that is too long is passed over");
   assert.deepEqual(whoFits([A, B], new Map(), 10), [A, B], "without the counts all are asked for");
 });
 
@@ -444,4 +446,45 @@ test("neighbors are not swallowed by the campaign one of them went to", () => {
   const old = { v: 1, next: 3, gangs: [{ id: 1, name: "Next door", members, why: ["network"], level: "likely", first: 1, last: NOW }, { id: 2, name: "", members: { [A]: NOW, [B]: NOW }, why: ["list"], level: "possible", first: 1, last: NOW }] };
   const after = mergeGangs(old, [{ ips: [A, B, C], why: ["list"], level: "likely" }], { nets, paths: [], used: [], looked: new Set() }, emptyRules(), NOW).gangs;
   assert.deepEqual(after.map((g) => [g.id, g.name, Object.keys(g.members).length]).sort(), [[1, "Next door", 2], [2, "", 3]]);
+});
+
+test("neighbors with one list stay one campaign, also with some hours between them", () => {
+  const world = crowd([]);
+  const E = "192.0.2.5";
+  const many = Array.from({ length: 12 }, (_, i) => `/shared-${i}`);
+  const at = (ip, first) => net(ip, { first, last: first + 200 });
+  const nets = [...world.nets, at(C, NOW - 9000), at(D, NOW - 8940), at(E, NOW - 1800)];
+  const [found, ...more] = findGangs({ nets, paths: [...world.paths, ...[C, D, E].flatMap((ip) => asked(ip, many))] });
+  assert.deepEqual([found.ips.slice().sort(), found.why.includes("network"), found.level, more.length], [[C, D, E], true, "likely", 0]);
+});
+
+test("a neighbor with nothing else in common pushes nobody out of a campaign", () => {
+  const world = crowd([]);
+  const many = (name) => Array.from({ length: 12 }, (_, i) => `/${name}-${i}`);
+  const nets = [...world.nets, net(C), net(D, { first: NOW - 7150 }), alone(A)];
+  const paths = [...world.paths, ...asked(C, many("ours")), ...asked(A, many("ours").reverse()), ...asked(D, many("other"))];
+  assert.ok(findGangs({ nets, paths }).some((g) => g.ips.includes(C) && g.ips.includes(A)));
+});
+
+test("on a day that draws everybody, a later visit in the same minutes ties no strangers", () => {
+  const nets = [alone(C, { first: NOW - 80000, last: NOW - 60 }), alone(D, { first: NOW - 50000, last: NOW - 60 })];
+  const paths = [C, D].flatMap((ip) => asked(ip, Array.from({ length: 12 }, (_, i) => `/${ip}-${i}`)));
+  const steps = [C, D].flatMap((ip) => Array.from({ length: 3 }, (_, i) => ({ ip, site: "one.example", path: `/${ip}-${i}`, minute: Math.floor((NOW - 7200) / 60), at: NOW - 7200 + i })));
+  assert.deepEqual(findGangs({ nets, paths, steps }), []);
+});
+
+test("neighbors are still one when the first day of one of them is no longer read", () => {
+  const nets = [alone(C, { first: NOW - 5000, last: NOW }), alone(D, { first: NOW - 90000, last: NOW })];
+  const paths = [C, D].flatMap((ip) => asked(ip, Array.from({ length: 12 }, (_, i) => `/${ip}-${i}`)));
+  assert.deepEqual(findGangs({ nets, paths }), []);
+  assert.equal(findGangs({ nets, paths, came: new Map([[C, NOW - 90060], [D, NOW - 90000]]) }).length, 1);
+});
+
+test("many neighbors do not make it slow", () => {
+  const ips = Array.from({ length: 250 }, (_, i) => `2001:db8:1:${i.toString(16)}::1`);
+  const nets = ips.map((ip, i) => net(ip, { first: NOW - 7200 + i, last: NOW - 60 }));
+  const paths = ips.flatMap((ip, i) => asked(ip, Array.from({ length: 10 }, (_, k) => `/p-${(i * 7 + k * (1 + (i % 3))) % 30}`)));
+  const start = performance.now();
+  findGangs({ nets, paths });
+  assert.ok(performance.now() - start < 1500, `${Math.round(performance.now() - start)} ms`);
 });
