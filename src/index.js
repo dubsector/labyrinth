@@ -76,10 +76,11 @@ import { isLeftover } from "./leftovers.js";
 import { isPortal } from "./portal.js";
 import { isStore } from "./stores.js";
 import { leftAt } from "./old.js";
+import { shellAt } from "./command-line.js";
 import { moduleAt, openMaze, forgetMaze } from "./maze.js";
 import { companyAt, answerFor, hidden, forgetCompanies } from "./daedalus.js";
 import { wildSites, apiSites, oneSite, homeOf, partOf, isAdded, PARTS } from "./sites-list.js";
-import { worldOf, usableSeed, isCompanyHost } from "./world.js";
+import { worldOf, usableSeed, isCompanyHost, isOffIn } from "./world.js";
 import { mayBeExchange, isService, nothingHere, buildFrom } from "./exchange.js";
 import { turnWorld } from "./decoys.js";
 import { madeUpPath, testsTheTrap } from "./made-up.js";
@@ -242,7 +243,7 @@ export async function partAt(rawEnv, hostname, ctx) {
 const apiOf = (env, hostname) => (belongs(held.api, hostname) && usableSeed(env.LABYRINTH_SEED) ? env.LABYRINTH_SEED : "");
 // The names on which it has its backups and its builds (stores.js), those there are.
 // None that its owner has switched off (features.js).
-const offIn = (env, id) => ((env[STORY] && env[STORY].off) || []).includes(id);
+const offIn = (env, id) => Boolean(env[STORY]) && isOffIn(env[STORY], id);
 function namesOf(env, hostname) {
   const home = homeOf(hostname.toLowerCase()).replace(/^www\./, "");
   return Object.fromEntries(["backup", "ci", "old"].map((name) => [name, `${name}.${home}`]).filter(([name, host]) => isAdded(host) && !offIn(env, name)));
@@ -316,7 +317,7 @@ async function trap(request, env, url, ctx) {
   // So may the sign-in of a company that is all made up (signin.js), what lies
   // behind it (inside.js) and its code repository (repository.js).
   // And what it left readable (leftovers.js), and the parts of its pages (reading.js).
-  const door = (isPart(url.pathname) || isSignin(url.pathname) || isPortal(url.pathname) || isInside(url.pathname) || isLeftover(url.pathname) || isStore(url.pathname) || leftAt(url.pathname) || url.pathname.startsWith("/git/")) && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname);
+  const door = (isPart(url.pathname) || isSignin(url.pathname) || isPortal(url.pathname) || isInside(url.pathname) || isLeftover(url.pathname) || isStore(url.pathname) || leftAt(url.pathname) || shellAt(url.pathname) || url.pathname.startsWith("/git/")) && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname);
   // So may the mail server of a company that is all made up.
   const mail = mayBeExchange(url.pathname) && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname);
   if (!builtIn && !front && !door && !mail && neverBait(url.pathname) && !markedTool(request) && !exploitOf(request, url)) return null;
@@ -358,7 +359,9 @@ async function trapSent(request, env, url, ctx, taken) {
     const c = clientOf(request);
     said = voiceFor(policy, { type: clientFor(firmTool(toolFor(request, url.pathname)), c.userAgent, rules, c.sig, c.stack), ip: request.headers.get("cf-connecting-ip") || "" });
   }
-  const made = await sentDecoy(taken, request, url, { bait: isBait, lures: luresOf(env), voice: said.voice, wild: isWild(url.hostname), site: siteOf(env, url.hostname), secret, home: homeOf(url.hostname), mail: mailOf(env, url.hostname) });
+  const maze = await visitAt(request, env, url, rules);
+  const made = await sentDecoy(taken, request, url, { visit: maze, names: namesOf(env, url.hostname), bait: isBait, lures: luresOf(env), voice: said.voice, wild: isWild(url.hostname), site: siteOf(env, url.hostname), secret, home: homeOf(url.hostname), mail: mailOf(env, url.hostname) });
+  if (made && maze) ctx.waitUntil(maze.save());
   return made ? serve(request, url, made.decoy, hooks(request, env, ctx, rules, policy, said.tag, made.sent), { via: made.via, planting: made.planting }) : null;
 }
 
@@ -445,7 +448,7 @@ function hooks(request, env, ctx, rules, policy, said, sent = null) {
       // dashboard's Worker: a site with one of its own binds the same database.
       if (env.LABYRINTH_DB) ctx.waitUntil(import("./arrive.js").then(({ arrived }) => arrived(env, hit.ip, { ua: c.userAgent, org: (request.cf && request.cf.asOrganization) || "" })).catch((err) => console.log("labyrinth", "not looked up on arrival:", String(err && err.message).slice(0, 120))));
       // What it sent, whole, each different one once (payloads.js).
-      const payload = env.LABYRINTH_DB && !head ? import("./payloads.js").then(({ keepPayload }) => keepPayload(env, request, { sent, family: (hit.sent && hit.sent.family) || "", attack: hit.kind === "exploit" })).catch((err) => (console.log("labyrinth", "payload not kept:", String(err && err.message).slice(0, 120)), 0)) : 0;
+      const payload = env.LABYRINTH_DB && !head ? import("./payloads.js").then(({ keepPayload }) => keepPayload(env, request, { sent, family: hit.kind === "shell" ? "shell" : (hit.sent && hit.sent.family) || "", attack: hit.kind === "exploit" })).catch((err) => (console.log("labyrinth", "payload not kept:", String(err && err.message).slice(0, 120)), 0)) : 0;
       // Stored once the scanner has left, so the row says how long it stayed.
       ctx.waitUntil(
         Promise.all([stay, payload]).then(([how, id]) => {
