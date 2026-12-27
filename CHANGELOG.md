@@ -12,6 +12,8 @@ added at the end, never moved or reused.
 - Settings has a menu at the left and shows one section at a time: Appearance, Tables and Sign-in for you, and Lookups, Claude, Alerts, Sharing and About for the dashboard. After a change you are back in the same section.
 - New there: the address you are signed in with, and a button that shows every table column again.
 - Settings opens faster, as it only reads what the section shows.
+- Two light colors, Paper and Gray, in place of the old Light: calmer, with panels that stand out, and every text on them measured to be easy to read. System shows Dark or Paper, as your computer is set. If you had Light, you have Paper now. Dark looks as it did.
+- The font follows the colors: Monospace in Dark, Inter in Paper and Gray. Settings still lets you pick one for all of them.
 
 ## Dashboard 0.50.1 (dashboard-v0.50.1)
 

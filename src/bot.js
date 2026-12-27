@@ -385,7 +385,7 @@ function handedBy({ steps, who, origins }) {
 export function drawBot(data, options) {
   const { ip = "", gang = null, inGang = null, worn = null, rules = null, bot, home } = options;
   const marks = worn && new Map(Object.entries(worn.ips).map(([address, [n]]) => [address, n]));
-  if (!num(data.totals.n)) return `<div class="whois"><h2>${gang ? esc(gangName(gang)) : esc(ip)}</h2></div>` + card("Nothing recorded", `<p>Nothing from ${gang ? "these addresses" : "this address"} in the last ${DAYS} days. <a href="${home}">Back to Activity</a></p>`, "full");
+  if (!num(data.totals.n)) return `<div class="whois"><h2>${gang ? esc(gangName(gang)) : `<span class="m">${esc(ip)}</span>`}</h2></div>` + card("Nothing recorded", `<p>Nothing from ${gang ? "these addresses" : "this address"} in the last ${DAYS} days. <a href="${home}">Back to Activity</a></p>`, "full");
   const members = gang
     ? card(
         "Its addresses",
@@ -482,7 +482,7 @@ export function drawModel(m, { gang = null, look = () => "", share = "", names =
   const older = visits.slice(1, BOT_LIMITS.visits);
 
   return (
-    `<div class="whois"><h2>${gang ? esc(gangName(gang)) : esc(ip)}${badges(mark)}</h2>${shared ? "" : `<div class="ways">${share}<a href="${gang ? gangsPage : home}">${gang ? "All campaigns" : "Back to Activity"}</a></div>`}</div>` +
+    `<div class="whois"><h2>${gang ? esc(gangName(gang)) : `<span class="m">${esc(ip)}</span>`}${badges(mark)}</h2>${shared ? "" : `<div class="ways">${share}<a href="${gang ? gangsPage : home}">${gang ? "All campaigns" : "Back to Activity"}</a></div>`}</div>` +
     `<p class="card sum">${line}</p><div class="grid two">` +
     card("What Labyrinth saw", saw) +
     card(gang ? "Who and where" : "Threat score", panel) +

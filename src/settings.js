@@ -224,8 +224,8 @@ export function drawSettings(env, { show = SECTIONS[0], email = "", mine = { on:
   const drawn = {
     appearance: () => card(
       "Appearance",
-      row("Colors", "System follows your computer or phone.", pick({ do: "theme" }, "theme", Object.entries(THEMES), options.theme, "Colors")) +
-        row("Font", "How the letters look. Nothing else changes.", pick({ do: "font" }, "font", Object.entries(FONTS), options.font, "Font"))
+      row("Colors", "System follows your computer or phone: Dark, or Paper while it is set to light.", pick({ do: "theme" }, "theme", Object.entries(THEMES), options.theme, "Colors")) +
+        row("Font", "Following the colors means Monospace in Dark, and Inter in Paper and Gray.", pick({ do: "font" }, "font", Object.entries(FONTS), options.font, "Font"))
     ),
     tables: () => card(
       "Tables",
@@ -406,7 +406,7 @@ export const SETTINGS_CSS =
   `.sections nav a{display:flex;align-items:center;min-height:44px;margin-left:-2px;padding:0 1rem;border-left:2px solid transparent;color:var(--dim);text-decoration:none}.sections nav a:hover{color:var(--text)}.sections nav a[aria-current]{border-left-color:var(--green);background:var(--panel);color:var(--green)}` +
   `@media (max-width:900px){.sections{grid-template-columns:minmax(0,1fr)}.sections nav ul{display:flex;flex-wrap:wrap;margin:0 0 .5rem;border-left:0}.sections nav a{margin:0;padding:0 .8rem;border-left:0;border-bottom:2px solid transparent}.sections nav a[aria-current]{border-bottom-color:var(--green)}.sections nav h2{margin:.4rem 0 0}}` +
   `.setup .card{display:flex;flex-direction:column}.acts{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem .75rem;margin-top:auto}.acts form{margin:0}` +
-  `.seg.pick{flex:none}.pick button{border:0;background:none;color:var(--dim)}.pick button:hover{color:var(--text)}.pick button[aria-pressed=true]{background:var(--raised);color:var(--green)}` +
+  `.seg.pick{flex:none}.pick button{border:0;background:none;color:var(--dim)}.pick button:hover{color:var(--text)}.pick button[aria-pressed=true]{background:var(--lit,var(--raised));color:var(--green);font-weight:var(--on,inherit);box-shadow:var(--ring,none)}.pick button[name=on][value="0"][aria-pressed=true]{background:var(--raised);color:var(--off,var(--green));box-shadow:var(--rim,none)}` +
   `.go,form button.go{background:var(--go);border-color:var(--go);color:var(--bg);font-weight:600}.go:hover,form button.go:hover{color:var(--bg)}.looker{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem;justify-content:flex-end;margin:0}.result:empty{display:none}.result.good{color:var(--link)}.result.bad{color:var(--warn)}` +
   `.facts{margin:0 0 1rem}.facts div{display:grid;grid-template-columns:10.5rem minmax(0,1fr);gap:.1rem 1rem;padding:.2rem 0}.setup .facts div{grid-template-columns:7.5rem minmax(0,1fr)}.facts dt{color:var(--dim)}.facts dd{margin:0;overflow-wrap:anywhere}` +
   `.where{display:flex;flex-wrap:wrap;align-items:end;gap:.6rem .75rem}.where label{display:flex;flex-direction:column;gap:.2rem;color:var(--dim);flex:1 1 14rem;font-size:15px}.where input{color:var(--text);width:100%}` +

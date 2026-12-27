@@ -794,7 +794,7 @@ export const REPORT_CSS =
   `.filters{display:flex;flex-wrap:wrap;gap:.75rem 1.5rem;margin:0 0 1.25rem}` +
   `.seg{display:flex;flex-wrap:wrap;gap:2px;padding:2px;background:var(--panel);border:1px solid var(--line);border-radius:6px;max-width:100%}` +
   `.seg a{display:flex;align-items:center;min-height:40px;padding:0 .9rem;border-radius:4px;color:var(--dim);text-decoration:none;white-space:nowrap}` +
-  `.seg .n{margin-left:.6em;color:var(--dim);font-size:.9em}.seg a:hover{color:var(--text)}.seg a[aria-current]{background:var(--raised);color:var(--green)}` +
+  `.seg .n{margin-left:.6em;color:var(--dim);font-size:.9em}.seg a:hover{color:var(--text)}.seg a[aria-current]{background:var(--lit,var(--raised));color:var(--green);font-weight:var(--on,inherit);box-shadow:var(--ring,none)}` +
   // The headline numbers. Time wasted is the one the page is for, so it is
   // the largest thing on it and takes two places.
   `.tiles{display:grid;gap:1.25rem;grid-template-columns:minmax(0,2fr) repeat(4,minmax(0,1fr));margin:0 0 1.25rem}` +
