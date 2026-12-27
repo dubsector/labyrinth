@@ -3,6 +3,8 @@
 // (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24) and every name is an
 // example name. The same seed always gives the same data, so two screenshots
 // of the same page can be compared.
+import { whyOf } from "../src/trial-day.js";
+import { listsFor } from "../src/trials.js";
 
 // A small generator of numbers that only depends on its seed.
 export function rng(seed) {
@@ -215,5 +217,66 @@ export function runner(results) {
     if (!tell) throw new Error(`no made-up answer for: ${sql.slice(0, 60)}`);
     // A copy each time: the page changes some rows as it draws them.
     return results[tell[1]].rows.map((row) => ({ ...row }));
+  };
+}
+
+// ---- the experiments of the maze ----------------------------------------------
+
+// A board, a plan and a log as the daily work would leave them after some weeks, with every
+// state a place can be in. The shares and the reasons come from the code that makes them. `now` is in unix seconds.
+export function trialDocs(now, places) {
+  const day = (back) => new Date((now - back * DAY) * 1000).toISOString().slice(0, 10);
+  const salt = "0123456789abcdef0123456789abcdef";
+  // chances: how likely each way is the best. times: how long each held its visitors, in seconds.
+  const made = (key, state, { n = 0, chances = null, times = [], ...more } = {}) => {
+    const count = places[key].choices.length;
+    const entry = {
+      state, ending: "", since: "", held: 0, looks: 0, lead: null, sure: null, low: Array(count).fill(0), lost: 0, dropped: [], wonDay: null, confirmed: null, from: null, uneven: false, perDay: 12, cv: 2.4,
+      visitors: 0, gain: null, ...(chances ? { lead: chances.indexOf(Math.max(...chances)), sure: Math.max(...chances) } : {}), ...more,
+    };
+    entry.next = listsFor(key, entry, { count, chances });
+    entry.choices = entry.next["*"].map((share, i) => ({ n: n ? n + i * 7 : 0, whole: (times[i] || 0) * 1000, each: (times[i] || 0) * 160, onward: n ? 0.2 + i * 0.07 : 0, share }));
+    entry.visitors = entry.choices.reduce((sum, one) => sum + one.n, 0);
+    return entry;
+  };
+  const states = {
+    "old.wait": made("old.wait", "won", { n: 640, chances: [0.001, 0.029, 0.97], times: [61, 65, 94], wonDay: day(33), confirmed: day(5), since: day(61), looks: 8, gain: { from: 0.05, to: 0.6 }, perDay: 98 }),
+    "old.names": made("old.names", "running", { n: 140, chances: [0.41, 0.589, 0.001], times: [30, 34, 21], dropped: [2], since: day(48), looks: 6, perDay: 98 }),
+    "old.lead": made("old.lead", "won", { n: 820, chances: [0.04, 0.96], times: [58, 83], wonDay: day(40), confirmed: day(12), since: day(61), looks: 8, gain: { from: 0.11, to: 0.75 }, perDay: 98 }),
+    "files.beside": made("files.beside", "won", { n: 212, chances: [0.004, 0.996], times: [48, 71], wonDay: day(6), since: day(41), looks: 5, gain: { from: 0.08, to: 0.71 }, perDay: 44 }),
+    "sent.wait": made("sent.wait", "running", { n: 180, chances: [0.07, 0.93], times: [52, 66], since: day(20), held: 9, looks: 1, perDay: 38 }),
+    "onward.door": made("onward.door", "running", { n: 31, chances: [0.61, 0.39], times: [43, 40], since: day(9), looks: 1, perDay: 9 }),
+    "map.wait": made("map.wait", "running", { n: 95, chances: [0.42, 0.58], times: [30, 32], since: day(30), looks: 4, perDay: 7 }),
+    "map.lead": made("map.lead", "waiting", { perDay: 7 }),
+    "vite.wait": made("vite.wait", "ended", { n: 90, chances: [0.45, 0.55], times: [36, 37], ending: "same", since: day(97), looks: 12, perDay: 1.5 }),
+    "vite.lead": made("vite.lead", "taken", { lead: 1, from: "old.lead", perDay: 1.5 }),
+    "line.way": made("line.way", "running", { n: 95, chances: [0.1, 0.7, 0.1, 0.1], times: [30, 41, 29, 31], uneven: true, since: day(36), looks: 5, perDay: 11 }),
+    "ask.way": made("ask.way", "ended", { n: 40, chances: [0.2, 0.5, 0.3], times: [28, 33, 30], ending: "unclear", since: day(95), looks: 12, perDay: 5 }),
+  };
+  for (const key of Object.keys(places)) states[key] ||= made(key, "quiet", { perDay: 0.4 });
+  const pins = { "sent.wait": now + 21 * DAY };
+  const list = Object.entries(states);
+  const line = (back, key, what, choice, note, who = "itself") => ({ at: now - Math.round(back * DAY), part: places[key] ? places[key].part : "", place: places[key] ? places[key].id : "", what, choice, note, who });
+  const by = (back, key, what, numbers) => line(back, key, what, what === "started" ? null : states[key].lead, whyOf({ what, numbers }, states[key]));
+  return {
+    board: {
+      v: 1, salt, at: now - 5 * HOUR, day: day(1), sums: day(1), places: states,
+      tiles: {
+        mix: { n: 1840, from: 0.06, to: 0.31 }, was: { n: 912, from: -0.03, to: 0.44 }, running: list.filter(([key, one]) => one.state === "running" && !pins[key]).length,
+        won: list.filter(([, one]) => one.wonDay > day(31)).length, dropped: list.reduce((sum, [, one]) => sum + one.dropped.length, 0), visitors: 6120,
+      },
+    },
+    plan: { v: 1, salt, on: true, asOf: day(1), research: 2, now: Object.fromEntries(list.map(([key, one]) => [key, one.next])), from: (now - 3 * HOUR) * 1000, was: null, pins, kept: {}, want: { on: true, research: 2 }, pressed: null },
+    log: [
+      line(1.2, "map.wait", "share", 1, "Its visitors stayed longer so far. From 50 to 58 in 100."),
+      by(5.1, "old.wait", "confirmed", { sure: 0.97, visitors: 903 }),
+      by(6.1, "files.beside", "won", { sure: 0.996, visitors: 431 }),
+      line(9, "sent.wait", "back", 0, "For 30 days.", "owner@example.com"),
+      by(12.1, "old.lead", "confirmed", { sure: 0.96, visitors: 744 }),
+      by(12.1, "vite.lead", "taken", { from: "old.lead" }),
+      line(20, "", "research", null, "Set to 2 in 10, from the next daily step.", "owner@example.com"),
+      by(33.1, "old.wait", "won", { sure: 0.998, visitors: 1941 }),
+      by(61, "old.wait", "started", {}),
+    ],
   };
 }

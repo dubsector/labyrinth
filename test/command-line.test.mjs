@@ -35,7 +35,7 @@ function d1() {
     first: async () => db.prepare(text).get(...args) || null,
     run: async () => ({ meta: { changes: Number(db.prepare(text).run(...args).changes) } }),
   });
-  return { prepare, batch: async (list) => { for (const s of list) await s.run(); } };
+  return { db, prepare, batch: async (list) => { for (const s of list) await s.run(); } };
 }
 
 function firm({ names = ["backup", "ci", "old"], on = ["shell"], off = [], api = true, db = d1() } = {}) {
@@ -165,10 +165,13 @@ test("40 commands, then the connection is reset and the page is gone for a day",
 });
 
 test("a key lies in one of three files, and the record says where it was taken", async () => {
-  const { ask, type } = firm();
+  const { ask, type, env } = firm();
   const seen = new Set();
-  for (let i = 1; i <= 30; i++) {
+  for (let i = 0; i < 3 * SHELL_WAYS.length; i++) {
     const ip = `198.51.100.${i}`;
+    // A visitor from before there were places keeps its way (places.js), so each one is seen.
+    await type("id", { ip });
+    env.LABYRINTH_DB.db.prepare("UPDATE maze_visits SET variant = ? WHERE variant > 100").run(i % SHELL_WAYS.length);
     const all = await Promise.all(["/srv/floor/config/production.ini", "/srv/floor/.env", "/var/www/html/config.php.bak"].map((path) => type(`cat ${path}`, { ip })));
     const at = all.map((one) => /app-[0-9A-Za-z_-]{8,}/.exec(one.out)).map((m) => m && m[0]);
     assert.equal(at.filter(Boolean).length, 1);

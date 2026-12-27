@@ -759,9 +759,10 @@ const COPY = /(\.(bak|backup|old|orig|save|swp|swo|tmp|copy))+$/;
 // A file with lures in it. `lure` is what lures.js planted, or null. The
 // decoy carries it along, for the record of what was shown, and says how many
 // of its first bytes are lure and so have to be sent at once. `when` is the
-// time the file gives for itself, which a listing shows beside it.
+// time the file gives for itself, which a listing shows beside it. `trial` says that the
+// maze tries something with the lines next to the key (places.js).
 function planted(kind, type, body, when, lure, first) {
-  return lure ? { kind, type, body, when, lure, first } : { kind, type, body, when };
+  return lure ? { kind, type, body, when, lure, first, ...(lure.beside && { trial: { part: "files", shows: ["beside"] } }) } : { kind, type, body, when };
 }
 // A file whose whole text came from lures.js: a note, whatever its name was.
 const lureNote = (lure, when) => ({ kind: "note", type: TEXT, body: lure.body, when: lure.when || when, lure, first: lure.first });

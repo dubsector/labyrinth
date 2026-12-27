@@ -27,24 +27,27 @@ async function keptAt(cache, address, count) {
 
 // The documents of these keys, in that order, null for one that is not there. Throws what
 // the store threw when there is no copy either. slow: for what changes once a day.
-export async function near(env, keys, { ctx = null, slow = false } = {}) {
+export const near = async (env, keys, how) => (await nearAt(env, keys, how)).docs;
+// The same, with the time in ms at which the store gave them.
+export async function nearAt(env, keys, { ctx = null, slow = false } = {}) {
   const cache = theCache();
   const address = addressOf(env, keys);
   const kept = await keptAt(cache, address, keys.length);
-  if (kept && Date.now() - kept.at < (slow ? NEAR.slow : NEAR.cache) * 1000) return kept.docs;
+  if (kept && Date.now() - kept.at < (slow ? NEAR.slow : NEAR.cache) * 1000) return kept;
+  const at = Date.now();
   let docs;
   try {
     docs = await Promise.all(keys.map((key) => env.LABYRINTH_KV.get(key, { type: "json", cacheTtl: slow ? NEAR.slow : NEAR.store })));
   } catch (err) {
     if (!kept) throw err;
     console.log("labyrinth", "the store gives no answer, so an older copy is used:", String(err && err.message));
-    return kept.docs;
+    return kept;
   }
   if (cache) {
-    const put = (async () => cache.put(address, new Response(JSON.stringify({ at: Date.now(), docs }), { headers: { "content-type": "application/json", "cache-control": `max-age=${NEAR.last}` } })))().catch(() => {});
+    const put = (async () => cache.put(address, new Response(JSON.stringify({ at, docs }), { headers: { "content-type": "application/json", "cache-control": `max-age=${NEAR.last}` } })))().catch(() => {});
     if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(put);
     else await put;
   }
-  return docs;
+  return { at, docs };
 }
 export const nearOne = async (env, key, how) => (await near(env, [key], how))[0];

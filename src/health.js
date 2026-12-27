@@ -57,7 +57,10 @@ export function sickRuns(runs, now) {
   const late = all.filter((name) => stateOf(name, runs.get(name), now) === "late");
   // All of them at once is one thing: nothing is started any more.
   if (late.length && late.length === all.length) return [{ id: "all", title: "Nothing runs any more", about: "Cloudflare no longer starts what Labyrinth does by itself. Look at the Worker's Cron Triggers.", since: Math.max(...all.map((name) => runs.get(name).began)) }];
-  return all.flatMap((name) => {
+  // The experiments run inside the maze's own piece. Stopped together, it was them that took too long.
+  const cut = (name) => runs.has(name) && runs.get(name).ended < runs.get(name).began;
+  const inside = cut("maze") && cut("experiments") && Math.abs(runs.get("maze").began - runs.get("experiments").began) < HEALTH.late;
+  return all.filter((name) => !(inside && name === "maze")).flatMap((name) => {
     const run = runs.get(name);
     const state = stateOf(name, run, now);
     if (state === "late") return [{ id: `run:${name}`, title: `${CHECKS[name][0]} did not run`, about: "", since: run.began }];

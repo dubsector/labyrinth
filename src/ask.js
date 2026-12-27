@@ -184,6 +184,8 @@ export function askColleague(visit, { secret, id = 0, said = null }) {
     if (ended) return over(had);
     if (had && !old) return go(had, { state: "open", say: words("open", { id: had.id }), action: "came back to its request" });
     const { name } = approverOf(secret, who, now);
+    // What it was shown here is what it gets from now on.
+    if (!visit.row) visit.next = {};
     return { id: 0, state: "new", from: name, holdMs: way.holdMs, say: `${words("approves", { name })}${never ? ` ${never}` : ""}`, action: old ? "came back to ask again another day" : "opened the page for approvals" };
   }
   if (!id) {

@@ -98,6 +98,20 @@ test("wrong is what failed twice, once where three hours lie between, or did not
   assert.equal((await readRuns(env)).get("campaigns").bad, 2);
 });
 
+test("experiments that were stopped partway are one thing, and not the fake company as well", async () => {
+  const env = envOf();
+  for (const name of ["maze", "experiments"]) await run(env, name, "ok", T);
+  const stop = (name, at) => quietly(() => { watched(env, name, () => new Promise(() => {}), at * 1000); return new Promise((r) => setTimeout(r, 20)); });
+  const ids = async (at) => sickRuns(await readRuns(env), at).map((one) => one.id);
+  await run(env, "experiments", "ok", T + H);
+  // One time can be chance.
+  for (const hour of [1, 2]) await stop("maze", T + hour * H);
+  assert.deepEqual(await ids(T + 2 * H + 1800), ["run:maze"]);
+  for (const hour of [2, 3]) await stop("experiments", T + hour * H + 1);
+  await stop("maze", T + 3 * H);
+  assert.deepEqual(await ids(T + 3 * H + 1800), ["run:experiments"]);
+});
+
 test("when nothing at all runs any more, that is one thing", async () => {
   const env = envOf();
   for (const name of ["known bots", "badges", "campaigns"]) await run(env, name, "ok", T);

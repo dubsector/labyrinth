@@ -1,56 +1,63 @@
-// What the hourly run does for the maze (maze.js). Once a day it adds up which
-// variants held bots longest (variants.js), clears old visitors away, and takes
-// over which address belongs to which campaign (gangs.js). And when a company's
-// domain turns up on a list of dangerous sites (flags.js), its modules are switched
-// off there. Only the owner switches them back on.
+// What the hourly run does for the maze (maze.js). Once a day it clears old visitors
+// away. When a company's domain turns up on a list of dangerous sites (flags.js), its
+// modules are switched off there, and only the owner switches them back on. In every hour
+// that has nothing of that, it does the next step of the experiments (trial-day.js).
 import { KEYS, readDoc, readDocForChange, writeDoc } from "./store.js";
-import { sumsOf, clearOld, dayOf } from "./memory.js";
-import { learnShares } from "./variants.js";
-import { MAZE, MODULES, normalizeMaze } from "./maze.js";
+import { clearOld, dayOf } from "./memory.js";
+import { MAZE, normalizeMaze } from "./maze.js";
+import { changeMaze, pressedLately } from "./trial-tables.js";
 import { flagged } from "./flags.js";
 import { companyKey } from "./daedalus.js";
-import { normalizeGangs } from "./gangs.js";
 import { normalizeSites } from "./sites-list.js";
 
-export async function noteMaze(env, { now = Date.now() } = {}) {
+// step: writes down how a piece went (watched in runs.js). It is only given where this run has nothing
+// else to do. An installation that still calls once an hour does everything in one run, which leaves no
+// room for the experiments.
+export async function noteMaze(env, { now = Date.now(), step = null } = {}) {
   if (!env.LABYRINTH_KV) return "skipped";
-  const companies = normalizeSites(await readDoc(env, KEYS.sites)).sites.filter((s) => s.daedalus).map((s) => s.host);
-  if (!companies.length) return "no company";
+  const companies = normalizeSites(await readDocForChange(env, KEYS.sites)).sites.filter((s) => s.daedalus).map((s) => s.host);
+  const done = companies.length ? await daily(env, companies, now) : "no company";
+  if (!step) return done || "nothing new";
+  // It has a line of its own under Health, so one that fails does not make this one fail too.
+  const said = await step("experiments", async () => (done && companies.length ? "not now" : (await import("./trial-day.js")).noteTrials(env, { now }))).catch((err) => void console.log("labyrinth", "experiments failed:", String(err && err.message)));
+  return done || (said && !["nothing new", "skipped"].includes(said) ? `experiments: ${said}` : "nothing new");
+}
+
+// What was done, or "" where nothing was due.
+async function daily(env, companies, now) {
   const seconds = Math.floor(now / 1000);
-  const stored = await readDocForChange(env, KEYS.maze);
-  const doc = normalizeMaze(stored);
+  // The plan can be large, and nothing here looks at it.
+  const doc = normalizeMaze({ ...(await readDocForChange(env, KEYS.maze)), trials: null });
   const notes = [];
 
   // One that is on a list now and was not before: its modules go off, once. Whoever
   // switches them on again while it is still listed is not overruled.
   const listed = flagged(await readDoc(env, KEYS.flags));
-  let changed = false;
-  for (const host of companies) {
-    if (listed.includes(host) === Boolean(doc.flagged[host])) continue;
-    if (listed.includes(host)) {
-      await switchOff(env, host);
-      doc.flagged[host] = seconds;
-      notes.push(`switched off at ${host}, which is on a list of dangerous sites`);
-    } else delete doc.flagged[host];
-    changed = true;
+  const moved = companies.filter((host) => listed.includes(host) !== Boolean(doc.flagged[host]));
+  const isNew = doc.day !== dayOf(seconds);
+  // An owner may just have pressed something that the store does not show yet.
+  if ((moved.length || isNew) && env.LABYRINTH_DB && (await pressedLately(env, seconds).catch(() => false))) return "not now";
+  for (const host of moved.filter((one) => listed.includes(one))) {
+    await switchOff(env, host);
+    notes.push(`switched off at ${host}, which is on a list of dangerous sites`);
   }
-
-  if (doc.day !== dayOf(seconds)) {
-    doc.day = dayOf(seconds);
-    changed = true;
-    doc.groups = Object.fromEntries(normalizeGangs(await readDoc(env, KEYS.gangs)).gangs.flatMap((g) => Object.keys(g.members).map((ip) => [ip, g.id])));
-    if (env.LABYRINTH_DB) {
-      try {
-        doc.shares = learnShares(await sumsOf(env, seconds), Object.fromEntries(MAZE.map((id) => [id, MODULES[id].variants])));
-        await clearOld(env, seconds);
-        notes.push(`${Object.values(doc.shares).reduce((n, kinds) => n + Object.keys(kinds).length, 0)} kinds of bot learned`);
-      } catch (err) {
-        notes.push(`nothing learned: ${String(err && err.message).slice(0, 80)}`);
-      }
+  if (isNew && env.LABYRINTH_DB) {
+    try {
+      await clearOld(env, seconds);
+      notes.push("old visitors cleared away");
+    } catch (err) {
+      notes.push(`old visitors are still there: ${String(err && err.message).slice(0, 80)}`);
     }
   }
-  if (changed) await writeDoc(env, KEYS.maze, doc);
-  return notes.join(", ") || "nothing new";
+  if (!moved.length && !isNew) return "";
+  await changeMaze(env, (one) => {
+    for (const host of moved) {
+      if (listed.includes(host)) one.flagged[host] = seconds;
+      else delete one.flagged[host];
+    }
+    if (isNew) one.day = dayOf(seconds);
+  });
+  return notes.join(", ") || "looked through once a day";
 }
 
 // In the company as it is served, and in what the owner's page shows of it.
