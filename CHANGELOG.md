@@ -9,6 +9,9 @@ added at the end, never moved or reused. The one exception is `double1` of a
 probe, which was always 1 before Maze 0.43.0. Count probes with
 `sum(_sample_interval)`.
 
+- New: Learning gets faster. When Claude's research is highly certain, with a source, that only scanners ask for a path, that path is trapped right away. Until now it waited until 3 of the bots asking for it had been caught elsewhere. It stands under "Decided by itself" with the reason and Undo. Names a page of your site could have, and files a page may load, are still left to you.
+- Labyrinth now keeps up to 300 paths it trapped by itself. It was 200, and a busy site could get there within weeks.
+
 ## Dashboard 0.77.6 (dashboard-v0.77.6)
 
 - Fixed: the Maze page left out visitors who used a planted password, and only counted planted keys. Most wanted now says which of the two it was.

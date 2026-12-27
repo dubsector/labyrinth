@@ -173,7 +173,7 @@ function decidedSection(ctx, decided, handled, rules, bound, caught, kits = []) 
     `<div class="scroll" tabindex="0" role="group" aria-label="Table, scrolls sideways"><table id="${id}" data-file="${file}"><thead><tr>${head}<th data-x="skip"><span class="sr">Change</span></th></tr></thead><tbody>${body}</tbody></table></div>`;
   return (
     `<section class="card full"><h2>Decided by itself</h2>` +
-    `<p>Labyrinth acts on the suggestions that are clear: every hour in its first three weeks and then once a day, at most ${DECIDE.baitPerDay} paths and ${DECIDE.labelsPerDay} names a day. In those first weeks it is up to ${DECIDE.youngBait} paths a day, and more in the first two days to clear what had piled up. It only ever traps requests your site has already answered with "not found". Undo takes one back, and it is not made again.</p>` +
+    `<p>Labyrinth acts on the suggestions that are clear: every hour in its first three weeks and then once a day, at most ${DECIDE.baitPerDay} paths and ${DECIDE.labelsPerDay} names a day. In those first weeks it is up to ${DECIDE.youngBait} paths a day, and more in the first two days to clear what had piled up. A path that Claude's research is highly certain only scanners ask for is trapped as soon as that is known, unless your site could have a page or file by that name. It only ever traps requests your site has already answered with "not found". Undo takes one back, and it is not made again.</p>` +
     (rules.paused.deciding ? `<p class="warn">This is switched off: every suggestion waits for you. What was decided before still stands.</p>` : "") +
     (rows ? table("decided", "labyrinth-decided", `<th>When</th><th>Did</th><th>What</th><th>Why</th><th class="num" data-x="n" data-key="Caught in 30 days">Caught</th>`, rows, items.length) : `<p class="empty">Nothing yet.</p>`) +
     (next ? `<h3>Being handled</h3>${table("handled", "labyrinth-being-handled", "<th>State</th><th>What</th><th>Why</th>", next, handled.length)}` : "") +
@@ -376,7 +376,7 @@ export async function learn(request, env, ctx) {
   const unread = [];
   const [rulesDoc, inboxDoc, pacingDoc, jobDoc, decisionsDoc, gangsDoc, lookedDoc, switches, sitesDoc] = await Promise.all([KEYS.rules, KEYS.inbox, KEYS.pacing, KEYS.job, KEYS.decisions, KEYS.gangs, KEYS.looked, KEYS.outside, KEYS.sites].map((key) => readDoc(env, key, unread)));
   const rules = normalizeRules(rulesDoc);
-  const { labels, bait, handled, total, inbox } = forOwner(inboxDoc, withDecisions(rules, decisionsDoc), { research: Boolean(env.LABYRINTH_CLAUDE_KEY) });
+  const { labels, bait, handled, total, inbox } = forOwner(inboxDoc, withDecisions(rules, decisionsDoc), { research: Boolean(env.LABYRINTH_CLAUDE_KEY), paths: lookedDoc });
   const looked = normalizeLooked(lookedDoc).paths;
   const asking = asksPaths(env, switches) && !rules.paused.learning;
   const decided = standing(decisionsDoc, rules);

@@ -278,7 +278,7 @@ const steps = {
     const rules = normalizeRules(await work.get(KEYS.rules));
     if (rules.paused.deciding) return "deciding is switched off";
     const before = await work.get(KEYS.decisions);
-    const { labels, bait, inbox } = waiting(await work.get(KEYS.inbox), withDecisions(rules, before));
+    const { labels, bait, inbox } = waiting(await work.get(KEYS.inbox), withDecisions(rules, before), await work.get(KEYS.looked));
     // Suggestions from before this was counted are counted now.
     if (bait.some((s) => s.caught === undefined)) {
       // Without an answer the older rules decide alone.
@@ -337,7 +337,7 @@ export async function tick(env, options = {}) {
     work.set(KEYS.job, job);
     await work.save();
     // For whoever pressed the button: what it did, and what is left to them.
-    const left = forOwner(await work.get(KEYS.inbox), withDecisions(rules, await work.get(KEYS.decisions)), { now, research: Boolean(env.LABYRINTH_CLAUDE_KEY) }).total;
+    const left = forOwner(await work.get(KEYS.inbox), withDecisions(rules, await work.get(KEYS.decisions)), { now, research: Boolean(env.LABYRINTH_CLAUDE_KEY), paths: await work.get(KEYS.looked) }).total;
     return { ok, note: notes.join("; "), did: { looked: 0, trapped: 0, named: 0, ...work.did, left } };
   }
 

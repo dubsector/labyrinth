@@ -486,7 +486,7 @@ async function activity(request, env, { url, session, base, home, pages }) {
   const top = !["who", "latest", "busiest"].includes(asked);
   const piece = top ? "first" : asked;
   const only = (needed, key) => (needed ? readDoc(env, key) : null);
-  const [{ report, REPORT_CSS, REPORT_JS, PEEK_JS }, { RATED_CSS, PEEK_CSS }, { forOwner }, { siteNames, normalizeSites }, { withoutKnown, verdictsOf }, { marksOf }, { nameTesters, normalizeGangs }, { normalizeNews }, rulesDoc, inbox, networks, decisions, sites, knownBots, gangsDoc, badges, newsDoc] = await Promise.all([
+  const [{ report, REPORT_CSS, REPORT_JS, PEEK_JS }, { RATED_CSS, PEEK_CSS }, { forOwner }, { siteNames, normalizeSites }, { withoutKnown, verdictsOf }, { marksOf }, { nameTesters, normalizeGangs }, { normalizeNews }, rulesDoc, inbox, networks, decisions, sites, knownBots, gangsDoc, badges, newsDoc, looked] = await Promise.all([
     import("./report.js"),
     import("./others.js"),
     import("./suggest.js"),
@@ -504,11 +504,12 @@ async function activity(request, env, { url, session, base, home, pages }) {
     only(!top, KEYS.gangs),
     top ? null : import("./badges.js").then(({ readBadges }) => readBadges(env)),
     only(piece === "who", KEYS.news),
+    only(top, KEYS.looked),
   ]);
   const rules = withDecisions(normalizeRules(rulesDoc), decisions);
   const { kitOf, kitName } = await import("./kits.js");
   const kits = top ? null : new Map([...kitOf(gangsDoc && gangsDoc.kits, rules)].map(([ip, kit]) => [ip, kitName(kit, rules)]));
-  const head = !top ? "" : heading(session, base, "home", { learn: mayBe(session.role, "owner") ? forOwner(inbox, rules, { research: Boolean(env.LABYRINTH_CLAUDE_KEY) }).total : 0 });
+  const head = !top ? "" : heading(session, base, "home", { learn: mayBe(session.role, "owner") ? forOwner(inbox, rules, { research: Boolean(env.LABYRINTH_CLAUDE_KEY), paths: looked }).total : 0 });
 
   // Addresses recorded without a network are looked up at the public registry
   // as the page is drawn, and remembered, unless that has been switched off.
