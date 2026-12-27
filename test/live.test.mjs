@@ -10,7 +10,8 @@ import { spotOf, readSpot } from "../src/distance.js";
 import { afterFor } from "../src/classify.js";
 import { heading } from "../src/shell.js";
 import { THEMES } from "../src/options.js";
-import { GATES, LAND, middleOf } from "../src/gates.js";
+import { GATES, LAND } from "../src/gates.js";
+import { COASTS, BORDERS, OPEN, LANDS, middleOf } from "../src/lands.js";
 import { LIVE, KINDS, LIVE_JS, drawnFrom, drawLive, live, placeFor, newest, forgetLive } from "../src/live.js";
 
 const row = (more) => ({ t: 1798300000, ip: "192.0.2.1", path: "/.env", kind: "env", asn: "64500", country: "DE", city: "Berlin", spot: spotOf({ latitude: "52.5", longitude: "13.4", colo: "FRA" }), ms: 12000, stayed: 1, ...more });
@@ -208,19 +209,27 @@ test("each color is seen on a panel of every theme", async () => {
 
 // ---- the page's own script ----------------------------------------------------------------------
 
+// What the page itself sends: its data, and all that has a name in it.
+const PAGE = await (await live(null, {}, { session: { email: "o@site.test" }, base: "", pages: { liveNew: "/live/new", bot: "/bot", live: "/live" } })).text();
+const SENT = JSON.parse(/const HAS = (\{.*?\});/.exec(PAGE)[1]);
+const IDS = [...drawLive().matchAll(/<(\w+)([^>]* id="([a-z-]+)"[^>]*)>/g)].map(([, tag, all, id]) => ({ tag, id, hidden: / hidden/.test(all) }));
+
 function browser({ still = false, answer }) {
   let now = 1798300000000;
   const timers = new Map();
   let id = 0, frame = null;
-  const asks = [], heard = {}, canvasCalls = { text: [], all: [], strokes: [], bright: [] };
+  const asks = [], heard = {}, canvasCalls = { text: [], lands: [], all: [], strokes: [], bright: [] };
   let broken = "";
   const listen = (list) => (name, fn) => (list[name] = [...(list[name] || []), fn]);
   class El {
-    constructor(tag) { Object.assign(this, { tagName: tag.toUpperCase(), children: [], own: "", className: "", style: {}, dataset: {}, title: "", hidden: false, heard: {}, parent: null, clientWidth: 640, width: 1280, height: 1280 }); this.classList = { add: (c) => (this.className += ` ${c}`) }; this.addEventListener = listen(this.heard); }
+    constructor(tag) { Object.assign(this, { tagName: tag.toUpperCase(), children: [], own: "", className: "", style: {}, said: {}, dataset: {}, title: "", hidden: false, heard: {}, parent: null, clientWidth: 640, width: 1280, height: 1280 }); this.classList = { add: (c) => (this.className += ` ${c}`) }; this.addEventListener = listen(this.heard); }
     get textContent() { return this.own + this.children.map((c) => (typeof c === "string" ? c : c.textContent)).join(""); }
     set textContent(v) { this.children = []; this.own = String(v); }
     set innerHTML(v) { throw new Error("the page writes no HTML"); }
-    getBoundingClientRect() { return { left: 0, top: 0, width: 640 }; }
+    setAttribute(name, value) { this.said[name] = value; }
+    focus() { document.activeElement = this; }
+    getBoundingClientRect() { return { left: 0, top: 0, width: this.tagName === "NAV" ? 44 : 640, height: this.tagName === "NAV" ? 130 : 640 }; }
+    get parentNode() { return this.parent; }
     append(...list) { for (const c of list) { if (c instanceof El) c.parent = this; this.children.push(c); } }
     prepend(c) { c.parent = this; this.children.unshift(c); }
     remove() { this.parent.children = this.parent.children.filter((c) => c !== this); this.parent = null; }
@@ -229,21 +238,24 @@ function browser({ still = false, answer }) {
     get isConnected() { return this.top || Boolean(this.parent && this.parent.isConnected); }
     querySelector(tag) { return this.children.find((c) => c.tagName === tag.toUpperCase()) || null; }
     getContext() { return new Proxy({}, { get: (t, k) => (k in t ? t[k] : k === "measureText" ? (s) => ({ width: s.length * 14 }) : (...a) => {
-      if (k === "fillText") { canvasCalls.text.push(a); canvasCalls.bright.push(t.globalAlpha); }
+      // The names of the countries are the thin ones.
+      if (k === "fillText" && /^400/.test(t.font)) canvasCalls.lands.push(a);
+      else if (k === "fillText") { canvasCalls.text.push(a); canvasCalls.bright.push(t.globalAlpha); }
       if (k === "stroke") canvasCalls.strokes.push([t.strokeStyle, t.lineWidth]);
       if (k === "arc" && !(a[2] >= 0)) broken = `a circle of ${a[2]}`;
       canvasCalls.all.push([k, ...a]);
     }), set: (t, k, v) => ((t[k] = v), true) }); }
   }
   const named = {};
-  for (const name of ["n-now", "n-hour", "n-ms", "n-gates", "globe", "key", "state", "pause", "come", "none"]) { named[name] = new El(name === "come" ? "ol" : "div"); named[name].top = true; }
+  for (const { tag, id, hidden } of IDS) { named[id] = new El(tag); named[id].top = true; named[id].hidden = hidden; }
+  new El("nav").append(named.closer, named.farther, named.back);
   for (let i = 0; i < KINDS.length + 1; i++) { const li = new El("li"); if (i < KINDS.length) li.append(new El("b")); named.key.append(li); }
   const body = new El("body"); body.top = true;
   const location = { href: "" };
   const document = { hidden: false, body, activeElement: body, getElementById: (n) => named[n], createElement: (t) => new El(t), addEventListener: listen(heard) };
   const RealDate = Date;
   class Clock extends RealDate { constructor(...a) { super(...(a.length ? a : [now])); } static now() { return now; } }
-  const has = { ask: "/live/new", bot: "/bot", home: "/live", ...LIVE, gates: GATES, land: LAND, names: KINDS.map(([n]) => n), mark: [[0, 0, 1]] };
+  const has = { ...SENT, mark: [[0, 0, 1]] };
   const window = { devicePixelRatio: 1 };
   const set = (fn, ms) => (timers.set(++id, { at: now + ms, fn }), id);
   new Function("HAS", "document", "window", "matchMedia", "getComputedStyle", "requestAnimationFrame", "fetch", "setTimeout", "clearTimeout", "Date", "addEventListener", "location", LIVE_JS)(
@@ -257,7 +269,7 @@ function browser({ still = false, answer }) {
         now += step * 1000;
         for (const [n, t] of [...timers]) if (t.at <= now) { timers.delete(n); t.fn(); }
         await settle();
-        if (!document.hidden) { const f = frame; canvasCalls.text = []; canvasCalls.bright = []; canvasCalls.all = []; canvasCalls.strokes = []; f(now); }
+        if (!document.hidden) { const f = frame; canvasCalls.text = []; canvasCalls.lands = []; canvasCalls.bright = []; canvasCalls.all = []; canvasCalls.strokes = []; f(now); }
       }
     },
     fire(what, on = heard, e = { target: null }) { for (const fn of on[what] || []) fn(e); },
@@ -276,7 +288,7 @@ test("a bot is shown a minute and a half late, with the time it really waited", 
   assert.equal(page.asks.length, 2);
   assert.equal(page.named["n-hour"].textContent, "1,234,567");
   assert.equal(page.named["n-ms"].textContent, "2h 1m");
-  assert.match(page.named.state.textContent, /a minute and a half after/);
+  assert.match(page.named.state.textContent, /^About 90 seconds behind$/);
   assert.equal(page.list().length, 0, "it came 20 seconds before the start, which is shown at 70");
   await page.pass(64);
   assert.equal(page.list().length, 1);
@@ -520,17 +532,238 @@ test("names on the globe never cover each other, and no more than forty arcs are
   const kinds = [["env", "/.env"], ["git", "/.git/config"], ["sql", "/backup.sql"], ["login", "/admin"]];
   const page = browser({ still: false, answer: flood(1798300000 - 95, 300, (i) => ({ kind: kinds[i % 4][0], path: kinds[i % 4][1], spot: spotOf({ latitude: 50, longitude: 5 + (i % 5), colo: near[i % near.length] }) })) });
   await page.settle();
-  let names = 0, most = 0;
+  let names = 0, most = 0, lands = 0;
   for (let i = 0; i < 80; i++) {
     await page.pass(1);
-    const boxes = page.canvasCalls.text.map(([said, x, y]) => [x, y - 20, x + said.length * 14, y + 6]);
+    const boxes = [...page.canvasCalls.text.map(([said, x, y]) => [x, y - 20, x + said.length * 14, y + 6]), ...page.canvasCalls.lands.map(([said, x, y]) => [x, y - 12, x + said.length * 14, y + 12])];
+    lands = Math.max(lands, page.canvasCalls.lands.length);
+    // Nor do they go under the buttons, which are at the top on the right.
+    for (const [, top, right] of boxes) assert.ok(right <= 1280 - 88 || top >= 260);
+    if (i === 40) for (const fn of page.named.closer.heard.click) fn({});
     names = Math.max(names, boxes.length);
     most = Math.max(most, page.canvasCalls.strokes.filter(([, width]) => width === 6.5).length);
     boxes.forEach((a, k) => boxes.slice(k + 1).forEach((b) => assert.ok(a[0] >= b[2] || a[2] <= b[0] || a[1] >= b[3] || a[3] <= b[1], `${a} on ${b}`)));
   }
   assert.ok(names >= 3, String(names));
+  assert.ok(lands >= 5, String(lands));
   // The newest one may be just about to fly.
   assert.ok(most <= LIVE.arcs && most >= LIVE.arcs - 1, String(most));
   assert.ok(page.list().length <= LIVE.lines + 5);
   assert.equal(page.broken(), "");
+});
+
+// ---- turned by hand -------------------------------------------------------------------------------
+
+// Where the middle of the picture lies on the globe: the country whose name is nearest to it.
+const spotAt = (page, said) => { const at = page.canvasCalls.lands.find(([name]) => name === said); return at && [at[1] + said.length * 7, at[2]]; };
+const finger = (x, y, more = {}) => ({ pointerId: 1, button: 0, buttons: 1, clientX: x, clientY: y, pointerType: "mouse", ...more });
+const hand = (page) => (what, e) => { const heard = { stopped: 0, preventDefault() { heard.stopped++; }, ...e }; page.fire(what, page.named.globe.heard, heard); return heard.stopped; };
+const quiet = answers(() => []);
+
+test("the lines and the names of the countries are whole", () => {
+  for (const [packed, least] of [[COASTS, 100], [BORDERS, 200], [OPEN, 5]]) {
+    const bytes = Buffer.from(packed, "base64");
+    let at = 0, lines = 0;
+    const next = () => { let n = 0, bit = 0, byte; do { byte = bytes[at++]; n += (byte & 127) * 2 ** bit; bit += 7; } while (byte > 127); return n % 2 ? -(n + 1) / 2 : n / 2; };
+    while (at < bytes.length) {
+      const count = next();
+      assert.ok(count >= 2);
+      let [lon, lat] = [0, 0];
+      for (let i = 0; i < count; i++) { lon += next(); lat += next(); assert.ok(Math.abs(lon) <= 1800 && Math.abs(lat) <= 900, lon + "," + lat); }
+      lines++;
+    }
+    assert.equal(at, bytes.length);
+    assert.ok(lines >= least, String(lines));
+  }
+  const all = LANDS.split(" ");
+  assert.equal(new Set(all.map((one) => one.slice(0, 2))).size, all.length);
+  for (const one of all) assert.match(one, /^[A-Z]{2}-?\d{1,2}(\.\d)?,-?\d{1,3}(\.\d)?(,\d)?$/);
+  // The large ones come first, and the smallest are only named from near.
+  assert.deepEqual(all.map((one) => Number(one.split(",")[2] || 10)), all.map((one) => Number(one.split(",")[2] || 10)).sort((a, b) => a - b));
+  for (const code of ["VA", "LI", "MC", "SM"]) assert.ok(Number(all.find((one) => one.startsWith(code)).split(",")[2]) >= 7, code);
+});
+
+test("the dots are on land and not in the sea", () => {
+  const bits = Buffer.from(LAND, "base64");
+  const land = (lat, lon) => { const i = Math.round((89 - lat) / 2) * 180 + Math.round((lon + 179) / 2); return (bits[i >> 3] >> (i & 7)) & 1; };
+  for (const at of [[67, 101], [65, 121], [69, 131], [67, 41], [65, -19], [67, -51], [51, 11], [-25, 135], [-9, -51], [41, -101], [-89, 1]]) assert.equal(land(...at), 1, at.join());
+  for (const at of [[67, -1], [67, -5], [69, 1], [65, -5], [69, -61], [67, -59], [1, -31], [-41, 1], [31, -151]]) assert.equal(land(...at), 0, at.join());
+});
+
+test("the globe follows the mouse, and turns by itself again a while after", async () => {
+  const page = browser({ answer: quiet }), on = hand(page);
+  await page.settle();
+  await page.pass(2);
+  const before = spotAt(page, "Brazil");
+  assert.ok(before, "Brazil is in front");
+  on("pointerdown", finger(300, 300));
+  assert.equal(page.named.globe.className, "held");
+  on("pointermove", finger(330, 280));
+  await page.pass(1);
+  const after = spotAt(page, "Brazil");
+  // Thirty pixels of the page are sixty of the picture, and near the middle the ground stays under the hand.
+  assert.ok(after[0] - before[0] > 35 && after[0] - before[0] < 65, String(after[0] - before[0]));
+  assert.ok(before[1] - after[1] > 20 && before[1] - after[1] < 45, String(before[1] - after[1]));
+  // It is held.
+  await page.pass(60);
+  assert.deepEqual(spotAt(page, "Brazil"), after);
+  on("pointerup", finger(330, 280));
+  assert.equal(page.named.globe.className, "");
+  await page.pass(18);
+  assert.deepEqual(spotAt(page, "Brazil"), after);
+  await page.pass(60);
+  assert.notDeepEqual(spotAt(page, "Brazil"), after);
+  assert.equal(page.broken(), "");
+});
+
+test("it never turns over its poles", async () => {
+  const page = browser({ answer: quiet }), on = hand(page);
+  await page.settle();
+  await page.pass(1);
+  on("pointerdown", finger(300, 300));
+  for (let i = 1; i <= 40; i++) on("pointermove", finger(300, 300 + i * 60));
+  await page.pass(1);
+  assert.ok(spotAt(page, "Greenland") || spotAt(page, "Canada") || spotAt(page, "Russia"));
+  assert.equal(page.broken(), "");
+});
+
+test("the end of a drag is no click on a bot", async () => {
+  const page = browser({ still: true, answer: answers((now) => [row({ t: Math.floor(now / 1000) - 5, ms: 200000 })]) }), on = hand(page);
+  await page.settle();
+  await page.pass(3);
+  const dot = page.canvasCalls.all.filter(([k, , , size]) => k === "arc" && size === 9).at(-1), at = [dot[1] / 2, dot[2] / 2];
+  on("pointerdown", finger(at[0] - 40, at[1]));
+  on("pointermove", finger(...at));
+  on("pointerup", finger(...at));
+  const now = page.canvasCalls.all.filter(([k, , , size]) => k === "arc" && size === 9).at(-1);
+  on("click", finger(now[1] / 2, now[2] / 2));
+  assert.equal(page.location.href, "");
+  on("pointerdown", finger(now[1] / 2, now[2] / 2));
+  on("pointerup", finger(now[1] / 2, now[2] / 2));
+  on("click", finger(now[1] / 2, now[2] / 2));
+  assert.match(page.location.href, /^\/bot\?/);
+});
+
+test("the wheel scrolls the page until the globe was clicked, and at the ends of the zoom", async () => {
+  const page = browser({ answer: quiet }), on = hand(page), wheel = (deltaY, more = {}) => on("wheel", { deltaY, deltaMode: 0, ctrlKey: false, ...more });
+  await page.settle();
+  await page.pass(1);
+  assert.equal(wheel(-100), 0);
+  on("pointerdown", finger(300, 300));
+  on("pointerup", finger(300, 300));
+  assert.equal(wheel(100), 0, "it cannot be smaller");
+  assert.equal(wheel(-100), 1);
+  assert.equal(page.named.back.hidden, false);
+  assert.equal(page.named.globe.style.touchAction, "none");
+  let turns = 0;
+  while (wheel(-100)) assert.ok(turns++ < 100);
+  assert.equal(page.named.closer.said["aria-disabled"], "true");
+  on("pointerleave", finger(0, 0));
+  assert.equal(wheel(100), 0, "the mouse was elsewhere since");
+  assert.equal(wheel(100, { ctrlKey: true }), 1, "two fingers on a touchpad");
+  page.named.back.focus();
+  for (const fn of page.named.back.heard.click) fn({});
+  assert.equal(page.document.activeElement, page.named.globe, "whoever uses the keyboard is not lost");
+  assert.equal(page.named.back.hidden, true);
+  assert.equal(page.named.farther.said["aria-disabled"], "true");
+  assert.equal(page.named.globe.style.touchAction, "");
+});
+
+test("two fingers zoom, and one that is lifted leaves the other turning", async () => {
+  const page = browser({ answer: quiet }), on = hand(page);
+  await page.settle();
+  await page.pass(1);
+  on("pointerdown", finger(300, 300, { pointerId: 1, pointerType: "touch" }));
+  on("pointerdown", finger(340, 300, { pointerId: 2, pointerType: "touch" }));
+  on("pointermove", finger(420, 300, { pointerId: 2, pointerType: "touch" }));
+  assert.equal(page.named.back.hidden, false);
+  on("pointerup", finger(420, 300, { pointerId: 2, pointerType: "touch" }));
+  assert.equal(page.named.globe.className, "held");
+  on("pointercancel", finger(300, 300, { pointerId: 1, pointerType: "touch" }));
+  assert.equal(page.named.globe.className, "");
+  await page.pass(1);
+  assert.equal(page.broken(), "");
+});
+
+test("small steps of a wheel or of two fingers add up", async () => {
+  const page = browser({ answer: quiet }), on = hand(page);
+  await page.settle();
+  await page.pass(1);
+  for (let i = 0; i < 40; i++) on("wheel", { deltaY: -2, deltaMode: 0, ctrlKey: true });
+  assert.equal(page.named.back.hidden, false);
+  for (const fn of page.named.back.heard.click) fn({});
+  on("pointerdown", finger(300, 300, { pointerId: 1, pointerType: "touch" }));
+  on("pointerdown", finger(400, 300, { pointerId: 2, pointerType: "touch" }));
+  for (let i = 1; i <= 60; i++) on("pointermove", finger(400 + i, 300, { pointerId: 2, pointerType: "touch" }));
+  assert.equal(page.named.back.hidden, false);
+});
+
+test("a finger that scrolls the page over the globe does not tip it", async () => {
+  const page = browser({ answer: quiet }), on = hand(page), touch = { pointerType: "touch" };
+  await page.settle();
+  await page.pass(1);
+  const before = spotAt(page, "Brazil");
+  on("pointerdown", finger(300, 300, touch));
+  on("pointermove", finger(300, 240, touch));
+  on("pointercancel", finger(300, 240, touch));
+  await page.pass(1);
+  assert.deepEqual(spotAt(page, "Brazil"), before);
+  assert.equal(page.named.back.hidden, true);
+});
+
+test("a mouse button that was let go somewhere else no longer holds the globe", async () => {
+  const page = browser({ answer: quiet }), on = hand(page);
+  await page.settle();
+  await page.pass(1);
+  on("pointerdown", finger(300, 300));
+  on("pointermove", finger(310, 300));
+  await page.pass(1);
+  const before = spotAt(page, "Brazil");
+  on("pointermove", finger(400, 300, { buttons: 0 }));
+  await page.pass(1);
+  assert.deepEqual(spotAt(page, "Brazil"), before);
+  assert.equal(page.named.globe.className, "");
+});
+
+test("coasts, borders and disputed lines are drawn", async () => {
+  const page = browser({ answer: quiet });
+  await page.settle();
+  await page.pass(1);
+  const calls = page.canvasCalls.all;
+  assert.ok(calls.filter(([k]) => k === "lineTo").length > 1500);
+  assert.equal(calls.filter(([k]) => k === "setLineDash").length, 2);
+});
+
+test("the keys turn and zoom it, and all others stay the browser's", async () => {
+  const page = browser({ answer: quiet }), on = hand(page), key = (name, more = {}) => on("keydown", { key: name, ...more });
+  await page.settle();
+  await page.pass(1);
+  const before = spotAt(page, "Brazil");
+  assert.equal(key("ArrowRight"), 1);
+  await page.pass(1);
+  assert.ok(spotAt(page, "Brazil")[0] < before[0]);
+  for (const name of ["ArrowLeft", "ArrowUp", "ArrowDown", "+", "=", "-", "0"]) assert.equal(key(name), 1, name);
+  for (const name of ["Tab", "Enter", "a", "PageDown", "toString"]) assert.equal(key(name), 0, name);
+  assert.equal(key("ArrowLeft", { altKey: true }), 0);
+  assert.equal(key("+", { ctrlKey: true }), 0);
+});
+
+test("it is turned by hand also while the page is paused, and time stands still", async () => {
+  const page = browser({ answer: flood(1798300000 - 95, 3) }), on = hand(page);
+  await page.settle();
+  await page.pass(20);
+  assert.ok(page.canvasCalls.text.length > 0);
+  page.press();
+  page.canvasCalls.lands = [];
+  page.set(page.now() + 600000);
+  page.canvasCalls.text = [];
+  on("pointerdown", finger(300, 300));
+  // Away and back again: every name is still there and can be read.
+  for (const x of [420, 700, 420, 300]) on("pointermove", finger(x, 300));
+  page.canvasCalls.text = [];
+  page.canvasCalls.bright = [];
+  on("pointermove", finger(306, 300));
+  assert.ok(page.canvasCalls.text.length > 0, "the bots are still there");
+  assert.ok(page.canvasCalls.bright.every((alpha) => alpha > 0.5), page.canvasCalls.bright.join());
+  assert.ok(page.canvasCalls.lands.length > 0, "and the countries too");
 });

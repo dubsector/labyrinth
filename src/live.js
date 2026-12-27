@@ -18,7 +18,8 @@ import { normalizeRules } from "./rules.js";
 import { withDecisions } from "./decide.js";
 import { REPORT_CSS, trapName } from "./report.js";
 import { readSpot } from "./distance.js";
-import { GATES, LAND, middleOf } from "./gates.js";
+import { GATES, LAND } from "./gates.js";
+import { COASTS, BORDERS, OPEN, LANDS, middleOf } from "./lands.js";
 
 export const LIVE = { every: 15, kept: 10, rows: 50, back: 3600, behind: 90, idle: 1800, arcs: 40, lines: 30 };
 
@@ -128,9 +129,9 @@ export async function liveNew(request, env) {
 
 const LIVE_CSS =
   // Each theme says whether it is a dark one (color-scheme in shell.js), and the colors follow.
-  `:root{--land:light-dark(#a3b496,#3f7355);--sea:light-dark(#fdfbf4,#0f1513);--shore:light-dark(#c9c4b4,#1f3a2a);${KINDS.map(([, dark, light], i) => `--k${i}:light-dark(${light},${dark})`).join(";")}}` +
-  `.tiles.four{grid-template-columns:2fr 1fr 1fr 1fr}#globe.over{cursor:pointer}.live{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:1.25rem;align-items:start}` +
-  `.lead{margin:0 0 1.25rem}#globe{display:block;width:min(100%,680px);aspect-ratio:1;margin:0 auto}` +
+  `:root{--land:light-dark(#a3b496,#3f7355);--sea:light-dark(#fdfbf4,#0f1513);--shore:light-dark(#c9c4b4,#1f3a2a);--border:light-dark(#8b9c7f,#35634a);--country:light-dark(#5b6156,#8fa99a);${KINDS.map(([, dark, light], i) => `--k${i}:light-dark(${light},${dark})`).join(";")}}` +
+  `.tiles.four{grid-template-columns:2fr 1fr 1fr 1fr}.btn[hidden]{display:none}.round{position:relative}.round .zoom{position:absolute;right:0;top:0;display:grid;gap:.4rem}.round .zoom .btn{min-width:2.6rem;margin:0;padding:.35rem .6rem;text-align:center}.round .zoom .btn[aria-disabled=true]{opacity:.5;cursor:default}#globe{cursor:grab;touch-action:pan-y;user-select:none;border-radius:12px}#globe:focus-visible{outline:2px solid var(--green);outline-offset:4px}#globe.held{cursor:grabbing}#globe.over{cursor:pointer}.live{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:1.25rem;align-items:start}` +
+  `.lead{margin:0 0 1.25rem}.round{width:min(100%,680px);margin:0 auto}#globe{display:block;width:100%;aspect-ratio:1}` +
   `.key{display:flex;flex-wrap:wrap;gap:.35rem 1.1rem;margin:.75rem 0 0;padding:0;list-style:none;font-size:14px;color:var(--dim)}.key b{color:var(--text);font-weight:600;margin-left:.35em}` +
   `.spot{display:inline-block;flex:none;width:.7em;height:.7em;border-radius:50%;margin-right:.45em}.spot.gate{border-radius:0;transform:rotate(45deg) scale(.8);background:var(--green)}${KINDS.map((_, i) => `.k${i}{background:var(--k${i})}`).join("")}` +
   `.asks{display:flex;gap:.75rem;align-items:center;justify-content:space-between;margin:0 0 .75rem;color:var(--dim);font-size:15px}.asks .on{color:var(--green)}` +
@@ -140,7 +141,7 @@ const LIVE_CSS =
   `.come .what{grid-column:2;color:var(--dim);font-size:14px;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5}.come .held{grid-row:1/3;grid-column:3;text-align:right;white-space:nowrap;font-size:14px;color:var(--dim)}.come .held b{display:block;color:var(--dim);font-size:16px;font-variant-numeric:tabular-nums}.come .stuck .held b{color:var(--green)}` +
   `.fresh{animation:fresh .6s ease-out}@keyframes fresh{from{background:var(--raised);opacity:0}}` +
   `@media (max-width:1100px){.tiles.four{grid-template-columns:repeat(3,minmax(0,1fr))}}` +
-  `@media (max-width:1000px){.live{grid-template-columns:minmax(0,1fr)}.come{max-height:none}#globe{width:min(100%,440px)}}` +
+  `@media (max-width:1000px){.live{grid-template-columns:minmax(0,1fr)}.come{max-height:none}.round{width:min(100%,440px)}}` +
   `@media (max-width:640px){.tiles.four{grid-template-columns:repeat(2,minmax(0,1fr))}.tiles.four .tile:last-child{grid-column:1/-1}.come .held{grid-row:3;grid-column:2;text-align:left}.come .held b{display:inline;font-size:14px;margin-right:.4em}.live{gap:.75rem}}`;
 
 const tile = (title, id, says, cls = "") => `<section class="card tile${cls}"><h2>${title}</h2><div class="big" id="${id}">-</div><p class="note">${says}</p></section>`;
@@ -153,15 +154,17 @@ export function drawLive() {
     tile("Time wasted", "n-ms", "In the last hour.") +
     tile("Gates busy", "n-gates", "Data centers holding one of them.") +
     `</div><div class="live"><section class="card"><h2>Where they come from</h2>` +
-    `<canvas id="globe" width="1280" height="1280" role="img" aria-label="A globe. Colored arcs lead from where each bot's address is registered, through the gate that caught it, to the Labyrinth mark above. The list next to it says the same in words."></canvas>` +
+    `<div class="round"><canvas id="globe" width="1280" height="1280" tabindex="0" role="application" aria-label="A globe. Colored arcs lead from where each bot's address is registered, through the gate that caught it, to the Labyrinth mark above. The list next to it says the same in words. The arrow keys turn it, plus and minus zoom, and 0 brings it back."></canvas>` +
+    `<div class="zoom"><button type="button" class="btn" id="closer" aria-label="Zoom in" title="Zoom in">+</button><button type="button" class="btn" id="farther" aria-label="Zoom out" title="Zoom out" aria-disabled="true">&minus;</button><button type="button" class="btn" id="back" hidden>Reset</button></div></div>` +
+    `<p class="note">Drag the globe to turn it, and zoom with the buttons. After a click on it, the mouse wheel zooms too.</p>` +
     `<ul class="key" id="key" aria-label="What the colors say">${KINDS.map(([name], i) => `<li><i class="spot k${i}"></i>${name}<b></b></li>`).join("")}<li><i class="spot gate"></i>Gate</li></ul></section>` +
-    `<section class="card"><h2>As it happens</h2><div class="asks"><span id="state" role="status">Asking for the newest bots</span><button type="button" class="btn" id="pause">Pause</button></div>` +
+    `<section class="card"><h2>Latest visits</h2><div class="asks"><span id="state" role="status">Asking for the newest bots</span><button type="button" class="btn" id="pause">Pause</button></div>` +
     `<ol class="come" id="come"></ol><p class="empty" id="none" hidden>No bot in the last hour.</p></section></div>`
   );
 }
 export async function live(request, env, { session, base, pages }) {
   const nonce = freshNonce();
-  const has = { ask: pages.liveNew, bot: pages.bot, home: pages.live, ...LIVE, gates: GATES, land: LAND, names: KINDS.map(([name]) => name), mark: MINOTAUR.flatMap((row, y) => row.map(([a, b]) => [a, y, b - a + 1])) };
+  const has = { ask: pages.liveNew, bot: pages.bot, home: pages.live, ...LIVE, gates: GATES, land: LAND, coasts: COASTS, borders: BORDERS, open: OPEN, lands: LANDS, names: KINDS.map(([name]) => name), mark: MINOTAUR.flatMap((row, y) => row.map(([a, b]) => [a, y, b - a + 1])) };
   return htmlResponse(page("Labyrinth: live", heading(session, base, "live") + drawLive(), { app: base, css: REPORT_CSS + LIVE_CSS, script: `const HAS = ${JSON.stringify(has).replace(/</g, "\\u003c")};${LIVE_JS}`, nonce }), 200, [secure(nonce, true)]);
 }
 
@@ -269,8 +272,8 @@ const onGlobe = () => [...arcs.values()].slice(-HAS.arcs);
 
 // ---- the globe ----
 const canvas = $("globe"), g = canvas.getContext("2d");
-const W = 1280, CX = W / 2, CY = W * 0.56, R = W * 0.36, MARK = [CX, W * 0.075], TILT = 18 * RAD, CT = Math.cos(TILT), ST = Math.sin(TILT);
-let spots = [], drawn = 0, spin = 0.4, sin = 0, cos = 1, colors = {}, big = 24, face = "monospace";
+const W = 1280, CX = W / 2, CY = W * 0.56, R = W * 0.36, MARK = [CX, W * 0.075], TILT = 18 * RAD, NEAREST = 12;
+let spots = [], beside = [W, 0, W, 0], drawn = 0, spin = 0.4, tilt = TILT, zoom = 1, CT = Math.cos(tilt), ST = Math.sin(tilt), sin = 0, cos = 1, colors = {}, big = 24, face = "monospace";
 const turn = ([x, y, z]) => { const z1 = z * cos - x * sin; return [x * cos + z * sin, y * CT - z1 * ST, y * ST + z1 * CT]; };
 const dots = [], land = atob(HAS.land);
 for (let r = 0; r < 90; r++) {
@@ -282,35 +285,80 @@ for (let r = 0; r < 90; r++) {
     had = at;
   }
 }
+// The lines of lands.js, each a row of points.
+function linesOf(packed) {
+  const bytes = atob(packed), out = [];
+  let at = 0;
+  const next = () => { let n = 0, bit = 0, byte; do { byte = bytes.charCodeAt(at++); n += (byte & 127) * 2 ** bit; bit += 7; } while (byte > 127); return n % 2 ? -(n + 1) / 2 : n / 2; };
+  while (at < bytes.length) {
+    let left = next(), lon = 0, lat = 0;
+    const line = [];
+    while (left-- > 0) { lon += next(); lat += next(); line.push(xyz(lat / 10, lon / 10)); }
+    out.push(line);
+  }
+  return out;
+}
+const coasts = linesOf(HAS.coasts), borders = linesOf(HAS.borders), open = linesOf(HAS.open);
+// The names of the countries come with the browser. Two of them it cuts too short.
+const WHOLE = { US: "United States", GB: "United Kingdom" };
+const nameOf = (() => { try { const all = new Intl.DisplayNames(["en"], { type: "region", style: "short" }); return (code) => WHOLE[code] || all.of(code) || ""; } catch { return () => ""; } })();
+const countries = HAS.lands.split(" ").map((one) => { const [lat, lon, from] = one.slice(2).split(",").map(Number); return { code: one.slice(0, 2), p: xyz(lat, lon), from, named: 0, wide: 0, at: 0, left: 0, middle: 0 }; }).filter((c) => c.from).map((c) => ({ ...c, said: nameOf(c.code) })).filter((c) => c.said);
+const canvasPixel = () => W / (canvas.getBoundingClientRect().width || W);
+// The buttons lie over the picture, so no name goes there.
+function measure() {
+  const buttons = $("closer").parentNode.getBoundingClientRect(), k = canvasPixel();
+  beside = [W - (buttons.width + 6) * k, 0, W, (buttons.height + 6) * k];
+}
+// The part of the lines that is in front.
+function trace(lines, r) {
+  g.beginPath();
+  for (const line of lines) {
+    let on = false;
+    for (const p of line) {
+      const z1 = p[2] * cos - p[0] * sin, z = p[1] * ST + z1 * CT;
+      if (z <= 0) { on = false; continue; }
+      const x = CX + (p[0] * cos + p[2] * sin) * r, y = CY - (p[1] * CT - z1 * ST) * r;
+      on ? g.lineTo(x, y) : g.moveTo(x, y);
+      on = true;
+    }
+  }
+  g.stroke();
+}
 // The colors as they are in this theme, and letters as large as those next to it.
 function look() {
   const probe = add("i", "", "", document.body);
   const of = (name) => { probe.style.color = "var(" + name + ")"; return getComputedStyle(probe).color; };
-  colors = { land: of("--land"), sea: of("--sea"), rim: of("--shore"), green: of("--green"), text: of("--text"), k: HAS.names.map((_, i) => of("--k" + i)) };
+  colors = { land: of("--land"), sea: of("--sea"), rim: of("--shore"), border: of("--border"), country: of("--country"), green: of("--green"), text: of("--text"), k: HAS.names.map((_, i) => of("--k" + i)) };
   probe.remove();
   face = getComputedStyle(document.body).fontFamily || face;
   const wide = canvas.clientWidth || 680;
   big = Math.max(24, (13 * W) / wide);
+  for (const c of countries) c.wide = 0;
+  measure();
   const size = Math.round(Math.min(W, wide * Math.min(2, window.devicePixelRatio || 1)));
   if (canvas.width !== size) canvas.width = canvas.height = size;
 }
 // A name next to a point, on whichever side there is room, or nowhere. It keeps its side for
 // as long as it can, so that it does not jump about while the globe turns.
 const sides = new Map();
-function name(said, x, y, color, taken, bright, key) {
+let written = [];
+function write() {
+  g.font = "600 " + big + "px " + face; g.lineJoin = "round"; g.lineWidth = big / 4; g.strokeStyle = colors.sea;
+  for (const [said, x, y, color, bright] of written) { g.globalAlpha = bright; g.strokeText(said, x, y); g.fillStyle = color; g.fillText(said, x, y); }
+  g.globalAlpha = 1;
+  written = [];
+}
+function name(said, x, y, color, taken, bright, key, close) {
   g.font = "600 " + big + "px " + face;
   const w = g.measureText(said).width, off = big * 0.8, had = sides.get(key) || 0;
   const places = [[x + off, y - off * 1.4], [x - off - w, y - off * 1.4], [x + off, y + off * 0.4], [x - off - w, y + off * 0.4], ...[1.2, 3, 5].map((far) => [x - w / 2, y + off * far])];
-  for (const side of [had, 0, 1, 2, 3, 4, 5, 6]) {
+  for (const side of [had, 0, 1, 2, 3, 4, 5, 6].slice(0, close ? 6 : 8)) {
     const [left, top] = places[side], box = [left - 4, top - 2, left + w + 4, top + big + 2];
     if (box[0] < 0 || box[2] > W || box[1] < 0 || box[3] > W || taken.some((t) => box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1])) continue;
     taken.push(box);
     if (sides.size > 200) sides.clear();
     sides.set(key, side);
-    g.globalAlpha = bright;
-    g.lineJoin = "round"; g.lineWidth = big / 4; g.strokeStyle = colors.sea; g.strokeText(said, left, top + big * 0.8);
-    g.fillStyle = color; g.fillText(said, left, top + big * 0.8);
-    g.globalAlpha = 1;
+    written.push([said, left, top + big * 0.8, color, bright]);
     return true;
   }
   return false;
@@ -323,33 +371,38 @@ function draw(now) {
   // Whatever comes or goes does so little by little, by the time since the last picture.
   const past = within((now - drawn) / 1000) * 1000;
   drawn = now;
-  sin = Math.sin(spin); cos = Math.cos(spin);
+  sin = Math.sin(spin); cos = Math.cos(spin); CT = Math.cos(tilt); ST = Math.sin(tilt);
+  const r = R * zoom;
   g.setTransform(canvas.width / W, 0, 0, canvas.width / W, 0, 0);
   g.clearRect(0, 0, W, W);
-  g.beginPath(); g.arc(CX, CY, R, 0, 7); g.fillStyle = colors.sea; g.fill(); g.lineWidth = 3; g.strokeStyle = colors.rim; g.stroke();
+  g.beginPath(); g.arc(CX, CY, r, 0, 7); g.fillStyle = colors.sea; g.fill(); g.lineWidth = 3; g.strokeStyle = colors.rim; g.stroke();
   g.fillStyle = colors.land;
-  for (const d of dots) { const [x, y, z] = turn(d); if (z > 0.02) { const s = 3.2 + 3.2 * z; g.fillRect(CX + x * R - s / 2, CY - y * R - s / 2, s, s); } }
+  for (const d of dots) { const [x, y, z] = turn(d); if (z > 0.02) { const s = (3.2 + 3.2 * z) * (0.7 + 0.3 * zoom); g.fillRect(CX + x * r - s / 2, CY - y * r - s / 2, s, s); } }
+  g.lineJoin = "round"; g.strokeStyle = colors.border;
+  g.lineWidth = 2.4; trace(coasts, r);
+  g.lineWidth = 1.6; trace(borders, r);
+  g.setLineDash([5, 6]); trace(open, r); g.setLineDash([]);
   // The mark is where all of it ends, above the globe, and does not turn.
   g.fillStyle = colors.green;
   for (const [x, y, w] of HAS.mark) g.fillRect(MARK[0] - 41 + x * 5.12, MARK[1] - 41 + y * 5.12, w * 5.12 + 0.5, 5.6);
   const shown = onGlobe();
   spots = [];
   // All the gates, small and quiet. One that holds a bot is larger, and has its name.
-  const open = new Map();
+  const busy = new Map();
   for (const a of shown) {
     a.glow = within(a.glow + (now < a.until ? past / 400 : -past / FADE));
     a.pulse = within(a.pulse + (now < a.held ? past : -past) / 600);
-    if (a.gate) open.set(a.gate, Math.max(a.glow, open.get(a.gate) || 0));
+    if (a.gate) busy.set(a.gate, Math.max(a.glow, busy.get(a.gate) || 0));
   }
   g.beginPath();
-  for (const [code, gate] of gates) { const [x, y, z] = turn(gate.p); if (z > 0.05 && !open.has(code)) diamond(CX + x * R, CY - y * R, 5); }
+  for (const [code, gate] of gates) { const [x, y, z] = turn(gate.p); if (z > 0.05 && !busy.has(code)) diamond(CX + x * r, CY - y * r, 5); }
   g.globalAlpha = 0.5; g.fillStyle = colors.green; g.fill(); g.globalAlpha = 1;
   const flying = [], names = [];
   for (const a of shown) {
     const age = now - a.from, color = colors.k[a.kind];
     const own = a.p && turn(a.p), at = a.gate ? turn(gates.get(a.gate).p) : own;
-    const front = side(at[2]), px = CX + at[0] * R, py = CY - at[1] * R;
-    const out = 1.25 + 0.25 * Math.max(0, at[1]), cx = CX + at[0] * R * out * 1.15, cy = Math.min(CY - at[1] * R * out, MARK[1] + 190) - 120;
+    const front = side(at[2]), px = CX + at[0] * r, py = CY - at[1] * r;
+    const out = 1.25 + 0.25 * Math.max(0, at[1]), cx = CX + at[0] * r * out * 1.15, cy = Math.min(CY - at[1] * r * out, MARK[1] + 190) - 120;
     const reach = still.matches ? 1 : within(age / 1300);
     const point = (t) => { const u = 1 - t; return [u * u * px + 2 * u * t * cx + t * t * MARK[0], u * u * py + 2 * u * t * cy + t * t * (MARK[1] + 50)]; };
     g.lineCap = "round"; g.lineJoin = "round"; g.strokeStyle = color;
@@ -357,7 +410,7 @@ function draw(now) {
     if (reach > begin) {
       g.beginPath(); g.moveTo(...point(begin));
       for (let k = 1; k <= 25; k++) g.lineTo(...point(begin + ((reach - begin) * k) / 25));
-      for (const [width, alpha] of [[22, 0.1], [12, 0.16], [6.5, 0.95]]) { g.globalAlpha = alpha * a.glow * (0.45 + 0.55 * front); g.lineWidth = width; g.stroke(); }
+      for (const [width, alpha] of [[22, 0.1], [12, 0.16], [6.5, 0.95]]) { g.globalAlpha = alpha * a.glow * (0.45 / zoom + (1 - 0.45 / zoom) * front); g.lineWidth = width; g.stroke(); }
     }
     // The dot draws the arc, and then runs along it again and again. It comes and goes softly at both ends.
     const run = (Math.max(0, age) % 1900) / 1300;
@@ -365,7 +418,7 @@ function draw(now) {
     names.push([a, ...point(0.45)]);
     const mine = own ? side(own[2]) : 0;
     if (mine > 0) {
-      const x = CX + own[0] * R, y = CY - own[1] * R;
+      const x = CX + own[0] * r, y = CY - own[1] * r;
       if (a.gate && front > 0) { g.globalAlpha = 0.9 * a.glow * Math.min(front, mine); g.lineWidth = 5; g.beginPath(); g.moveTo(x, y); g.lineTo(px, py); g.stroke(); }
       g.globalAlpha = a.glow * mine; g.fillStyle = color; g.beginPath(); g.arc(x, y, 9, 0, 7); g.fill();
       if (isAddress(a.ip)) spots.push([x, y, a]);
@@ -376,8 +429,8 @@ function draw(now) {
   }
   // The names last, over everything. What the bots are after comes first: a color alone does
   // not say it. Bots that are after the same, next to each other, share the name.
-  const taken = [[MARK[0] - 46, MARK[1] - 46, MARK[0] + 46, MARK[1] + 46]];
-  const near = [...open].map(([code, glow]) => [gates.get(code).name, turn(gates.get(code).p), glow]).filter(([, p]) => p[2] > -0.08).map(([said, p, glow]) => [said, CX + p[0] * R, CY - p[1] * R, p[2], glow]);
+  const taken = [[MARK[0] - 46, MARK[1] - 46, MARK[0] + 46, MARK[1] + 46], beside];
+  const near = [...busy].map(([code, glow]) => [gates.get(code).name, turn(gates.get(code).p), glow]).filter(([, p]) => p[2] > -0.08).map(([said, p, glow]) => [said, CX + p[0] * r, CY - p[1] * r, p[2], glow]);
   g.fillStyle = colors.green; g.strokeStyle = colors.green; g.lineWidth = 2;
   for (const [, x, y, z, glow] of near) {
     g.globalAlpha = side(z) * (0.5 + 0.5 * glow); g.beginPath(); diamond(x, y, 5 + 7 * glow); g.fill();
@@ -390,11 +443,38 @@ function draw(now) {
   const said = [];
   for (const [a, x, y] of names) {
     if (said.some(([what, sx, sy]) => what === a.what && Math.hypot(sx - x, sy - y) < 220)) { a.named = 0; continue; }
-    a.named = within(a.named + past / 500);
+    a.named = within(a.named + (past || 500) / 500);
     if (name(a.what, x, y, colors.text, taken, a.named * a.glow, a.ip + " " + a.gate)) said.push([a.what, x, y]);
     else a.named = 0;
   }
-  for (const [city, x, y, z, glow] of near) if (z > 0.2) name(city, x, y, colors.green, taken, within((z - 0.2) * 10) * glow, city);
+  for (const [city, x, y, z, glow] of near) if (z > 0.2) name(city, x, y, colors.green, taken, within((z - 0.2) * 10) * glow, city, true);
+  // The countries take the room that is left, the large ones first, and more of them from near.
+  // One that loses its place fades there, before it looks for another. The bots' names go over it.
+  const small = Math.round(big * 0.86), level = 2.6 + 1.5 * Math.log2(zoom);
+  g.font = "400 " + small + "px " + face; g.textBaseline = "middle"; g.fillStyle = colors.country; g.strokeStyle = colors.sea; g.lineWidth = small / 4;
+  for (const c of countries) {
+    const [x1, y1, z] = turn(c.p), x = CX + x1 * r, y = CY - y1 * r;
+    let there = c.from <= level && z > 0.3 && x > 0 && x < W && y > 0 && y < W;
+    if (there) {
+      c.wide ||= g.measureText(c.said).width;
+      // On its place, or next to it where that is taken.
+      there = false;
+      for (const at of c.named ? [c.at] : [0, 1, 2, 3, 4]) {
+        const [dx, dy] = [[0, 0], [0, -1.3], [0, 1.3], [c.wide / 2 + 14, 0], [-c.wide / 2 - 14, 0]][at], left = x + dx - c.wide / 2, middle = y + dy * small;
+        const box = [left - 6, middle - small * 0.7, left + c.wide + 6, middle + small * 0.7];
+        if (box[0] < 0 || box[2] > W || taken.some((t) => box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1])) continue;
+        taken.push(box);
+        [c.at, c.left, c.middle, there] = [at, dx - c.wide / 2, dy * small, true];
+        break;
+      }
+    }
+    c.named = within(c.named + ((there ? 1 : -1) * (past || 500)) / 500);
+    if (!c.named) continue;
+    g.globalAlpha = c.named * within((z - 0.3) * 6);
+    g.strokeText(c.said, x + c.left, y + c.middle); g.fillText(c.said, x + c.left, y + c.middle);
+  }
+  g.globalAlpha = 1; g.textBaseline = "alphabetic";
+  write();
 }
 // The bot whose dot is there, in the picture as it was last drawn.
 function under(e) {
@@ -402,15 +482,96 @@ function under(e) {
   const near = spots.map(([a, b, bot]) => [Math.hypot(a - x, b - y), bot]).filter(([far]) => far < 28).sort((a, b) => a[0] - b[0])[0];
   return near && near[1];
 }
-canvas.addEventListener("click", (e) => { const b = under(e); if (b) location.href = pageOf(b); });
-canvas.addEventListener("pointermove", (e) => { canvas.className = under(e) ? "over" : ""; });
+// ---- turned by hand ----
+// It turns by itself, slowly, until somebody takes it, and again a while after they let go.
+const REST = 20000, FLAT = 80 * RAD;
+const fingers = new Map();
+let tick = 0, since = -REST, moved = 0, taken = false, apart = 0;
+// While the page is paused, the time on the globe stands still, also when somebody turns it.
+function redraw() { if (!running()) draw(drawn || clock()); else if (still.matches) draw(clock()); }
+function turnBy(x, y) {
+  spin += x / (R * zoom);
+  tilt = Math.max(-FLAT, Math.min(FLAT, tilt + y / (R * zoom)));
+  changed();
+}
+function zoomTo(to) {
+  // The last bit on the way out is taken at once. On the way in, small steps add up.
+  zoom = to < zoom && to < 1.02 ? 1 : Math.max(1, Math.min(NEAREST, to));
+  changed();
+}
+function changed() {
+  since = tick;
+  // Not really switched off, as a button that is loses the keyboard.
+  $("closer").setAttribute("aria-disabled", String(zoom >= NEAREST));
+  $("farther").setAttribute("aria-disabled", String(zoom <= 1));
+  canvas.style.touchAction = zoom > 1 ? "none" : "";
+  const hide = zoom === 1 && Math.abs(tilt - TILT) < 0.02;
+  if (hide !== $("back").hidden) {
+    if (hide && document.activeElement === $("back")) canvas.focus({ preventScroll: true });
+    $("back").hidden = hide;
+    measure();
+  }
+  redraw();
+}
+function backAgain() { tilt = TILT; zoomTo(1); }
+const between = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
+canvas.addEventListener("pointerdown", (e) => {
+  if (e.button) return;
+  fingers.set(e.pointerId, [e.clientX, e.clientY]);
+  if (canvas.setPointerCapture) canvas.setPointerCapture(e.pointerId);
+  if (fingers.size === 1) moved = 0;
+  if (fingers.size === 2) apart = between();
+  taken = true;
+  canvas.className = "held";
+});
+canvas.addEventListener("pointermove", (e) => {
+  // The button was let go somewhere else, as in another tab.
+  if (e.pointerType === "mouse" && !(e.buttons & 1)) lift(e);
+  const had = fingers.get(e.pointerId);
+  if (!had) { canvas.className = under(e) ? "over" : ""; return; }
+  const [x, y] = [e.clientX - had[0], e.clientY - had[1]], k = canvasPixel();
+  fingers.set(e.pointerId, [e.clientX, e.clientY]);
+  moved += Math.abs(x) + Math.abs(y);
+  if (fingers.size === 2) { const now = between(); if (apart > 0) zoomTo((zoom * now) / apart); apart = now; }
+  if (fingers.size > 2 || moved < 5) return;
+  // One finger that goes up or down over the whole globe scrolls the page.
+  const scrolls = e.pointerType === "touch" && fingers.size === 1 && zoom === 1;
+  turnBy((x * k) / fingers.size, scrolls ? 0 : (y * k) / fingers.size);
+});
+function lift(e) {
+  if (!fingers.delete(e.pointerId)) return;
+  apart = 0;
+  since = tick;
+  if (!fingers.size) canvas.className = "";
+}
+for (const what of ["pointerup", "pointercancel"]) canvas.addEventListener(what, lift);
+// A click on a dot opens the page of the bot, but not at the end of a drag.
+canvas.addEventListener("click", (e) => { const b = moved < 5 && under(e); if (b) location.href = pageOf(b); });
+// The wheel belongs to the page until the globe was clicked, and again when the mouse has left
+// it or there is nothing more to zoom.
+canvas.addEventListener("pointerleave", (e) => { if (!fingers.size && e.pointerType === "mouse") taken = false; });
+canvas.addEventListener("wheel", (e) => {
+  const to = zoom * Math.exp(-Math.max(-60, Math.min(60, e.deltaY * (e.deltaMode ? 20 : 1))) / 300);
+  if (!(taken || e.ctrlKey) || (!e.ctrlKey && ((zoom === 1 && to < 1) || (zoom === NEAREST && to > NEAREST)))) return;
+  e.preventDefault();
+  zoomTo(to);
+}, { passive: false });
+canvas.addEventListener("keydown", (e) => {
+  const by = 60, keys = { ArrowLeft: () => turnBy(by, 0), ArrowRight: () => turnBy(-by, 0), ArrowUp: () => turnBy(0, by), ArrowDown: () => turnBy(0, -by), "+": () => zoomTo(zoom * 1.4), "=": () => zoomTo(zoom * 1.4), "-": () => zoomTo(zoom / 1.4), 0: backAgain };
+  if (e.ctrlKey || e.metaKey || e.altKey || !Object.hasOwn(keys, e.key)) return;
+  e.preventDefault();
+  keys[e.key]();
+});
+$("closer").addEventListener("click", () => zoomTo(zoom * 1.5));
+$("farther").addEventListener("click", () => zoomTo(zoom / 1.5));
+$("back").addEventListener("click", backAgain);
 
 // ---- asking, only while somebody looks ----
 let paused = false, over = "", busy = false, timer = 0, asked = 0, touched = Date.now(), first = true, wrong = "";
 const late = [];
 const idle = () => Date.now() - touched > HAS.idle * 1000;
 const running = () => !paused && !over && !document.hidden && !idle();
-const BEHIND = "Shown about " + (HAS.behind < 120 ? "a minute and a half" : Math.round(HAS.behind / 60) + " minutes") + " after it happened";
+const BEHIND = "About " + (HAS.behind < 120 ? HAS.behind + " seconds" : Math.round(HAS.behind / 60) + " minutes") + " behind";
 function tell() {
   const button = $("pause");
   button.textContent = running() || document.hidden ? "Pause" : "Go on";
@@ -483,10 +644,11 @@ document.addEventListener("visibilitychange", () => { if (document.hidden) clear
 let last = 0;
 function frame(t) {
   requestAnimationFrame(frame);
+  tick = t;
   // Thirty pictures a second are enough, which is every second one of most screens, and one a
   // second where nothing moves.
   if (!running() || t - last < (still.matches ? 1000 : 24)) return;
-  if (!still.matches) spin += Math.min(100, t - last) * 0.00006;
+  if (!still.matches && !fingers.size) spin += (Math.min(100, t - last) * 0.00006 * within((t - since - REST) / 3000)) / zoom;
   last = t;
   const now = clock();
   step(now, true);
