@@ -212,7 +212,7 @@ function browser({ still = false, answer }) {
   let now = 1798300000000;
   const timers = new Map();
   let id = 0, frame = null;
-  const asks = [], heard = {}, canvasCalls = { text: [], all: [], strokes: [] };
+  const asks = [], heard = {}, canvasCalls = { text: [], all: [], strokes: [], bright: [] };
   let broken = "";
   const listen = (list) => (name, fn) => (list[name] = [...(list[name] || []), fn]);
   class El {
@@ -229,7 +229,7 @@ function browser({ still = false, answer }) {
     get isConnected() { return this.top || Boolean(this.parent && this.parent.isConnected); }
     querySelector(tag) { return this.children.find((c) => c.tagName === tag.toUpperCase()) || null; }
     getContext() { return new Proxy({}, { get: (t, k) => (k in t ? t[k] : k === "measureText" ? (s) => ({ width: s.length * 14 }) : (...a) => {
-      if (k === "fillText") canvasCalls.text.push(a);
+      if (k === "fillText") { canvasCalls.text.push(a); canvasCalls.bright.push(t.globalAlpha); }
       if (k === "stroke") canvasCalls.strokes.push([t.strokeStyle, t.lineWidth]);
       if (k === "arc" && !(a[2] >= 0)) broken = `a circle of ${a[2]}`;
       canvasCalls.all.push([k, ...a]);
@@ -257,7 +257,7 @@ function browser({ still = false, answer }) {
         now += step * 1000;
         for (const [n, t] of [...timers]) if (t.at <= now) { timers.delete(n); t.fn(); }
         await settle();
-        if (!document.hidden) { const f = frame; canvasCalls.text = []; canvasCalls.all = []; canvasCalls.strokes = []; f(now); }
+        if (!document.hidden) { const f = frame; canvasCalls.text = []; canvasCalls.bright = []; canvasCalls.all = []; canvasCalls.strokes = []; f(now); }
       }
     },
     fire(what, on = heard, e = { target: null }) { for (const fn of on[what] || []) fn(e); },
@@ -481,6 +481,35 @@ test("a computer whose clock is set back goes on asking", async () => {
   assert.equal(page.asks.length, had + 1);
 });
 
+test("a bot that asks one thing after the other is one arc that flies once, and its name stays", async () => {
+  const start = 1798300000;
+  // One visit of 2 to 5 seconds after the other, for 60 seconds, each written down late, and the polls overlap.
+  const visits = Array.from({ length: 16 }, (_, i) => ({ seen: start - 60 + i * 4 + (i * 7) % 23, row: row({ t: start - 60 + i * 4, ms: 2000 + (i % 4) * 1000, path: i % 5 === 4 ? "/.git/config" : "/.env", kind: i % 5 === 4 ? "git" : "env" }) }));
+  const page = browser({ answer: answers((now) => visits.filter((v) => v.seen <= now / 1000).map((v) => v.row).sort((a, b) => b.t - a.t)) });
+  await page.settle();
+  let flights = 0, flew = false, there = 0, gone = 0;
+  const names = [];
+  for (let i = 0; i < 1100; i++) {
+    await page.pass(0.1, 0.1);
+    const flies = page.canvasCalls.all.some(([k, , , r]) => k === "arc" && r === 10);
+    if (flies && !flew) flights++;
+    flew = flies;
+    const arcs = page.canvasCalls.strokes.filter(([, width]) => width === 6.5);
+    assert.ok(arcs.length <= 1);
+    const at = page.canvasCalls.text.findIndex(([said]) => said === "Passwords and keys");
+    if (arcs.length) { there++; names.push(at < 0 ? 0 : page.canvasCalls.bright[at]); } else if (there) gone++;
+    assert.ok(!page.canvasCalls.text.some(([said]) => said === "Source code"), "a single other request does not change its name");
+  }
+  assert.ok(flights <= 1, String(flights));
+  assert.ok(there > 600 && gone > 0, there + " " + gone);
+  // It comes, stays, and goes, each once.
+  const full = names.indexOf(1), end = names.lastIndexOf(1);
+  assert.ok(full >= 0 && full < 10, String(full));
+  assert.ok(names.slice(full, end + 1).every((b) => b === 1));
+  assert.ok(names.slice(end).every((b, i, all) => !i || b <= all[i - 1]));
+  assert.equal(page.named["n-now"].textContent, "0");
+});
+
 test("names on the globe never cover each other, and no more than forty arcs are drawn", async () => {
   const near = ["FRA", "AMS", "BRU", "CDG", "LHR", "DUS", "LUX", "ZRH"];
   const kinds = [["env", "/.env"], ["git", "/.git/config"], ["sql", "/backup.sql"], ["login", "/admin"]];
@@ -495,7 +524,8 @@ test("names on the globe never cover each other, and no more than forty arcs are
     boxes.forEach((a, k) => boxes.slice(k + 1).forEach((b) => assert.ok(a[0] >= b[2] || a[2] <= b[0] || a[1] >= b[3] || a[3] <= b[1], `${a} on ${b}`)));
   }
   assert.ok(names >= 3, String(names));
-  assert.equal(most, LIVE.arcs);
+  // The newest one may be just about to fly.
+  assert.ok(most <= LIVE.arcs && most >= LIVE.arcs - 1, String(most));
   assert.ok(page.list().length <= LIVE.lines + 5);
   assert.equal(page.broken(), "");
 });

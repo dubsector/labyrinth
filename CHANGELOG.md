@@ -9,6 +9,14 @@ added at the end, never moved or reused. The one exception is `double1` of a
 probe, which was always 1 before Maze 0.43.0. Count probes with
 `sum(_sample_interval)`.
 
+## Dashboard 0.73.1 (dashboard-v0.73.1)
+
+- The Live page is calm now, also with a single bot. A bot is one arc, however many requests it sends: the arc flies up once, stays with the name of what the bot is after, and fades once at the end. Before, each request started the arc and its name anew.
+- Names keep their place while the globe turns, and what passes the edge of the globe no longer pops up.
+- The numbers next to the colors count bots, not requests.
+
+Sites need to do nothing.
+
 ## Dashboard 0.73.0 (dashboard-v0.73.0)
 
 - Claude looks up what an attack does and what it is aimed at within the hour, not once a day. It says how sure it is and names its sources. An attack that is not explained yet says why.
