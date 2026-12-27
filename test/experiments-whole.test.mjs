@@ -362,7 +362,9 @@ function tablesHold() {
 
 // The page says of a place what the tables hold, and the files for research are the tables.
 const lib = new Function(`${EXPORT_LIB}${RESEARCH_LIB}; return { researchRows, researchText };`)();
-const wordsOf = (html) => html.replace(/<style[^]*?<\/style>|<script[^]*?<\/script>/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+// The page without what stands between two tags of a kind, such as its styles and its scripts.
+const cut = (html, tag) => html.split(`<${tag}`).map((piece, i) => (i ? piece.split(`</${tag}>`).slice(1).join("") : piece)).join("");
+const wordsOf = (html) => cut(cut(html, "style"), "script").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 async function pageShows() {
   const html = await (await lab("/learn/experiments")).text();
   assert.doesNotMatch(html, /\b10\.2\d\.\d+/, "no address of a visitor");

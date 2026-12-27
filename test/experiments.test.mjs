@@ -70,7 +70,9 @@ const full = (more = {}) => {
   return settings({ [KEYS.settings]: { v: 1, ready: true }, [KEYS.sites]: SITES, [KEYS.trials]: board, [KEYS.maze]: { v: 1, day: 5, trials: { ...plan, ...more } } });
 };
 const planOf = (env) => JSON.parse(env.LABYRINTH_KV.kv.get(KEYS.maze)).trials;
-const main = (html) => html.replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/g, "");
+// The page without what stands between two tags of a kind, such as its styles and its scripts.
+const cut = (html, tag) => html.split(`<${tag}`).map((piece, i) => (i ? piece.split(`</${tag}>`).slice(1).join("") : piece)).join("");
+const main = (html) => cut(cut(html, "style"), "script");
 const textOf = (html) => main(html).replace(/<[^>]*>/g, " ").replace(/&[a-z#0-9]+;/g, " ").replace(/\s+/g, " ");
 const sure = () => ({ twice: 2, third: 10 });
 const draw = (data, more = {}) => drawTrials(data, { here: HERE, token: "tok", owner: true, exportAt: "/export", sure, ...more });
