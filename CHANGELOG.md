@@ -7,6 +7,13 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Dashboard 0.53.0 (dashboard-v0.53.0)
+
+- Your username is shown in place of your e-mail address: at the top, in the sign-in history and in the change log. The list of users has the address in small print. The name comes from your login server at the next sign-in, and is only shown: who may sign in goes by the address and the account, as before. Cloudflare Access sends no username, so the address stays there.
+- What the setup says about the `LABYRINTH_DB` database is right again: besides the daily totals it holds what bots sent, and the users with their sign-in history.
+
+Sites need to do nothing.
+
 ## Dashboard 0.52.1 (dashboard-v0.52.1)
 
 - The threat score of a campaign counts a login only when a password was sent, as the score of a single bot already did. Opening a login page no longer raises it.
