@@ -151,6 +151,10 @@ export const TOOK_WHERE = `blob2 IN (${inList(DATA)})`;
 
 export const stepOf = ({ paths, found, pages, used, tried }) => STEPS[num(tried) ? 5 : num(used) ? 4 : num(pages) >= TOOK_PAGES ? 3 : num(found) ? 2 : num(paths) > 1 ? 1 : 0][0];
 
+// Whether it sent a name and a password. Opening a login page is no more than
+// following a link, which every search engine does.
+export const isLogin = (s) => (text(s.kind) === "login" && text(s.sent).startsWith("POST")) || text(s.sent).includes("login refused");
+
 // The same for one address, from what the Bot page has read, with what it goes by.
 //   did { path, kind, stayed, longest }   steps { sent, lure, path, kind }
 export function reachOf({ did, steps }) {
@@ -158,7 +162,6 @@ export function reachOf({ did, steps }) {
   const read = did.filter((r) => SECRETS.includes(text(r.kind)) && num(r.stayed)).sort((a, b) => num(b.longest) - num(a.longest))[0];
   const pages = new Set(did.filter((r) => DATA.includes(text(r.kind))).map((r) => r.path));
   const used = steps.find((s) => num(s.lure));
-  const isLogin = (s) => (s.kind === "login" && text(s.sent).startsWith("POST")) || text(s.sent).includes("login refused");
   const logins = steps.filter((s) => num(s.lure) !== 20 && isLogin(s)).length;
   const attack = did.find((r) => r.kind === "exploit");
   const step = stepOf({ paths: paths.size, found: read ? 1 : 0, pages: pages.size, used: used ? 1 : 0, tried: logins || attack ? 1 : 0 });

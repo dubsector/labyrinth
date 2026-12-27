@@ -107,3 +107,14 @@ test("the preview says so when there is nothing, and never shows the owner's own
     assert.ok(got.html.length < 40 && !got.html.includes("<"));
   }
 });
+
+test("opening a login page is not trying to log in", async () => {
+  // A search engine that followed a link to the sign-in of the made-up company was scored as an attacker.
+  const docs = { [KEYS.known]: { bots: [{ name: "Examplebot", kind: "Search engine", ips: { "192.0.2.7": ["real", 1, "owner"] } }] } };
+  const at = Math.floor(Date.now() / 1000) - 60;
+  const see = async (sent) => (await open("?ip=192.0.2.7", { docs, steps: [step(at, { path: "/login", kind: "login", sent })] })).html;
+  const read = await see("GET|signin|opened the staff sign-in|login");
+  assert.ok(!read.includes("Tried to log in at a fake login"));
+  assert.match(read, /its score is held at 15 or less/);
+  assert.match(await see("POST|signin|sign-in failed|login"), /Tried to log in at a fake login/);
+});

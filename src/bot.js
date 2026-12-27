@@ -3,7 +3,7 @@
 // dashboard. It only reads what was recorded. What it asks outside is the
 // address's host name, which LABYRINTH_LOOKUP_OFF turns off, and, when the owner
 // presses the button, the services switched on (outside.js).
-import { BROWSER, DRIVEN, SCRIPT, SWEEP, TOOK_PAGES, aimOf, browserIn, dressOf, reachOf, wornIn } from "./aims.js";
+import { BROWSER, DRIVEN, SCRIPT, SWEEP, TOOK_PAGES, aimOf, browserIn, dressOf, isLogin, reachOf, wornIn } from "./aims.js";
 import { esc, page, htmlResponse, secure, heading, freshNonce, BUSY_JS } from "./shell.js";
 import { sql, canQuery, readDoc, withoutIgnored, isIgnored, ignoredIps, datasetOf, KEYS } from "./store.js";
 import { card, note, table, cell, numCell, when, fmt, duration, trapName, lureText, addressCell, badges, REPORT_CSS, REPORT_JS } from "./report.js";
@@ -179,7 +179,7 @@ function seenHere({ who, steps, did, totals }, clients) {
     marked: latest(steps, marked),
     markedOther: steps.some((s) => marked(s) && !(num(s.flags) & 1)),
     attack: latest(did, (r) => text(r.kind) === "exploit"),
-    login: latest(did, (r) => text(r.kind) === "login"),
+    login: latest(steps, isLogin),
     followed: latest(steps, (s) => num(s.lure) && !marked(s) && num(s.flags) & 6),
     person: latest(steps, (s) => num(s.flags) & 8),
     browser: clients[0] === BROWSER && (dressIn(who) || {}).how === SCRIPT ? last : 0,
