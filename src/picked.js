@@ -4,10 +4,10 @@
 // A provider and a country are a property of the address, so the questions are narrowed
 // by it. For all the rest the addresses are found first, and the page asks about those.
 import { afterFor } from "./classify.js";
-import { BREAK_IN, BROWSER, DRESS_SQL, REACH_SQL, TOOK_SQL, TOOK_WHERE, namesFor, stepOf } from "./aims.js";
+import { BREAK_IN, BROWSER, DRESS_SQL, REACH_SQL, TOOK_SQL, TOOK_WHERE, backOf, namesFor, seenSql, stepOf } from "./aims.js";
 import { providerFor } from "./providers.js";
 
-export const PICKS = ["provider", "country", "trap", "path", "after", "tool", "far"];
+export const PICKS = ["provider", "country", "trap", "path", "after", "tool", "far", "back"];
 const ADDRESS = /^[0-9a-f:.]{3,45}$/;
 // A path goes into a question as it stands, so only one of plain characters is a link.
 const PATH = /^\/[A-Za-z0-9/._~@+=:-]{0,190}$/;
@@ -31,7 +31,7 @@ export const pickValue = (of, name) => (pickOf(`${of}:${name}`) ? `${of}:${name}
 
 // { where, list, cut }: the piece of WHERE clause, whether it is a list of addresses, and
 // whether there were more than it holds. from is the FROM and WHERE of the page as it is.
-export async function findPicked(run, from, pick, { rules = null, kits = null, verdicts = null, signs = {}, traps = {} } = {}) {
+export async function findPicked(run, from, pick, { rules = null, kits = null, verdicts = null, signs = {}, traps = {}, ever = from, since = 0 } = {}) {
   const { of, name } = pick;
   const n = "SUM(_sample_interval) AS n";
   if (of === "country") return { where: ` AND blob7 = '${name}'`, list: false, cut: false };
@@ -57,6 +57,10 @@ export async function findPicked(run, from, pick, { rules = null, kits = null, v
     ]);
     const called = namesFor({ clients, asks, kits, verdicts, rules, signs });
     clients.filter((r) => called.tool(r) === name).forEach(add);
+  } else if (of === "back") {
+    // ever: the same without the start of this time.
+    const rows = await run(`SELECT index1 AS ip, ${n}, ${seenSql(since)} ${ever} GROUP BY ip ORDER BY last DESC LIMIT ${ROWS}`);
+    rows.filter((r) => Number(r.last) > since && backOf(r) === name).forEach(add);
   } else {
     const [reach, took] = await Promise.all([
       run(`SELECT index1 AS ip, ${n}, ${REACH_SQL} ${from} GROUP BY ip ORDER BY n DESC LIMIT ${ROWS}`),

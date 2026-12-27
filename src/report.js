@@ -23,7 +23,7 @@ import { providerFor } from "./providers.js";
 import { findPicked, pickOf, pickValue, PICK_LIMIT } from "./picked.js";
 import { isNewer } from "./update.js";
 import { afterFor, shownAs } from "./classify.js";
-import { BREAK_IN, BROWSER, DRESS_SQL, DRIVEN, REACH_SQL, SCRIPT, STEPS, TOOK_SQL, TOOK_WHERE, namesFor, stepOf, verdictFor } from "./aims.js";
+import { BACK, BREAK_IN, BROWSER, DRESS_SQL, DRIVEN, REACH_SQL, SCRIPT, STEPS, TOOK_SQL, TOOK_WHERE, backOf, namesFor, seenSql, stepOf, verdictFor } from "./aims.js";
 import { oneSite, nameOf, placeOf, isName, addressesOf } from "./sites-list.js";
 
 const HOUR = 3600;
@@ -120,7 +120,7 @@ const fromOf = (dataset, range, site, except) => `FROM ${dataset} WHERE timestam
 
 // except is a ready-made piece of WHERE clause from the caller (the owner's
 // own addresses to leave out), or nothing.
-function queries(dataset, range, site, except, only = null, busiest = FOLD_LIMIT, now = Math.floor(Date.now() / 1000)) {
+function queries(dataset, range, site, except, only = null, busiest = FOLD_LIMIT, now = 0) {
   const these = only ? ` AND index1 IN (${only.map((ip) => `'${ip}'`).join(", ")})` : "";
   const recent = fromOf(dataset, range, "", except + these);
   const here = hereOf(site);
@@ -162,6 +162,9 @@ function queries(dataset, range, site, except, only = null, busiest = FOLD_LIMIT
     asks: `SELECT index1 AS ip, blob1 AS path, blob2 AS kind, ${n} ${from} AND blob3 = '' AND blob10 = '${BROWSER}' GROUP BY ip, path, kind ORDER BY n DESC LIMIT ${EACH_LIMIT}`,
     reach: `SELECT index1 AS ip, ${REACH_SQL} ${from} GROUP BY ip LIMIT ${EACH_LIMIT}`,
     took: `SELECT index1 AS ip, ${TOOK_SQL} ${from} AND ${TOOK_WHERE} GROUP BY ip LIMIT ${EACH_LIMIT}`,
+    // When each address was here last, before this time and in it. Whoever was here most
+    // recently comes first, so those of this time are never the ones left out for others.
+    seen: `SELECT index1 AS ip, ${seenSql(since)} FROM ${dataset} WHERE timestamp > NOW() - INTERVAL '90' DAY${except}${here} GROUP BY ip ORDER BY last DESC LIMIT ${EACH_LIMIT}`,
     // One row per IP, as long as the IP stays on one network.
     sources:
       `SELECT index1 AS ip, blob5 AS asn, blob6 AS org, blob7 AS country, ${n}, ${ms}, count(DISTINCT blob1) AS paths, ` +
@@ -608,7 +611,7 @@ async function backfill(run, dataset, results, lookedUp, lookup) {
 const PIECES = {
   first: { ask: ["totals", "was", "each", "versions", "blank", "sites", "time", "networks", "countries", "traps"] },
   who: { ask: ["paths", "clients", "asks", "reach", "took", "noted", "followed", "issued", "keys"] },
-  latest: { ask: ["recent", "sites"], by: "recent", then: ["asks"] },
+  latest: { ask: ["recent", "sites", "seen"], by: "recent", then: ["asks"] },
   busiest: { ask: ["sources"], by: "sources", then: ["clients", "asks", "reach", "took"] },
 };
 export const isPiece = (name) => Object.hasOwn(PIECES, name || "");
@@ -617,7 +620,7 @@ export const isPiece = (name) => Object.hasOwn(PIECES, name || "");
 // of one piece, and returns the answers: { key, range, site, results }, where
 // results holds { rows, error? } under each query's name. A question that
 // fails leaves its own card saying so; the rest of the page is still drawn.
-export async function collect(run, { dataset, range: wanted, site: wantedSite, except = "", networks, lookup, piece = "", only = "", rules = null, kits = null, verdicts = null, signs = {} }) {
+export async function collect(run, { dataset, range: wanted, site: wantedSite, except = "", networks, lookup, piece = "", only = "", rules = null, kits = null, verdicts = null, signs = {}, now = Math.floor(Date.now() / 1000) }) {
   const key = Object.hasOwn(RANGES, wanted || "") ? wanted : DEFAULT_RANGE;
   const range = RANGES[key];
   const site = SITE.test(wantedSite || "") ? oneSite(wantedSite) : "";
@@ -637,14 +640,14 @@ export async function collect(run, { dataset, range: wanted, site: wantedSite, e
   let picked = null;
   if (pick) {
     // If they can't be found the page fails: with everyone on it, it would say what is not so.
-    picked = { ...pick, ...(await findPicked(run, fromOf(dataset, range, site, except), pick, { rules, kits, verdicts, signs, traps: TRAPS })) };
+    picked = { ...pick, ...(await findPicked(run, fromOf(dataset, range, site, except), pick, { rules, kits, verdicts, signs, traps: TRAPS, ever: fromOf(dataset, RANGES["90d"], site, except), since: now - range.days * DAY })) };
     except += picked.where;
   }
-  const all = queries(dataset, range, site, except, null, piece === "busiest" ? SOURCE_LIMIT + 1 : FOLD_LIMIT);
+  const all = queries(dataset, range, site, except, null, piece === "busiest" ? SOURCE_LIMIT + 1 : FOLD_LIMIT, now);
   await Promise.all(answer(all, part ? part.ask : Object.keys(all)));
   if (part && part.then) {
     const ips = [...new Set(results[part.by].rows.map((r) => text(r.ip)).filter((ip) => ADDRESS.test(ip)))];
-    if (ips.length) await Promise.all(answer(queries(dataset, range, site, except, ips), part.then));
+    if (ips.length) await Promise.all(answer(queries(dataset, range, site, except, ips, FOLD_LIMIT, now), part.then));
     else for (const name of part.then) results[name] = { rows: [] };
   }
   if (part ? piece !== "who" : results.blank.rows.length) await backfill(run, dataset, results, networks, lookup);
@@ -799,6 +802,20 @@ export function render({ key, range, site, results, picked = null }, { base, bot
         );
       }) + newsPart(news) + (visitors && quiet ? `<h2 class="next">${VISITORS}</h2>${visitors}` : "")
     );
+  // Whether they had been here before. The longest range has nothing before it.
+  const cameBack = () => {
+    const since = now - range.days * DAY;
+    const labels = results.seen && range.days < 90 ? results.seen.rows.filter((r) => Number(r.last) > since).map(backOf) : [];
+    const had = labels.filter((label) => label !== BACK[0][0]).length;
+    if (!results.seen || (!results.seen.error && !labels.length)) return "";
+    return named(
+      "back",
+      "New and returning (IPs)",
+      guarded(results.seen, () => `<p class="peak"><b>${percent(had, labels.length)}</b> had been here before</p>` +
+        bars(linked("back", BACK.map(([label, , about]) => ({ label, about, n: labels.filter((one) => one === label).length })).filter((r) => r.n))) +
+        note(`Before the last ${range.label}. A bot that comes back from another IP counts as new.`))
+    );
+  };
   const topPaths = () => named("paths", "Top paths", guarded(results.paths, (rows) => bars(linked("path", topRows(fold(rows, (r) => r.k).slice(0, 12).map((r) => ({ k: r.label, n: r.n }))))) || empty));
   const visited = () => (visitors && !quiet ? named("visitors", VISITORS, visitors, "full") : "");
   const busiest = () =>
@@ -845,7 +862,7 @@ export function render({ key, range, site, results, picked = null }, { base, bot
   const manySites = sites.length > 1;
   const latest = () =>
     named("latest", "Latest probes", guarded(results.recent, (rows) => recentTable(rows, rules, (manySites && !site) || rows.some((r) => isName(text(r.site))), file, names, botPage, marks, verdicts, called.name, after)), "full");
-  if (piece === "latest") return latest();
+  if (piece === "latest") return cameBack() + latest();
   const providers = byProvider(results.networks.rows);
   const totals = results.totals.rows[0] || {};
   const count = (k) => Number(totals[k]) || 0;
@@ -918,7 +935,11 @@ export function render({ key, range, site, results, picked = null }, { base, bot
     later("who", "after", "What they were after", whatFor) +
     later("who", "tools", "Tools", tools) +
     later("who", "far", "How far they got (IPs)", howFar) +
+    // Two short ones above each other, in the room of one.
+    '<div class="grid">' +
     card("Countries", guarded(results.countries, () => bars(linked("country", topRows(countries.slice(0, 12)))) || empty)) +
+    (range.days < 90 ? later("latest", "back", "New and returning (IPs)", cameBack) : "") +
+    "</div>" +
     later("who", "paths", "Top paths", topPaths) +
     later("who", "visitors", "", visited, "full") +
     later("latest", "latest", "Latest probes", latest, "full") +

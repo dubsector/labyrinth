@@ -143,6 +143,7 @@ export function answers(probes, { bucket = 6 * HOUR, recent = 300, earlier = [] 
     },
     was: { rows: grouped(earlier, (p) => `${p.asn}\n${p.country}`, (p) => ({ asn: p.asn, org: p.org, country: p.country, n: 0, ms: 0, seen: new Set(), began: p.t }), (g, p) => ((g.n += 1), (g.ms += p.ms), g.seen.add(p.ip))).map(({ seen, ...row }) => ({ ...row, ips: seen.size })) },
     each: { rows: grouped([...probes.map((p) => [p, "held"]), ...earlier.map((p) => [p, "before"])], ([p]) => p.ip, ([p]) => ({ ip: p.ip, held: 0, before: 0 }), (g, [p, when]) => (g[when] += p.ms)) },
+    seen: { rows: grouped([...earlier, ...probes], (p) => p.ip, (p) => ({ ip: p.ip, n: 0, before: 0, last: p.t, again: 4000000000 }), (g, p) => ((g.n += 1), (g.last = Math.max(g.last, p.t)), earlier.includes(p) ? (g.before = Math.max(g.before, p.t)) : (g.again = Math.min(g.again, p.t)))) },
     versions: { rows: grouped(probes.filter((p) => p.version), (p) => p.version, (p) => ({ v: p.version, t: p.t }), () => {}) },
     blank: { rows: [] },
     sites: { rows: k("site") },
@@ -196,6 +197,7 @@ export function answers(probes, { bucket = 6 * HOUR, recent = 300, earlier = [] 
 // text and answers from the above. For the timing script, which goes through
 // report() exactly as a real request does.
 const TELLS = [
+  ["AS before, max(toUnix", "seen"],
   ["AS began", "was"],
   ["AS held", "each"],
   ["blob16 AS v", "versions"],

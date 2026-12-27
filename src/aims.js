@@ -152,6 +152,20 @@ export const STEPS = [
   ["Took fake data", "Data from Information Repositories (T1213)", "Went through five or more pages of the fake company or its API"],
   ["Used planted bait", "Valid Accounts (T1078)", "Signed in with a planted password, or opened an address that was planted for it"],
 ];
+// Whether an address had been here before the time that is looked at, and how long it had
+// stayed away: the last time before it, and the first time in it.
+export const BACK = [
+  ["First time here", 0, "Not seen before, in all that is on record"],
+  ["Back within a day", 86400, "The time between its last visit and this one"],
+  ["Back in 1 to 3 days", 3 * 86400, "The time between its last visit and this one"],
+  ["Back in 3 to 7 days", 7 * 86400, "The time between its last visit and this one"],
+  ["Back after a week", Infinity, "The time between its last visit and this one"],
+];
+export const seenSql = (since) => {
+  const t = "toUnixTimestamp(timestamp)";
+  return `max(if(${t} <= ${since}, ${t}, ${t} * 0)) AS before, max(${t}) AS last, min(if(${t} > ${since}, ${t}, ${t} * 0 + 4000000000)) AS again`;
+};
+export const backOf = ({ before, again }) => (num(before) ? BACK.slice(1).find(([, most]) => num(again) - num(before) <= most) : BACK[0])[0];
 // No step of its own: many start with it, and most of those who do it read secrets too.
 export const BREAK_IN = ["Tried to break in", "Sent a known attack, or tried a password of its own"];
 export const TOOK_PAGES = 5;

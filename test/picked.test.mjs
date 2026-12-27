@@ -47,6 +47,25 @@ test("each list leads to exactly the bots behind the name, and all they did", as
   assert.equal(count(await show("country:DE"), "Probes"), probes.filter((p) => p.country === "DE").length);
 });
 
+test("new and returning bots: how long they stayed away, and who they are", async () => {
+  const at = (ip, daysAgo, more = {}) => ({ ...probes[0], ip, t: now - Math.round(daysAgo * 86400), ...more });
+  const mine = [at("192.0.2.1", 2), at("192.0.2.1", 1), at("192.0.2.2", 6.9), at("192.0.2.3", 6), at("192.0.2.4", 1), at("192.0.2.5", 0.5)];
+  // 1 was never here before, though it came twice. The others stayed away for 0.2, 2, 6 and 13 days.
+  const before = [at("192.0.2.2", 7.1), at("192.0.2.3", 9), at("192.0.2.3", 8), at("192.0.2.4", 7.01), at("192.0.2.5", 13.5), at("192.0.2.9", 12)];
+  const both = picking(mine, { earlier: before });
+  const html = await report(both, { ...options, only: "" });
+  const card = html.slice(html.indexOf("New and returning (IPs)")).split("</section>")[0];
+  assert.match(card, /<b>80%<\/b> had been here before/);
+  const shown = [...card.matchAll(/">([^<]+)<\/a><\/span>.*?class="n">(\d+)</gs)].map((m) => [m[1], m[2]]);
+  assert.deepEqual(shown, [["First time here", "1"], ["Back within a day", "1"], ["Back in 1 to 3 days", "1"], ["Back in 3 to 7 days", "1"], ["Back after a week", "1"]]);
+  assert.match(await report(both, { ...options, only: "back:Back after a week" }), /Only Back after a week/);
+  assert.ok(!(await report(both, { ...options, range: "90d" })).includes("New and returning"), "nothing is on record before 90 days");
+  const asked = [];
+  await collect(async (sql) => (asked.push(sql), []), { ...options, dataset: "d", site: "shop.example", except: " AND index1 NOT IN ('192.0.2.77')", piece: "latest" });
+  const seen = asked.find((sql) => sql.includes("AS again"));
+  assert.ok(seen.includes("INTERVAL '90' DAY") && seen.includes("192.0.2.77") && seen.includes("shop.example"));
+});
+
 test("the pick stays when the range changes, and there is a way back", async () => {
   const html = await show("country:DE");
   assert.match(html, /<nav class="seg" aria-label="Only these bots"><a href="\/lab\?range=7d">Everyone<\/a>/);
