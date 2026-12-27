@@ -27,7 +27,7 @@ async function ask(path, { host = "firm.test", ip = "203.0.113.9", headers = {},
   const row = rows[0];
   return { status: res.status, text, none: text === "the site", headers: res.headers, tests: row ? row.doubles[15] : 0, said: row ? row.blobs[19].split("|")[2] : "" };
 }
-const partsIn = (html) => [/<link rel="stylesheet" href="([^"]+)">/, /<img class="mark" src="([^"]+)"/].map((re) => (re.exec(html) || [])[1]);
+const partsIn = (html) => [/<link rel="stylesheet" href="([^"]+)">/, /<img src="([^"]+)"/].map((re) => (re.exec(html) || [])[1]);
 
 test("a page names two parts of its own, which are there, and nothing next to them is", async () => {
   const pages = await Promise.all(["/intranet/", "/intranet/people.html", "/login"].map((path) => ask(path)));

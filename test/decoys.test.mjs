@@ -83,7 +83,7 @@ test("a path is a file or a folder by its name", async () => {
     // Names of eight characters after the dot, also listed as folders before.
     ["/.htpasswd", "key"],
     ["/.htaccess", "key"],
-    ["/admin/archive.tar.gz", "env"],
+    ["/admin/archive.tar.gz", "tar"],
     ["/admin", "index"],
     ["/admin/", "index"],
     ["/admin/config/", "index"],
@@ -149,7 +149,7 @@ test("each kind of file is what its name says", async () => {
     assert.match(d.text, /\ndefine\( ?'DB_PASSWORD', 'changeme' ?\);\n/, path);
     assert.equal(/wp-config/.test(path), d.text.includes("$table_prefix"), path);
   }
-  for (const path of ["/.env", "/.env.production", "/.env.staging", "/api/.env", "/admin/prod.env", "/.env.bak", "/backup.tar.gz", "/site.rar", "/admin/server.conf"]) {
+  for (const path of ["/.env", "/.env.production", "/.env.staging", "/api/.env", "/admin/prod.env", "/.env.bak", "/invoices.bak", "/admin/server.properties"]) {
     const d = await ask(path);
     assert.equal(d.kind, "env", path);
     const lines = d.text.split("\n").filter(Boolean);
@@ -646,8 +646,34 @@ test("archives open, hold one small file, and are never smaller than it", async 
     const day = `${1980 + (date >> 9)}-${String((date >> 5) & 15).padStart(2, "0")}-${String(date & 31).padStart(2, "0")}`;
     assert.ok(text.includes(day), `${path}: ${day}`);
   }
-  // Not made at all: these still get the dotenv.
-  for (const path of ["/backup.tar", "/backup.tar.gz", "/backup.tgz", "/backup.rar", "/backup.7z"]) assert.equal(await kindOf(path), "env", path);
+  // A tar holds one note too, packed or not.
+  for (const path of ["/backup.tar", "/backup.tar.gz", "/backup.tgz"]) {
+    const got = await ask(path);
+    assert.equal(got.kind, "tar", path);
+    const bytes = Buffer.from(path.endsWith(".tar") ? got.bytes : zlib.gunzipSync(got.bytes));
+    assert.equal(bytes.length % 512, 0);
+    assert.equal(bytes.toString("latin1", 0, 10), "README.txt");
+    assert.equal(bytes.toString("latin1", 257, 265), "ustar\x0000");
+    const sum = bytes.subarray(0, 512).reduce((all, byte, i) => all + (i >= 148 && i < 156 ? 32 : byte), 0);
+    assert.equal(parseInt(bytes.toString("latin1", 148, 154), 8), sum, "its header adds up");
+    const size = parseInt(bytes.toString("latin1", 124, 135), 8);
+    const text = bytes.toString("latin1", 512, 512 + size);
+    assert.ok(text.startsWith("README\n\n") && /\bwere\b/.test(text), path);
+    assert.ok(text.includes(new Date(parseInt(bytes.toString("latin1", 136, 147), 8) * 1000).toISOString().slice(0, 10)), "from the day it speaks of");
+    assert.ok(bytes.subarray(512 + size).every((byte) => byte === 0));
+  }
+  // The other two hold the same kind of note, stored as it is, and say how long it is.
+  for (const [path, mark] of [["/backup.rar", "526172211a0700"], ["/backup.7z", "377abcaf271c0004"]]) {
+    const got = await ask(path);
+    assert.equal(got.kind, "tar", path);
+    const bytes = Buffer.from(got.bytes);
+    assert.equal(bytes.toString("hex", 0, mark.length / 2), mark);
+    const [size, sum, from] = path.endsWith("rar") ? [bytes.readUInt32LE(27), bytes.readUInt32LE(36), 62] : [bytes.readUInt32LE(12), null, 32];
+    const data = bytes.subarray(from, from + size);
+    assert.ok(data.toString("latin1").startsWith("README\n\n"), path);
+    if (sum !== null) assert.equal(crc32(data), sum);
+    else assert.equal(crc32(bytes.subarray(32 + size)), bytes.readUInt32LE(28));
+  }
 });
 
 // ---- the rules every body keeps ------------------------------------------
@@ -672,7 +698,7 @@ test("no decoy holds anything that could be used, run or followed", async () => 
   for (const ext of ["pem", "key", "crt", "cer", "ppk", "p12", "pfx", "jks", "keystore"]) add(`/admin/server.${ext}`, `/.ssh/deploy.${ext}`);
   add("/backup.zip", "/backups.zip", "/site.zip", "/www.zip", "/admin/export.zip", "/backup.sql.gz", "/dump.sql.gz", "/backup.gz", "/db.gz", "/admin/x.sql.gz");
   add("/backup.tar", "/backup.tar.gz", "/backup.tgz", "/backup.rar", "/backup.7z", "/backup.bak", "/invoices.bak", "/x.old", "/x.orig", "/x.save", "/x.swp");
-  add("/.aws/credentials", "/.aws/config", "/credentials", "/secrets.xml", "/config.ini", "/config.xml", "/admin/style.css", "/admin/logo.png", "/.docker/config", "/.svn/wc.db", "/admin/error.log", "/admin/index.html", "/.artex_id");
+  add("/.aws/credentials", "/.aws/config", "/credentials", "/secrets.xml", "/config.ini", "/admin/server.conf", "/my.cnf", "/setup.cfg", "/terraform.tfstate", "/terraform.tfstate.backup", "/.kube/config", "/config.xml", "/admin/style.css", "/admin/logo.png", "/.docker/config", "/.svn/wc.db", "/admin/error.log", "/admin/index.html", "/.artex_id");
   for (const name of ["HEAD", "config", "description", "COMMIT_EDITMSG", "ORIG_HEAD", "FETCH_HEAD", "packed-refs", "refs/heads/main", "refs/remotes/origin/main", "refs/remotes/origin/HEAD", "logs/HEAD", "logs/refs/heads/main", "info/refs", "info/exclude", "objects/info/packs", "", "objects/", "refs/", "refs/heads", "hooks/"]) add(`/.git/${name}`, `/shop/.git/${name}`);
   for (const folder of ["/admin", "/admin/", "/administrator/", "/phpmyadmin/", "/pma/", "/adminer/", "/dbadmin/", "/mysql/", "/vendor/", "/.aws/", "/.ssh", "/.docker/", "/.svn/", "/.hg/", "/.vscode/", "/.idea/", "/wp-content/", "/wp-content/uploads/", "/wp-includes/", "/secrets", "/secret/", "/password", "/passwords/", "/admin/.well-known/security/"]) add(folder);
   let maze = "/admin/";
@@ -711,7 +737,7 @@ test("no decoy holds anything that could be used, run or followed", async () => 
       checked++;
     }
   }
-  assert.deepEqual([...kinds].sort(), ["api", "env", "exploit", "git", "gz", "html", "index", "json", "key", "note", "php", "settings", "sql", "stream", "toml", "yml", "zip"]);
+  assert.deepEqual([...kinds].sort(), ["api", "env", "exploit", "git", "gz", "html", "index", "json", "key", "note", "php", "settings", "sql", "stream", "tar", "toml", "yml", "zip"]);
   assert.ok(checked > 2500, `${checked} bodies checked`);
 
   // The check itself has teeth: each of these is caught.
@@ -754,6 +780,27 @@ test("settings get settings and logins get logins, by name", async () => {
   for (const path of ["/config.prod.json", "/runtime-config.json", "/wp-content/uploads/x/settings_backup.json", "/config/env.json", "/credentials/config.json", "/appsettings.production.json", "/.vscode/sftp.json"]) assert.equal(fileDecoy(path).kind, "settings", path);
   for (const path of ["/credentials/credentials.json", "/service-account.json", "/users.json", "/.composer/auth.json", "/.docker/config.json", "/token_settings.json", "/package.json"]) assert.equal(fileDecoy(path).kind, "json", path);
   assert.match(JSON.parse(fileDecoy("/appsettings.json").body).ConnectionStrings.Default, /Pwd=changeme$/);
+});
+
+test("a file has the form its name promises", async () => {
+  const { fileDecoy } = await import("../src/decoys.js");
+  turnWorld(Date.now());
+  for (const path of ["/config.ini", "/admin/server.conf", "/my.cnf.bak", "/setup.cfg"]) {
+    const lines = fileDecoy(path).body.split("\n").filter(Boolean);
+    assert.ok(lines[0].startsWith("; ") && lines.includes("[database]"), path);
+    for (const line of lines.slice(1)) assert.match(line, /^(?:\[[a-z]+\]|[a-z_]+ = \S+)$/, `${path}: ${line}`);
+  }
+  for (const path of ["/terraform.tfstate", "/infra/terraform.tfstate.backup"]) {
+    const state = JSON.parse(fileDecoy(path).body);
+    assert.equal(state.version, 4);
+    assert.match(state.lineage, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    assert.ok(state.resources.length > 3 && state.resources.every((one) => one.instances[0].attributes.hostname));
+  }
+  assert.match(fileDecoy("/.kube/config").body, /^# .*\napiVersion: v1\nkind: Config\n/);
+  assert.equal(fileDecoy("/.svn/entries").body, "12\n");
+  assert.match(fileDecoy("/.hg/hgrc").body, /^\[paths\]\ndefault = https:/);
+  for (const path of ["/backup.rar", "/site.7z", "/x/old.tgz"]) assert.equal(fileDecoy(path).kind, "tar", path);
+  assert.match(fileDecoy("/.git-credentials").body, /^# The saved logins were removed on /);
 });
 
 test("a cloud's key file has the layout of one", async () => {

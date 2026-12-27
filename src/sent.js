@@ -41,7 +41,7 @@ function attackReply(sent, ctx) {
 // A command for the page on the old server of a made-up company (command-line.js).
 // Where that is switched off, it is an attack like any other.
 function shellReply(sent, ctx) {
-  if (ctx.visit && ctx.visit.part === "shell") return shellDecoy(ctx.url, ctx.visit, { text: sent.text, secret: ctx.secret, host: ctx.host.toLowerCase().replace(/^www\./, ""), names: ctx.names, planting: ctx.planting });
+  if (ctx.visit && ctx.visit.part === "shell") return shellDecoy(ctx.url, ctx.visit, { text: sent.text, secret: ctx.secret, host: ctx.host.toLowerCase().replace(/^www\./, ""), names: ctx.names, planting: ctx.planting, manner: ctx.manner });
   return attackReply(sent, ctx);
 }
 // A message for the support chat (portal.js).
@@ -266,7 +266,7 @@ export function presented(request) {
 // nothing is there; null when there is none to give. `who` is the client's
 // address with the site, and only ever goes into a number.
 // `lures` (lures.js) knows a password of ours when it sees one.
-export async function sentDecoy(taken, request, url, { bait, lures = null, voice = "wordy", wild = false, site, secret = "", home = "", mail = null, visit = null, names = {}, now = Date.now() }) {
+export async function sentDecoy(taken, request, url, { bait, lures = null, voice = "wordy", wild = false, site, secret = "", home = "", mail = null, visit = null, names = {}, manner = null, now = Date.now() }) {
   const { family } = taken;
   const sent = await readSent(taken, request.method);
   // From here on nothing is waited for, so the site stays the one in force.
@@ -286,6 +286,7 @@ export async function sentDecoy(taken, request, url, { bait, lures = null, voice
     request,
     secret,
     host: home,
+    manner,
     mail,
     // Who asks a module of the maze (maze.js), or null.
     visit,

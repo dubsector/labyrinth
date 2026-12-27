@@ -232,11 +232,14 @@ function fits(name, pattern) {
 const pathsOf = (s, words) =>
   words.slice(0, 8).flatMap((word) => {
     const at = resolved(s, word);
-    const cut = at.lastIndexOf("/");
-    if (!at.slice(cut).includes("*")) return [at];
-    const folder = at.slice(0, cut) || "/";
-    const found = kindOf(s, folder) === "folder" && !isShut(s, folder) ? inside(s, folder).filter(([name]) => !name.startsWith(".") && fits(name, at.slice(cut + 1))) : [];
-    return found.length ? found.slice(0, 40).map(([name]) => `${folder === "/" ? "" : folder}/${name}`) : [at];
+    if (!at.includes("*")) return [at];
+    // One folder after the other, as a shell does it.
+    let found = [""];
+    for (const part of at.split("/").slice(1)) {
+      if (!part.includes("*")) found = found.map((folder) => `${folder}/${part}`).filter((path) => kindOf(s, path) && kindOf(s, path) !== "denied");
+      else found = found.flatMap((folder) => (kindOf(s, folder || "/") === "folder" && !isShut(s, folder || "/") ? inside(s, folder || "/").filter(([name]) => (!name.startsWith(".") || part.startsWith(".")) && fits(name, part)).map(([name]) => `${folder}/${name}`) : [])).slice(0, 40);
+    }
+    return found.length ? found : [at];
   });
 
 // ---- the answers ----------------------------------------------------------------------------------
@@ -584,7 +587,14 @@ export const ANSWERS = {
   set: (a, s) => (a.length ? "" : ANSWERS.env(a, s)),
   // What was typed is not said back, but what the server has for a name is.
   echo: (a, s) => {
-    const said = a.map((one) => /^\$\{?([A-Z_]{2,12})\}?$/.exec(one)).filter((m) => m && Object.hasOwn(variables(s), m[1])).map((m) => variables(s)[m[1]]);
+    const said = a.flatMap((one) => {
+      if (one.includes("*")) {
+        const here = s.cwd === "/" ? "/" : `${s.cwd}/`;
+        return pathsOf(s, [one]).filter((at) => ["file", "folder"].includes(kindOf(s, at))).map((at) => (one.startsWith("/") || !at.startsWith(here) ? at : at.slice(here.length)));
+      }
+      const m = /^\$\{?([A-Z_]{2,12})\}?$/.exec(one);
+      return m && Object.hasOwn(variables(s), m[1]) ? [variables(s)[m[1]]] : [];
+    });
     return said.length ? `${said.join(" ")}\n` : "";
   },
   which: (a, s) => {
@@ -781,11 +791,11 @@ const madeIn = (kept, before, now) =>
     .slice(0, 10);
 
 // Everything the answers go by, for one command.
-export function stateOf(secret, host, now, { path = "cmd.php", made = [], to = {} } = {}) {
+export function stateOf(secret, host, now, { path = "cmd.php", made = [], to = {}, write } = {}) {
   const its = oldServer(secret, host);
   const s = { its, now, to, made, cwd: WEB, home: "/var/www", workers: workersAt(host, now), disk: null, folders: new Map(), barred: [], deep: false, left: MOST_COMMANDS, piped: null, quiet: false, mute: false, aside: null, here: "", failed: false, slow: false, known: "", unknown: "" };
   s.load = () => {
-    const { files, folders, barred } = diskOf(secret, host, now, { pages: [...new Set([path, pageAt(secret, host)])], programs: PROGRAMS, made: s.made, to });
+    const { files, folders, barred } = diskOf(secret, host, now, { pages: [...new Set([path, pageAt(secret, host)])], programs: PROGRAMS, made: s.made, to, write });
     Object.assign(s, { disk: files, folders, barred, kids: null });
   };
   s.load();
@@ -793,7 +803,7 @@ export function stateOf(secret, host, now, { path = "cmd.php", made = [], to = {
 }
 
 //   visit: from maze.js. text: what was sent with a POST. The rest as in old.js.
-export function shellDecoy(url, visit, { text = "", secret, host, names, planting }) {
+export function shellDecoy(url, visit, { text = "", secret, host, names, planting, manner = null }) {
   const path = shellAt(url.pathname);
   if (!path || !visit || visit.closed) return null;
   const { now, variant } = visit;
@@ -815,7 +825,7 @@ export function shellDecoy(url, visit, { text = "", secret, host, names, plantin
   }
   const keyIn = (place) => (has("api") && planting && planting.lures.password(null, planting.who, place)) || "";
   const [key, stored] = [keyIn("prompt"), keyIn("stored")];
-  const s = stateOf(secret, host, now, { path, made, to: { key, keyFile, stored, ...waysOn({ host, names }) } });
+  const s = stateOf(secret, host, now, { path, made, write: manner ? manner.page : undefined, to: { key, keyFile, stored, ...waysOn({ host, names }) } });
   const out = run(typed, s);
   visit.next = { n: count + 1, made: kept(s.made) };
   if (s.unknown && sure) visit.word = s.unknown;

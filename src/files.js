@@ -101,7 +101,10 @@ export function sharedFiles(secret, host, { stored = "", ci = "", line = "", cod
   const put = (name, body, size = body.length) => files.set(name, { size, body });
   put("README.txt", `Shared files of the office.\n\n${SHARED_BIG} is large and is kept in the archive. Getting it back takes a few minutes.\nNew customers are in the application only.\n`);
   put(SHARED_BIG, null, n.between(200000, 900000));
-  put("import.ini", `; settings of the nightly import\n[import]\nfolder = /srv/${world.app}/files\nlist = ${SHARED_BIG}\nstarts = 0${n.between(1, 4)}:${n.between(10, 59)}\n${stored ? `\n[api]\naddress = https://${host}/api/v1\nkey = ${stored}\n` : ""}`);
+  // Not used any more, but what follows is drawn after them.
+  n.between(1, 4);
+  n.between(10, 59);
+  put("import.ini", `; settings of the nightly import\n[import]\nfolder = /srv/${world.app}/files\nlist = ${SHARED_BIG}\nstarts = 01:40\n${stored ? `\n[api]\naddress = https://${host}/api/v1\nkey = ${stored}\n` : ""}`);
   put("labels.csv", `order,parcels,service\n${Array.from({ length: 24 }, (_, i) => `${world.orderWord}-${world.order + i},${n.between(1, 4)},${n.one(["standard", "standard", "express"])}`).join("\n")}\n`);
   put("night-jobs.txt", `What runs at night, times in UTC\n\n01:40  import, settings in import.ini\n02:11  copy of this folder\n${line ? `02:50  export of all invoices, ${line}\n` : ""}${ci ? `03:20  builds, ${ci}\n` : ""}${code ? `\nThe source of all jobs: ${code}\n` : ""}`);
   put("staff.csv", `name,role,mail\n${world.staff.slice(0, 40).map(([name, role]) => `${name},${role},${mailOf(name)}`).join("\n")}\n`);
@@ -128,6 +131,16 @@ const DEVICES = [["null", "crw-rw-rw-"], ["zero", "crw-rw-rw-"], ["full", "crw-r
 const SETUID = ["chsh", "mount", "newgrp", "passwd", "su", "sudo", "umount"];
 export const MOUNTS = [["/dev/sda1", "/", "ext4", "rw,relatime"], ["proc", "/proc", "proc", "rw,nosuid,nodev,noexec,relatime"], ["tmpfs", "/run", "tmpfs", "rw,nosuid,noexec,relatime"], ["/dev/sdb1", "/srv", "ext4", "rw,relatime"], ["/dev/sda1", "/var/www/html", "ext4", "ro,relatime"]];
 
+// The last four weeks begin on the same day for a while, so what is new there keeps its date.
+const latelyAt = (now) => Math.floor(now / (28 * DAY)) * 28 * DAY;
+const byPath = (secret, host) => {
+  const start = seeded(secret, `disk|${host}`).next(0x7fffffff);
+  return (path) => numbers([...path].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0, start ^ 0x811c9dc5));
+};
+// When a page with a command line was put there, and when somebody last looked at it.
+const droppedAt = (of, one, now) => latelyAt(now) - of(one).between(2, 9) * DAY - of(one).next(DAY);
+export const typedAt = (secret, host, now) => droppedAt(byPath(secret, host), pageAt(secret, host), now) + 1500;
+
 // Everything there is: { files, folders, barred }.
 //   files: by path { mode, who, group, at, size, body }, with body a text, or a function
 //     that makes one, or null for one that is no text.
@@ -136,17 +149,15 @@ export const MOUNTS = [["/dev/sda1", "/", "ext4", "rw,relatime"], ["proc", "/pro
 // pages: the pages with a command line, by path below the web folder. programs: what lies in
 // /usr/bin. made: { name, at, dir, run } of what a visitor made in /tmp. to: { key, keyFile,
 // stored, backup, ci, line, code }, where not switched off. The date and size of a file go by its
-// path, so they are the same for everybody and do not move with the clock.
-export function diskOf(secret, host, now, { pages = [], programs = [], made = [], to = {} }) {
+// path, so they are the same for everybody and do not move with the clock. write: how a page of
+// this installation is written (manner.js), as the file is what the web hands out.
+export function diskOf(secret, host, now, { pages = [], programs = [], made = [], to = {}, write = (html) => html }) {
   const its = oldServer(secret, host);
-  const n = seeded(secret, `disk|${host}`);
-  const start = n.next(0x7fffffff);
-  const of = (path) => numbers([...path].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0, start ^ 0x811c9dc5));
+  const of = byPath(secret, host);
   const [app, home] = [world.app, `/home/${its.who}`];
   const people = [...new Set([its.who, ...world.staff.map(([name]) => name.toLowerCase()).filter((name) => name !== "admin")])].slice(0, 6);
   const key = (file, line) => (to.key && to.keyFile === file ? line(to.key) : "");
-  // The last four weeks begin on the same day for a while, so what is new there keeps its date.
-  const lately = Math.floor(now / (28 * DAY)) * 28 * DAY;
+  const lately = latelyAt(now);
   const files = new Map();
   const put = (path, body, more = {}) => {
     const by = of(path);
@@ -166,7 +177,7 @@ export function diskOf(secret, host, now, { pages = [], programs = [], made = []
   put("/etc/fstab", "/dev/sda1 / ext4 errors=remount-ro 0 1\n/dev/sdb1 /srv ext4 defaults 0 2\n/opt/sites/old /var/www/html none bind,ro 0 0\n");
   put("/etc/php/php.ini", "display_errors = On\nerror_log = /var/log/web/error.log\nmemory_limit = 256M\nupload_max_filesize = 32M\n");
   put("/etc/crontab", `# m h dom mon dow user what\n17 * * * * root run-parts /etc/cron.hourly\n${of("cron").between(5, 55)} 2 * * * ${its.who} /srv/${app}/bin/nightly\n`);
-  if (to.backup) put("/etc/backup.conf", `# where the nightly copies go\ntarget = ${to.backup}\nkeep = ${of("keep").between(7, 30)}\n`);
+  if (to.backup) put("/etc/backup.conf", `# where the nightly copies go\ntarget = ${to.backup}\nkeep = 7\n`);
   const live = { mode: "-r--r--r--", at: now, size: 0 };
   put("/proc/version", `Linux version 5.10.0 (build@${its.name}) #1 SMP\n`, live);
   put("/proc/cpuinfo", [0, 1].map((i) => `processor\t: ${i}\nmodel name\t: Virtual CPU\ncpu MHz\t\t: 2399.998\ncache size\t: 4096 KB\ncpu cores\t: 1\n`).join("\n"), live);
@@ -182,19 +193,24 @@ export function diskOf(secret, host, now, { pages = [], programs = [], made = []
   for (const [name, mode] of DEVICES) put(`/dev/${name}`, "", { mode, group: mode[0] === "b" ? "disk" : "root", at: its.boot });
   put(`${home}/.bash_history`, null, { who: its.who, mode: "-rw-------", size: shellHistory(secret, host, {}).length });
   put(`${home}/notes.txt`, `Still to move before this one is switched off:\n- the nightly export\n- the labels job\n- ${its.db} still lets this server in\n`, { who: its.who, at: its.replaced + of("notes").between(2, 20) * DAY + 40000 });
-  put(`/srv/${app}/VERSION`, `${world.version}\n`);
+  // The last release that this server still got.
+  const had = ((world.story && world.story.releases) || []).filter((one) => one.at < its.replaced).at(-1);
+  put(`/srv/${app}/VERSION`, `${had ? had.version : world.version}\n`, had ? { at: Math.min(had.at + 7200 + of("VERSION").next(20000), its.replaced) } : {});
   put(`/srv/${app}/bin/export-invoices`, null, { mode: "-rwxr-xr-x" });
   put(`/srv/${app}/bin/nightly`, null, { mode: "-rwxr-x---", group: its.who });
   put(`/srv/${app}/config/production.ini`, `[app]\nname = ${app}\ndebug = no\n\n[database]\nhost = ${inner(its.db)}\nname = ${app}\nuser = ${app}\n; The password is asked for at the start.\n${key("ini", (k) => `\n[api]\naddress = https://${host}/api/v1\nkey = ${k}\n`)}${to.ci ? `\n[builds]\naddress = ${to.ci}\n` : ""}`);
   if (to.key && to.keyFile === "env") put(`/srv/${app}/.env`, `APP_NAME=${app}\nDB_HOST=${inner(its.db)}\nAPI_URL=https://${host}/api/v1\nAPI_KEY=${to.key}\n`);
   if (to.code) put(`/srv/${app}/source.txt`, `The source has moved to ${to.code}\nAsk for a token first.\n`);
   for (const [name, { size, body }] of sharedFiles(secret, host, to)) put(`/srv/${app}/files/${name}`, body, { ...(body === null && closed), group: its.who, size });
-  put("/var/log/web/error.log", () => errorLog(secret, host, now, {}), { at: now - (now % 1900), group: "adm" });
+  // The web hands out these two as well (old.js).
+  const ways = { backup: to.backup, ci: to.ci, line: to.line, code: to.code };
+  for (const path of ["/var/log/web/error.log", "/var/www/html/logs/error.log"]) put(path, () => errorLog(secret, host, now, ways), { at: now - (now % 1900), group: "adm" });
+  put("/var/www/html/.bash_history", shellHistory(secret, host, { ...ways, page: pageAt(secret, host) }), { who: "www-data", at: typedAt(secret, host, now) });
   put("/var/log/web/access.log", null, { ...closed, at: now - (now % 60), size: of("access").between(2e6, 9e6) + (now % DAY) * 3 });
-  put("/var/www/html/index.html", frontPage(its, host), { who: "www-data", at: its.replaced + 36000 + of("front").next(20000) });
+  put("/var/www/html/index.html", write(frontPage(its, host)), { who: "www-data", at: its.replaced + 36000 + of("front").next(20000) });
   put("/var/www/html/info.php", "<?php phpinfo(); ?>\n", { who: "www-data" });
   if (to.key && to.keyFile === "bak") put("/var/www/html/config.php.bak", `; copy from before the move\naddress = https://${host}/api/v1\nkey = ${to.key}\n`, { who: "www-data" });
-  for (const one of pages) put(`/var/www/html/${one}`, "<?php include '/var/tmp/.cache/s.inc'; ?>\n", { who: "www-data", at: lately - of(one).between(2, 9) * DAY - of(one).next(DAY) });
+  for (const one of pages) put(`/var/www/html/${one}`, "<?php include '/var/tmp/.cache/s.inc'; ?>\n", { who: "www-data", at: droppedAt(of, one, now) });
   put("/var/tmp/.cache/s.inc", null, { mode: "-rw-------", size: 412, at: lately - 10 * DAY });
   put(`/tmp/${app}-files.tar.gz`, null, { who: its.who, mode: "-rw-------", size: of("tar").between(2e6, 8e6), at: lately - 12 * DAY + of("archive").next(DAY) });
   for (const name of programs) put(`/usr/bin/${name}`, null, { mode: SETUID.includes(name) ? "-rwsr-xr-x" : "-rwxr-xr-x", at: its.replaced - 1100 * DAY });

@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { withLabyrinth } from "../src/index.js";
 import { KEYS } from "../src/store.js";
 import { mannerOf } from "../src/manner.js";
+import { KINDS, makePages, makeStory } from "../src/company-kit.js";
 
 console.log = () => {};
 const NOW = Date.UTC(2026, 11, 27, 9, 30);
@@ -23,7 +24,7 @@ const story = {
 const SEEDS = ["0123456789abcdef", "f00dfeedcafe4321", "1a2b3c4d5e6f7081", "9b8a7c6d5e4f3021", "77aa66bb55cc44dd"].map((s) => s.repeat(4));
 const [A, B] = SEEDS;
 
-async function ask(seed, path, { method = "GET", headers = {} } = {}) {
+async function ask(seed, path, { method = "GET", headers = {}, body: sent } = {}) {
   const waits = [];
   const env = {
     LABYRINTH_SEED: seed, LABYRINTH_KEY: seed.slice(0, 40), LABYRINTH_COMPANY_HOSTS: HOST,
@@ -32,7 +33,7 @@ async function ask(seed, path, { method = "GET", headers = {} } = {}) {
     LABYRINTH_KV: { get: async (key) => (key === KEYS.sites ? sites : null) },
   };
   const [, name, rest] = /^([a-z]*)(\/.*)$/.exec(path);
-  const request = new Request(`https://${name ? `${name}.` : ""}${HOST}${rest}`, { method, headers: { "cf-connecting-ip": "203.0.113.9", "user-agent": "x", ...headers } });
+  const request = new Request(`https://${name ? `${name}.` : ""}${HOST}${rest}`, { method, body: sent, headers: { "cf-connecting-ip": "203.0.113.9", "user-agent": "x", ...headers } });
   const site = withLabyrinth({ fetch: async () => new Response("", { status: 404 }) }, { story });
   const res = await site.fetch(request, env, { waitUntil: (p) => waits.push(p) });
   const body = await res.text();
@@ -81,6 +82,64 @@ test("no header is the same in five of them, and JSON is not laid out alike", as
   }
   assert.ok(layouts.size >= 3, [...layouts].map((l) => JSON.stringify(l)).join());
   assert.ok(!layouts.has("\n "), "one space, as nobody writes it");
+});
+
+// What a program would search for: the sentences, wherever they stand, without the numbers.
+const plainOf = (text) => text.replace(/https?:\/\/\S+|[0-9a-f]{8,}|\d+/gi, "#").trim();
+const sentencesOf = ({ body, headers }) => {
+  const out = [];
+  const walk = (value) => (value && typeof value === "object" ? Object.values(value).forEach(walk) : typeof value === "string" && / /.test(value.trim()) && out.push(plainOf(value)));
+  if (/json/.test(headers["content-type"])) walk(JSON.parse(body));
+  else for (const line of body.replace(/<style>[\s\S]*?<\/style>|<title>.*<\/title>/g, "").replace(/<[^>]*>/g, "\n").split("\n")) if (/\w \w+ \w/.test(line)) out.push(plainOf(line));
+  return [...new Set(out)];
+};
+test("the modules of the maze do not say the same in every installation", async () => {
+  const json = { accept: "application/json" };
+  const all = await Promise.all(SEEDS.map(async (seed) => {
+    const [, key] = /(app-[0-9a-f]{20})/.exec((await ask(seed, "/.env")).body);
+    const has = { "x-api-key": key };
+    return {
+      "/requests": await ask(seed, "/requests"),
+      "/requests as JSON": await ask(seed, "/requests", { headers: json }),
+      "a request": await ask(seed, "/requests", { method: "POST", body: '{"reason":"x"}', headers: { ...json, "content-type": "application/json", "content-length": "14" } }),
+      "/api/v1/keys/renew": await ask(seed, "/api/v1/keys/renew", { method: "POST", headers: has }),
+      "/api/v1/payouts": await ask(seed, "/api/v1/payouts", { headers: has }),
+      "/backup/key-notes.txt": await ask(seed, "/backup/key-notes.txt"),
+      "/api/v1/export/invoices.csv": await ask(seed, "/api/v1/export/invoices.csv"),
+    };
+  }));
+  for (const what of Object.keys(all[0])) {
+    const said = all.map((one) => sentencesOf(one[what]));
+    assert.ok(said.every((list) => list.length), `${what} says nothing`);
+    for (const sentence of said[0]) assert.ok(!said.every((list) => list.includes(sentence)), `${what}: "${sentence}" in each of them`);
+  }
+  // An answer that a program made has no day on which it was last changed.
+  for (const [i, one] of all.entries()) {
+    for (const what of ["/requests as JSON", "a request"]) {
+      const { headers, body } = one[what];
+      assert.deepEqual([headers["last-modified"], headers.etag], [undefined, undefined], what);
+      assert.equal(headers["cache-control"], one["/api/v1/payouts"].headers["cache-control"], what);
+      const [layout] = /^[[{](\n[ \t]+)?/.exec(body);
+      assert.equal(layout, /^[[{](\n[ \t]+)?/.exec(one["/api/v1/payouts"].body)[0], `${what}, ${i}`);
+    }
+  }
+});
+
+test("the front pages of made-up companies share no line of their stylesheet and no class", () => {
+  for (const site of ["full", "small"]) {
+    const [{ id: kind }] = KINDS;
+    const story = makeStory("s".repeat(40), HOST, { name: "Example Co", kind, site, made: 1798300000 });
+    const { "/": html } = makePages(story).pages;
+    const all = SEEDS.map((seed) => mannerOf(seed, HOST).page(html));
+    const classes = (page) => new Set([...page.matchAll(/ class="([^"]*)"/g)].flatMap((m) => m[1].split(" ")));
+    const rules = (page) => new Set(/<style>([\s\S]*?)<\/style>/.exec(page)[1].replace(/\s+/g, "").split("}").filter((rule) => rule.length > 40));
+    for (const of of [classes, rules]) {
+      const [first, ...others] = all.map(of);
+      assert.ok(first.size > 2, site);
+      for (const one of first) assert.ok(!others.every((other) => other.has(one)), `${site}: ${one}`);
+    }
+    for (const page of all) assert.deepEqual(page.replace(/<style>[\s\S]*?<\/style>|<[^>]*>/g, " ").split(/\s+/).filter(Boolean).sort(), html.replace(/<style>[\s\S]*?<\/style>|<[^>]*>/g, " ").split(/\s+/).filter(Boolean).sort());
+  }
 });
 
 // One owner's sites, with one secret for all. Nobody is to see that they belong together.
@@ -162,7 +221,9 @@ test("an old server names one PHP on its page and in its headers, and files are 
     seen.add(version);
   }
   assert.ok(seen.size > 1);
-  const marks = await Promise.all(["staging/@vite/client", "staging/package.json"].map(async (path) => (await ask(A, path)).headers.etag));
-  for (const mark of marks) assert.match(mark, /^W\/"[0-9a-f]+-[A-Za-z0-9+/]{27}"$/);
-  assert.notEqual(marks[0].split("-")[1], marks[1].split("-")[1]);
+  // What the server works on is marked by what is in it, a file as it is by its length and its time.
+  const marks = await Promise.all(["staging/@vite/client", "staging/@vite/env", "staging/package.json"].map((path) => ask(A, path)));
+  for (const { headers } of marks.slice(0, 2)) assert.match(headers.etag, /^W\/"[0-9a-f]+-[A-Za-z0-9+/]{27}"$/);
+  assert.notEqual(marks[0].headers.etag.split("-")[1], marks[1].headers.etag.split("-")[1]);
+  assert.equal(marks[2].headers.etag, `W/"${marks[2].body.length}-${Date.parse(marks[2].headers["last-modified"])}"`);
 });

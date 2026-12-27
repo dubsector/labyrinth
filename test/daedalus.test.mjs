@@ -166,14 +166,17 @@ test("six steps make a company, and only its own domain changes", async () => {
 
   const kept = readCompany(doc(kv, companyKey(HOST)), HOST);
   assert.ok(kept.pages.size >= 10 && kept.pages.size <= 12, "the full site, without the sign-in and the page for nothing found");
+  // The pages are written in this installation's own way (markup.js), and say the same.
+  const words = (html) => html.replace(/<style>[\s\S]*?<\/style>|<[^>]*>/g, " ").split(/\s+/).filter(Boolean).sort().join(" ");
   for (const host of [HOST, `www.${HOST}`]) {
     for (const [path, html] of kept.pages) {
       const got = await visit(env, `https://${host}${path}`);
-      assert.deepEqual([got.status, got.text, got.headers.get("x-robots-tag")], [200, html, "noindex, nofollow"]);
+      assert.deepEqual([got.status, words(got.text), got.headers.get("x-robots-tag")], [200, words(html), "noindex, nofollow"]);
+      assert.notEqual(got.text, html);
       assert.match(got.headers.get("content-security-policy"), /form-action 'none'/);
     }
     const missing = await visit(env, `https://${host}/no-such-page`);
-    assert.deepEqual([missing.status, missing.text], [404, kept.missing]);
+    assert.deepEqual([missing.status, words(missing.text)], [404, words(kept.missing)]);
     assert.match((await visit(env, `https://${host}/robots.txt`)).text, /Disallow: \/intranet\//);
     const note = (await visit(env, `https://${host}/.well-known/security.txt`)).text;
     assert.ok(note.includes("# Whatever is typed or sent here may be kept.\n"));

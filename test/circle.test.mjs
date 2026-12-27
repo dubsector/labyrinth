@@ -3,7 +3,8 @@
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { CIRCLE_PER_DAY, CIRCLE_WAYS, answer } from "../src/circle.js";
+import { CIRCLE_PER_DAY, CIRCLE_WAYS, answer, CIRCLE_TEXTS } from "../src/circle.js";
+import { plainWords } from "./plain-words.mjs";
 import { turnWorld } from "../src/decoys.js";
 import { withLabyrinth, forget } from "../src/index.js";
 import { createLures } from "../src/lures.js";
@@ -25,6 +26,7 @@ const STORY = {
   servers: [{ name: "floor-db-1", use: "Main database" }, { name: "floor-web-1", use: "Website" }],
 };
 console.log = () => {};
+plainWords(CIRCLE_TEXTS);
 mock.timers.enable({ apis: ["Date"], now: TUESDAY });
 const later = (ms) => mock.timers.setTime(Date.now() + ms);
 test.beforeEach(() => (forget(), mock.timers.setTime(TUESDAY)));

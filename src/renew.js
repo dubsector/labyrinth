@@ -1,5 +1,5 @@
 // The key that runs out. A planted key opens the made-up company's API, and here it is good
-// for a few minutes only. The long lists come 25 records at a time, and when the key has run
+// for a few minutes only. The long lists come a page at a time, and when the key has run
 // out the answer says where to renew it. Renewing is slow, and the first time the place in
 // the list is lost with it, so it begins again at page 1. After three renewals, or 60 pages,
 // the key is locked, and that holds for a day.
@@ -14,19 +14,34 @@
 // remembered. The new one is a marked password (lures.js) like all the others.
 import { doorFor, recordsAt, turnedAway } from "./api.js";
 import { dayOf } from "./decoys.js";
+import { perPage, wording } from "./wording.js";
 import { has } from "./world.js";
 
 const DAY = 86400;
 export const RENEW_PAGES = 60;
 export const RENEWALS = 3;
 export const RENEW_PER_DAY = 100;
-const PER_PAGE = 25;
 // How many seconds a key is good for, and how long a page and a renewal take.
 export const RENEW_WAYS = [
   { good: 180, holdMs: 5000, renewMs: 20000 },
   { good: 120, holdMs: 5000, renewMs: 20000 },
   { good: 120, holdMs: 8000, renewMs: 12000 },
 ];
+export const RENEW_TEXTS = {
+  locked: ["key locked", "key is locked", "locked key", "this key is locked"],
+  lockedFor: ["{why} Key locked for 24 hours.", "{why} The key is locked until this time tomorrow.", "{why} This key cannot be used for 24 hours.", "{why} It is locked for a day."],
+  renewals: ["Too many renewals.", "Renewed too often.", "The key was renewed too many times.", "No renewals left."],
+  requests: ["Too many requests.", "Over the limit of requests.", "The limit of requests was reached.", "No requests left."],
+  early: ["not expired", "still valid", "key not expired", "too early to renew"],
+  good: ["This key is still good.", "The key you have still works.", "Nothing to renew yet, the key is valid.", "Renew it once it has expired."],
+  expired: ["key expired", "expired key", "key has expired", "key no longer valid"],
+  renew: ["Expired. Renew here.", "This key ran out. Get the next one here.", "The time of this key is over. It can be renewed.", "Renew the key and ask again."],
+  header: ["The key expired", "Key expired", "The key has run out", "Expired"],
+  session: ["wrong session", "session changed", "old session", "session ended"],
+  older: ["This belongs to an older session. Start again.", "The list was begun with another key. Begin at the first page.", "This place in the list went with the old key. Start at page 1.", "Pages are counted for each key. Start from the beginning."],
+  unlocked: ["The key was unlocked on {day}.", "This key works again since {day}.", "Unlocked on {day}.", "The lock was taken off on {day}."],
+};
+const says = wording(RENEW_TEXTS, "renew");
 const LISTS = /^\/api\/v1\/(orders|invoices)\/?$/;
 const RENEWS = /^\/api\/v1\/keys\/renew\/?$/;
 const RENEW_AT = "/api/v1/keys/renew";
@@ -63,22 +78,22 @@ export function answer(request, url, visit, { secret, host, planting }) {
   const locked = (state, why, action) => {
     const wait = Math.max(60, state.end + DAY - now);
     keep(state);
-    return made(429, { error: "key locked", message: `${why} Key locked for 24 hours.`, retry_after: wait }, action, { quick: true, headers: { "retry-after": String(wait) } });
+    return made(429, { error: says("locked"), message: says("lockedFor", { why: says(why) }), retry_after: wait }, action, { quick: true, headers: { "retry-after": String(wait) } });
   };
   const had = stateOf(visit.row, now);
   const back = Boolean(had && had.end && now >= had.end + DAY);
   const state = had && !back ? had : { lap: 1, from: now, pages: 0, again: 0 };
   const many = state.lap > RENEWALS;
-  if (state.end) return locked(state, many ? "Too many renewals." : "Too many requests.", "the key is locked until tomorrow");
-  if (visit.over) return locked({ ...state, end: now }, "Too many requests.", "past its requests for the day");
+  if (state.end) return locked(state, many ? "renewals" : "requests", "the key is locked until tomorrow");
+  if (visit.over) return locked({ ...state, end: now }, "requests", "past its requests for the day");
   const left = state.from + way.good - now;
 
   if (!list) {
     if (left > 0) {
       keep(state);
-      return made(409, { error: "not expired", message: "This key is still good.", expires_in: Math.min(left, way.good) }, "wanted to renew too early", { quick: true });
+      return made(409, { error: says("early"), message: says("good"), expires_in: Math.min(left, way.good) }, "wanted to renew too early", { quick: true });
     }
-    if (many) return locked({ ...state, end: now }, "Too many renewals.", "past its last renewal, the key is locked");
+    if (many) return locked({ ...state, end: now }, "renewals", "past its last renewal, the key is locked");
     const next = { lap: state.lap + 1, from: now + Math.round(way.renewMs / 1000), pages: state.pages, again: state.lap === 1 ? 1 : 0 };
     const key = planting.lures.password({ hop: state.lap - 1 }, planting.who, "renewed");
     if (!key) return null;
@@ -87,20 +102,21 @@ export function answer(request, url, visit, { secret, host, planting }) {
   }
 
   if (left <= 0) {
-    if (many) return locked({ ...state, end: now }, "Too many renewals.", "past its last renewal, the key is locked");
+    if (many) return locked({ ...state, end: now }, "renewals", "past its last renewal, the key is locked");
     keep(state);
-    return made(401, { error: "key expired", message: "Expired. Renew here.", renew_url: `https://${url.hostname}${RENEW_AT}` }, `the key ran out, ${state.lap - 1} of ${RENEWALS} renewals so far`, { quick: true, headers: { "www-authenticate": 'Bearer error="invalid_token", error_description="The key expired"' } });
+    return made(401, { error: says("expired"), message: says("renew"), renew_url: `https://${url.hostname}${RENEW_AT}` }, `the key ran out, ${state.lap - 1} of ${RENEWALS} renewals so far`, { quick: true, headers: { "www-authenticate": `Bearer error="invalid_token", error_description="${says("header")}"` } });
   }
   const said = url.searchParams.get("page");
   const page = said && /^[1-9]\d{0,5}$/.test(said) ? Number(said) : 1;
   if (state.again && page > 1) {
     keep(state);
-    return made(409, { error: "wrong session", message: "This belongs to an older session. Start again.", next: `/api/v1/${list}?page=1` }, "lost its place in the list", { quick: true });
+    return made(409, { error: says("session"), message: says("older"), next: `/api/v1/${list}?page=1` }, "lost its place in the list", { quick: true });
   }
-  if (state.pages >= RENEW_PAGES) return locked({ ...state, end: now }, "Too many requests.", `had its ${RENEW_PAGES} pages, the key is locked`);
-  const { data, total } = recordsAt(list, page, PER_PAGE, now * 1000);
-  const pages = Math.ceil(total / PER_PAGE);
+  if (state.pages >= RENEW_PAGES) return locked({ ...state, end: now }, "requests", `had its ${RENEW_PAGES} pages, the key is locked`);
+  const size = perPage();
+  const { data, total } = recordsAt(list, page, size, now * 1000);
+  const pages = Math.ceil(total / size);
   keep({ ...state, pages: state.pages + 1, again: 0 });
-  const body = { data, page, per_page: PER_PAGE, pages, total, key_expires_in: Math.min(left, way.good), ...(page < pages ? { next: `/api/v1/${list}?page=${page + 1}` } : {}), ...(back ? { message: `The key was unlocked on ${dayOf(had.end + DAY)}.` } : {}) };
+  const body = { data, page, per_page: size, pages, total, key_expires_in: Math.min(left, way.good), ...(page < pages ? { next: `/api/v1/${list}?page=${page + 1}` } : {}), ...(back ? { message: says("unlocked", { day: dayOf(had.end + DAY) }) } : {}) };
   return made(200, body, `page ${state.pages + 1} of ${RENEW_PAGES}, renewed ${state.lap - 1} times, ${door.said}`, { holdMs: way.holdMs });
 }

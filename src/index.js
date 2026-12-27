@@ -268,7 +268,7 @@ function mailOf(env, hostname) {
   const here = hostname.toLowerCase() === host;
   return partOf(host) === "mail" && (here || isAdded(host)) && !offIn(env, "mail") ? { host, here, build: buildFrom(env.LABYRINTH_MAIL_BUILD, Date.now()) } : null;
 }
-const mannerFor = (env, hostname) => mannerOf((usableSeed(env.LABYRINTH_SEED) && env.LABYRINTH_SEED) || env.LABYRINTH_KEY || "", hostname, homeOf(hostname.toLowerCase()));
+export const mannerFor = (env, hostname) => mannerOf((usableSeed(env.LABYRINTH_SEED) && env.LABYRINTH_SEED) || env.LABYRINTH_KEY || "", hostname, homeOf(hostname.toLowerCase()));
 const siteOf = (env, hostname) => worldOf(env.LABYRINTH_SEED, homeOf(hostname.toLowerCase()), { story: env[STORY] || null, hosts: env.LABYRINTH_COMPANY_HOSTS, wild: isWild(hostname) });
 
 // Those that another web server passes on.
@@ -377,7 +377,7 @@ async function trapSent(request, env, url, ctx, taken) {
     said = voiceFor(policy, { type: clientFor(firmTool(toolFor(request, url.pathname)), c.userAgent, rules, c.sig, c.stack), ip: request.headers.get("cf-connecting-ip") || "" });
   }
   const maze = await visitAt(request, env, url, rules);
-  const made = await sentDecoy(taken, request, url, { visit: maze, names: namesOf(env, url.hostname), bait: isBait, lures: luresOf(env), voice: said.voice, wild: isWild(url.hostname), site: siteOf(env, url.hostname), secret, home: homeOf(url.hostname), mail: mailOf(env, url.hostname) });
+  const made = await sentDecoy(taken, request, url, { visit: maze, names: namesOf(env, url.hostname), bait: isBait, lures: luresOf(env), voice: said.voice, wild: isWild(url.hostname), site: siteOf(env, url.hostname), secret, home: homeOf(url.hostname), mail: mailOf(env, url.hostname), manner: mannerFor(env, url.hostname) });
   if (made && maze) ctx.waitUntil(maze.save());
   return made ? serve(request, url, made.decoy, hooks(request, env, ctx, rules, policy, said.tag, made.sent), { via: made.via, planting: made.planting }) : null;
 }
@@ -639,8 +639,8 @@ export function withLabyrinth(site, { story = null } = {}) {
       }
       // Nor has the trap a turn where the company, or that name of it, is off.
       const part = partOf(url.hostname.toLowerCase());
-      if (company && (company.off || !part)) return answerFor(company, request, url, part);
-      const site = company ? { fetch: async () => answerFor(company, request, url, part) } : handler;
+      if (company && (company.off || !part)) return answerFor(company, request, url, part, mannerFor(env, url.hostname));
+      const site = company ? { fetch: async () => answerFor(company, request, url, part, mannerFor(env, url.hostname)) } : handler;
       const answer = await inFront(site, request, rawEnv, env, url, ctx);
       return company && answer ? hidden(answer, mannerFor(env, url.hostname).robots) : answer;
     },

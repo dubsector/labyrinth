@@ -3,7 +3,9 @@
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { withLabyrinth, forget } from "../src/index.js";
-import { ASK_PER_DAY, ASK_ROUNDS, ASK_WAYS, askAt } from "../src/ask.js";
+import { ASK_PER_DAY, ASK_ROUNDS, ASK_TEXTS, ASK_WAYS, askAt } from "../src/ask.js";
+import { LINE_TEXTS } from "../src/line.js";
+import { plainWords } from "./plain-words.mjs";
 import { KEYS } from "../src/store.js";
 
 const SEED = "0123456789abcdef".repeat(4);
@@ -16,6 +18,7 @@ const STORY = {
 };
 const SENT = "Zq7-what-somebody-wrote";
 console.log = () => {};
+plainWords(ASK_TEXTS, LINE_TEXTS);
 mock.timers.enable({ apis: ["Date"], now: TUESDAY });
 const wait = (seconds) => mock.timers.setTime(Date.now() + seconds * 1000);
 test.beforeEach(() => (forget(), mock.timers.setTime(TUESDAY)));
@@ -57,7 +60,7 @@ async function lookUp(ask, question) {
   }
   if ((m = /listed as "(.+)"/.exec(question))) return `On ${(await servers()).find((r) => r[1] === m[1])[0]}, I think`;
   if ((m = /^Who keeps (\S+)\?/.exec(question))) return (await servers()).find((r) => r[0] === m[1])[2];
-  if ((m = /in ticket (\d+)\./.exec(question))) return rowsOf(await page(`/intranet/tickets/${m[1]}.html`))[0][0];
+  if ((m = /^Ticket (\d+) comes before/.exec(question))) return rowsOf(await page(`/intranet/tickets/${m[1]}.html`))[0][0];
   if ((m = /What does (\S+) work in/.exec(question))) return (await people()).find((r) => r[0] === m[1])[1];
   if ((m = /looks after (?:the )?(\w+)\?/.exec(question))) return new RegExp(`\\| ${m[1]} \\|[^|]+\\| (\\S+) \\|`, "i").exec(await page("/docs/architecture.md"))[1];
   if (/Which branch/.test(question)) return /branch `(\w+)` and puts/.exec(await page("/docs/deploy.md"))[1];
@@ -96,6 +99,10 @@ test("who looks things up is asked five questions, gets them right and lands in 
     assert.ok(seen.every((s) => s.right || s.code === "ticket"), JSON.stringify(seen));
     assert.deepEqual([end.json().state, end.json().export_url], ["approved", "/api/v1/export/invoices.csv"], end.text);
     assert.match((await ask(end.json().export_url)).json().message, /^Queued\./);
+    if (i > 1) continue;
+    wait(86400 + 60);
+    const later = (await ask(`/requests/${end.json().request}`, { headers: { accept: "application/json" } })).json();
+    assert.deepEqual([later.state, later.message], ["closed", `Request ${end.json().request} was approved. The approval was for one day and has run out.`]);
   }
   assert.equal(codes.size, 9, "every question can be answered from the pages");
 });
@@ -108,6 +115,7 @@ test("who makes something up is closed until tomorrow, and is told what it never
   assert.ok(end.json().retry_after > 86000);
   for (const path of ["/requests", `/requests/${request}`]) for (const how of [{}, { json: { reason: "x" } }]) assert.match((await ask(path, how)).text, /outside the change window/);
   wait(86400 + 60);
+  assert.match((await ask(`/requests/${request}`)).text, /was refused\. .*was never told/, "how it ended is not forgotten");
   const page = await ask("/requests");
   assert.match(page.text, /Last time \w+ was never told /);
   const again = await ask("/requests", { body: "reason=x" });

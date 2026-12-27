@@ -16,6 +16,7 @@ import { hmac } from "./hmac.js";
 import { HTML, dayOf, escapeHtml } from "./decoys.js";
 import { placeNumber, plant, dig } from "./planted.js";
 import { isOff } from "./features.js";
+import { oneFor } from "./wording.js";
 import { world } from "./world.js";
 
 const PAGES = /^\/(login|sso|sso\/login)\/?$/;
@@ -117,8 +118,11 @@ export function wasWrong(who, seconds) {
 // ---- the pages ------------------------------------------------------------------------------
 
 const STYLE = "body{margin:0;background:#f3f4f6;color:#1f2933;font:16px/1.5 system-ui,sans-serif}main{max-width:22rem;margin:12vh auto;padding:2rem;background:#fff;border:1px solid #d5dae0;border-radius:6px}main.wide{max-width:40rem}td,th{padding:.2rem 1rem .2rem 0;vertical-align:top}h1{font-size:1.3rem;margin:0}h2{font-size:1rem;margin:1.5rem 0 .3rem}p{margin:.4rem 0 1rem}label{display:block;margin:1rem 0 .3rem}input{box-sizing:border-box;width:100%;font:inherit;padding:.5rem;border:1px solid #9aa5b1;border-radius:4px}button{margin-top:1.4rem;width:100%;font:inherit;padding:.6rem;border:0;border-radius:4px;background:#334e68;color:#fff}.bad{color:#a61b1b}a{color:#334e68}code{overflow-wrap:anywhere}";
+// Each installation has shades and sizes a little beside these, which nobody sees.
+const near = (hex) => `#${hex.slice(1).match(/../g).map((two, i) => Math.min(250, Math.max(8, parseInt(two, 16) + oneFor(`staff ${hex} ${i}`, [-3, -2, -1, 0, 1, 2, 3]))).toString(16).padStart(2, "0")).join("")}`;
+const styleOf = () => STYLE.replace(/#[0-9a-f]{6}/g, near).replace("22rem", oneFor("staff width", ["21rem", "21.5rem", "22rem", "22.5rem", "23rem"])).replace("12vh", oneFor("staff top", ["10vh", "11vh", "12vh", "13vh", "14vh"]));
 export const staffPage = (title, inside, wide = false) =>
-  `<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<meta name="robots" content="noindex, nofollow">\n<title>${title} - ${escapeHtml(world.name)}</title>\n<style>${STYLE}</style>\n</head>\n<body>\n<main${wide ? ' class="wide"' : ""}>\n<h1>${escapeHtml(world.name)}</h1>\n${inside}\n</main>\n</body>\n</html>\n`;
+  `<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<meta name="robots" content="noindex, nofollow">\n<title>${title} - ${escapeHtml(world.name)}</title>\n<style>${styleOf()}</style>\n</head>\n<body>\n<main${wide ? ' class="wide"' : ""}>\n<h1>${escapeHtml(world.name)}</h1>\n${inside}\n</main>\n</body>\n</html>\n`;
 export const HTML_ANSWER = { type: HTML, styled: true };
 const answer = (body, more = {}) => ({ ...HTML_ANSWER, kind: "login", form: true, body, family: "signin", ...more });
 const said = (line) => (line ? `<p class="bad">${line}</p>\n` : "");
@@ -126,7 +130,7 @@ const firstPage = (line = "") => staffPage("Staff sign-in", `<p>Staff sign-in</p
 const secondPage = (ticket, line = "") => staffPage("Second step", `<p>Second step</p>\n${said(line)}<form method="post" action="${SECOND}">\n<input type="hidden" name="ticket" value="${ticket}">\n<label for="c">Backup code</label>\n<input id="c" name="code" autocomplete="off">\n<button type="submit">Continue</button>\n</form>`);
 export const goTo = (status, where, action, headers = {}) => answer(staffPage("Moved", `<p><a href="${where}">Continue</a></p>`), { status, quick: true, action, headers: { location: where, ...headers } });
 
-function home(login, planting) {
+function home(login, planting, { part = "", names = {} } = {}) {
   const key = planting ? planting.lures.password(null, planting.who, "start") : null;
   const rows = [
     ["/mail/", "Mail", "the shared mailbox of operations"],
@@ -134,6 +138,7 @@ function home(login, planting) {
     ["/intranet/", "Intranet", "people, servers and tickets"],
     ["/docs/overview.md", "Documents", "for everybody who works on the application", "docs"],
     ["/swagger/", "API", "customers, orders, invoices and the export", "api"],
+    ...(part === "ci" || names.ci ? [[part === "ci" ? "/builds" : `https://${names.ci}/builds`, "Builds", "every build with its log", "ci"]] : []),
   ].filter(([, , , part]) => !isOff(part)).map(([to, name, about]) => `<li><a href="${to}">${name}</a>: ${about}</li>`);
   return answer(
     staffPage("Start", `<p>Signed in as ${login.name}, a service account.</p>\n<h2>Where things are</h2>\n<ul>\n${rows.join("\n")}\n</ul>\n${key ? `<h2>Key of this account</h2>\n<p><code>${key}</code></p>\n<p>For the API, in the header X-API-Key. It may read and start an export.</p>` : ""}`, true),
@@ -142,7 +147,7 @@ function home(login, planting) {
 }
 
 // The answer to a GET, or null.
-export function signinDecoy(request, url, { secret, host, now, planting, tag }) {
+export function signinDecoy(request, url, { secret, host, now, planting, tag, part, names }) {
   const { pathname } = url;
   const seconds = Math.floor(now / 1000);
   if (PAGES.test(pathname)) return answer(firstPage(), { leads: 0, action: "opened the staff sign-in" });
@@ -150,7 +155,7 @@ export function signinDecoy(request, url, { secret, host, now, planting, tag }) 
   if (pathname === SECOND) return goTo(302, "/login", "second step without the first");
   if (pathname !== HOME) return null;
   const inside = readPass(secret, host, "session", cookieIn(request), seconds);
-  return inside ? home(LOGINS[inside.n], planting) : goTo(302, "/login", "start page without signing in");
+  return inside ? home(LOGINS[inside.n], planting, { part, names }) : goTo(302, "/login", "start page without signing in");
 }
 
 // What was typed, as { username, password, code, ticket }, from a form or JSON.

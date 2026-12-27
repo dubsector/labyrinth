@@ -234,11 +234,14 @@ test("the usual commands heed their flags, their files and what comes through a 
     ["uname -m", "x86_64\n"], ["uname -r; uname -s", "5.10.0\nLinux\n"], ["id -u", "33\n"], ["id -un", "www-data\n"], ["date +%s", `${TUESDAY / 1000}\n`], ["date", "Tue Dec 29 09:00:00 UTC 2026\n"],
     ["head -1 /etc/passwd", "root:x:0:0:root:/root:/bin/bash\n"], ["tail -n 1 /etc/passwd | cut -d: -f1", "eve\n"], ["cat /etc/passwd | grep -c bash", "6\n"], ["wc -l /etc/passwd", "8\n"],
     ['cat /etc/passwd | grep -E "ann|ben" | wc -l', "2\n"], ["ps aux | awk '{print $1}' | head -2", "USER\nroot\n"], ["find / -name '*.php' | sort", "/var/www/html/cmd.php\n/var/www/html/info.php\n"],
-    ["find . -type d", "/var/www/html\n"], ["find /nope", "find: No such file or directory\n"], ["cat /nope 2>/dev/null", ""], ["ls /nope && id", "ls: No such file or directory\n"], ["false || whoami", "www-data\n"],
+    ["find . -type d", "/var/www/html\n/var/www/html/logs\n"], ["ls /var/w*/ht*/info.php; ls /srv/*/files/*.csv", "/var/www/html/info.php\n/srv/floor/files/customers-old.csv\n/srv/floor/files/labels.csv\n/srv/floor/files/staff.csv\n"], ["ls /nope/*/x", "ls: No such file or directory\n"], ["cat logs/error.log | grep -c '\\['; cat /srv/*/VERSION", null], ["find /nope", "find: No such file or directory\n"], ["cat /nope 2>/dev/null", ""], ["ls /nope && id", "ls: No such file or directory\n"], ["false || whoami", "www-data\n"],
     ['sh -c "id -u; whoami"', "33\nwww-data\n"], ["python3 -c 'x'", "sh: 1: python3: not found\n"], ["printenv HOME; cd ~; pwd", "/var/www\n/var/www\n"], ["echo $USER", "www-data\n"], ["ls -d /tmp", "/tmp\n"], ["crontab -l", "no crontab for www-data\n"],
-    ["ls 2>/tmp/e | wc -l; which cd ls", "3\n/usr/bin/ls\n"], ["cat /root/.ssh/id_rsa", "cat: Permission denied\n"], ["ls /home/ben; ls /home | wc -l", "ls: Permission denied\n5\n"], ["nproc; grep -c processor /proc/cpuinfo", "2\n2\n"],
+    ["ls 2>/tmp/e | wc -l; which cd ls", "4\n/usr/bin/ls\n"], ["cat /root/.ssh/id_rsa", "cat: Permission denied\n"], ["ls /home/ben; ls /home | wc -l", "ls: Permission denied\n5\n"], ["nproc; grep -c processor /proc/cpuinfo", "2\n2\n"],
   ];
-  for (const [cmd, wanted] of expected) assert.equal(await out(type, cmd), wanted, cmd);
+  for (const [cmd, wanted] of expected) {
+    if (wanted === null) assert.match(await out(type, cmd), /^[1-9]\d+\n\d+\.\d+\.\d+\n$/, cmd);
+    else assert.equal(await out(type, cmd), wanted, cmd);
+  }
   assert.match(await out(type, "find / -perm -4000 -type f 2>/dev/null", { ip: "203.0.113.30" }), /^(\/usr\/bin\/\w+\n)+$/);
   assert.ok(!(await out(type, "env", { ip: "203.0.113.30" })).includes("PASS"));
   assert.ok(Number(await out(type, "ls /bin | wc -l", { ip: "203.0.113.30" })) > 60);
@@ -246,7 +249,7 @@ test("the usual commands heed their flags, their files and what comes through a 
 
 test("a file can only be made below /tmp, a folder is one, and what was made can go again", async () => {
   const { type } = firm();
-  assert.equal(await out(type, "echo x > y.php; ls; ls /tmp"), "sh: Read-only file system\ncmd.php\nindex.html\ninfo.php\nfloor-files.tar.gz\n");
+  assert.equal(await out(type, "echo x > y.php; ls; ls /tmp"), "sh: Read-only file system\ncmd.php\nindex.html\ninfo.php\nlogs\nfloor-files.tar.gz\n");
   assert.equal(await out(type, "touch /etc/x"), "touch: Permission denied\n");
   assert.equal(await out(type, "mkdir /tmp/w; cd /tmp/w && touch a.sh; pwd; ls"), "/tmp/w\na.sh\n");
   assert.match(await out(type, "ls -l /tmp"), /drwxr-xr-x 2 www-data www-data +4096 Dec 29 09:00 w\n/);

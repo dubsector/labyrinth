@@ -221,6 +221,7 @@ const NAMED = [
   /(^|\/)wp-config\.php(\.(bak|old|save|txt))?$/,
   /(^|\/)(config|configuration|settings|database|db)\.(php|ya?ml|json|ini|xml)$/,
   /(^|\/)(backup|backups|dump|db|database|site|www|web|public_html)\.(zip|tar|tar\.gz|tgz|rar|7z|sql|sql\.gz|gz|bak)$/,
+  /(^|\/)(\.kube\/config|\.git-credentials|terraform\.tfstate(\.backup)?)$/,
   /(^|\/)\.artex_id$/, //                dropped by the Artex pentest framework
 ];
 const named = (lower) => dotenv(lower) || NAMED.some((shape) => shape.test(lower));

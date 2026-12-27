@@ -86,6 +86,7 @@ export const TRAPS = {
   html: "Fake WordPress page",
   key: "Emptied key or password file",
   gz: "Fake gzip archive",
+  tar: "Fake archive (tar, rar, 7z)",
   big: "Download that breaks",
   zip: "Fake zip archive",
 };

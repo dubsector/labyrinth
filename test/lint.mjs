@@ -53,7 +53,7 @@ export function faults(decoy, lures = null, site = PLAIN) {
   const { kind } = decoy;
   // An archive is checked from outside here, and what it holds is checked
   // as the text it is; its raw bytes are not text to look for hosts in.
-  const archive = kind === "gz" || kind === "zip";
+  const archive = kind === "gz" || kind === "zip" || kind === "tar";
   let text = archive ? "" : Buffer.from(decoy.bytes).toString("latin1");
   if (decoy.bytes.length >= 4096 && kind !== "index") say(`${decoy.bytes.length} bytes`);
   if (!archive && decoy.bytes.some((byte) => byte > 126 || (byte < 32 && byte !== 10 && byte !== 13 && byte !== 9))) say("not plain ASCII");
@@ -78,7 +78,7 @@ export function faults(decoy, lures = null, site = PLAIN) {
   // Anything long and dense is a secret unless it is one character repeated
   // (zeros, a row of dashes), one of the placeholders that say what they are,
   // or, under .git, one of the two ids.
-  const harmless = (s) => /^(.)\1*$/.test(s) || LONG_ALLOWED.has(s) || s === "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY" || (kind === "git" && (s === site.tip || s === site.orig)) || (lures !== null && LURE_WORD.test(s));
+  const harmless = (s) => /^(.)\1*$/.test(s) || LONG_ALLOWED.has(s) || s === "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY" || /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(s) || (kind === "git" && (s === site.tip || s === site.orig)) || (lures !== null && LURE_WORD.test(s));
   for (const m of text.matchAll(/[0-9a-f]{32,}/gi)) if (!harmless(m[0])) say(`hex ${m[0]}`);
   for (const m of text.matchAll(/[A-Za-z0-9+_-]{24,}/g)) if (!harmless(m[0])) say(`long string ${m[0]}`);
   if (kind !== "index") for (const m of text.matchAll(/[A-Za-z0-9+/]{40,}/g)) if (!harmless(m[0])) say(`secret ${m[0]}`);
