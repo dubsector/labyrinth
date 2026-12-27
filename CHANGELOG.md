@@ -9,6 +9,12 @@ added at the end, never moved or reused. The one exception is `double1` of a
 probe, which was always 1 before Maze 0.43.0. Count probes with
 `sum(_sample_interval)`.
 
+## Dashboard 0.77.4 (dashboard-v0.77.4)
+
+- Most wanted: "Danger" is now called **Points** and is no longer out of 100, as it only puts the list in order. Next to it stands the **Threat score**, the same number as on the bot's or campaign's own page.
+
+Sites need to do nothing.
+
 ## Dashboard 0.77.3 (dashboard-v0.77.3)
 
 - Fixed: on the Live page the globe stood still until you turned it, on phones and computers that ask for reduced motion. Some do so to save the battery. It now turns by itself there too. The dots and rings still stay away.

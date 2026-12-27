@@ -18,7 +18,7 @@ import { render, RANGES, REPORT_CSS, REPORT_JS } from "../src/report.js";
 import { learn } from "../src/learn.js";
 import { drawGangs, GANGS_CSS, RENAME_JS } from "../src/gangs.js";
 import { drawWay, WAY_CSS } from "../src/way.js";
-import { decisionOf, drawWanted, WANTED_CSS } from "../src/wanted.js";
+import { decisionOf, drawWanted, WANTED_CSS, WANTED_JS } from "../src/wanted.js";
 import { drawKnown, KNOWN_CSS } from "../src/known.js";
 import { drawBot, factsToShare, BOT_CSS } from "../src/bot.js";
 import { normalizeRules } from "../src/rules.js";
@@ -330,9 +330,10 @@ const wantedPage = (() => {
           v: 1, at: ago(1), list: entries, weeks: [{ week, ids }, { week: week - 1, ids: ["campaign-20", "campaign-7", ids[5], "192.0.2.77", ids[1], ids[3], ids[9], ids[6], ids[8], "198.51.100.31"] }],
           gone: [{ ...gang(7, "The Sleepy Otters", 3), was: 2, at: ago(30), why: "Not seen for 12 days" }, { ...lone("192.0.2.77", "", ""), was: 4, at: ago(50), why: "Others passed it" }, { ...lone("198.51.100.31", "", ""), was: 10, at: ago(70), why: "Turned out to be a known service" }],
         },
-        { here: "/lab/campaigns/wanted", token: "preview", bot: "/lab/bot", base: "/lab", may: { feed: true, unwant: true }, now }
+        { here: "/lab/campaigns/wanted", token: "preview", bot: "/lab/bot", base: "/lab", may: { feed: true, unwant: true }, now, gangs: { v: 1, next: 40, gangs: entries.filter((e) => e.gang).map((e, i) => ({ id: e.gang, name: e.name, level: "confirmed", why: ["tool"], members: { "192.0.2.1": now, "192.0.2.2": now }, score: 93 - i * 4 })) } }
       ),
-    { css: REPORT_CSS + GANGS_CSS + VIEWS_CSS + WANTED_CSS, script: REPORT_JS, nonce: "preview" }
+    // Nobody answers here, so the scores of single addresses are made up.
+    { css: REPORT_CSS + GANGS_CSS + VIEWS_CSS + WANTED_CSS, script: `let made = 97; window.fetch = async () => new Response('<svg class="ring"><text class="n">' + (made -= 6) + "</text></svg>");` + WANTED_JS, nonce: "preview" }
   );
 })();
 // The Live page asks for its bots by itself. Here the answer is written into it.
