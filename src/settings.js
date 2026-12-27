@@ -18,6 +18,7 @@ import { setupState, noteKey } from "./setup.js";
 import { DASHBOARD_VERSION, TRAP_VERSION } from "./version.js";
 import { HOW } from "./update.js";
 import { NAME_LIMITS, lookUpNames, namesWaiting } from "./names.js";
+import { UNKNOWN_LIMITS } from "./unknown.js";
 import { normalizeShares, sharingOn, stopSharing, linkOf, copyButton, COPY_JS } from "./share.js";
 
 const WIKI = "https://github.com/dubsector/labyrinth/wiki";
@@ -206,6 +207,11 @@ export function drawSettings(env, { mine = { on: true, count: 1 }, options, on, 
           "Unknown names",
           claude ? `When a bot goes by a name Labyrinth does not know, Claude looks up what it is, within the hour. ${names.today} of ${NAME_LIMITS.perDay} used today.` : "Claude looks up what it is when a bot goes by a name Labyrinth does not know. Needs your own key, in the secret <code>LABYRINTH_CLAUDE_KEY</code>.",
           claude ? onOff({ do: "outside", what: "names" }, on.names, "Unknown names") : out(workerPage(env), "Open the Worker's settings")
+        ) +
+        row(
+          "Unknown attacks",
+          `When an attack is one that nothing here explains, Claude looks up what it is aimed at: once a day, ${UNKNOWN_LIMITS.perDay} at most, from the same monthly budget. It gets a copy without passwords, prompts or addresses.${claude ? "" : " Needs your own key, in the secret <code>LABYRINTH_CLAUDE_KEY</code>."}`,
+          claude ? onOff({ do: "outside", what: "unknown" }, on.unknown, "Unknown attacks") : out(workerPage(env), "Open the Worker's settings")
         ) +
         (look ? row("Look up now", `<b id="waiting"${waiting ? ` class="wait"` : ""}>${waiting || NONE_WAITS}</b> New ones are looked up by themselves. This is for those that were missed.`, look) : ""),
       "full"

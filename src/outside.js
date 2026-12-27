@@ -42,14 +42,15 @@ const words = (list, shape) => (Array.isArray(list) ? list : []).map((w) => plai
 // ---- the switches ------------------------------------------------------------
 // A document of their own, which the hourly run never writes. names is whether
 // Claude is asked about an unknown name (names.js): on, unless it was switched
-// off, because it already takes a key of the owner's. So are the lists of Tor and
+// off, because it already takes a key of the owner's. unknown is the same for attacks
+// that nothing here explains (unknown.js), and off until it is switched on. So are the lists of Tor and
 // Spamhaus.
 export const hasKey = (env) => Boolean(String(env.ABUSEIPDB_API_KEY || "").trim());
 export function switchesOf(doc, env = {}) {
   const is = (what) => Boolean(doc && typeof doc === "object" && doc[what] === true);
   const unless = (what) => !(doc && doc[what] === false);
   const lists = !env.LABYRINTH_LISTS_OFF;
-  return { shodan: is("shodan"), abuse: is("abuse"), ipsum: is("ipsum"), drop: lists && unless("drop"), tor: lists && unless("tor"), names: unless("names") };
+  return { shodan: is("shodan"), abuse: is("abuse"), ipsum: is("ipsum"), drop: lists && unless("drop"), tor: lists && unless("tor"), names: unless("names"), unknown: is("unknown") };
 }
 // The services that are asked about an address, of those that are on.
 // `there`: the dashboard's Worker can be asked to ask, with its key.
@@ -57,7 +58,7 @@ export const askingOf = (env, on, there = false) => Object.keys(OUTSIDE).filter(
 export async function setSwitch(env, what, on) {
   if (!Object.hasOwn(switchesOf(null), what) && what !== "share") return "There is no such service.";
   if (on && what === "abuse" && !hasKey(env)) return "AbuseIPDB needs your own free key first, in the secret ABUSEIPDB_API_KEY.";
-  if (on && what === "names" && !env.LABYRINTH_CLAUDE_KEY) return "This needs your own Claude key first, in the secret LABYRINTH_CLAUDE_KEY.";
+  if (on && (what === "names" || what === "unknown") && !env.LABYRINTH_CLAUDE_KEY) return "This needs your own Claude key first, in the secret LABYRINTH_CLAUDE_KEY.";
   const had = await readDocForChange(env, KEYS.outside);
   // share.js: until the owner chose, it says nothing.
   const share = had && typeof had.share === "boolean" ? { share: had.share } : {};

@@ -228,14 +228,15 @@ const steps = {
     if (state.day === today) return "already ran today";
     const seen = new Set(state.seen);
     // A name that was looked up when it appeared (names.js) is not asked twice.
-    const { nameIn, normalizeNames, spentOnNames } = await import("./names.js");
+    const { nameIn, normalizeNames } = await import("./names.js");
+    const { spentInAll } = await import("./unknown.js");
     const known = normalizeNames(await work.get(KEYS.names), now).names;
     const lookedUp = (s) => s.kind !== "stack" && Object.hasOwn(known, (nameIn(s.ua) || {}).key || "");
     const fresh = labels.filter((s) => !seen.has(s.id) && !lookedUp(s));
     if (!fresh.length) return "nothing new to look up";
     const { research, DEFAULT_MODEL, DEFAULT_BUDGET_USD, MAX_GROUPS, RUN_RESERVE_USD } = await import("./research.js");
     const budget = Number(env.LABYRINTH_CLAUDE_BUDGET_USD) > 0 ? Number(env.LABYRINTH_CLAUDE_BUDGET_USD) : DEFAULT_BUDGET_USD;
-    if (state.spentUsd + spentOnNames(await work.get(KEYS.names), now) + RUN_RESERVE_USD > budget) {
+    if (spentInAll({ unknown: await work.get(KEYS.unknown), names: await work.get(KEYS.names), inbox }, now) + RUN_RESERVE_USD > budget) {
       state.last = { at: now, status: "blocked", note: `This month's budget of $${budget} is used up.` };
       work.set(KEYS.inbox, inbox);
       return "monthly budget reached, skipped";
