@@ -7,6 +7,12 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Dashboard 0.51.0 (dashboard-v0.51.0)
+
+- Settings has a menu at the left and shows one section at a time: Appearance, Tables and Sign-in for you, and Lookups, Claude, Alerts, Sharing and About for the dashboard. After a change you are back in the same section.
+- New there: the address you are signed in with, and a button that shows every table column again.
+- Settings opens faster, as it only reads what the section shows.
+
 ## Maze 0.26.0 (trap-v0.26.0)
 
 - A made-up company can do without any of its 15 features: its website, customer portal, API, staff

@@ -225,7 +225,7 @@ function jobSection(ctx, env, job, inbox, rules) {
   const lines = job.log.slice(0, 6).map((e) => `<li>${esc(date(e.at))}: ${esc(e.step)} ${e.ok ? "" : "failed: "}${esc(e.note)}</li>`).join("");
   const research = !env.LABYRINTH_CLAUDE_KEY
     ? `<p>Claude research is off. To turn it on, set the <code>LABYRINTH_CLAUDE_KEY</code> secret to an Anthropic API key.</p>`
-    : `<p>Claude research is on. A new name is looked up within the hour, and clients without one once a day. What it costs, and your limits, are in <a href="${ctx.base}/settings#claude">Settings</a>.` +
+    : `<p>Claude research is on. A new name is looked up within the hour, and clients without one once a day. What it costs, and your limits, are in <a href="${ctx.base}/settings?show=claude">Settings</a>.` +
       (r.last ? ` Last: ${esc(date(r.last.at))}, ${esc(r.last.status)}${r.last.note ? `, ${esc(r.last.note)}` : ""}` : "") +
       `</p>` +
       form(ctx, { do: "research" }, `${button("Run the research now", "quiet", "Asking Claude. This takes a minute or two...")} <span class="note-inline">takes a minute or two and counts as today's run</span>`);

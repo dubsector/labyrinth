@@ -31,13 +31,33 @@ const nothing = () => assert.fail("nothing else is asked");
 const one = () => Response.json({ data: [{ site: "shop.test", n: 5, last: Math.floor(Date.now() / 1000) }] });
 const no = () => new Response("Authentication error", { status: 403 });
 
+// Every section, one after another.
+const MENU = ["appearance", "tables", "signin", "lookups", "claude", "alerts", "sharing", "about"];
+const everything = async (env) => (await Promise.all(MENU.map(async (show) => (await open(settings, env, "/settings", null, `?show=${show}`)).text()))).join("\n");
+
+test("Settings has a menu, shows one section at a time, and comes back to it", async () => {
+  const env = envOf({}, { LABYRINTH_CLAUDE_KEY: "claude-key-value" });
+  const get = (query) => withFetch(one, nothing, async () => (await open(settings, env, "/settings", null, query)).text());
+  for (const show of MENU) {
+    const html = await get(`?show=${show}`);
+    assert.equal(html.match(/aria-current="true"/g).length, 1);
+    assert.ok(html.includes(`<a href="/settings?show=${show}" aria-current="true">`), show);
+    assert.equal(html.match(/<section class="card/g).length, 1, show);
+    for (const other of MENU) assert.ok(html.includes(`href="/settings?show=${other}"`));
+  }
+  for (const odd of ["", "?show=nowhere", "?show=constructor", "?show=%3Cimg%3E"]) assert.ok((await get(odd)).includes(`show=appearance" aria-current="true"`), odd);
+  const to = async (form) => (await withFetch(one, nothing, () => open(settings, env, "/settings", form))).headers.get("location");
+  for (const [what, show] of [["tor", "lookups"], ["share", "sharing"], ["names", "claude"], ["unknown", "claude"]]) assert.equal(await to({ do: "outside", what, on: "1" }), `/settings?show=${show}&done=saved`);
+  for (const act of ["constructor", "__proto__"]) assert.equal((await withFetch(one, nothing, () => open(settings, env, "/settings", { do: act }))).status, 400);
+});
+
 test("Settings says which secrets are there, and never what they hold", async () => {
   const env = envOf({ [KEYS.settings]: { ntfy: { on: true, server: "https://ntfy.test", topic: "bots" }, feed: { on: true } }, [KEYS.alerts]: { failed: EVIL } });
-  const html = await withFetch(one, nothing, async () => (await open(settings, env, "/settings")).text());
+  const html = await withFetch(one, nothing, () => everything(env));
   for (const [name, value] of Object.entries(SECRETS)) assert.ok(!html.includes(value), name);
   assert.ok(!html.includes("<img"));
   for (const part of ["https://ntfy.test", "Your access token is set, as a Worker secret", "0 of 900 lookups used today", "in front of 1 site.", "/feed?what=block&amp;format=ipset"]) assert.ok(html.includes(part), part);
-  const bare = await withFetch(one, nothing, async () => (await open(settings, envOf({}, { LABYRINTH_FEED_KEY: "", ABUSEIPDB_API_KEY: "", LABYRINTH_NTFY_TOKEN: "" }), "/settings")).text());
+  const bare = await withFetch(one, nothing, () => everything(envOf({}, { LABYRINTH_FEED_KEY: "", ABUSEIPDB_API_KEY: "", LABYRINTH_NTFY_TOKEN: "" })));
   for (const part of ["LABYRINTH_FEED_KEY", "ABUSEIPDB_API_KEY", "LABYRINTH_NTFY_TOKEN"]) assert.ok(bare.includes(`<code>${part}</code>`), part);
   assert.ok(!bare.includes(`aria-label="Data feed"`), "no switch without a key");
 });
@@ -45,8 +65,8 @@ test("Settings says which secrets are there, and never what they hold", async ()
 test("Settings saves one thing at a time, and says what is wrong", async () => {
   const env = envOf({});
   const press = (form) => withFetch(one, nothing, () => open(settings, env, "/settings", form));
-  assert.equal((await press({ do: "font", font: "inter" })).headers.get("location"), "/settings?done=saved");
-  assert.equal((await press({ do: "theme", theme: "light" })).headers.get("location"), "/settings?done=saved");
+  assert.equal((await press({ do: "font", font: "inter" })).headers.get("location"), "/settings?show=appearance&done=saved");
+  assert.equal((await press({ do: "theme", theme: "light" })).headers.get("location"), "/settings?show=appearance&done=saved");
   assert.equal((await press({ do: "server", server: "https://ntfy.test/", topic: "bots" })).status, 303);
   assert.equal((await press({ do: "ntfy", on: "1" })).status, 303);
   assert.equal((await press({ do: "feed", on: "1" })).status, 303);
@@ -66,7 +86,7 @@ test("Settings saves one thing at a time, and says what is wrong", async () => {
 test("Send a test says what went wrong", async () => {
   const env = envOf({ [KEYS.settings]: { ntfy: { server: "https://ntfy.test", topic: "bots" } } });
   const press = (answer) => withFetch(one, (url, init) => (assert.equal(url.replace(/\/$/, ""), "https://ntfy.test"), assert.equal(init.headers.authorization, `Bearer ${SECRETS.LABYRINTH_NTFY_TOKEN}`), answer()), () => open(settings, env, "/settings", { do: "test" }));
-  assert.equal((await press(() => Response.json({ event: "message" }))).headers.get("location"), "/settings?done=tested");
+  assert.equal((await press(() => Response.json({ event: "message" }))).headers.get("location"), "/settings?show=alerts&done=tested");
   const login = await press(() => new Response(null, { status: 302, headers: { location: "https://team.cloudflareaccess.com/cdn-cgi/access/login" } }));
   assert.equal(login.status, 400);
   assert.match(await login.text(), /Cloudflare&#39;s login page answered|Cloudflare's login page answered/);
@@ -106,15 +126,15 @@ test("the hourly look at the key writes only what changed", async () => {
 test("Settings shows what Claude cost, and takes a limit in dollars", async () => {
   const now = new Date().toISOString();
   const env = envOf({ [KEYS.spend]: { v: 1, day: now.slice(0, 10), month: now.slice(0, 7), kinds: { names: { month: 1.63, day: 0.33, n: 13, usd: 1.63 }, tools: { month: 0.3, day: 0, n: 6, usd: 0.3 } } } }, { LABYRINTH_CLAUDE_KEY: "claude-key-value", LABYRINTH_CLAUDE_MODEL: EVIL });
-  const show = (query = "") => withFetch(one, () => Response.json({}), async () => (await open(settings, env, "/settings", null, query)).text());
+  const show = (query = "?show=claude") => withFetch(one, () => Response.json({}), async () => (await open(settings, env, "/settings", null, query)).text());
   const html = await show();
-  for (const part of ["This month $1.93 of $20.00. Today $0.33 of $2.00.", "Unknown names: 13 so far, about $0.13 each.", "Tools without a name: 6 so far, about $0.05 each.", "Unknown attacks: none so far.", 'name="month" value="20.00"', 'name="day" value="2.00"', 'id="claude"']) assert.ok(html.includes(part), part);
+  for (const part of ["This month $1.93 of $20.00. Today $0.33 of $2.00.", "Unknown names: 13 so far, about $0.13 each.", "Tools without a name: 6 so far, about $0.05 each.", "Unknown attacks: none so far.", 'name="month" value="20.00"', 'name="day" value="2.00"']) assert.ok(html.includes(part), part);
   assert.ok(!html.includes("claude-key-value") && !html.includes("<img"));
   const press = (form) => withFetch(one, () => Response.json({}), () => open(settings, env, "/settings", { do: "claude", ...form }));
   assert.equal((await press({ month: "5", day: "0.50" })).status, 303);
   assert.ok((await show()).includes("This month $1.93 of $5.00. Today $0.33 of $0.50."));
   for (const form of [{}, { month: "5" }, { month: "-5", day: "1" }, { month: EVIL, day: "1" }]) assert.equal((await press(form)).status, 400, JSON.stringify(form));
   assert.deepEqual(saved(env, KEYS.settings).claude, { month: 5, day: 0.5 });
-  const without = await withFetch(one, nothing, async () => (await open(settings, envOf({}), "/settings")).text());
+  const without = await withFetch(one, nothing, async () => (await open(settings, envOf({}), "/settings", null, "?show=claude")).text());
   assert.ok(!without.includes('name="month"') && without.includes("LABYRINTH_CLAUDE_KEY"));
 });
