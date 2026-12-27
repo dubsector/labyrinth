@@ -9,8 +9,20 @@ added at the end, never moved or reused. The one exception is `double1` of a
 probe, which was always 1 before Maze 0.43.0. Count probes with
 `sum(_sample_interval)`.
 
+## Dashboard 0.79.0 (dashboard-v0.79.0)
+
+- New: on the Live page, a bot that is after several kinds of things at the same time has one line for each kind, side by side from its dot. Until now it had one line, whatever it did.
+- A line gets thicker the more requests of its kind wait for an answer, and the number stands behind its name, like "Source code ×5". Lines grow and shrink slowly.
+- Each name on a line has a small dot in the line's color.
+
+Sites need to do nothing.
+
+## Dashboard 0.78.0 (dashboard-v0.78.0)
+
 - New: Learning gets faster. When Claude's research is highly certain, with a source, that only scanners ask for a path, that path is trapped right away. Until now it waited until 3 of the bots asking for it had been caught elsewhere. It stands under "Decided by itself" with the reason and Undo. Names a page of your site could have, and files a page may load, are still left to you.
 - Labyrinth now keeps up to 300 paths it trapped by itself. It was 200, and a busy site could get there within weeks.
+
+Sites need to do nothing.
 
 ## Dashboard 0.77.6 (dashboard-v0.77.6)
 
