@@ -68,3 +68,16 @@ test("only the bot page reads it, and the campaigns the part that is Labyrinth's
   assert.match(kept, /tor: null, drop: null, abuse: null, shodan: null/);
   assert.match(kept, /now\n  \)\.open;/);
 });
+
+test("only a crawler is held low, and not when it goes looking for secrets by itself", () => {
+  const known = (role) => ({ name: "X", verdict: "real", role });
+  const had = { total: 300, after: after("Passwords and keys") };
+  assert.deepEqual(["crawler", "asked", "agent", "link", "network"].map((role) => rate({ ...had, known: known(role) }).held), [true, false, false, false, false]);
+  const secret = (...paths) => paths.map((path) => ({ path, what: "Passwords and keys", last: t }));
+  assert.equal(rate({ ...had, known: known("crawler"), secrets: secret("/.env") }).held, true, "one may be an old link");
+  const caught = rate({ ...had, known: known("crawler"), secrets: secret("/.env", "/.aws/credentials"), abuse: abuse(90) });
+  assert.ok(!caught.held && caught.score > 80);
+  assert.ok(caught.reasons.some((r) => r.text === "Verified, but went looking for passwords and keys"));
+  // Being reported alone changes nothing.
+  assert.equal(rate({ ...had, known: known("crawler"), abuse: abuse(100) }).score, 15);
+});

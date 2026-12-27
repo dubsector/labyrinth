@@ -6,12 +6,30 @@ const AI = "AI crawler";
 const LINKS = "Link previews";
 const SEO = "Search marketing";
 const UP = "Site monitoring";
-const GOOGLE = ["https://developers.google.com/static/search/apis/ipranges/googlebot.json", "https://developers.google.com/static/search/apis/ipranges/special-crawlers.json"];
+const ranges = (...names) => names.map((name) => `https://developers.google.com/static/crawling/ipranges/${name}.json`);
+
+// A maker's visits have different people behind them: a crawler goes around by
+// itself, another client fetches a page because a person asked for it, and an agent
+// acts for one. Each is a bot of its own here, with the names it gives and the list
+// of addresses its maker publishes for it.
+const ROLES = { crawler: ["Crawls by itself", (name) => `${name} crawler`], asked: ["A person asked", (name) => `${name}, asked by a person`], agent: ["Acts for a person", (name) => `${name} agent`] };
+const roles = (maker, common, each) =>
+  Object.entries(each).map(([role, { names, ...own }]) => ({ ...common, ...own, name: ROLES[role][1](maker), kind: ROLES[role][0], maker, role, names, re: new RegExp(names.join("|").replaceAll(".", "\\."), "i") }));
 // First match wins. `at` is the operator's own domains. `own` is what its networks
 // are registered as, only for one that rents none of them out: a customer of
 // Google's or Amazon's cloud is not Google or Amazon.
 export const BOTS = [
-  { name: "Google", kind: SEARCH, re: /googlebot|google-inspectiontool|googleother|google-extended|storebot-google|apis-google|adsbot-google|mediapartners-google/i, about: "Reads pages for Google search and ads", at: ["googlebot.com", "google.com"], lists: GOOGLE, strict: true },
+  ...roles("Google", { at: ["googlebot.com", "google.com"] }, {
+    crawler: {
+      about: "Reads pages for Google search, ads and AI", strict: true, lists: ranges("common-crawlers", "special-crawlers"),
+      names: ["Googlebot", "Google-InspectionTool", "GoogleOther", "Google-Extended", "Google-CloudVertexBot", "Storebot-Google", "APIs-Google", "AdsBot-Google", "Mediapartners-Google", "Google-Safety", "DuplexWeb-Google"],
+    },
+    agent: { about: "Google's AI, doing something for a person", lists: ranges("user-triggered-agents"), names: ["Google-Agent"] },
+    asked: {
+      about: "Fetches a page for somebody who uses a Google product", at: ["google.com", "gae.googleusercontent.com"], lists: ranges("user-triggered-fetchers-google", "user-triggered-fetchers"),
+      names: ["Google-Read-Aloud", "Google-GeminiNotebook", "Google-NotebookLM", "Google-Pinpoint", "Google-Lens", "Google-CWS", "Google-Site-Verification", "FeedFetcher-Google", "GoogleImageProxy", "GoogleProducer", "GoogleMessages", "GoogleDocs", "Google-Apps-Script", "AppEngine-Google"],
+    },
+  }),
   { name: "Bing", kind: SEARCH, re: /bingbot|bingpreview|msnbot|adidxbot/i, about: "Reads pages for Microsoft's search", at: ["search.msn.com"], lists: ["https://www.bing.com/toolbox/bingbot.json"], strict: true },
   { name: "DuckDuckGo", kind: SEARCH, re: /duckduckbot|duckassistbot/i, about: "Reads pages for DuckDuckGo", at: ["duckduckgo.com"], lists: ["https://duckduckgo.com/duckduckbot.json"] },
   { name: "Apple", kind: SEARCH, re: /applebot/i, about: "Reads pages for Siri and Spotlight", at: ["applebot.apple.com"], lists: ["https://search.developer.apple.com/applebot.json"], strict: true, own: /^apple\b/i },
@@ -19,13 +37,31 @@ export const BOTS = [
   { name: "Baidu", kind: SEARCH, re: /baiduspider/i, about: "Reads pages for a Chinese search engine", at: ["baidu.com", "baidu.jp"], strict: true },
   { name: "Petal", kind: SEARCH, re: /petalbot/i, about: "Reads pages for Huawei's search", at: ["petalsearch.com"] },
   { name: "Other search engine", kind: SEARCH, re: /slurp|sogou|seznambot|qwant|naverbot|yeti\//i, about: "A smaller search engine", at: [] },
-  { name: "OpenAI", kind: AI, re: /gptbot|chatgpt-user|oai-searchbot/i, about: "Reads pages for ChatGPT", at: ["openai.com"], lists: ["https://openai.com/gptbot.json", "https://openai.com/searchbot.json", "https://openai.com/chatgpt-user.json"], strict: true },
-  { name: "Anthropic", kind: AI, re: /claudebot|claude-user|claude-searchbot|anthropic-ai/i, about: "Reads pages for Claude", at: ["anthropic.com"], lists: ["https://claude.com/crawling/bots.json"], own: /^anthropic\b/i },
-  { name: "Perplexity", kind: AI, re: /perplexitybot|perplexity-user/i, about: "Reads pages for an AI search engine", at: ["perplexity.ai"], lists: ["https://www.perplexity.com/perplexitybot.json"] },
+  ...roles("OpenAI", { at: ["openai.com"], strict: true }, {
+    crawler: { about: "Reads pages for ChatGPT", lists: ["https://openai.com/gptbot.json", "https://openai.com/searchbot.json", "https://openai.com/adsbot.json"], names: ["GPTBot", "OAI-SearchBot", "OAI-AdsBot"] },
+    asked: { about: "Fetches a page for somebody who uses ChatGPT", lists: ["https://openai.com/chatgpt-user.json"], names: ["ChatGPT-User"] },
+  }),
+  // One list for all of them: it proves the maker, and the name says which it is.
+  ...roles("Anthropic", { at: ["anthropic.com"], lists: ["https://claude.com/crawling/bots.json"], own: /^anthropic\b/i, ai: true }, {
+    crawler: { about: "Reads pages for Claude", names: ["ClaudeBot", "Claude-SearchBot", "anthropic-ai"] },
+    asked: { about: "Fetches a page for somebody who uses Claude", names: ["Claude-User"] },
+    agent: { about: "Claude, doing something for a person", names: ["Claude-Agent"] },
+  }),
+  ...roles("Perplexity", { at: ["perplexity.ai"] }, {
+    crawler: { about: "Reads pages for an AI search engine", lists: ["https://www.perplexity.ai/perplexitybot.json"], names: ["PerplexityBot"] },
+    asked: { about: "Fetches a page for somebody who uses Perplexity", lists: ["https://www.perplexity.ai/perplexity-user.json"], names: ["Perplexity-User"] },
+  }),
+  ...roles("Mistral", { at: ["mistral.ai"] }, {
+    crawler: { about: "Reads pages for Mistral's AI", lists: ["https://mistral.ai/mistralai-index-ips.json"], names: ["MistralAI-Index", "MistralAI-Training"] },
+    asked: { about: "Fetches a page for somebody who uses Mistral's AI", lists: ["https://mistral.ai/mistralai-user-ips.json"], names: ["MistralAI-User"] },
+  }),
   { name: "Common Crawl", kind: AI, re: /ccbot/i, about: "Copies the web for research and AI training", at: ["commoncrawl.org"], lists: ["https://index.commoncrawl.org/ccbot.json"] },
   { name: "Amazon", kind: AI, re: /amazonbot/i, about: "Reads pages for Alexa and Amazon's AI", at: ["amazonbot.amazon"] },
   { name: "ByteDance", kind: AI, re: /bytespider/i, about: "Reads pages for the makers of TikTok", at: ["bytedance.com"] },
-  { name: "Meta", kind: LINKS, re: /meta-externalagent|facebookexternalhit|facebookbot|whatsapp/i, about: "Looks at links shared on Facebook, Instagram and WhatsApp", at: ["facebook.com", "fbsv.net"], own: /^(facebook|meta platforms)\b/i },
+  ...roles("Meta", { at: ["facebook.com", "fbsv.net"], own: /^(facebook|meta platforms)\b/i }, {
+    crawler: { about: "Reads pages for Meta's search and AI", names: ["meta-externalagent", "meta-webindexer", "FacebookBot"] },
+    asked: { about: "Looks at links that people share on Facebook, Instagram and WhatsApp, or ask its AI about", names: ["meta-externalfetcher", "facebookexternalhit", "WhatsApp"] },
+  }),
   { name: "Link preview", kind: LINKS, re: /twitterbot|linkedinbot|slackbot|slack-imgproxy|discordbot|telegrambot|pinterestbot|redditbot/i, about: "Looks at a link somebody shared in a chat or a post", at: [] },
   { name: "Ahrefs", kind: SEO, re: /ahrefsbot/i, about: "Maps who links to whom, and sells it", at: ["ahrefs.com", "ahrefs.net"], lists: ["https://api.ahrefs.com/v3/public/crawler-ip-ranges"], own: /^ahrefs\b/i },
   { name: "Semrush", kind: SEO, re: /semrushbot/i, about: "Maps search results and links, and sells it", at: ["semrush.com"] },
@@ -34,9 +70,18 @@ export const BOTS = [
   { name: "Uptime check", kind: UP, re: /uptimerobot|pingdom|statuscake|site24x7|better ?uptime|hetrixtools|freshping|cloudflare-healthchecks/i, about: "Checks that a site is up", at: [] },
 ];
 
-// Which of them a user agent says it is. Not by the address it gives: a bot of
-// example.org/claudebot is not Anthropic's.
+// Which of them a user agent says it is, with the name it gives. Not by the
+// address it gives: a bot of example.org/claudebot is not Anthropic's.
 export function makerIn(userAgent) {
   const said = userAgent.replace(/https?:\/\/\S+/gi, " ").replace(/\S{0,100}@\S+/g, " ");
-  return BOTS.find((b) => b.re.test(said)) || null;
+  for (const b of BOTS) {
+    const hit = b.re.exec(said);
+    if (hit) return { ...b, given: b.names ? b.names.find((name) => name.toLowerCase() === hit[0].toLowerCase()) : hit[0] };
+  }
+  return null;
 }
+// Whose site a link leads to, if it is one of theirs.
+export const makerAt = (host) => (BOTS.find((b) => b.maker && b.at.some((d) => host === d || host.endsWith(`.${d}`))) || { maker: "" }).maker;
+// Whose own network this is. More than its crawlers may come from there: what
+// customers have a company's AI do does too.
+export const ownerOf = (org) => BOTS.find((b) => b.own && b.own.test(org)) || null;

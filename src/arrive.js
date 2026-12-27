@@ -62,8 +62,8 @@ export async function arrived(env, address, { now = Date.now(), ua = "", org = "
   const there = !hasKey(env) && env.LABYRINTH_LOOKUPS;
   const asking = askingOf(env, mine.on, Boolean(there));
   const listed = mine.on.tor || mine.on.drop;
-  const bot = knownBot(ua);
-  const claims = bot && (bot.at.length || bot.lists) ? bot : null;
+  const bot = knownBot(ua, String(org || ""));
+  const claims = bot && (bot.at.length || bot.lists || bot.role === "network") ? bot : null;
   if (!asking.length && !listed && !claims) return "switched off";
   const minute = Math.floor(seconds / 60);
   if (mine.minute !== minute) Object.assign(mine, { minute, inMinute: 0 });

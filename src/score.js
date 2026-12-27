@@ -36,7 +36,7 @@ export function sharedBy({ tor, shodan, abuse, network }) {
 // seen: what was recorded here, every time in unix seconds and 0 for never:
 //   { total, last, days, after: [{ what, last }], marked, markedOther, attack, login,
 //     followed, person, browser, took }
-// known: { name, verdict } from the Known bots page. gang: null or { why }.
+// known: { name, verdict, role, given } from the Known bots page. gang: null or { why }.
 // tor and drop: true, false or null for nobody looked. abuse and shodan: an
 // answer of outside.js, or null. ipsum: 5, 3, 0 or null (ipsum.js).
 function reasonsFor({ seen, known, gang, tor, drop, abuse, shodan, ipsum, network }, now) {
@@ -62,11 +62,14 @@ function reasonsFor({ seen, known, gang, tor, drop, abuse, shodan, ipsum, networ
   own(0.25, seen.followed, "Followed a written hint, as an AI or a person would", "Read and understood text, as an AI or a person would");
   own(0.25, seen.took, "Went through page after page of fake company data", "Went through page after page of a company's data");
   // One that is known to lie about its name has that counted already, below.
-  if (!(known && known.verdict === "fake")) own(0.2, seen.browser, "A script dressed as a browser", "Claims to be a browser, without what a browser sends");
+  // Of one whose maker is known, it is no news either.
+  if (!(known && (known.verdict !== "open" || known.role === "network"))) own(0.2, seen.browser, "A script dressed as a browser", "Claims to be a browser, without what a browser sends");
   if (gang) own((gang.why || []).includes("marker") ? 0.3 : 0.2, seen.last, "Belongs to a campaign");
   if (seen.days >= 2) own(seen.days >= 4 ? 0.25 : 0.15, seen.last, `Came back on ${fmt(seen.days)} different days`);
   if (seen.total >= 20) own(seen.total >= 200 ? 0.3 : 0.15, seen.last, `${fmt(seen.total)} trapped requests`);
-  if (known && known.verdict === "fake") out.push({ w: 0.6, from: OWN, text: `Pretends to be ${known.name}`, open: true });
+  if (known && known.verdict === "fake") out.push({ w: 0.6, from: OWN, text: `Pretends to be ${known.given || known.name}`, open: true });
+
+  if (crawler(known) && !crossedBy(seen) && snoops(seen, now)) own(0.2, seen.last, `Verified, but went looking for ${seen.secrets.map((s) => s.what.toLowerCase()).filter((what, i, all) => all.indexOf(what) === i).join(" and ")}`);
 
   const share = sharedBy({ tor, shodan, abuse, network });
   // Two that tell of the same attacks: only the strongest counts in full.
@@ -87,6 +90,14 @@ function reasonsFor({ seen, known, gang, tor, drop, abuse, shodan, ipsum, networ
   return out.filter((r) => r.w > 0).sort((a, b) => b.w - a.w);
 }
 
+// Only what goes around by itself is held low. Behind a client that fetches for a
+// person, or that comes from a company's network without a name, may be anybody.
+const crawler = (known) => Boolean(known && known.verdict === "real" && (known.role || "crawler") === "crawler");
+const crossedBy = (seen) => Boolean(seen.marked || seen.attack || seen.login);
+// secrets: [{ path, what, last }], what it asked for that nothing links to and no crawler
+// needs. One may be an old link somewhere; two are no accident.
+const snoops = (seen, now) => new Set((seen.secrets || []).filter((s) => now - s.last <= 30 * DAY).map((s) => s.path)).size >= 2;
+
 const together = (reasons) => Math.round(100 * (1 - reasons.reduce((left, r) => left * (1 - r.w), 1)));
 
 // { score, level, reasons, held, open, answered }. `open` is the score from what
@@ -98,8 +109,7 @@ export function score(evidence, now = Date.now() / 1000) {
   const reasons = reasonsFor(evidence, now);
   // One that is who it says it is, is held low, unless it did what no
   // honest one would.
-  const crossed = Boolean(seen.marked || seen.attack || seen.login);
-  const held = Boolean(known && known.verdict === "real" && !crossed);
+  const held = crawler(known) && !crossedBy(seen) && !snoops(seen, now);
   const cap = (n) => (held ? Math.min(15, n) : n);
   const total = cap(together(reasons));
   const level = held ? "known" : total >= 80 ? "critical" : total >= 60 ? "high" : total >= 25 ? "medium" : (abuse || shodan) && seen.total >= 3 ? "low" : "unknown";

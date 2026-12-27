@@ -72,6 +72,15 @@ export function wornIn(headers, transport) {
 
 // ---- names for a page of probes ----------------------------------------------
 
+// Of what was found out about an address (verdictsOf in known.js), the one that a client shown as `name` is, or null. Nobody's name and a
+// network that is a maker's own go together, so that one fits any client without.
+export function verdictFor(one, name) {
+  if (!one) return null;
+  const says = name.startsWith("Says: ") ? name.slice(6) : name;
+  const all = one.all || [one];
+  return all.find((v) => v.claim === says) || (name.startsWith("Says: ") ? null : all.find((v) => v.role === "network")) || null;
+}
+
 // clients: { ip, tool, ua, sig, stack, n, worn, bare, mute }, asks: { ip, path, kind, n } of those that
 // claim to be a browser, kits: ip -> name (kits.js), verdicts: verdictsOf (known.js).
 // Returns { name(r), tool(r), dress(ip), of(ip) }: what one probe's bot is called, the same as the
@@ -105,11 +114,12 @@ export function namesFor({ clients = [], asks = [], kits = null, verdicts = null
   };
   const tool = (r) => {
     const kind = name(r);
-    const one = verdicts && verdicts.get(text(r.ip));
-    const says = kind.startsWith("Says: ") ? kind.slice(6) : kind;
-    if (!one || one.name !== says) return kind;
-    if (one.verdict === "fake") return `Says ${says}, is not`;
-    return one.verdict === "real" && says !== kind ? `${says}, confirmed` : kind;
+    const one = verdictFor(verdicts && verdicts.get(text(r.ip)), kind);
+    if (!one) return kind;
+    // Nothing better is known of a script or a browser from there. A tool keeps its name.
+    if (one.role === "network") return isScript(kind) || OPEN.has(kind) || kind === TOO_LITTLE ? one.name : kind;
+    if (one.verdict === "fake") return `${one.name}, fake`;
+    return one.verdict === "real" ? `${one.name}, verified` : kind;
   };
   const most = new Map();
   const dressed = new Map();

@@ -54,7 +54,7 @@ export const LEVELS = { critical: "Critical", high: "High", medium: "Medium", lo
 // The headline: the most telling thing that is known, and never more than that.
 export function headline({ level, score, reasons }, { abuse, mark, known, used, shared }) {
   if (known && known.verdict === "real") return known.name;
-  if (known && known.verdict === "fake") return known.name;
+  if (known && (known.verdict === "fake" || known.role === "network")) return known.name;
   if (used) return "Used a stolen password";
   if (abuse && abuse.reports && abuse.score >= 75 && !shared) return "Known attacker";
   if (mark & 2) return "Its network is on a list of criminal ones";
@@ -73,9 +73,9 @@ const NAMED = { real: ["sure", "Verified"], fake: ["false", "Fake"], open: ["", 
 function titled(rated, more) {
   const { known } = more;
   const said = headline(rated, more);
-  const [cls, word] = (known && said === known.name && NAMED[known.verdict]) || [];
-  const how = !word ? "" : known.verdict === "real" ? (Object.hasOwn(PROOF, known.proof) ? `Proven by ${PROOF[known.proof]}` : "Proven to be who it says it is") : known.verdict === "fake" ? "It says it is this bot, and it is not" : "It says it is this bot, and nobody can check that";
-  return `${known && known.verdict === "real" ? "" : `<span class="level">${LEVELS[rated.level]}</span>`}<strong>${esc(said)}${word ? ` <span class="badge${cls && ` ${cls}`}" title="${how}">${word}</span>` : ""}</strong>`;
+  const [cls, word] = (known && said === known.name && (known.role === "network" ? ["", "From its network"] : NAMED[known.verdict])) || [];
+  const how = !word ? "" : known.verdict === "real" ? (Object.hasOwn(PROOF, known.proof) ? `Proven by ${PROOF[known.proof]}` : "Proven to be who it says it is") : known.role === "network" ? "It comes from this company's own network. That says where it runs, not who sent it" : known.verdict === "fake" ? "It says it is this bot, and it is not" : "That is what it says, and nothing proves it";
+  return `${rated.level === "known" ? "" : `<span class="level">${LEVELS[rated.level]}</span>`}<strong>${esc(said)}${word ? ` <span class="badge${cls && ` ${cls}`}" title="${how}">${word}</span>` : ""}</strong>`;
 }
 
 // Whether the address may be many people's, in which case what is said of it counts less.
@@ -112,6 +112,7 @@ export function othersPanel({ ip, gang, who, mark = 0, listed, known, verdictWor
     const sub = asked.abuse
       ? abuse.reports ? `${times(abuse.people, "person", "people")} reported it ${times(abuse.reports, "time", "times")} in 30 days.` : "Nobody has reported it in 30 days."
       : on.abuse ? "Not looked up yet, so this is only what Labyrinth saw." : rated.reasons.some((r) => r.from !== OWN) ? "From what Labyrinth saw and what others know." : "This is only what Labyrinth saw.";
+    const snooped = rated.reasons.find((r) => r.text.startsWith("Verified, but "));
     const names = (state) => [...lists.filter(([, is]) => is === state).map(([name]) => name)];
     const clean = [...(on.ipsum && ipsum === 0 ? ["IPsum"] : []), ...names(false)];
     const waiting = [...(on.abuse && !asked.abuse ? ["AbuseIPDB"] : []), ...(on.shodan && !asked.shodan ? ["Shodan"] : []), ...(on.ipsum && ipsum === null ? ["IPsum"] : []), ...names(null)];
@@ -122,15 +123,16 @@ export function othersPanel({ ip, gang, who, mark = 0, listed, known, verdictWor
       line("Host name", who.hosts && who.hosts.length ? who.hosts.slice(0, 2).map(esc).join(", ") : "") +
       line("Registered to", who.registered) +
       line("Shodan's tags", tags.join(", ")) +
-      line("Says it is", known && !["real", "fake"].includes(known.verdict) ? `${esc(known.name)}, which ${verdictWord}` : "") +
-      line("Confirmed by", known && known.verdict === "real" && Object.hasOwn(PROOF, known.proof) ? PROOF[known.proof] : "") +
+      line("Says it is", known && known.role !== "network" && !["real", "fake"].includes(known.verdict) ? `${esc(known.name.replace(/^Says it's /, ""))}, which ${verdictWord}` : "") +
+      line("What is known of it", known && known.role === "network" ? "It comes from this company's own network, and gives no name of the company's bots. That says where it runs, not who sent it" : known && known.verdict === "real" && ["asked", "agent"].includes(known.role) ? "A person is behind it, so it is judged by what it does, like anybody" : "") +
+      line("Verified by", known && known.verdict === "real" && Object.hasOwn(PROOF, known.proof) ? PROOF[known.proof] : "") +
       line("Seen but not counted", `${asked.shodan && shodan.ports.length ? "open ports, " : ""}the country, the network's name`) +
       line("Checked and clean", clean.join(", ")) +
       line("Not checked yet", waiting.length ? `${waiting.join(", ")}${names(null).length ? `. Lists are compared around ${when(nextLists(now))}` : ""}` : "") +
       line("Switched off", off.join(", ")) +
       line("From Labyrinth's own findings alone", `${rated.open} of 100`);
     top =
-      `<details class="rated ${rated.level}"><summary>${ring(rated)}<span class="say">${titled(rated, { abuse: asked.abuse, mark, known, used, shared })}<span class="told">${sub}</span><span class="why"><span class="shut">Why ${rated.score}?</span><span class="open">Close</span></span></span></summary>` +
+      `<details class="rated ${rated.level}"><summary>${ring(rated)}<span class="say">${titled(rated, { abuse: asked.abuse, mark, known, used, shared })}<span class="told">${snooped ? `${esc(snooped.text)}. ` : ""}${sub}</span><span class="why"><span class="shut">Why ${rated.score}?</span><span class="open">Close</span></span></span></summary>` +
       `<div class="reasons"><h3>Why ${rated.score}</h3>${rated.reasons.length ? `<ul>${rated.reasons.map(reason).join("")}</ul>` : ""}${rated.held ? "<p>It is who it says it is, so its score is held at 15 or less.</p>" : ""}${rated.level === "unknown" ? "<p>Unknown is not the same as harmless: there is just too little to go on.</p>" : ""}${more}</div></details>`;
   }
 

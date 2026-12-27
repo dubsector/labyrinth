@@ -10,7 +10,7 @@ const L = "Mozilla/5.0 (l9scan/2.0; +https://leakix.net)";
 const O = "Mozilla/5.0 (compatible; Sogou web spider/4.0)";
 
 test("a bot is known by what it says, and a program anybody can run is not one", () => {
-  assert.equal(knownBot(G).name, "Google");
+  assert.equal(knownBot(G).name, "Google crawler");
   assert.equal(knownBot(L).name, "LeakIX");
   assert.equal(knownBot("Mozilla/5.0 (compatible; +https://probe.example/about)").name, "probe.example");
   assert.equal(knownBot("ExampleBot/1.0; +bot@crawl.probe.example").at[0], "probe.example");
@@ -60,11 +60,12 @@ test("the real one, the one that pretends, and the one nobody can tell", async (
     back: { "a1.scan.leakix.org": "203.0.113.5", "a2.scan.leakix.org": "192.0.2.200" },
   });
   assert.deepEqual(verdicts(doc), { "192.0.2.3": "real", "198.51.100.7": "fake", "203.0.113.5": "real", "203.0.113.6": "open", "203.0.113.8": "open" });
-  assert.equal(doc.bots[0].name, "Google");
+  assert.equal(doc.bots[0].name, "Google crawler");
   const clause = withoutKnown(doc);
   assert.ok(clause.startsWith(" AND index1 NOT IN (") && !clause.includes("198.51.100.7") && clause.includes("'203.0.113.5'"), "a fake is not hidden");
   const html = drawKnown(doc);
-  assert.match(html, /1 confirmed<\/span>, <span class="fake">1 false/);
+  assert.match(html, /Google crawler.*?>Verified<.*?Capped at 15/s);
+  assert.match(html, /Says it&#39;s Googlebot.*?>Fake<.*?Not capped/s);
 });
 
 test("no answer proves nothing, and what was found out is not asked again", async () => {
