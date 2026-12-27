@@ -130,4 +130,14 @@ test("the page: a short list, no buttons for those who may not, nothing as marku
   assert.ok(!(await (await wanted(null, envWith(stored), ctx)).text()).includes(A));
   assert.equal((await wanted(null, envWith(stored), { ...ctx, form: new URLSearchParams({ do: "unwant", id: "../x" }) })).status, 400);
   assert.equal(WANTED.shown, 10);
+  // The points have no "of 100". The threat score is the one on the entry's own page.
+  const gangs = { v: 1, next: 4, gangs: [{ id: 3, name: "x", level: "confirmed", why: ["tool"], members: { [B]: NOW, [C]: NOW }, first: 1, last: NOW, score: 87 }] };
+  const both = drawWanted(doc, { here: "/w", token: "t", bot: "/bot", gangs, now: NOW });
+  assert.match(both, /<dt>Points<\/dt><dd>60<\/dd><dt>Threat score<\/dt><dd>87 of 100, the highest among its addresses/);
+  assert.match(both, /<td class="num" data-v="87">87<\/td>/);
+  assert.equal(both.split(`data-score="/bot?ip=${A}"`).length, 3, "in the card and in the table");
+  assert.ok(!/Danger<|danger number/.test(both));
+  assert.match(viewer, /<dt>Threat score<\/dt><dd>–<\/dd>/, "a campaign that is gone has none");
+  const answer = await wanted(null, envWith(new Map([[KEYS.wanted, JSON.stringify(doc)]])), ctx);
+  assert.match(answer.headers.get("content-security-policy"), /connect-src 'self'/, "the page may ask for the scores");
 });
