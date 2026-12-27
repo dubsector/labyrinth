@@ -15,7 +15,7 @@ import { hashUnit } from "./pacing.js";
 import { COME_BACK, jobAt, startJob } from "./jobs.js";
 import { commitLog, deployToken, repositoryPath } from "./repository.js";
 import { HTML_ANSWER, nightLogin, passOf, staffPage } from "./signin.js";
-import { numbers, world } from "./world.js";
+import { has, numbers, world } from "./world.js";
 
 const DAY = 86400;
 const TEXT = "text/plain; charset=utf-8";
@@ -57,7 +57,7 @@ function copies(secret, host, now) {
 
 const listed = (all) => {
   const rows = [...all].sort((a, b) => a.day - b.day).map((c) => `<a href="/${c.name}">${c.name}</a>${" ".repeat(40 - c.name.length)}${dayOf(c.at)} ${clockOf(c.at).slice(0, 5)}  ${String(c.size).padStart(12)}`);
-  return `<!DOCTYPE html>\n<html lang="en">\n<head><meta charset="utf-8"><title>Backups</title></head>\n<body>\n<h1>Backups</h1>\n<pre>\n${rows.join("\n")}\n</pre>\n<p>${all.length} files. They are kept in cold storage, so fetching one takes a while.</p>\n</body>\n</html>\n`;
+  return `<!DOCTYPE html>\n<html lang="en">\n<head><meta charset="utf-8"><title>Backups</title></head>\n<body>\n<h1>Backups</h1>\n<pre>\n${rows.join("\n")}\n</pre>\n<p>${all.length} files. They are kept in cold storage, so fetching one takes a while.</p>${has("circle") && has("api") ? `\n<p>What is not in them is in the <a href="/backup/key-notes.txt">notes</a>.</p>` : ""}\n</body>\n</html>\n`;
 };
 
 // The first rows of a table that nobody has, with one login in them.

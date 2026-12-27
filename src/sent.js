@@ -11,6 +11,7 @@
 // than a 404, is the answer.
 
 import { exchangeReply, EXCHANGE_SENDS } from "./exchange.js";
+import { partOf } from "./sites-list.js";
 import { isCompanyHost } from "./world.js";
 import { exploitOf, exploitDecoy, SERVER_ACTION } from "./exploits.js";
 import { KINDS, kindIn } from "./attacks.js";
@@ -38,10 +39,11 @@ function shellReply(sent, ctx) {
   const attack = exploitOf(ctx.request, ctx.url) || (kindIn(sent.text) && KINDS[kindIn(sent.text)].name);
   return attack ? { ...exploitDecoy(attack), family: "exploit" } : null;
 }
-// Something for the storage that the cloud key opens (cloud.js), which only gives.
-function storageReply(sent, ctx) {
+// Something for the storage that the cloud key opens (cloud.js), which only gives, or for a
+// door in the circle of keys (circle.js).
+function moduleReply(sent, ctx) {
   const { visit } = ctx;
-  const made = visit && visit.part === "cloud" && visit.code && visit.code.answer(ctx.request, ctx.url, visit, { secret: ctx.secret, host: ctx.host.toLowerCase().replace(/^www\./, ""), names: ctx.names, planting: ctx.planting });
+  const made = visit && ["cloud", "circle"].includes(visit.part) && visit.code && visit.code.answer(ctx.request, ctx.url, visit, { secret: ctx.secret, host: ctx.host.toLowerCase().replace(/^www\./, ""), names: ctx.names, part: partOf(ctx.url.hostname.toLowerCase()), planting: ctx.planting });
   return made ? made.decoy : null;
 }
 export const FAMILIES = [
@@ -79,14 +81,14 @@ export const FAMILIES = [
   // with a browser too.
   { name: "exchange", path: EXCHANGE_SENDS, api: true, company: true, blind: true, answer: exchangeReply },
   // Anything else that is sent to such a host, where what was sent is an attack.
-  // Without one it may be for the storage, and else the site's own 404 stands.
+  // Without one it may be for one of the two, and else the site's own 404 stands.
   {
     name: "exploit",
     path: /^\//,
     company: true,
     answer: (sent, ctx) => {
       const kind = kindIn(sent.text);
-      return kind ? exploitDecoy(KINDS[kind].name) : storageReply(sent, ctx);
+      return kind ? exploitDecoy(KINDS[kind].name) : moduleReply(sent, ctx);
     },
   },
 ];

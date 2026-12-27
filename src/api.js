@@ -71,6 +71,7 @@ const CALLS = [
   { path: "/export/customers.csv", what: "export", title: "Export the customers, prepared as a job", shut: true, job: true },
   { path: "/export/invoices.csv", what: "line", title: "Export all invoices", part: "line", line: true },
   { path: "/queue/{id}", what: "line", title: "Where an export is in the line", part: "line" },
+  { path: "/payouts", what: "payouts", title: "List the payouts to customers", shut: true, part: "circle" },
   { path: "/admin/keys", what: "keys", title: "List the API keys", many: "Key", shut: true },
   { path: "/admin/accounts", what: "accounts", title: "List the service accounts", many: "Account", shut: true, company: true },
 ];
@@ -270,7 +271,7 @@ export function shownKey(request, url) {
 }
 
 // "open": a key that opens, and whose it is. "shut": none shown. "wrong".
-function doorFor(request, url, { secret, now, planting, host }) {
+export function doorFor(request, url, { secret, now, planting, host }) {
   const shown = shownKey(request, url);
   if (!shown) return { door: "shut", said: "no key", via: null };
   if (world.story && shown.value.includes(adminKey(secret, ownHost(url, host)))) return { door: "open", key: shown.value, via: null, admin: true, used: { place: placeNumber("history"), tag: 0 }, said: `the key from the repository's history by ${shown.by}` };
@@ -286,7 +287,7 @@ function doorFor(request, url, { secret, now, planting, host }) {
 const say = (status, body, more = {}) => ({ kind: "rest", type: JSON_TYPE, status, body: `${JSON.stringify(body, null, 1)}\n`, family: "api", ...more });
 // What a walk through all of it is after, the records one by one, the keys and the
 // export, is held for as long as this bot allows, and so is being told no there.
-const turnedAway = (door, more = { quick: true }) =>
+export const turnedAway = (door, more = { quick: true }) =>
   door.door === "shut"
     ? say(401, { error: "api key required" }, { ...more, action: "asked for a key" })
     : say(403, { error: "key not valid" }, { ...more, action: door.said });
@@ -424,7 +425,7 @@ export function apiReply(sent, ctx) {
   const admin = /\/admin\/export\/?$/.test(url.pathname);
   if (admin && !world.story) return null;
   if (door.door === "open" && /\/export\/?$/.test(url.pathname)) return sent.method === "POST" ? using(exportStarted(door, url, { secret: ctx.secret, host: ctx.host, now }, false, admin)) : null;
-  return door.door === "open" ? using(say(403, { error: "this key is read only" }, { quick: true, action: `tried a change with ${door.said}` })) : turnedAway(door);
+  return door.door === "open" ? using(say(403, { error: "this key is read only", ...(has("circle") && { message: "The key for writing is in the settings file.", url: `${BASE}/payouts/settings` }) }, { quick: true, action: `tried a change with ${door.said}` })) : turnedAway(door);
 }
 
 // ---- the description ---------------------------------------------------------------

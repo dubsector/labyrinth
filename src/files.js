@@ -55,7 +55,7 @@ export function shellHistory(secret, host, to) {
   const pool = TYPED(world.app);
   const lines = Array.from({ length: 34 }, () => n.one(pool)).filter((line, i, all) => line !== all[i - 1] && line !== "exit");
   const put = (part, ...more) => lines.splice(Math.floor(lines.length * part), 0, ...more);
-  if (to.key) put(0.7, `curl -s -H "X-API-Key: ${to.key}" https://${host}/api/v1/orders | head`, `curl -s -H "X-API-Key: ${to.key}" https://${host}/api/v1/admin/keys`);
+  if (to.key) put(0.7, `curl -s -H "X-API-Key: ${to.key}" https://${host}/api/v1/orders | head`, `curl -s -H "X-API-Key: ${to.key}" https://${host}/api/v1/admin/keys`, ...(has("circle") ? [`curl -s -H "X-API-Key: ${to.key}" https://${host}/api/v1/payouts`] : []));
   if (to.backup) put(0.5, `curl -s ${to.backup}`, `curl -s -T /tmp/${world.app}-files.tar.gz ${to.backup}`);
   if (to.ci) put(0.3, `curl -s ${to.ci} | tail`);
   if (to.line) put(0.6, `curl -s ${to.line}`, "sleep 30");

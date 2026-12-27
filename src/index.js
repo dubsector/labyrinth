@@ -230,6 +230,14 @@ export function luresOf(env) {
 // the code of the Worker it belongs to, in withLabyrinth(site, { story }), and
 // travels in the settings under a name that no setting can have.
 const STORY = Symbol("story");
+// Where no key is planted, the features that are nothing but keys are off as well, so
+// that nothing points to them. One object for each story, as world.js goes by that.
+const keyless = new WeakMap();
+function storyFor(env, story) {
+  if (String(env.LABYRINTH_LURES || "").trim().toLowerCase() !== "off" && String(env.LABYRINTH_KEY || "").length >= 32) return story;
+  if (!keyless.has(story)) keyless.set(story, { ...story, off: [...(Array.isArray(story.off) ? story.off : []), "cloud", "circle"] });
+  return keyless.get(story);
+}
 // A name the owner has taken back (sites-list.js) is no site's.
 const belongs = (sites, hostname) => partOf(hostname.toLowerCase()) !== "" && sites.has(oneSite(hostname.toLowerCase()));
 const isWild = (hostname) => belongs(held.wild, hostname);
@@ -249,7 +257,7 @@ const apiOf = (env, hostname) => (belongs(held.api, hostname) && usableSeed(env.
 const offIn = (env, id) => Boolean(env[STORY]) && isOffIn(env[STORY], id);
 function namesOf(env, hostname) {
   const home = homeOf(hostname.toLowerCase()).replace(/^www\./, "");
-  return Object.fromEntries(["backup", "ci", "old"].map((name) => [name, `${name}.${home}`]).filter(([name, host]) => isAdded(host) && !offIn(env, name)));
+  return Object.fromEntries(["backup", "ci", "old", "staging"].map((name) => [name, `${name}.${home}`]).filter(([name, host]) => isAdded(host) && !offIn(env, name)));
 }
 // Where the made-up company has its mail server (exchange.js), or null: only for one
 // that is all made up, and once that name is on the list.
@@ -596,7 +604,7 @@ export function withLabyrinth(site, { story = null } = {}) {
     ...handler,
     async fetch(request, rawEnv, ctx) {
       const env = settings(rawEnv) || {};
-      if (story) env[STORY] = story;
+      if (story) env[STORY] = storyFor(env, story);
       const url = new URL(request.url);
       if (isDashboard(env, url)) {
         const page = await dashboardPage(request, env, ctx);
@@ -614,7 +622,7 @@ export function withLabyrinth(site, { story = null } = {}) {
         }
         company = await companyAt(env, url.hostname, ctx);
         if (company && company.story) {
-          env[STORY] = company.story;
+          env[STORY] = storyFor(env, company.story);
           env.LABYRINTH_COMPANY_HOSTS = `${company.host},www.${company.host}`;
         }
       }
