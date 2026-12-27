@@ -11,6 +11,14 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
+## Dashboard 0.92.0 (dashboard-v0.92.0)
+
+- Campaigns: addresses beside each other on one network can be one campaign now. It takes ten different files from each of them, and a first visit within two minutes of each other, or within the hour with the same program. Before, a crew that rented all its addresses in one place was never one, and could take several places on the Most wanted list.
+- Fixed: with many visitors, the run left some of them out by the digits of their address. Now the newest are always looked at first.
+- One that was not looked at in a run stays in its campaign.
+
+Sites need to do nothing.
+
 ## Dashboard 0.91.0 (dashboard-v0.91.0)
 
 - It carries Maze 0.47.0.
