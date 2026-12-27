@@ -7,6 +7,14 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+## Maze 0.39.0 (trap-v0.39.0) and Dashboard 0.67.0 (dashboard-v0.67.0)
+
+- Every installation answers in a way of its own, worked out from its own secret and the name that is asked. The code is public, so what all of them did alike was a sign to find them by. Waits are up to three tenths shorter or longer than what was learned, on average the same, and never past what a bot is known to sit through.
+- The headers differ per installation and per kind of answer. The one combination that all answers had is gone.
+- Small answers say how long they are, and a request for the details only takes a moment, as it does elsewhere.
+- `/.aws/credentials` and `/.aws/config` have the layout such files have.
+- An installation without `LABYRINTH_SEED` or `LABYRINTH_KEY` varies by its name only, which anybody can work out. Set one of them.
+
 ## Maze 0.38.0 (trap-v0.38.0)
 
 - New in a made-up company: a box in the customer portal, and a call of the API, that take the address of a file with orders, as if the server would fetch it. Bots put addresses in such boxes that only a server can reach.

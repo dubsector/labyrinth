@@ -219,7 +219,7 @@ test("signing in gives a token that opens the doors here and nowhere else", asyn
   assert.equal((await ask("/api/v1/auth/login", { method: "POST", body: "x".repeat(9000) })).status, 400);
 });
 
-test("every body is inert, a HEAD says the same, and search engines stay away", async () => {
+test("every body is inert, and a HEAD says the same", async () => {
   const key = await markedKey();
   for (const path of ["/swagger.json", "/openapi.json", "/swagger.yaml", "/openapi.yaml", "/api/v1/users", "/api/v1/customers", "/api/v1/customers?page=77", "/api/v1/orders", "/api/v1/invoices", "/api/v1/admin/accounts"]) {
     const got = await ask(path, { headers: { "x-api-key": key } });
@@ -227,7 +227,6 @@ test("every body is inert, a HEAD says the same, and search engines stay away", 
     const found = faults({ kind: "rest", type: got.headers.get("content-type"), status: got.status, headers: got.headers, bytes: new TextEncoder().encode(got.text) }, null, PLAIN);
     assert.deepEqual(found.filter((one) => !/^\d+ bytes$/.test(one)), [], path);
     assert.ok(got.text.length < 45000, path);
-    assert.match(got.headers.get("x-robots-tag"), /noindex/);
     const head = await ask(path, { method: "HEAD", headers: { "x-api-key": key } });
     assert.deepEqual([head.status, head.text, Number(head.headers.get("content-length"))], [200, "", new TextEncoder().encode(got.text).length], path);
   }

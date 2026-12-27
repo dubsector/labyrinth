@@ -32,6 +32,9 @@
 // thing is a few dozen requests, not thousands.
 //
 // Options (all optional):
+//   manner    what mannerOf() in manner.js returns for the host: how this one
+//             installation varies its waits and its headers. Left out, every
+//             answer takes exactly its delay and all have the same headers.
 //   delayMs   how long to trickle each decoy over, in ms (default 7000)
 //   pace      function that picks the delay for this one request instead. It
 //             gets { kind: "door" | "lead" | "file", steps, tool, path, via } - a door
@@ -702,7 +705,7 @@ export function labyrinth(request, options = {}) {
 const FULL = { status: 429, type: "text/plain; charset=utf-8", body: "Too many requests\n", quick: true, action: "past its limit for the day", headers: { "retry-after": "3600" } };
 const isDeep = (decoy) => decoy.kind === "rest" || decoy.kind === "trail" || decoy.family === "signin" || decoy.family === "portal" || decoy.family === "exchange" || decoy.family === "inside" || decoy.family === "registry" || decoy.family === "builds" || decoy.family === "line" || decoy.family === "old" || decoy.family === "shell" || decoy.family === "map" || decoy.family === "ask" || decoy.family === "cloud" || decoy.family === "vite" || decoy.family === "circle" || decoy.family === "import";
 export function serve(request, url, made, options = {}, { steps = 0, via = null, planting = null, unknown = false } = {}) {
-  const { onHit, pace, allow } = options;
+  const { onHit, pace, allow, manner } = options;
   const { method } = request;
   const { pathname } = url;
   // On its own name a mail server is all there is.
@@ -750,20 +753,24 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
   else if (decoy.type === HTML) headers["content-security-policy"] = `default-src 'none'; ${decoy.styled ? "style-src 'unsafe-inline'; " : ""}sandbox`;
   // The two parts that such a page names (reading.js), and nothing else.
   if (decoy.parts && headers["content-security-policy"]) headers["content-security-policy"] = `${headers["content-security-policy"].replace(/style-src 'unsafe-inline'; /, "").replace("default-src 'none'; ", `default-src 'none'; style-src 'unsafe-inline' 'self'; img-src 'self'; `)}`;
+  const bytes = big ? big.bytes : typeof decoy.body === "string" ? ENCODER.encode(decoy.body) : decoy.body;
+  // And all of it in the way of this one installation (manner.js).
+  if (manner && !decoy.plain) manner.dress(headers, { is: kind === "trail" || (decoy.type && /html/.test(decoy.type)) ? "page" : decoy.family === "api" || kind === "rest" || kind === "stream" ? "api" : "file", own: decoy.headers, part: options.part, path: pathname, body: big || status !== 200 ? null : bytes, now: options.now || Date.now(), relayed: Boolean(options.relayed) });
   // Ways to sign in are offered in a line each.
   const sent = () => {
     const all = new Headers(headers);
     for (const offer of decoy.offers || []) all.append("www-authenticate", offer);
     return all;
   };
-  const bytes = big ? big.bytes : typeof decoy.body === "string" ? ENCODER.encode(decoy.body) : decoy.body;
 
   // A HEAD is answered at once: what the GET would say about itself, and the
   // length a server would give for a file. Nothing is held open and nothing is
-  // reported; the GET that follows is the probe.
+  // reported; the GET that follows is the probe. For an installation with a manner of its
+  // own it takes the moment that looking a file up takes.
   if (method === "HEAD") {
     headers["content-length"] = String(big ? big.promised : bytes.length);
-    return new Response(null, { status, headers: sent() });
+    const answer = new Response(null, { status, headers: sent() });
+    return manner ? sleep(manner.head(pathname)).then(() => answer) : answer;
   }
 
   const tool = toolFor(request, pathname);
@@ -792,12 +799,21 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
     delayMs = Math.min(delayMs, QUICK_MS);
     if (paced) paced = { ...paced, tag: "" };
   }
+  // What was meant is what is learned from. What it takes is another matter.
+  let meantMs = decoy.late ? Math.min(delayMs, LATE_MS) : delayMs;
+  if (manner && !big) {
+    const bounds = decoy.quick || !paced ? {} : { least: paced.least, most: paced.most };
+    delayMs = manner.time(meantMs, pathname, { ...bounds, most: Math.min(bounds.most || Infinity, decoy.late ? LATE_MS : Infinity, Number(options.maxMs) || Infinity) });
+  }
 
   const plan = decoy.late ? { waits: [], ends: [], totalMs: Math.min(delayMs, LATE_MS) } : big ? big.plan : schedule(bytes, delayMs, kind === "git" ? GIT_GAP_MS : 0, Math.random, decoy.first || 0);
   // A decoy that has to finish early reports the time it really planned to
   // take, so that whoever learns from these records is not told a scanner sat
   // through a delay it was never given.
-  if (big || plan.totalMs < Math.round(delayMs)) delayMs = plan.totalMs;
+  if (big || plan.totalMs < Math.round(delayMs)) {
+    delayMs = plan.totalMs;
+    meantMs = big ? delayMs : Math.min(meantMs, delayMs);
+  }
   // How long the big download takes is its own business: the pacing picked
   // nothing here, and is not to learn from it.
   if (big && paced) paced = { ...paced, tag: "" };
@@ -819,6 +835,7 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
           site: url.hostname,
           steps,
           delayMs,
+          meantMs,
           pace: paced,
           unknown,
           ...(action ? { sent: { method, family: big ? "download" : decoy.family || "", action } } : {}),
@@ -837,8 +854,9 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
   // Nothing at first and then all of it: a refusal, whose status is what tells.
   if (decoy.late) return comesLate(new Response(bytes.length ? bytes : null, { status, headers: sent() }), plan.totalMs, stay);
   if (!big) {
-    // Programs that take files want to know how long one is before they read it.
-    if (decoy.family !== "cloud") return new Response(trickle(bytes, plan, stay), { status, headers: sent() });
+    // Programs that take files want to know how long one is before they read it. And where a
+    // HEAD says it, the answer itself has to say the same.
+    if ((decoy.family !== "cloud" && !manner) || /event-stream|ndjson/.test(decoy.type || "")) return new Response(trickle(bytes, plan, stay), { status, headers: sent() });
     headers["content-length"] = String(bytes.length);
     if (typeof FixedLengthStream !== "function") return new Response(trickle(bytes, plan, stay), { status, headers: sent() });
     const { readable, writable } = new FixedLengthStream(bytes.length);

@@ -102,7 +102,7 @@ const own = (secret, host) => ({
 // ---- the files of the machine --------------------------------------------------------
 
 const PLAIN = "";
-const EXAMPLE = "EXAMPLE";
+// The sign-ins for other services have the look of one and are far too short to be one.
 // What lies at a path, or null. Every home folder is that of the one developer.
 //   its: { secret, host, names, who }, and key and cloud, the planted keys, or "" for none
 function fileOf(path, { secret, host, names, key, cloud, who }) {
@@ -125,11 +125,11 @@ function fileOf(path, { secret, host, names, key, cloud, who }) {
   const [, below] = /^\/(?:root|(?:home|Users)\/[\w.-]{1,40})\/(.{1,80})$/.exec(path) || [];
   switch (below) {
     case ".claude/.credentials.json":
-      return [JSON_TYPE, () => `${JSON.stringify({ claudeAiOauth: { accessToken: `sk-ant-oat01-${EXAMPLE}-${token("a1")}`, refreshToken: `sk-ant-ort01-${EXAMPLE}-${token("a2")}`, scopes: ["user:inference", "user:profile"], subscriptionType: "pro" } })}\n`];
+      return [JSON_TYPE, () => `${JSON.stringify({ claudeAiOauth: { accessToken: `sk-ant-oat01-${token("a1", 20)}`, refreshToken: `sk-ant-ort01-${token("a2", 20)}`, scopes: ["user:inference", "user:profile"], subscriptionType: "pro" } })}\n`];
     case ".claude.json":
       return [JSON_TYPE, () => `${JSON.stringify({ numStartups: 41, hasCompletedOnboarding: true, projects: { [root]: { allowedTools: [], history: [] } } }, null, 2)}\n`];
     case ".codex/auth.json":
-      return [JSON_TYPE, () => `${JSON.stringify({ OPENAI_API_KEY: null, tokens: { access_token: `${EXAMPLE}.${token("o1")}`, refresh_token: `rt_${EXAMPLE}_${token("o2")}` } }, null, 2)}\n`];
+      return [JSON_TYPE, () => `${JSON.stringify({ OPENAI_API_KEY: null, tokens: { access_token: token("o1", 24), refresh_token: `rt_${token("o2")}` } }, null, 2)}\n`];
     case ".aws/credentials":
       // The one that opens the storage (cloud.js), where there is one. No signature is ever checked.
       if (cloud) return [PLAIN, () => `[default]\naws_access_key_id = ${cloud}\naws_secret_access_key = ${hexOf(secret, `cloud|${cloud}`, 18)}\nregion = us-east-1\nendpoint_url = https://${names.backup}\n`, "cloud"];
@@ -138,7 +138,7 @@ function fileOf(path, { secret, host, names, key, cloud, who }) {
     case ".ssh/id_rsa":
       return [PLAIN, () => fileDecoy(`/${below}`, null).body];
     case ".ssh/known_hosts":
-      return names.old ? [PLAIN, () => `${names.old} ssh-ed25519 ${EXAMPLE}${base64(token("host"))}\n`] : null;
+      return names.old ? [PLAIN, () => `${names.old} ssh-ed25519 AAAAC3NzaC1lZDI1NTE5${base64(token("host"))}\n`] : null;
     case ".bash_history":
       return [
         PLAIN,
@@ -193,9 +193,9 @@ function isBroken(said) {
 const small = (value, most) => (Number.isInteger(value) && value > 0 ? Math.min(value, most) : 0);
 const say = (visit, type, body, action, more = {}) => {
   const print = `${body.length.toString(16)}-${visit.who.slice(0, 11)}`;
-  return { kind: "vite", family: "vite", type, body, action, quick: true, tag: `maze:vite:${visit.variant + 1}`, headers: { "cache-control": "no-cache, no-transform", vary: "Origin", etag: `W/"${print}"` }, ...more };
+  return { kind: "vite", family: "vite", type, body, action, quick: true, tag: `maze:vite:${visit.variant + 1}`, headers: { "cache-control": "no-cache", vary: "Origin", etag: `W/"${print}"` }, ...more };
 };
-const bare = { "cache-control": "no-cache, no-transform", vary: "Origin" };
+const bare = { "cache-control": "no-cache", vary: "Origin" };
 // Known attacks are written down as such, whatever they get (exploits.js).
 const attack = (visit, type, body, what, more = {}) => say(visit, type, body, `break-in Vite, ${what}`, { kind: "exploit", ...more });
 // Text without a type: nothing may run in it, wherever it is opened.

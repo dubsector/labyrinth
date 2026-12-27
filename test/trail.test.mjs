@@ -74,7 +74,7 @@ test("six documents lead to exactly twenty-two, four of them only in words", asy
     assert.ok(got, path);
     assert.equal(got.status, 200, path);
     assert.match(got.headers.get("content-type"), /^text\/markdown/);
-    assert.match(got.headers.get("x-robots-tag"), /noindex/);
+    assert.match(got.headers.get("x-robots-tag"), /noindex|none/);
     said.push(got.text);
     for (const lead of leads(got.text)) found.add(lead);
     for (const hint of hints) if (new RegExp(`(called|name|with) (simply called )?(the plain name )?${/([a-z-]+)\.md$/.exec(hint)[1]}\\b|(called|name) ${/([a-z-]+)\.md$/.exec(hint)[1]}\\b`).test(got.text)) found.add(hint);

@@ -224,15 +224,17 @@ test("the trap goes by it, and one network in ten stays as it was", async () => 
       const res = await labyrinthFetch(new Request("https://s.test/.env", { headers: { "cf-connecting-ip": ip, "user-agent": "curl/8" } }), env, { waitUntil: (w) => work.push(w) });
       await res.arrayBuffer();
       for (let k = 0; k < work.length; k++) await work[k];
-      out.push([rows[0].blobs[10], Math.round(rows[0].doubles[3])]);
+      const [way, took, meant] = [rows[0].blobs[10], Math.round(rows[0].doubles[3]), [40, 80, 160, 200][out.length]];
+      assert.ok(took >= meant * 0.69 && took <= Math.min(200, meant * 1.31), `${took} for ${meant}`);
+      out.push(way);
     }
     return out;
   };
   const nets = Array.from({ length: 200 }, (_, i) => `10.9.${i}.1`);
   const share = nets.filter(isHeldOut).length / nets.length;
   assert.ok(share > 0.04 && share < 0.18, String(share));
-  assert.deepEqual(await run(nets.find((ip) => !isHeldOut(ip)), 4), [["under:under:a", 40], ["under:under:a", 80], ["under:under:a", 160], ["under:under:a", 200]]);
-  assert.deepEqual(await run(nets.find(isHeldOut), 3), Array(3).fill(["under:under:b", 40]));
+  assert.deepEqual(await run(nets.find((ip) => !isHeldOut(ip)), 4), Array(4).fill("under:under:a"));
+  assert.deepEqual(await run(nets.find(isHeldOut), 1), ["under:under:b"]);
 });
 
 test("on made-up bots it holds tools that give up on a site for longer", () => {

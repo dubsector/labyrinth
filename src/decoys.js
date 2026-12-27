@@ -635,6 +635,9 @@ export function fileDecoy(lower, dress) {
     const made = writtenAt(lower.endsWith(".gz") ? lower.slice(0, -3) : lower);
     return { kind: "gz", type: "application/gzip", body: gzip(bytesOf(sql(made)), made) };
   }
+  // A key file of a cloud has a layout of its own, which programs take apart.
+  const cloud = /(?:^|\/)\.?aws\/(credentials|config)$/.exec(lower.replace(COPY, ""));
+  if (cloud) return { kind: "env", type: TEXT, body: `${written(when).replace(/^(?!#)/, "# ")}\n[default]\n${cloud[1] === "config" ? "region = us-east-1\noutput = json\n" : "aws_access_key_id = AKIAIOSFODNN7EXAMPLE\naws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY\n"}` };
   return { kind: "env", type: TEXT, body: dotenv("", when) };
 }
 

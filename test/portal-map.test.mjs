@@ -54,7 +54,7 @@ test("the portal's page names the script, the script its map, and the map is a s
   assert.doesNotThrow(() => new Function(script.text));
   const map = await ask("/portal/app.js.map");
   assert.match(map.headers.get("content-type"), /^application\/json/);
-  assert.match(map.headers.get("cache-control"), /no-store/);
+  assert.match(map.headers.get("cache-control"), /no-store|no-cache|private|must-revalidate/);
   assert.ok(map.text.length < 8192, String(map.text.length));
   const its = JSON.parse(map.text);
   assert.deepEqual([its.version, its.sources.length, its.sourcesContent.length], [3, 5 - 1, 4]);
