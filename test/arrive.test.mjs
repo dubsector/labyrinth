@@ -209,6 +209,49 @@ test("the hourly run catches up on bots of long ago that nobody asked about", as
   assert.equal(w.asked.length, 0, "once");
 });
 
+test("a service that is down or refuses is not asked again and again", async () => {
+  for (const status of [429, 503]) {
+    forget();
+    const w = world({ on: { abuse: true } });
+    let asked = 0;
+    w.fetch = async (url) => (String(url).includes("abuseipdb") ? (asked++, new Response("", { status })) : Response.json({}));
+    await w.run(async () => {
+      for (let i = 0; i < 60; i++) await arrived(w.env, "192.0.2.7", { now: NOW + i * 61000 });
+      for (let i = 1; i <= 30; i++) await arrived(w.env, `198.51.100.${i}`, { now: NOW + i * 61000 });
+    });
+    assert.equal(asked, 31 * (status === 429 ? 1 : 2), String(status));
+  }
+});
+
+test("one that is cut short every time is tried three times, and by one copy of the Worker at a time", async () => {
+  const w = world({ on: { shodan: true } });
+  const cut = (body) => w.env.LABYRINTH_DB.db.prepare("UPDATE arrived SET body = ? WHERE ip = '192.0.2.7'").run(body);
+  const body = () => w.env.LABYRINTH_DB.db.prepare("SELECT body FROM arrived WHERE ip = '192.0.2.7'").get().body;
+  await w.run(async () => {
+    await arrived(w.env, "192.0.2.7", { now: NOW });
+    cut("?");
+    w.asked.length = 0;
+    await Promise.all(Array.from({ length: 10 }, (_, i) => (forget(), arrived(w.env, `198.51.100.${i + 1}`, { now: NOW + 90000 }))));
+    assert.equal(w.asked.filter((url) => url.includes("192.0.2.7")).length, 1);
+    assert.match(body(), /^\{/);
+    cut("???");
+    w.asked.length = 0;
+    forget();
+    assert.equal(await arrived(w.env, "192.0.2.7", { now: NOW + 200000 }), "not now");
+    assert.equal(w.asked.length, 0);
+  });
+});
+
+test("a refusal through the dashboard's Worker is one too", async () => {
+  let asked = 0;
+  const there = { fetch: async (url, init) => lookups.fetch(new Request(url, init), home.env) };
+  const home = world({ on: { abuse: true } });
+  home.fetch = async (url) => (String(url).includes("abuseipdb") ? (asked++, new Response("", { status: 429 })) : Response.json({}));
+  const site = world({ on: { abuse: true }, more: { ABUSEIPDB_API_KEY: "", LABYRINTH_LOOKUPS: there } });
+  await home.run(() => arrived(site.env, "192.0.2.7"));
+  assert.equal(asked, 1);
+});
+
 test("a service that fails once is asked once more", async () => {
   const w = world();
   const real = w.fetch;

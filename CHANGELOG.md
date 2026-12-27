@@ -7,6 +7,11 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused.
 
+- **Claude** has a card of its own in Settings: what it spent this month and today, what one lookup costs on average, and a limit per month and per day in dollars and cents. A lookup only starts when what it usually costs still fits. The limit per month stays what it was until you change it, and the one per day starts at $2.00.
+- `LABYRINTH_CLAUDE_BUDGET_USD` is only where the limit per month starts. What you save in Settings counts.
+- The switches for unknown names and unknown attacks moved to that card.
+- Known bots: plainer words. "Type" says whether a bot is a crawler, sent by a person, an AI agent or a scanner, and "Calls itself" is the name it gives.
+
 ## Maze 0.25.1 (trap-v0.25.1)
 
 - Looking up a new bot as it comes in could be cut short halfway, and then nobody asked again. Now it is
@@ -19,10 +24,10 @@ Sites with their own copy get this once they are updated. Nothing else has to be
 - **Malware sources**, a list under Payloads: every address that attacks would have made a machine download from, with CSV and JSON.
 - An alert when an attack comes that never came before, and a report of the week on Mondays, for those who have alerts switched on.
 - **Unknown attacks**, a new switch under Outside sources, off until you press On: Claude looks up what an attack is aimed at when nothing here explains it, six a day at most, from the monthly budget there already is. It gets a copy without passwords, prompts or addresses, and its answer is shown as a guess.
-- `npx github:dubsector/labyrinth` sets up a dashboard, and updates one.
 - Known bots: every bot gets its turn. One with dozens of addresses kept the others at "Being checked" for hours. A bot that only gives a link says "Not verified" at once.
 - Lookups that were cut short are finished, and older bots that nobody ever asked about are caught up on, a few every hour.
 - The table under Payloads fits on narrower screens.
+- One alert that cannot be sent no longer makes the others come twice, and what a first try at Claude cost counts when the second gets no answer.
 
 ## Maze 0.25.0 (trap-v0.25.0)
 

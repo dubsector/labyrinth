@@ -156,7 +156,7 @@ export async function lookUpNames(env, { now = Date.now(), ask = null } = {}) {
   try {
     result = await (ask || research)(env.LABYRINTH_CLAUDE_KEY, String(env.LABYRINTH_CLAUDE_MODEL || DEFAULT_MODEL), asked);
   } catch (err) {
-    result = { status: "failed", note: text(err && err.message, 200) };
+    result = { status: "failed", note: text(err && err.message, 200), usd: err && err.free ? 0 : undefined };
   }
   await settle(result.usd);
   if (result.status === "blocked") doc.held = text(result.note, 200) || "blocked";

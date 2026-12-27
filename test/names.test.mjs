@@ -92,18 +92,18 @@ test("nothing is asked without a key, with learning off, or about what is known"
 test("a few at a time, and an end to the day and to the month", async () => {
   const uas = Array.from({ length: 60 }, (_, i) => `tool${String.fromCharCode(97 + (i % 26))}${"aeiou"[i % 5]}x${i > 25 ? "o" : ""}/1.0`);
   const w = world({ uas });
-  for (let i = 0; i < 10; i++) await w.go();
+  for (let i = 0; i < 12; i++) await w.go();
   assert.ok(w.calls.every((asked) => asked.length <= NAME_LIMITS.perRun));
-  assert.equal(w.calls.flat().length, NAME_LIMITS.perDay);
-  assert.equal((await w.go()).note, "enough for today");
+  assert.ok(w.calls.flat().length > 12 && w.calls.flat().length < 60);
+  assert.equal((await w.go()).note, "Today's limit of $2.00 is used up. Skipped");
   assert.equal((await w.go({ now: NOW + 86400000 })).asked, NAME_LIMITS.perRun);
   const dear = world({ uas, result: { usd: 1.2 } });
   for (let i = 0; i < 5; i++) await dear.go();
   assert.equal(dear.calls.length, 2, "two dollars a day");
   // The month's budget is shared with the daily research.
   const month = new Date(NOW).toISOString().slice(0, 7);
-  const spent = world({ docs: { [KEYS.inbox]: { v: 1, research: { month, spentUsd: 18 } }, [KEYS.names]: { v: 1, month, spentUsd: 1 } } });
-  assert.equal((await spent.go()).note, "monthly budget reached, skipped");
+  const spent = world({ docs: { [KEYS.inbox]: { v: 1, research: { month, spentUsd: 18.99 } }, [KEYS.names]: { v: 1, month, spentUsd: 1 } } });
+  assert.equal((await spent.go()).note, "This month's limit of $20.00 is used up. Skipped");
   assert.equal(spent.calls.length, 0);
 });
 
@@ -167,15 +167,15 @@ test("the owner can switch it off, and sees how many names wait", async () => {
       globalThis.fetch = real;
     }
   };
-  assert.deepEqual(await waiting(), { today: 0, waiting: 5 });
+  assert.deepEqual(await waiting(), { waiting: 5 });
   assert.equal(await setSwitch(w.env, "names", false), "");
   assert.equal((await w.go()).note, "switched off");
   assert.equal(w.calls.length, 0);
-  assert.deepEqual(await waiting(), { today: 0, waiting: 0 });
+  assert.deepEqual(await waiting(), { waiting: 0 });
   await setSwitch(w.env, "names", true);
   const first = await w.go();
   assert.deepEqual([first.asked, first.left], [4, 1]);
-  assert.deepEqual(await waiting(), { today: 4, waiting: 1 });
+  assert.deepEqual(await waiting(), { waiting: 1 });
   assert.match(await setSwitch({ ...w.env, LABYRINTH_CLAUDE_KEY: "" }, "names", true), /LABYRINTH_CLAUDE_KEY/);
 });
 

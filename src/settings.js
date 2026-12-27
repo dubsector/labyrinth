@@ -17,7 +17,7 @@ import { activity } from "./sites.js";
 import { setupState, noteKey } from "./setup.js";
 import { DASHBOARD_VERSION, TRAP_VERSION } from "./version.js";
 import { HOW } from "./update.js";
-import { NAME_LIMITS, lookUpNames, namesWaiting } from "./names.js";
+import { lookUpNames, namesWaiting } from "./names.js";
 import { dollars, eachOf, limitsOf, PAID, readSpend, totalsOf } from "./spend.js";
 import { DEFAULT_MODEL } from "./research.js";
 import { normalizeShares, sharingOn, stopSharing, linkOf, copyButton, COPY_JS } from "./share.js";
@@ -184,9 +184,8 @@ export function drawSettings(env, { mine = { on: true, count: 1 }, options, on, 
   const each = spend && Object.keys(PAID).map((kind) => `${PAID[kind].name}: ${spend.kinds[kind].n ? `${fmt(spend.kinds[kind].n)} so far, about ${dollars(spend.kinds[kind].usd / spend.kinds[kind].n)} each` : "none so far"}.`).join("<br>");
   const amount = (name, label) => `<label>${label} <input name="${name}" value="${limits[name].toFixed(2)}" inputmode="decimal" maxlength="8" required></label>`;
   const claudeCard = card(
-    "Claude",
-    `<div id="claude"></div>` +
-      asks("Unknown names", "names", "When a bot goes by a name Labyrinth does not know, Claude looks up what it is, within the hour.") +
+    `<span id="claude">Claude</span>`,
+    asks("Unknown names", "names", "When a bot goes by a name Labyrinth does not know, Claude looks up what it is, within the hour.") +
       asks("Unknown attacks", "unknown", "When nothing here explains an attack, Claude looks up what it is aimed at, once a day. It gets a copy without passwords, prompts or addresses.") +
       (claude
         ? row("Spent", spent ? `This month ${dollars(spent.month)} of ${dollars(limits.month)}. Today ${dollars(spent.day)} of ${dollars(limits.day)}.${spent.month >= limits.month || spent.day >= limits.day ? ` <span class="wait">The limit is reached.</span>` : ""} An estimate, from what each answer used.` : "It could not be read just now.", "", each ? `<p class="note">${each}</p>` : "") +

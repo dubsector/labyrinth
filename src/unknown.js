@@ -6,7 +6,7 @@
 // not the name of a site. The answer is picks from fixed lists, checked again here. It is
 // shown as a guess until the owner says that it is right, and feeds nothing else.
 import { explain, WOULD } from "./explain.js";
-import { KINDS } from "./attacks.js";
+import { KINDS, kindIn, opened } from "./attacks.js";
 import { payloadOf } from "./cut.js";
 import { groupPayloads, readPayload, readPayloads, sendersQuery } from "./payloads.js";
 import { DEFAULT_MODEL, buildRequest, httpsUrl, research, sameSpot, searchedUrls } from "./research.js";
@@ -14,8 +14,9 @@ import { canQuery, KEYS, readDocForChange, sql, writeDoc } from "./store.js";
 import { switchesOf } from "./outside.js";
 import { charge, roomFor } from "./spend.js";
 
-export const UNKNOWN_LIMITS = { perDay: 6, kept: 1000, text: 2000, hour: 5 };
-const STATES = new Set(["asking", "guess", "right", "wrong", "nothing", "steered"]);
+export const UNKNOWN_LIMITS = { perDay: 6, kept: 1000, text: 2000, hour: 5, tries: 2, looked: 40, body: 65536 };
+// "known": the rules here explain it, so there is nothing to ask.
+const STATES = new Set(["known", "failed", "asking", "guess", "right", "wrong", "nothing", "steered"]);
 // Those there is nothing to look up about.
 const PLAIN = new Set(["pair", "guess", "model"]);
 const SOURCES = /^(nvd\.nist\.gov|(www\.)?cve\.org|github\.com|(www\.)?cisa\.gov|www\.exploit-db\.com)$/;
@@ -33,6 +34,7 @@ export function normalizeUnknown(doc) {
     out.seen[id] = {
       at: num(s.at),
       state: s.state,
+      ...(num(s.tries) ? { tries: num(s.tries) } : {}),
       ...(guess ? { kind: Object.hasOwn(KINDS, s.kind) ? s.kind : "", goes: plain(s.goes, 80), did: Object.hasOwn(WOULD, s.did) ? s.did : "", cve: CVE.test(s.cve) ? s.cve : "", sources: (Array.isArray(s.sources) ? s.sources : []).map(allowed).filter(Boolean).slice(0, 3) } : {}),
     };
   }
@@ -45,9 +47,40 @@ function allowed(value) {
 }
 // ---- asking ---------------------------------------------------------------------
 
-const HOSTS = /\b(?:[a-z]{2,8}):\/\/[^\s"'<>;|&`)}]+|\b\d{1,3}(?:\.\d{1,3}){3}(?::\d{1,5})?\b|(?:[0-9a-f]{1,4}:){3,7}[0-9a-f]{0,4}/gi;
+const HOSTS = /\b(?:[a-z]{2,8}):\/\/[^\s"'<>;|&`)}]+|(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?::\d{1,5})?(?!\d)|(?:[0-9a-f]{1,4}:){3,7}[0-9a-f]{0,4}/gi;
+// Also where one is written with %20 and the like.
+function noHosts(text) {
+  const out = text.replace(HOSTS, "[address]");
+  const plain = opened(out);
+  const cut = plain.replace(HOSTS, "[address]");
+  return cut === plain ? out : cut;
+}
+// And where it is wrapped up as Base64 or in hexadecimals.
+const hides = (pack) =>
+  [pack, ...pack.split("/")].some((part) => {
+    if (part.length < 12) return false;
+    let plain = "";
+    try {
+      plain = /^([0-9a-f]{2})+$/i.test(part) ? part.replace(/../g, (h) => String.fromCharCode(parseInt(h, 16))) : atob(part.replace(/-/g, "+").replace(/_/g, "/").replace(/=+$/, "").replace(/^((?:.{4})*).$/, "$1"));
+    } catch {}
+    plain = plain.replace(/\0/g, "");
+    return noHosts(plain) !== plain;
+  });
+const noPacks = (text) => text.replace(/[A-Za-z0-9+/_-]{12,}={0,2}/g, (pack) => (hides(pack) ? "[wrapped up, with an address]" : pack));
+// Values that no name goes with can be anything, a password too: only an attack stays.
+const nameless = (value) => (!value || (value.length > 6 && kindIn(value)) ? value : `[a value, ${[...value].length} characters]`);
+const namelessIn = (json, listed = false, depth = 0) => {
+  if (depth > 12) return "[…]";
+  if (typeof json === "string") return listed ? nameless(json) : json;
+  if (typeof json === "number") return listed ? "[a number]" : json;
+  if (Array.isArray(json)) return json.slice(0, 50).map((one) => namelessIn(one, true, depth + 1));
+  return json && typeof json === "object" ? Object.fromEntries(Object.entries(json).slice(0, 60).map(([key, value]) => [key, namelessIn(value, false, depth + 1)])) : json;
+};
+
 // The cleaned text of one, or "" when it cannot be made.
 export async function cleanedOf(row) {
+  // What came without a mark of an attack may be somebody's own words.
+  if (row.kind === "other" && row.bytes.length) return "";
   try {
     const [line, ...heads] = row.text.split("\n\n")[0].split("\n");
     const [method, target] = line.split(" ");
@@ -56,17 +89,18 @@ export async function cleanedOf(row) {
       const at = head.indexOf(": ");
       if (at > 0) headers.append(head.slice(0, at), head.slice(at + 2));
     }
-    const url = new URL(`https://${(headers.get("host") || "site.invalid").replace(/[^\w.-]/g, "")}${target}`);
-    const text = row.file ? "" : new TextDecoder().decode(row.bytes.subarray(0, 8192));
-    let json;
-    try {
-      json = /^\s*[[{]/.test(text) ? JSON.parse(text) : undefined;
-    } catch {}
-    const made = await payloadOf({ method, headers }, url, { sent: row.bytes.length ? { text: row.file ? new TextDecoder().decode(row.bytes.subarray(0, 8192)) : text, bytes: row.bytes, json } : null, attack: true });
-    if (!made || made.kind === "model") return "";
-    let out = `${made.text}${made.inner ? `\n\ndecoded:\n${made.inner.text}` : ""}`;
+    const url = new URL(`https://${(headers.get("host") || "site.invalid").replace(/:\d+$/, "").replace(/[^\w.-]/g, "")}${target}`);
+    const start = new TextDecoder().decode(row.bytes.subarray(0, 8192));
+    // One that is cut off cannot be taken apart, so its fields cannot be told from each
+    // other, and nothing of it goes out.
+    const json = !row.file && /^\s*[[{]/.test(start) ? namelessIn(JSON.parse(new TextDecoder().decode(row.bytes.subarray(0, UNKNOWN_LIMITS.body)))) : undefined;
+    const text = json === undefined ? start.replace(/<((?:[\w-]{1,20}:)?(?:string|value|param|data|item|arg\d{0,2}|int|i4))>([^<>]{1,8192})(?=<|$)/gi, (m, name, value) => `<${name}>${nameless(value)}`) : JSON.stringify(json);
+    const made = await payloadOf({ method, headers }, url, { sent: row.bytes.length ? { text: row.file ? start : text, bytes: row.bytes, json } : null, attack: true });
+    if (!made || made.kind === "model" || (made.inner && made.inner.more)) return "";
+    const wrapped = made.inner && noHosts(made.inner.text) !== made.inner.text;
+    let out = `${wrapped ? (made.text.includes(made.inner.pack) ? made.text : opened(made.text)).split(made.inner.pack).join("[wrapped up, with an address]") : made.text}${made.inner ? `\n\ndecoded:\n${made.inner.text}` : ""}`;
     for (const f of made.fetches) out = out.split(f.host).join("[address]");
-    return out.replace(HOSTS, "[address]").slice(0, UNKNOWN_LIMITS.text);
+    return noPacks(noHosts(out)).slice(0, UNKNOWN_LIMITS.text);
   } catch {
     return "";
   }
@@ -154,21 +188,33 @@ export async function noteUnknown(env, { now = Date.now(), send } = {}) {
   const room = await roomFor(env, "attacks", now);
   if (!room.fit) return `${room.full} Skipped`;
 
-  const [rows, senders] = await Promise.all([readPayloads(env), sql(env, sendersQuery(env))]);
+  const [rows, senders] = await Promise.all([readPayloads(env, { limit: 100 }), sql(env, sendersQuery(env, 1000))]);
   // What has no mark of an attack may be somebody's lost form, unless several sent it.
-  const open = groupPayloads(rows, senders).filter((g) => !PLAIN.has(g.kind) && !(g.kind === "other" && g.ips.size < 2) && !Object.hasOwn(doc.seen, g.skeleton) && !explained(g));
+  const waits = (one) => !one || ((one.state === "asking" || one.state === "failed") && num(one.tries) < UNKNOWN_LIMITS.tries);
+  const open = groupPayloads(rows, senders).filter((g) => !PLAIN.has(g.kind) && !(g.kind === "other" && (g.ips.size < 2 || g.got)) && waits(doc.seen[g.skeleton]));
   const asked = [];
-  for (const g of open.sort((a, b) => b.ips.size - a.ips.size)) {
+  let known = 0;
+  // Reading one is some work, so there is an end to it, and it is done once for each.
+  for (const g of open.sort((a, b) => b.ips.size - a.ips.size).slice(0, UNKNOWN_LIMITS.looked)) {
     if (asked.length === Math.min(UNKNOWN_LIMITS.perDay, room.fit)) break;
+    if (explained(g)) {
+      doc.seen[g.skeleton] = { at: now, state: "known" };
+      known++;
+      continue;
+    }
     const whole = await readPayload(env, g.id);
     const text = whole && (await cleanedOf(whole));
     if (text) asked.push({ id: String(g.skeleton), text });
   }
-  if (!asked.length) return "nothing unknown";
+  if (!asked.length) {
+    if (known) await writeDoc(env, KEYS.unknown, doc);
+    return "nothing unknown";
+  }
 
   // Written down before the call: whatever happens next, nobody pays twice.
   doc.day = today;
-  for (const { id } of asked) doc.seen[id] = { at: now, state: "asking" };
+  const tries = Object.fromEntries(asked.map(({ id }) => [id, num((doc.seen[id] || {}).tries) + 1]));
+  for (const { id } of asked) doc.seen[id] = { at: now, state: "asking", tries: tries[id] };
   const settle = await charge(env, "attacks", asked.length, now);
   await writeDoc(env, KEYS.unknown, doc);
   const model = String(env.LABYRINTH_CLAUDE_MODEL || DEFAULT_MODEL);
@@ -177,16 +223,18 @@ export async function noteUnknown(env, { now = Date.now(), send } = {}) {
   try {
     result = await research(env.LABYRINTH_CLAUDE_KEY, model, [], { fetch: send, body: requestFor(model, asked.map((a) => a.text)), read: (text, responses) => readGuesses(text, ids, responses) });
   } catch (err) {
-    result = { status: "failed", note: plain(err && err.message, 200) };
+    result = { status: "failed", note: plain(err && err.message, 200), usd: err && err.free ? 0 : undefined };
   }
   await settle(result.usd);
   // Read again: the owner may have judged one in the meantime.
   Object.assign(doc, normalizeUnknown(await readDocForChange(env, KEYS.unknown)));
-  // One that got no answer at all may be asked about on another day.
+  // One that got no answer may be asked about once more, on another day. A refused
+  // question cost nothing, and does not count.
   const answered = result.status === "done" || result.status === "declined";
   for (const id of ids) {
     if (answered) doc.seen[id] = { at: now, state: "nothing", ...((result.findings || {})[id] || {}) };
-    else delete doc.seen[id];
+    else if (result.status === "blocked") delete doc.seen[id];
+    else doc.seen[id] = { at: now, state: "failed", tries: tries[id] };
   }
   await writeDoc(env, KEYS.unknown, doc);
   return `${result.status}: asked about ${ids.length}, ${ids.filter((id) => doc.seen[id] && doc.seen[id].state === "guess").length} guesses, about $${num(result.usd).toFixed(2)}`;

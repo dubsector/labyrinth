@@ -254,7 +254,7 @@ const steps = {
     try {
       result = await research(env.LABYRINTH_CLAUDE_KEY, model, asked);
     } catch (err) {
-      result = { status: "failed", note: String(err && err.message).slice(0, 200), searches: 0 };
+      result = { status: "failed", note: String(err && err.message).slice(0, 200), usd: err && err.free ? 0 : undefined, searches: 0 };
     }
     await settle(result.usd);
     state.last = { at: now, status: result.status, note: String(result.note || "").slice(0, 400), usd: result.usd || 0, searches: result.searches || 0, asked: asked.length, model, suspect: Boolean(result.suspect) };

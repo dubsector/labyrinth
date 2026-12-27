@@ -121,3 +121,13 @@ test("no question asks for the largest or smallest of a text", async () => {
   const src = new URL("../src/", import.meta.url);
   for (const file of readdirSync(src).filter((name) => name.endsWith(".js"))) assert.doesNotMatch(readFileSync(new URL(file, src), "utf8"), /\b(max|min)\((blob|index)\d/, file);
 });
+
+test("the types are plain words, and a borrowed name is of the type it claims", () => {
+  const kinds = (names) => {
+    const html = drawKnown({ v: 2, at: 1, bots: names.map((name) => ({ name, kind: "Crawls by itself", role: "crawler", ips: { "192.0.2.1": ["open", 1, "", name] } })) });
+    return [...html.matchAll(/<tr[^>]*>\s*<td[^>]*><details><summary>[^<]*<\/summary><\/details><\/td>\s*<td[^>]*>([^<]*)</g)].map((m) => m[1]);
+  };
+  assert.deepEqual(kinds(["Google crawler", "OpenAI, asked by a person", "LeakIX", "probe.example", "Probably somebody using Anthropic's AI", "Says it's Googlebot", "Says it's LeakIX", "Says it's from probe.example"]), ["Crawler", "Sent by a person", "Scanner", "Unknown", "AI agent", "Crawler", "Scanner", "Unknown"]);
+  const html = drawKnown({ v: 2, at: 1, bots: [{ name: "probe.example", kind: "x", role: "link", ips: { "192.0.2.1": ["open", 1, "", "x"] } }] });
+  assert.ok(html.includes("Calls itself") && html.includes("Type") && !html.includes("Here to") && !html.includes("Name it gives"));
+});
