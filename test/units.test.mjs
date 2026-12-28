@@ -218,6 +218,8 @@ test("Claude's answer is checked field by field", () => {
   assert.equal(readAnswer("not json", suggestions, responses), null);
   assert.ok(Math.abs(costUsd("claude-opus-5-6", { input_tokens: 1e6, output_tokens: 1e5, server_tool_use: { web_search_requests: 5 } }) - 6.05) < 1e-9);
   assert.ok(costUsd("something-new", { input_tokens: 1e6 }) >= 8);
+  assert.ok(Math.abs(costUsd("claude-haiku-5-5", { input_tokens: 1e5 }) - 0.01) < 1e-9);
+  assert.ok(Math.abs(costUsd("claude-haiku-5-5", { input_tokens: 1e5, cache_read_input_tokens: 1e5, output_tokens: 1e4 }) - 0.08) < 1e-9, "a long prompt costs five times as much");
 });
 
 test("a research run handles a pause, a refusal and an error without retrying into cost", async () => {

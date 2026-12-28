@@ -14,7 +14,7 @@ import { sql, canQuery, readDocForChange, writeDoc, literal, withoutIgnored, KEY
 import { normalizeRules } from "./rules.js";
 import { guessTargets } from "./sort.js";
 import { normalizeInbox, labelSuggestions, baitSuggestions, waiting, forOwner } from "./suggest.js";
-import { decide, withDecisions, normalizeDecisions, LIMITS as DECIDE } from "./decide.js";
+import { decide, withDecisions, normalizeDecisions, nothingToLookUp, LIMITS as DECIDE } from "./decide.js";
 import { learn, normalizePolicy, DEFAULTS } from "./pacing.js";
 import { providerFor } from "./providers.js";
 import { bounds } from "./index.js";
@@ -235,7 +235,7 @@ const steps = {
     const { charge, roomFor } = await import("./spend.js");
     const known = normalizeNames(await work.get(KEYS.names), now).names;
     const lookedUp = (s) => s.kind !== "stack" && Object.hasOwn(known, (nameIn(s.ua) || {}).key || "");
-    const fresh = labels.filter((s) => !seen.has(s.id) && !lookedUp(s));
+    const fresh = labels.filter((s) => !seen.has(s.id) && !lookedUp(s) && !nothingToLookUp(s));
     if (!fresh.length) return "nothing new to look up";
     const { research, DEFAULT_MODEL, MAX_GROUPS } = await import("./research.js");
     const room = await roomFor(env, "tools", now);

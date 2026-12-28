@@ -126,6 +126,10 @@ export function judgeBait(s) {
   return yes(`${ips} addresses asked for it, and only a scanner would.`);
 }
 
+// Clients there is nothing to look up about: one that looks like a plain browser is no known
+// tool by anything it sends, and one with a link of its own is called by that.
+export const nothingToLookUp = (s) => s.kind === "says" || s.family === "Claims to be a browser";
+
 // A name decides how a bot is listed and that it is paced as a kind of its
 // own. It never decides what is trapped.
 // now and looked: when research is on, a client is left for it to look at
@@ -142,7 +146,7 @@ export function judgeLabel(s, { now = 0, research = false, looked = new Set() } 
   const found = s.research && typeof s.research === "object" ? s.research : null;
   if (found && found.suspect) return no("Its traffic held text that read like instructions, so a person should look.");
   if (found && found.label && found.confidence === "high") return yes(`${ips} addresses used it, and research matched it to a public tool.`);
-  if (research && !found && !looked.has(s.id) && now - count(s.since) < SURE.researchDays * DAY_MS) return later("Waiting for research to look at it first.");
+  if (research && !found && !nothingToLookUp(s) && !looked.has(s.id) && now - count(s.since) < SURE.researchDays * DAY_MS) return later("Waiting for research to look at it first.");
   return yes(`${ips} addresses used this exact client. The name only tells it apart.`);
 }
 

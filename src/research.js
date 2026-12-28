@@ -33,8 +33,10 @@ const PRICES = {
   "claude-fable-5-2": [8, 40, 0.025],
   "claude-opus-5-6": [4, 20, 0.05],
   "claude-sonnet-5-6": [2, 10, 0.05],
-  "claude-haiku-5-5": [0.5, 2.5, 0.1],
+  "claude-haiku-5-5": [0.1, 0.5, 0.1],
 };
+// Some cost more once what they read is longer than so many tokens.
+const LONG = { "claude-haiku-5-5": { over: 100000, times: 5 } };
 // A model not listed is charged as the dearest, so the budget errs on the safe side.
 const priceOf = (model) => PRICES[model] || PRICES["claude-fable-5-2"];
 
@@ -43,12 +45,15 @@ export function costUsd(model, usage) {
   const u = usage || {};
   const [input, output, cacheRead] = priceOf(model);
   const n = (value) => Number(value) || 0;
+  const long = LONG[model];
+  const read = n(u.input_tokens) + n(u.cache_creation_input_tokens) + n(u.cache_read_input_tokens);
+  const times = long && read > long.over ? long.times : 1;
   const tokens =
     n(u.input_tokens) * input +
     n(u.cache_creation_input_tokens) * input * 1.25 +
     n(u.cache_read_input_tokens) * input * cacheRead +
     n(u.output_tokens) * output;
-  return tokens / 1e6 + n(u.server_tool_use && u.server_tool_use.web_search_requests) * 0.01;
+  return (tokens * times) / 1e6 + n(u.server_tool_use && u.server_tool_use.web_search_requests) * 0.01;
 }
 
 const SYSTEM = [

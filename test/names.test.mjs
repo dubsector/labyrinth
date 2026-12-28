@@ -15,7 +15,7 @@ import { dashboardPages, KEYS } from "../src/store.js";
 
 const NOW = Date.now();
 const EVIL = '"><img src=x>';
-const row = (ua, more = {}) => ({ ua, sig: "0011223344556677", stack: "8899aabb", headers: "host", transport: "HTTP/1.1", n: 3, ips: 1, last: NOW / 1000, ...more });
+const row = (ua, more = {}) => ({ ua, sig: "0011223344556677", stack: "8899aabb", headers: "host", transport: "HTTP/1.1", n: 3, ips: 2, last: NOW / 1000, ...more });
 const good = { label: "Frobnik (port scanner)", evidence: `A scanner. ${EVIL}`, repo: "https://github.com/a/frobnik", sources: [], confidence: "high" };
 
 function world({ uas = ["frobnik/1.2"], docs = {}, answer = () => good, result = {}, env = {} } = {}) {
@@ -245,4 +245,15 @@ test("a system that was once taken for a bot's name is dropped again", async () 
     globalThis.fetch = real;
   }
   assert.deepEqual(w.doc(KEYS.decisions).labels.map((l) => l.name), ["Says: Silent", "Ubuntu scanner"]);
+});
+
+test("one address that came by once is no question, and words of an ordinary browser are no names", async () => {
+  const at = NOW / 1000;
+  const once = row("frobnik/1.2", { ips: 1, first: at - 3600 });
+  for (const [uas, asked] of [[[once], 0], [[{ ...once, first: at - 50000 }], 1], [[once, row("frobnik/1.3", { ips: 1, first: at - 90000, last: at - 90000 })], 1], [[{ ...once, ips: 2 }], 1]]) {
+    const w = world({ uas });
+    await w.go();
+    assert.equal(w.calls.length, asked);
+  }
+  for (const ua of ["Mozilla/5.0 (X11; U; Linux i686; en-US) Gecko/2008", "Mozilla/5.0 (Frob 5X Build/MMB29P)"]) assert.equal((nameIn(ua) || {}).key, ua.includes("Frob") ? "frob" : undefined, ua);
 });
