@@ -4,7 +4,7 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { KEYS, COPY_IDS, TWICE, isTogether, ofAccount, readShown, readSole, shownKey, withoutIgnored } from "../src/store.js";
 import { accountNav } from "../src/accounts.js";
-import { allOf, dropCopies, inWords, nameAlike, noteCopies, notYet, seenIn, together } from "../src/copies.js";
+import { allOf, dropCopies, inWords, nameAlike, noteCopies, notYet, seenIn, together } from "../src/all-accounts.js";
 import { drawGangs, gangName, normalizeGangs, noteGangs, nickname } from "../src/gangs.js";
 import { drawKnown, noteKnown, normalizeKnown } from "../src/known.js";
 import { drawWanted, normalizeWanted, noteWanted, wanted } from "../src/wanted.js";

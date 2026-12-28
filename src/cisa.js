@@ -9,10 +9,10 @@
 // owner switches it off.
 import { readDoc, writeDoc, KEYS } from "./store.js";
 import { switchesOf } from "./outside.js";
-import { CVES, holeOf } from "./explain.js";
+import { CVES, holeOf, told } from "./explain.js";
 
 const FROM = "https://www.cisa.gov/sites/default/files/csv/known_exploited_vulnerabilities.csv";
-export const CISA = { least: 1000, bytes: 8e6, days: 30, payloads: 20, text: 2000 };
+export const CISA = { least: 1000, bytes: 8e6, days: 30, payloads: 20 };
 const DAY = /^\d{4}-\d\d-\d\d$/;
 
 // { CVE: the day it was put on the list }, of those that are known here, and how many
@@ -80,7 +80,7 @@ export function holesTried({ asked = [], payloads = [] }, dates) {
     if (seen.has(p.skeleton)) continue;
     if (seen.size >= CISA.payloads) break;
     seen.add(p.skeleton);
-    add(holeOf({ text: `${p.core.slice(0, CISA.text)}\n${p.inner ? p.inner.text.slice(0, CISA.text) : ""}` }), p.last);
+    add(told(p), p.last);
   }
   return [...out.values()];
 }

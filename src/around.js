@@ -5,7 +5,7 @@
 import { sql, canQuery, readDoc, withoutIgnored, datasetOf, missesOf, KEYS } from "./store.js";
 import { normalizeSites } from "./sites-list.js";
 import { mentions, ownWords } from "./share.js";
-import { noHosts, noPacks } from "./unknown.js";
+import { noHosts, noPacks } from "./outward.js";
 
 export const AROUND = { days: 7, visitors: 40, near: 8, most: 12, rows: 3000 };
 // Bots choose the paths, so only a plain one gets into a query.

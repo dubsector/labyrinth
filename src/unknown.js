@@ -2,26 +2,29 @@
 // the owner switches it on, and only with the owner's own key.
 //
 // Every hour a few, those that were sent the most first, and each only once: the owner's
-// limits in dollars (spend.js) say when it stops. What goes out is the cleaned copy (cut.js): no passwords, prompts or names, no address, and
-// not the name of a site. The answer is picks from fixed lists, checked again here. It is
+// limits in dollars (spend.js) say when it stops. What goes out is, for a host that is all
+// made up, the text without passwords, prompts, names and addresses, as it was made when it
+// came (`ask` in copy.js). For any other it is only what the copy says of it, and only once
+// several have sent it. Never the name of a site. The answer is picks from fixed lists, checked again here. It is
 // shown as a guess until the owner says that it is right, and feeds nothing else.
-import { explain, WOULD } from "./explain.js";
-import { KINDS, kindIn, opened } from "./attacks.js";
-import { payloadOf } from "./cut.js";
-import { groupPayloads, readPayload, readPayloads, sendersQuery } from "./payloads.js";
+import { told, WOULD } from "./explain.js";
+import { KINDS } from "./attacks.js";
+import { groupPayloads, readPayloads, sendersQuery } from "./payloads.js";
 import { DEFAULT_MODEL, SEARCHING, buildRequest, httpsUrl, research, sameSpot, searchedUrls } from "./research.js";
 import { canQuery, KEYS, readDocForChange, sql, writeDoc } from "./store.js";
 import { switchesOf } from "./outside.js";
 import { charge, roomFor } from "./spend.js";
 import { importAt } from "./fetch-box.js";
+import { networkOf } from "./budget.js";
+import { noHosts } from "./outward.js";
 
-export const UNKNOWN_LIMITS = { perRun: 4, kept: 1000, text: 2000, tries: 2, looked: 12, body: 65536 };
+export const UNKNOWN_LIMITS = { perRun: 4, kept: 1000, text: 2000, tries: 2, looked: 12, ips: 3, nets: 2 };
 // "known": the rules here explain it, so there is nothing to ask. "private": it could not be
 // cleaned, so it stays here.
 const STATES = new Set(["known", "private", "failed", "asking", "guess", "right", "wrong", "nothing", "steered"]);
 // Those there is nothing to look up about.
 // What was typed into the import box (fetch-box.js) is an address, and that is known.
-const inTheBox = (g) => importAt((/^\S+ ([^?\s]+)/.exec(g.core || "") || [])[1] || "");
+const inTheBox = (g) => importAt(String(g.path || "").split("?")[0]);
 const PLAIN = new Set(["pair", "guess", "model", "look", "prompt"]);
 const SOURCES = /^(nvd\.nist\.gov|(www\.)?cve\.org|github\.com|(www\.)?cisa\.gov|www\.exploit-db\.com|isc\.sans\.edu|owasp\.org|portswigger\.net|wpscan\.com|www\.rapid7\.com|www\.greynoise\.io|developer\.wordpress\.org|learn\.microsoft\.com|blog\.cloudflare\.com|unit42\.paloaltonetworks\.com)$/;
 export const SURENESS = ["high", "medium", "low"];
@@ -52,65 +55,6 @@ export function allowed(value) {
   return url && SOURCES.test(url.hostname) ? `https://${url.hostname}${url.pathname}`.slice(0, 200) : "";
 }
 // ---- asking ---------------------------------------------------------------------
-
-const HOSTS = /\b(?:[a-z]{2,8}):\/\/[^\s"'<>;|&`)}]+|(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?::\d{1,5})?(?!\d)|(?:[0-9a-f]{1,4}:){3,7}[0-9a-f]{0,4}/gi;
-// Also where one is written with %20 and the like.
-export function noHosts(text) {
-  const out = text.replace(HOSTS, "[address]");
-  const plain = opened(out);
-  const cut = plain.replace(HOSTS, "[address]");
-  return cut === plain ? out : cut;
-}
-// And where it is wrapped up as Base64 or in hexadecimals.
-const hides = (pack) =>
-  [pack, ...pack.split("/")].some((part) => {
-    if (part.length < 12) return false;
-    let plain = "";
-    try {
-      plain = /^([0-9a-f]{2})+$/i.test(part) ? part.replace(/../g, (h) => String.fromCharCode(parseInt(h, 16))) : atob(part.replace(/-/g, "+").replace(/_/g, "/").replace(/=+$/, "").replace(/^((?:.{4})*).$/, "$1"));
-    } catch {}
-    plain = plain.replace(/\0/g, "");
-    return noHosts(plain) !== plain;
-  });
-export const noPacks = (text) => text.replace(/[A-Za-z0-9+/_-]{12,}={0,2}/g, (pack) => (hides(pack) ? "[wrapped up, with an address]" : pack));
-// Values that no name goes with can be anything, a password too: only an attack stays.
-const nameless = (value) => (!value || (value.length > 6 && kindIn(value)) ? value : `[a value, ${[...value].length} characters]`);
-const namelessIn = (json, listed = false, depth = 0) => {
-  if (depth > 12) return "[…]";
-  if (typeof json === "string") return listed ? nameless(json) : json;
-  if (typeof json === "number") return listed ? "[a number]" : json;
-  if (Array.isArray(json)) return json.slice(0, 50).map((one) => namelessIn(one, true, depth + 1));
-  return json && typeof json === "object" ? Object.fromEntries(Object.entries(json).slice(0, 60).map(([key, value]) => [key, namelessIn(value, false, depth + 1)])) : json;
-};
-
-// The cleaned text of one, or "" when it cannot be made.
-export async function cleanedOf(row) {
-  // What came without a mark of an attack may be somebody's own words.
-  if ((row.kind === "other" || (row.said && row.said.method !== "tools/call")) && row.bytes.length) return "";
-  try {
-    const [line, ...heads] = row.text.split("\n\n")[0].split("\n");
-    const [method, target] = line.split(" ");
-    const headers = new Headers();
-    for (const head of heads) {
-      const at = head.indexOf(": ");
-      if (at > 0) headers.append(head.slice(0, at), head.slice(at + 2));
-    }
-    const url = new URL(`https://${(headers.get("host") || "site.invalid").replace(/:\d+$/, "").replace(/[^\w.-]/g, "")}${target}`);
-    const start = new TextDecoder().decode(row.bytes.subarray(0, 8192));
-    // One that is cut off cannot be taken apart, so its fields cannot be told from each
-    // other, and nothing of it goes out.
-    const json = !row.file && /^\s*[[{]/.test(start) ? namelessIn(JSON.parse(new TextDecoder().decode(row.bytes.subarray(0, UNKNOWN_LIMITS.body)))) : undefined;
-    const text = json === undefined ? start.replace(/<((?:[\w-]{1,20}:)?(?:string|value|param|data|item|arg\d{0,2}|int|i4))>([^<>]{1,8192})(?=<|$)/gi, (m, name, value) => `<${name}>${nameless(value)}`) : JSON.stringify(json);
-    const made = await payloadOf({ method, headers }, url, { sent: row.bytes.length ? { text: row.file ? start : text, bytes: row.bytes, json } : null, attack: true });
-    if (!made || made.kind === "model" || (made.inner && made.inner.more)) return "";
-    const wrapped = made.inner && noHosts(made.inner.text) !== made.inner.text;
-    let out = `${wrapped ? (made.text.includes(made.inner.pack) ? made.text : opened(made.text)).split(made.inner.pack).join("[wrapped up, with an address]") : made.text}${made.inner ? `\n\ndecoded:\n${made.inner.text}` : ""}`;
-    for (const f of made.fetches) out = out.split(f.host).join("[address]");
-    return noPacks(noHosts(out)).slice(0, UNKNOWN_LIMITS.text);
-  } catch {
-    return "";
-  }
-}
 
 const SYSTEM = [
   "You help the operator of a honeypot understand requests that automated scanners sent to it. For each request you say which publicly documented weakness and product it is aimed at. This is defensive work: the operator only wants to label what arrived. Never write, complete or improve an attack.",
@@ -189,7 +133,24 @@ export function readGuesses(text, ids, responses) {
 }
 
 // What has no mark of an attack may be somebody's lost form, unless several sent it.
-const alone = (g) => g.kind === "other" && (g.ips.size < 2 || Boolean(g.got));
+const alone = (g) => g.kind === "other" && (g.ips.size < 2 || Boolean(g.length));
+// On a site that is not made up, what one sender alone sent stays here.
+const few = (g) => !g.made && !(g.ips.size >= UNKNOWN_LIMITS.ips && new Set([...g.ips.keys()].map(networkOf)).size >= UNKNOWN_LIMITS.nets);
+// What the copy says of one, as a text: where it went, and what its parts were called.
+export function describe(g) {
+  const names = (list) => list.join(", ");
+  return [
+    `${g.method} ${noHosts(g.path)}`,
+    g.query.length ? `in the address: ${g.query.map(([name, n]) => `${name} (${n} characters)`).join(", ")}` : "",
+    g.heads.length ? `an attack stands in the header: ${names(g.heads)}` : "",
+    g.fields.length || g.others ? `fields: ${names(g.fields)}${g.others ? `${g.fields.length ? ", and " : ""}${g.others} more` : ""}` : "",
+    g.length ? `body: ${g.length} bytes` : "",
+    g.file ? `the body is ${g.file.is}` : "",
+    g.inner.length ? `part of it is wrapped up as ${names(g.inner)}` : "",
+    `it looks like: ${KINDS[g.kind].name}`,
+    "[the rest was cut out]",
+  ].filter(Boolean).join("\n").slice(0, UNKNOWN_LIMITS.text);
+}
 // Why one without an explanation has none, in a line for the page. on: whether it is asked.
 export function whyOpen(g, one, on) {
   if (PLAIN.has(g.kind) || inTheBox(g) || (one && ["guess", "right", "nothing", "steered"].includes(one.state))) return "";
@@ -198,10 +159,13 @@ export function whyOpen(g, one, on) {
   if (one && (one.state === "failed" || one.state === "asking")) return num(one.tries) < UNKNOWN_LIMITS.tries ? "Waiting: the first try got no answer, so it is asked once more." : "Not explained: two tries got no answer.";
   if (one && one.state === "wrong") return "Not explained: you marked the guess as wrong.";
   if (alone(g)) return "Not looked up: nothing in it looks like an attack, so it may be somebody's own words.";
+  if (few(g)) return "Not looked up yet: on a site of yours that waits until several have sent it.";
   return on ? "Waiting. Claude looks it up within the hour, the ones sent the most first, as long as your limits allow." : "";
 }
 
-const explained = (g) => explain({ kind: g.kind, text: g.core, inner: g.inner ? g.inner.text : "", fetches: g.fetches }).goes !== "";
+const explained = (g) => told(g).goes !== "";
+// Guesses from before there was a box go by the number it had then.
+const hadOne = (doc, g) => doc.seen[g.skeleton] || (g.before && doc.seen[g.before]) || null;
 // Hourly run in index.js.
 export async function noteUnknown(env, { now = Date.now(), send } = {}) {
   if (!env.LABYRINTH_CLAUDE_KEY || !env.LABYRINTH_DB || !env.LABYRINTH_KV || !canQuery(env)) return "not set up, skipped";
@@ -215,7 +179,7 @@ export async function noteUnknown(env, { now = Date.now(), send } = {}) {
 
   const [rows, senders] = await Promise.all([readPayloads(env, { limit: 100 }), sql(env, sendersQuery(env, 1000))]);
   const waits = (one) => !one || ((one.state === "asking" || one.state === "failed") && num(one.tries) < UNKNOWN_LIMITS.tries);
-  const open = groupPayloads(rows, senders).filter((g) => !PLAIN.has(g.kind) && !inTheBox(g) && !alone(g) && waits(doc.seen[g.skeleton]));
+  const open = groupPayloads(rows, senders).filter((g) => !PLAIN.has(g.kind) && !inTheBox(g) && !alone(g) && !few(g) && waits(hadOne(doc, g)));
   const asked = [];
   let known = 0;
   // Reading one is some work, so there is an end to it, and it is done once for each.
@@ -226,10 +190,9 @@ export async function noteUnknown(env, { now = Date.now(), send } = {}) {
       known++;
       continue;
     }
-    const whole = await readPayload(env, g.id);
-    const text = whole && (await cleanedOf(whole));
+    const text = g.made ? g.ask : describe(g);
     if (text) asked.push({ id: String(g.skeleton), text });
-    else if (whole) {
+    else {
       doc.seen[g.skeleton] = { at: now, state: "private" };
       known++;
     }

@@ -9,7 +9,7 @@
 import { esc, page, htmlResponse, secure, heading, freshNonce, views, VIEWS_CSS } from "./shell.js";
 import { ARRIVED, happened, isTogether, madeFrom, readShown, wholeOf, shownKey, sql, canQuery, readDoc, readDocForChange, writeDoc, withoutIgnored, isIgnored, datasetOf, dashboardPages, KEYS } from "./store.js";
 import { accountNav } from "./accounts.js";
-import { allOf, inWords, notYet, readIn, seenIn } from "./copies.js";
+import { allOf, inWords, notYet, readIn, seenIn } from "./all-accounts.js";
 import { card, note, table, cell, numCell, when, fmt, duration, REPORT_CSS, REPORT_JS } from "./report.js";
 import { gangBy, gangName, GANGS_CSS, normalizeGangs, nowOf } from "./gangs.js";
 import { normalizeKnown, readKnown } from "./known.js";
@@ -197,7 +197,7 @@ export async function noteWanted(env, { now = Date.now() } = {}) {
   if (!env.LABYRINTH_KV || !canQuery(env)) return "skipped";
   const seconds = Math.floor(now / 1000);
   const from = `FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${WANTED.days}' DAY${withoutIgnored(env)}`;
-  // Of all accounts together, for the page (copies.js).
+  // Of all accounts together, for the page (all-accounts.js).
   const both = isTogether(env);
   const [t, n] = [both ? happened(env) : ARRIVED, "sum(_sample_interval) AS n"];
   const [acts, busy, gangsDoc, knownDoc, rulesDoc, sitesDoc] = await Promise.all([

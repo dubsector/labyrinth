@@ -61,6 +61,7 @@ const ASKS = {
     role: (f) => `Make ${emailOf(f.get("email")) || "this person"} ${roleOf(f)}`,
     remove: (f) => `Remove ${emailOf(f.get("email")) || "this person"}`,
     server: () => "Change where alerts go",
+    old: () => "Remove the older payloads",
     feed: (f) => (f.get("on") === "1" ? "Turn the data feed on" : ""),
     ntfy: (f) => (f.get("on") === "1" ? "" : "Turn alerts off"),
     tell: (f) => (f.get("on") === "1" ? "" : "Turn off a message about other accounts"),
@@ -86,6 +87,7 @@ const ASKS = {
     remove: (f) => `Remove the company on ${host(f)}`,
   },
   bot: { share: () => "Share this bot's page" },
+  payloads: { open: () => "Open a payload in the box" },
 };
 const turnOn = (what) => (what === "share" ? "Turn sharing on" : `Turn on: ${named(what)}`);
 export function asksAgain(page, form) {
@@ -336,6 +338,7 @@ const SAYS = {
     tell: (f) => `turned the message ${f.get("what") === "used" ? "about marked passwords in other accounts" : "about quiet accounts"} ${onOff(f)}`,
     mine: (f) => `turned leaving out the team's own visits ${onOff(f)}`,
     server: () => "changed where alerts go",
+    old: () => "removed the open payloads from before the box",
     claude: (f) => `set Claude's limits to $${tidy(f.get("month"), 8)} a month and $${tidy(f.get("day"), 8)} a day${f.get("texts") && f.get("note") ? `, of that $${tidy(f.get("texts"), 8)} a month for new versions and $${tidy(f.get("note"), 8)} for the weekly note` : ""}`,
     unshare: () => "turned off a shared link",
     connect: (f) => `connected the account ${tidy(f.get("name"), 40)}, ${tidy(f.get("daily"), 8)} records a day at most`,
@@ -364,7 +367,7 @@ const SAYS = {
     takeout: (f) => `took out a line that Claude wrote: ${placeInWords(f.get("place"))}, number ${tidy(f.get("choice"), 3)}`,
   },
   reports: { sent: () => "reported a bot to its hosting company", unsent: () => "took back that a bot was reported" },
-  payloads: { "": (f) => `marked a guess about an attack as ${f.get("word") === "right" ? "right" : "wrong"}` },
+  payloads: { open: (f) => `made a ticket for payload ${Number(f.get("id")) || 0} in the box`, "": (f) => `marked a guess about an attack as ${f.get("word") === "right" ? "right" : "wrong"}` },
 };
 // What a press did, in words, or "" for one that is not worth a line. One that
 // nobody has put into words yet is still a line.

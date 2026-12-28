@@ -394,7 +394,13 @@ export async function dashboard(request, env, ctx = null) {
       // one that says nothing about it counts as one that did not ask.
       const now = Number(claims.auth_time) * 1000 >= Number(stash.began) - AGAIN.before;
       if (stash.again) return !now ? notAgain() : await goOn(email, stash.again, device);
-      return await enter(email, stash.next, device, now ? Date.now() : 0);
+      // Signing in with nothing but a one-time code is enough to come in, but not for what
+      // asks again: that takes the passkey. Not looked at above, where the login has just
+      // asked for it, and still names how its own session began. One that does not say how is
+      // believed. More than a code, such as a password and one, is fine.
+      const ways = [claims.amr || []].flat();
+      const onlyCode = ways.length > 0 && ways.every((way) => way === "otp");
+      return await enter(email, stash.next, device, now && !onlyCode ? Date.now() : 0);
     } catch (err) {
       return htmlResponse(plain(`Sign-in failed: ${err.message}. `, `<a href="${HOME}">Try again</a>.`), 502);
     }

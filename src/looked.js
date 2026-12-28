@@ -9,7 +9,8 @@
 // only scanners ask for it counts, except for what a site may have a page or file by. That
 // is settled right here, without waiting for the next look at new paths.
 import { DEFAULT_MODEL, SEARCHING, buildRequest, httpsUrl, research, sameSpot, searchedUrls } from "./research.js";
-import { noHosts, noPacks, SURENESS } from "./unknown.js";
+import { noHosts, noPacks } from "./outward.js";
+import { SURENESS } from "./unknown.js";
 import { KEYS, readDocForChange, writeDoc } from "./store.js";
 import { askedAround } from "./around.js";
 import { charge, roomFor } from "./spend.js";

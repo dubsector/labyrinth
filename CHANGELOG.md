@@ -11,6 +11,35 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
+## Dashboard 0.107.0 (dashboard-v0.107.0)
+
+- It carries Maze 0.52.0, so sites have nothing to do.
+- With more than one account, **Campaigns**, **Known bots** and **Most wanted** show the bots of all accounts together, and each one says where it was seen. **History** shows all accounts or one, as Activity and Live already do.
+- Bots are only shown together. What Labyrinth decides still rests on your own records alone: the block list, the feed, the waiting times, the messages, and the names you give.
+- What was worked out for all accounts is made anew once an account is withdrawn.
+- Fixed: removing a made-up company ended in an error on its last step and left its document behind.
+
+With one account the pages stay as they were.
+
+## Maze 0.52.0 (trap-v0.52.0) and Dashboard 0.106.0 (dashboard-v0.106.0)
+
+- New: the box. What bots send is kept whole in a Worker and a database of its own, and every single one is locked. Sites can only put things in. The dashboard cannot read it, and has no key.
+- What a real person might have sent is locked so that only a key you keep yourself opens it, and that key is on no server. Everything else opens in the box's own window, with a ticket from the dashboard and a passkey made for the box alone. It is shown as plain text, and there is no download.
+- Two kinds of lock are used together, one of them made to hold against quantum computers. Where Cloudflare does not offer that one yet, the other is used alone.
+- The Payloads page shows a cleaned copy: what kind of attack it was, where it went, what the fields were called and how long everything was. Planted passwords are still recognized, on every site. Other passwords are shown on a made-up host, and on a real site only where everybody guesses them. The same unknown password always has the same sign.
+- Parts of an address that may be somebody's key are only a length, on the page and in the records.
+- A message to your phone when the box was opened without a ticket from your dashboard, when a passkey did not fit, and when a new one was made.
+- Health shows whether the box takes things in, and how many older payloads still have to move.
+- The log no longer has the address or the path of a visit in it.
+
+The box is optional: `wrangler.box.toml` has the steps. Without it only the cleaned copy is kept.
+**Payloads from before are only on the page once they are moved into the box.** Move them before you update the
+dashboard, as `wrangler.box.toml` says, and the page has all of them all the time. Moving deletes none, and the
+old ones can only be removed once the box has counted all of them.
+
+Sites: update the Maze and add the `LABYRINTH_BOX` binding. Until a site is updated, what it catches is kept the
+old way and moved in later.
+
 ## Dashboard 0.105.0 (dashboard-v0.105.0)
 
 - It carries Maze 0.51.0.
@@ -21,6 +50,7 @@ answer showed.
 - An account is given its own sites with their switches, its own made-up companies and the plan of the experiments for them, and nothing else.
 - Each account has a daily limit, 15,000 records unless you change it. All of them together can send 40,000 a day.
 - Characters that nobody sees are left out where a page shows what a bot sent.
+- Whoever got in with only a one-time code is asked for the passkey before a change that asks to sign in again, also right after signing in. Signing in itself works as before.
 
 With one account everything stays as it was, and there is nothing to do. [Several accounts](https://github.com/dubsector/labyrinth/wiki/Several-accounts) says how to connect another one.
 
