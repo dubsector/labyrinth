@@ -52,7 +52,8 @@ export function mayPress(role, page, act) {
 
 // What somebody has to sign in again for, unless they did in the last few minutes: it
 // lets others in, sends what was caught somewhere else, or would hide that somebody is
-// here. Whoever holds a session that is not theirs cannot do that. Each says what the
+// here, or changes what a site does or what may be spent. Whoever holds a session that
+// is not theirs cannot do that. Each says what the
 // press does, for the button that finishes it; one that says nothing goes through.
 const ASKS = {
   settings: {
@@ -62,15 +63,30 @@ const ASKS = {
     server: () => "Change where alerts go",
     feed: (f) => (f.get("on") === "1" ? "Turn the data feed on" : ""),
     ntfy: (f) => (f.get("on") === "1" ? "" : "Turn alerts off"),
-    outside: (f) => (f.get("what") === "share" && f.get("on") === "1" ? "Turn sharing on" : ""),
+    outside: (f) => (f.get("on") === "1" ? turnOn(f.get("what")) : ""),
     connect: () => "Connect the account",
     accountsave: () => "Change the account",
     newkey: () => "Give the account a new key",
     withdraw: () => "Withdraw the account",
+    claude: (f) => `Set Claude's limits to $${tidy(f.get("month"), 8)} a month and $${tidy(f.get("day"), 8)} a day`,
+    mine: (f) => (f.get("on") === "1" ? "Leave out the team's own visits" : "Count the team's own visits"),
+    others: () => "Remove your other addresses",
+    here: () => "Leave out this address",
   },
-  sites: { key: (f) => `Make a new key for ${host(f)}` },
+  sites: {
+    key: (f) => `Make a new key for ${host(f)}`,
+    remove: (f) => `Remove the site ${host(f)}`,
+    // The first press only shows the warning.
+    minotaur: (f) => (f.get("sure") === "1" ? `Turn Minotaur mode on for ${host(f)}` : ""),
+  },
+  daedalus: {
+    live: (f) => `Put the company on ${host(f)}`,
+    on: (f) => `Turn the company on ${host(f)} on`,
+    remove: (f) => `Remove the company on ${host(f)}`,
+  },
   bot: { share: () => "Share this bot's page" },
 };
+const turnOn = (what) => (what === "share" ? "Turn sharing on" : `Turn on: ${named(what)}`);
 export function asksAgain(page, form) {
   const act = String(form.get("do") || "");
   return Object.hasOwn(ASKS, page) && Object.hasOwn(ASKS[page], act) ? ASKS[page][act](form) : "";
@@ -311,7 +327,7 @@ export const placeInWords = (key) => {
 const SAYS = {
   settings: {
     as: (f) => (f.get("role") === "owner" ? "went back to viewing as Owner" : `began viewing as ${roleOf(f)}`),
-    theme: () => "", font: () => "", others: () => "", look: () => "",
+    theme: () => "", font: () => "", others: () => "", look: () => "", here: () => "",
     test: () => "sent a test alert",
     outside: (f) => `turned ${named(f.get("what"))} ${onOff(f)}`,
     feed: (f) => `turned the data feed ${onOff(f)}`,
@@ -396,7 +412,7 @@ export const REFUSED = { list: "Not listed", other: "Other login" };
 const IP = /^[0-9a-f:.]{3,45}$/i;
 // What can be new about a sign-in that worked: this browser never signed in as this
 // person before, or none of their sign-ins that are still listed came from this country.
-export const FRESH = { device: "New device", place: "New country" };
+export const FRESH = { device: "device", place: "country" };
 //   known  whether this browser has signed in as this person before (dashboard.js)
 // Returns what was new, as names of FRESH, and the line's number: { id, fresh }.
 export async function noteSignIn(env, { email, ip = "", country = "", ua = "", refused = "", known = true }, now = Date.now()) {

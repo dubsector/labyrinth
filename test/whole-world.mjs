@@ -142,7 +142,7 @@ export async function ask(url, { ip, ua, patience = Infinity, ...more }) {
 const b64 = (s) => createHmac("sha256", SECRET).update(s).digest("base64url");
 export function lab(path, form = null) {
   const exp = Math.floor(seconds()) + 3600;
-  const payload = Buffer.from(JSON.stringify({ email: OWNER, at: Date.now(), exp })).toString("base64url");
+  const payload = Buffer.from(JSON.stringify({ email: OWNER, at: Date.now(), exp, proved: Date.now() })).toString("base64url");
   const headers = { cookie: `labyrinth_session=${payload}.${b64(payload)}`, "cf-connecting-ip": "203.0.113.7" };
   if (!form) return dashboard(new Request(`https://lab.test${path}`, { headers }), LAB);
   const body = new URLSearchParams({ token: b64(`form.${OWNER}.${exp}`), ...form }).toString();

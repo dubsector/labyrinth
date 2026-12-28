@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { dashboard } from "../src/dashboard.js";
-import { KEYS } from "../src/store.js";
+import { KEYS, normalizeMine } from "../src/store.js";
 import { noteSignIn, readSignIns, readUntold } from "../src/people.js";
 import { noteAlerts } from "../src/alerts.js";
 
@@ -196,7 +196,7 @@ async function longSince(env) {
   await quiet(() => signIn(env, b, OWNER, "one", { when: Date.now() - 3600_000 }));
   return b;
 }
-const linkIn = (html) => /<a class="go" href="([^"]+)"/.exec(html)[1].replace(/&amp;/g, "&");
+const linkIn = (html) => /<a class="btn" href="([^"]+)"/.exec(html)[1].replace(/&amp;/g, "&");
 
 test("what lets others in or sends data away asks to sign in again, and one more click does it", async () => {
   const env = settings();
@@ -205,7 +205,7 @@ test("what lets others in or sends data away asks to sign in again, and one more
   const res = await send(env, b, "/settings", { token: tokenOf(b), ...ADD });
   assert.equal(res.status, 403);
   const html = await res.text();
-  assert.match(html, /Sign in again to do this/);
+  assert.match(html, /Please confirm it&#39;s you to continue/);
   assert.deepEqual(people(env), []);
   const to = linkIn(html);
   assert.equal(new URL(to).searchParams.get("prompt"), "login");
@@ -214,7 +214,7 @@ test("what lets others in or sends data away asks to sign in again, and one more
   assert.equal(again.status, 200);
   const page = await again.text();
   assert.match(page, /One more click does it/);
-  assert.match(page, /<button type="submit" class="go">Add new@site\.test as Analyst<\/button>/);
+  assert.match(page, /<button type="submit">Add new@site\.test as Analyst<\/button>/);
   assert.deepEqual(people(env), [], "coming back changes nothing by itself");
   const form = Object.fromEntries([...page.matchAll(/<input type="hidden" name="([^"]*)" value="([^"]*)">/g)].map((m) => [m[1], m[2]]));
   assert.equal((await send(env, b, "/settings", form)).status, 303);
@@ -241,7 +241,7 @@ test("no way around signing in again", async (t) => {
   const lazy = await start();
   const no = await back(env, lazy.b, lazy.to, OWNER, "one", { when: Date.now() - 3600_000 });
   assert.equal(no.status, 403);
-  assert.match(await no.text(), /did not ask who you are again/);
+  assert.match(await no.text(), /did not say that it just asked who you are/);
   assert.equal((await send(env, lazy.b, "/settings", { token: tokenOf(lazy.b), ...ADD })).status, 403);
   // Somebody else signs in there: another owner's proof is not this session's.
   env.LABYRINTH_ALLOWED_EMAILS = `${OWNER},${ANA}`;
@@ -268,20 +268,64 @@ test("no way around signing in again", async (t) => {
   // Everything else on the list asks, and what only makes things safer does not.
   const b = await longSince(env);
   const press = async (path, form) => (await send(env, b, path, { token: tokenOf(b), ...form })).text();
-  for (const [path, form] of [["/settings", { do: "ntfy", on: "0" }], ["/settings", { do: "server", server: "https://else.test", topic: "x" }], ["/settings", { do: "feed", on: "1" }], ["/settings", { do: "outside", what: "share", on: "1" }], ["/settings", { do: "remove", email: ANA }], ["/sites", { do: "key", host: "shop.test" }], ["/bot?ip=192.0.2.1", { do: "share", ip: "192.0.2.1", days: "7" }]]) assert.match(await press(path, form), /Sign in again to do this/, JSON.stringify(form));
+  for (const [path, form] of [["/settings", { do: "ntfy", on: "0" }], ["/settings", { do: "server", server: "https://else.test", topic: "x" }], ["/settings", { do: "feed", on: "1" }], ["/settings", { do: "outside", what: "share", on: "1" }], ["/settings", { do: "remove", email: ANA }], ["/settings", { do: "outside", what: "names", on: "1" }], ["/settings", { do: "claude", month: "50", day: "10" }], ["/settings", { do: "mine", on: "0" }], ["/settings", { do: "others" }], ["/sites", { do: "remove", host: "shop.test" }], ["/sites", { do: "minotaur", host: "shop.test", sure: "1" }], ["/daedalus", { do: "live", host: "shop.test" }], ["/sites", { do: "key", host: "shop.test" }], ["/bot?ip=192.0.2.1", { do: "share", ip: "192.0.2.1", days: "7" }]]) assert.match(await press(path, form), /Please confirm it&#39;s you to continue/, JSON.stringify(form));
   for (const form of [{ do: "ntfy", on: "1" }, { do: "feed", on: "0" }, { do: "outside", what: "share", on: "0" }, { do: "theme", theme: "paper" }, { do: "unshare", key: "x" }]) assert.doesNotMatch(await press("/settings", form), /Sign in again/, JSON.stringify(form));
 });
 
-test("a login that says nothing about when is asked again all the same, and a fresh sign-in counts at once", async () => {
+test("a login that does not say when is not believed, and a fresh sign-in counts at once", async () => {
   const env = settings();
   const b = browser();
   await quiet(() => signIn(env, b, OWNER, "one"));
   const res = await send(env, b, "/settings", { token: tokenOf(b), ...ADD });
   assert.equal(res.status, 403);
-  assert.equal((await back(env, b, linkIn(await res.text()), OWNER, "one")).status, 200);
-  assert.equal((await send(env, b, "/settings", { token: tokenOf(b), ...ADD })).status, 303);
+  const no = await back(env, b, linkIn(await res.text()), OWNER, "one");
+  assert.equal(no.status, 403);
+  assert.match(await no.text(), /since version 2\.10/);
+  assert.equal((await send(env, b, "/settings", { token: tokenOf(b), ...ADD })).status, 403);
   const fresh = browser();
   await quiet(() => signIn(env, fresh, OWNER, "one", { when: Date.now() }));
-  assert.equal((await send(env, fresh, "/settings", { token: tokenOf(fresh), do: "remove", email: "new@site.test" })).status, 303);
-  assert.deepEqual(people(env), []);
+  assert.equal((await send(env, fresh, "/settings", { token: tokenOf(fresh), ...ADD })).status, 303);
+  assert.deepEqual(people(env), ["new@site.test analyst"]);
+});
+
+test("only signing in leaves an address out: a copy of a session can't hide where it is used", async (t) => {
+  const env = settings();
+  const mine = () => Object.keys(JSON.parse(env.LABYRINTH_KV.kv.get(KEYS.mine) || '{"nets":{}}').nets).sort();
+  const visit = async (b) => {
+    env.LABYRINTH_MINE = normalizeMine(JSON.parse(env.LABYRINTH_KV.kv.get(KEYS.mine) || "null"));
+    return (await ask(env, b, "/settings")).text();
+  };
+  const NEW = /You are on a new address/;
+  const b = browser();
+  await quiet(() => signIn(env, b, OWNER, "one", { when: Date.now() - 3600_000 }));
+  assert.deepEqual(mine(), ["203.0.113.20"]);
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 10 * 60_000 });
+  assert.doesNotMatch(await visit(b), NEW);
+  // The same session from somewhere else: the page says so, and nothing is noted.
+  const copy = browser({ jar: new Map(b.jar), ip: "198.51.100.44", country: "BR" });
+  assert.match(await visit(copy), NEW);
+  assert.deepEqual(mine(), ["203.0.113.20"]);
+  for (const form of [{ do: "here" }, { do: "others" }, { do: "mine", on: "0" }]) assert.equal((await send(env, copy, "/settings", { token: tokenOf(copy), ...form })).status, 403, form.do);
+  assert.deepEqual(mine(), ["203.0.113.20"]);
+  // The owner on a new address signs in again, and that was all.
+  b.ip = "198.51.100.60";
+  const asked = await (await send(env, b, "/settings", { token: tokenOf(b), do: "here" })).text();
+  const done = await back(env, b, linkIn(asked), OWNER, "one", { when: Date.now() });
+  assert.equal(done.status, 302);
+  assert.equal(done.headers.get("location"), "/");
+  assert.deepEqual(mine(), ["198.51.100.60", "203.0.113.20"]);
+  assert.doesNotMatch(await visit(b), NEW);
+  t.mock.timers.reset();
+});
+
+test("a press is asked about by what it is, also where the address says it", async () => {
+  const env = settings();
+  const b = await longSince(env);
+  const press = async (path, form) => (await send(env, b, path, { token: tokenOf(b), ...form })).text();
+  for (const [path, form] of [["/daedalus?do=live", { host: "shop.test" }], ["/daedalus?do=remove", { host: "shop.test", again: "shop.test" }], ["/sites?do=remove", { host: "shop.test" }]]) assert.match(await press(path, form), /Please confirm it&#39;s you to continue/, path);
+  // The buttons of another account, named in the address, in the form, or in both.
+  for (const act of ["connect", "accountsave", "newkey", "withdraw"])
+    for (const [path, form] of [[`/settings?do=${act}`, { id: "1" }], ["/settings", { do: act, id: "1" }], ["/settings?do=font", { do: act, id: "1" }], [`/settings?do=${act}`, { do: "", id: "1" }]]) assert.match(await press(path, form), /Please confirm it&#39;s you to continue/, `${path} ${form.do}`);
+  // Only a warning comes first.
+  assert.doesNotMatch(await press("/sites", { do: "minotaur", host: "shop.test" }), /Please confirm it&#39;s you to continue/);
 });

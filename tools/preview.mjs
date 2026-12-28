@@ -466,7 +466,7 @@ const FF = "Firefox on Windows";
 const cameIn = [
   [2, session.email, "203.0.113.20", "US", FF, ""], [9, "someone@example.net", "198.51.100.77", "NL", "Chrome on Linux", "list"], [26, "maya@example.com", "2001:db8:4::19", "DE", "Safari on Mac", ""],
   [27, "maya@example.com", "198.51.100.9", "BR", "Chrome on Windows", "other"], [31, session.email, "203.0.113.20", "US", "Safari on iPhone", ""], [52, session.email, "192.0.2.61", "US", FF, ""],
-].map(([h, email, ip, country, browser, refused]) => ({ at: now - h * 3600, email, ip, country, browser, refused, fresh: h === 27 ? [] : h === 52 ? ["device"] : [] }));
+].map(([h, email, ip, country, browser, refused]) => ({ at: now - h * 3600, email, ip, country, browser, refused, fresh: h === 52 ? ["device"] : [] }));
 const changed = [
   [2, session.email, "turned the fake API on for example.com"], [3, session.email, "set Claude's limits to $20 a month and $2 a day"], [25, "maya@example.com", "shared a bot's page"], [26, "maya@example.com", "downloaded every probe"],
   [30, session.email, "added sam@example.com as Viewer"], [31, session.email, "added maya@example.com as Analyst"], [50, session.email, "turned Shodan on"],

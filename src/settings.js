@@ -12,7 +12,7 @@ import { compare, oneList } from "./badges.js";
 import { FONTS, THEMES, feedKey, normalizeOptions, setOption } from "./options.js";
 import { ALERTS, TEST, normalizeAlerts, sendAlert } from "./alerts.js";
 import { FEED, FORMATS } from "./feed.js";
-import { setMine, mineCount } from "./mine.js";
+import { setMine, mineCount, noteOwner } from "./mine.js";
 import { activity } from "./sites.js";
 import { countryName } from "./bot.js";
 import { drawHealth, healthNow } from "./health-page.js";
@@ -60,7 +60,7 @@ const menuFor = (role) => (mayBe(role || "owner", "owner") ? MENU : MENU.slice(0
 const SECTIONS = MENU.flatMap(([, list]) => list.map(([id]) => id));
 // Where the switch that was just pressed is, to come back to.
 const ASKS_CLAUDE = ["names", "unknown", "paths", "texts", "note"];
-const AT = { font: "appearance", theme: "appearance", mine: "users", add: "users", role: "users", remove: "users", others: "signin", look: "lookups", claude: "claude", feed: "alerts", ntfy: "alerts", server: "alerts", test: "alerts", unshare: "sharing", connect: "accounts", accountsave: "accounts", newkey: "accounts", withdraw: "accounts" };
+const AT = { font: "appearance", theme: "appearance", mine: "users", add: "users", role: "users", remove: "users", others: "signin", here: "signin", look: "lookups", claude: "claude", feed: "alerts", ntfy: "alerts", server: "alerts", test: "alerts", unshare: "sharing", connect: "accounts", accountsave: "accounts", newkey: "accounts", withdraw: "accounts" };
 function sectionOf(form) {
   const [act, what] = [form.get("do"), form.get("what")];
   if (act === "outside") return what === "share" ? "sharing" : ASKS_CLAUDE.includes(what) ? "claude" : "lookups";
@@ -100,6 +100,8 @@ export async function settings(request, env, ctx) {
       }
       else if (act === "unshare") failure = await stopSharing(env, String(ctx.form.get("key") || ""));
       else if (act === "mine") failure = await setMine(env, { on });
+      // From the line at the top of a page: they signed in just now, from somewhere else.
+      else if (act === "here") await noteOwner(env, request.headers.get("cf-connecting-ip") || "", { email: ctx.session.email });
       else if (act === "others") failure = await setMine(env, { only: request.headers.get("cf-connecting-ip") || "", email: ctx.session.email, all });
       else if (act === "test") {
         const { ntfy } = normalizeOptions(await readDoc(env, KEYS.settings));
@@ -209,8 +211,8 @@ const whoWaits = (bots, names) => {
   return said && `${said} waiting.`;
 };
 
-// "Signed in", or "Signed in, new device, new country".
-const signedIn = (s) => ["Signed in", ...s.fresh.map((f) => FRESH[f].toLowerCase())].join(", ");
+// "Signed in", or "New device and country".
+const signedIn = (s) => (s.fresh.length ? `New ${s.fresh.map((f) => FRESH[f]).join(" and ")}` : "Signed in");
 const signInWords = (s) => esc([s.browser, s.ip, countryName(s.country)].filter(Boolean).join(", "));
 // Under the username, so that two people are never mixed up.
 const mail = (p) => (p.name ? `${esc(p.email)}. ` : "");
@@ -305,7 +307,7 @@ export function drawSettings(env, { show = SECTIONS[0], email = "", mine = { on:
         : !signins
           ? "<p>It could not be read just now. Try again in a moment.</p>"
           : signins.length
-            ? `<p class="lead">Who signed in to this dashboard, for ${PEOPLE.days} days. Marked ones got past your login and were refused here: that person is not listed, or came with another login account than before.</p>` +
+            ? `<p class="lead">Who signed in to this dashboard, for ${PEOPLE.days} days. It says so where the device or the country was new. Marked ones got past your login and were refused here: that person is not listed, or came with another login account than before.</p>` +
               table("signins", "sign-ins", [{ name: "When", key: "When (UTC)", x: "t", desc: true, sorted: true }, { name: "Who" }, { name: "Address" }, { name: "Country" }, { name: "Browser" }, { name: "Result" }],
                 signins.map((s) => [{ html: when(s.at), sort: s.at }, s.refused ? cell(s.email) : whoCell(s.email), cell(s.ip), cell(countryName(s.country)), cell(s.browser), s.refused ? { html: `<span class="wait">${REFUSED[s.refused] || "Refused"}</span>` } : cell(signedIn(s))]))
             : "<p>None yet. They are written down from the next sign-in on.</p>"
