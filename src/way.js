@@ -8,7 +8,7 @@
 // Counting over everybody is left to the database. Only those who came to more
 // than one place are looked at one by one.
 import { esc, page, htmlResponse, secure, heading, freshNonce, views, VIEWS_CSS } from "./shell.js";
-import { sql, canQuery, readDoc, writeDoc, withoutIgnored, datasetOf, KEYS } from "./store.js";
+import { readSole, sql, canQuery, readDoc, writeDoc, withoutIgnored, datasetOf, KEYS } from "./store.js";
 import { bars, bigTile, card, note, table, cell, longCell, numCell, when, fmt, duration, REPORT_CSS, REPORT_JS } from "./report.js";
 import { normalizeSites } from "./sites-list.js";
 import { companyKey } from "./daedalus.js";
@@ -217,7 +217,7 @@ export async function noteWay(env, { now = Date.now() } = {}) {
     // The page does without this one if it cannot be asked.
     sql(env, `SELECT count() AS v FROM (SELECT index1 AS ip, min(${t}) AS a, max(${t}) AS b ${from} GROUP BY ip) WHERE b - a >= ${WAY.back}`).catch((err) => void console.log("labyrinth", "way: who came back could not be counted:", String(err && err.message)) || null),
     sql(env, `SELECT index1 AS ip, double14 AS place, ${n} ${from} AND (double14 > 0 OR double6 = 20) GROUP BY ip, place LIMIT 500`),
-    readDoc(env, KEYS.gangs),
+    readSole(env, KEYS.gangs),
     Promise.all(companies.map(async (s) => [s.host, ((await env.LABYRINTH_KV.get(companyKey(s.host), "json")) || {}).story || {}])),
   ]);
   const doc = normalizeGangs(gangsDoc);

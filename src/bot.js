@@ -6,7 +6,7 @@
 import { BREAK_IN, BROWSER, DRIVEN, SCRIPT, SWEEP, TOOK_PAGES, aimOf, browserIn, dressOf, isLogin, reachOf, wornIn } from "./aims.js";
 import { esc, page, htmlResponse, secure, heading, freshNonce, BUSY_JS } from "./shell.js";
 import { mayBe, mayOpen, mayPress } from "./people.js";
-import { ARRIVED, happened, sql, canQuery, readDoc, readDocForChange, withoutIgnored, isIgnored, ignoredIps, datasetOf, KEYS, ofAccount } from "./store.js";
+import { ARRIVED, COPY_IDS, readShown, happened, sql, canQuery, readDoc, readDocForChange, withoutIgnored, isIgnored, ignoredIps, datasetOf, KEYS, ofAccount } from "./store.js";
 import { card, note, table, cell, numCell, when, fmt, duration, trapName, lureText, addressCell, badges, REPORT_CSS, REPORT_JS } from "./report.js";
 import { targetFor, afterFor, wantedAs, UNSAID, shownAs, isScript } from "./classify.js";
 import { providerFor } from "./providers.js";
@@ -354,7 +354,7 @@ async function wordsOf(env, { sites, steps, host, email = "" }) {
     addresses: ignoredIps(env).map((ip) => ip.replace(/::$/, ":")),
   });
 }
-const docOf = (env, key) => (key === KEYS.badges ? readBadges(env) : key === KEYS.known ? readKnown(env) : readDoc(env, key));
+const docOf = (env, key) => (key === KEYS.badges ? readBadges(env) : key === KEYS.known ? readKnown(env) : readShown(env, key));
 
 // What a shared page says of one address as of now, or null if nothing is left
 // of it. Read from what is recorded here: nobody else is asked, but for the
@@ -720,6 +720,8 @@ export async function bot(request, env, ctx) {
     if (!failure) return new Response(null, { status: 303, headers: { location: `${pages.bot}?ip=${encodeURIComponent(ip)}&done=${result.looked ? "looked" : "fresh"}`, "cache-control": "no-store", "x-robots-tag": "noindex" } });
   }
   const wanted = Number(url.searchParams.get("campaign") || url.searchParams.get("gang"));
+  // Its number says whether it is one of this account or of all of them (copies.js).
+  if (wanted && !ip) env = ofAccount(env, wanted < COPY_IDS ? "home" : "all");
   const [gangsDoc, knownDoc, rulesDoc, decisions, sites, worn, switches, others, namesDoc, sharesDoc, networksDoc] = await Promise.all([KEYS.gangs, KEYS.known, KEYS.rules, KEYS.decisions, KEYS.sites, KEYS.badges, KEYS.outside, KEYS.others, KEYS.names, KEYS.shares, KEYS.networks].map((key) => docOf(env, key)));
   const campaigns = normalizeGangs(gangsDoc);
   const { gangs } = campaigns;

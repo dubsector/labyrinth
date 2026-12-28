@@ -49,7 +49,7 @@
 
 import { noteOwner } from "./mine.js";
 import { esc, page, plain, htmlResponse, secure, heading } from "./shell.js";
-import { sql, canQuery, readDoc, withoutIgnored, datasetOf, dashboardBase, dashboardPages, trimSlash, KEYS, ofAccount, oneOf, happened } from "./store.js";
+import { sql, canQuery, readDoc, withoutIgnored, datasetOf, dashboardBase, dashboardPages, trimSlash, KEYS, ofAccount, oneOf, happened, readShown } from "./store.js";
 import { normalizeRules } from "./rules.js";
 import { withDecisions } from "./decide.js";
 import { newerVersion } from "./update.js";
@@ -558,7 +558,7 @@ export async function dashboard(request, env, ctx = null) {
       // The page of a bot is reached from everywhere, so it shows all of them.
       const which = chosenAccount(env, asked ?? (name === "bot" ? "" : readCookie(request, CHOICE) || ""));
       shown = ofAccount(env, which);
-      if (asked !== null && ["home", "live"].includes(name) && !url.searchParams.has("piece") && !env.LABYRINTH_ACCOUNTS_UNREAD) picked = setCookie(CHOICE, which, 90 * 86400, BASE);
+      if (asked !== null && ["home", "live", "gangs", "known", "wanted"].includes(name) && !url.searchParams.has("piece") && !env.LABYRINTH_ACCOUNTS_UNREAD) picked = setCookie(CHOICE, which, 90 * 86400, BASE);
     }
   }
   const answer = await entry.show(request, shown, { url, session: { ...session, role, as: as && { role: as, token }, name: who.name, elsewhere: owner && elsewhere ? token : "", newer, danger, low, wrong, ...own }, token, base: BASE, home: HOME, pages, form });
@@ -639,7 +639,7 @@ async function activity(request, env, { url, session, base, home, pages }) {
   const piece = top ? "first" : asked;
   // The bots of one tool are found by their names, which takes the campaigns' document.
   const byTool = (chosen.get("only") || "").startsWith("tool:");
-  const only = (needed, key) => (needed ? readDoc(env, key) : null);
+  const only = (needed, key) => (needed ? readShown(env, key) : null);
   const [{ report, REPORT_CSS, REPORT_JS, PEEK_JS }, { RATED_CSS, PEEK_CSS }, { forOwner }, { siteNames, normalizeSites }, { withoutKnown, verdictsOf }, { marksOf }, { nameTesters, normalizeGangs }, { normalizeNews }, rulesDoc, inbox, networks, decisions, sites, knownBots, gangsDoc, badges, newsDoc, looked] = await Promise.all([
     import("./report.js"),
     import("./others.js"),

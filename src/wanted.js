@@ -7,7 +7,9 @@
 // is ever part of one. It changes nothing about what is trapped, and it is on
 // no shared page and in no feed.
 import { esc, page, htmlResponse, secure, heading, freshNonce, views, VIEWS_CSS } from "./shell.js";
-import { sql, canQuery, readDoc, readDocForChange, writeDoc, withoutIgnored, isIgnored, datasetOf, dashboardPages, KEYS } from "./store.js";
+import { ARRIVED, happened, isTogether, readShown, shownKey, sql, canQuery, readDoc, readDocForChange, writeDoc, withoutIgnored, isIgnored, datasetOf, dashboardPages, KEYS } from "./store.js";
+import { accountNav } from "./accounts.js";
+import { allOf, inWords, notYet, readIn, seenIn } from "./copies.js";
 import { card, note, table, cell, numCell, when, fmt, duration, REPORT_CSS, REPORT_JS } from "./report.js";
 import { gangBy, gangName, GANGS_CSS, normalizeGangs, nowOf } from "./gangs.js";
 import { normalizeKnown, readKnown } from "./known.js";
@@ -159,7 +161,7 @@ export function normalizeWanted(doc) {
   return {
     v: 1,
     at: count(d.at),
-    list: list(d.list, WANTED.kept).filter((r) => ID.test(r.id || "")).map((r) => ({ id: r.id, danger: Math.min(100, count(r.danger)), reasons: (Array.isArray(r.reasons) ? r.reasons : []).slice(0, 4).map((v) => text(v)), ms: count(r.ms), last: count(r.last), ...who(r) })),
+    list: list(d.list, WANTED.kept).filter((r) => ID.test(r.id || "")).map((r) => ({ id: r.id, danger: Math.min(100, count(r.danger)), reasons: (Array.isArray(r.reasons) ? r.reasons : []).slice(0, 4).map((v) => text(v)), ms: count(r.ms), last: count(r.last), ...who(r), ...readIn(r.in) })),
     // Who was on the list at the end of each week, the latest first.
     weeks: list(d.weeks, WANTED.weeks + 1).filter((w) => count(w.week)).map((w) => ({ week: count(w.week), ids: (Array.isArray(w.ids) ? w.ids : []).filter((id) => typeof id === "string" && ID.test(id)).slice(0, WANTED.shown) })),
     gone: list(d.gone, WANTED.gone).filter((r) => ID.test(r.id || "")).map((r) => ({ id: r.id, was: count(r.was), at: count(r.at), why: text(r.why), ...who(r) })),
@@ -195,7 +197,9 @@ export async function noteWanted(env, { now = Date.now() } = {}) {
   if (!env.LABYRINTH_KV || !canQuery(env)) return "skipped";
   const seconds = Math.floor(now / 1000);
   const from = `FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${WANTED.days}' DAY${withoutIgnored(env)}`;
-  const [t, n] = ["toUnixTimestamp(timestamp)", "sum(_sample_interval) AS n"];
+  // Of all accounts together, for the page (copies.js).
+  const both = isTogether(env);
+  const [t, n] = [both ? happened(env) : ARRIVED, "sum(_sample_interval) AS n"];
   const [acts, busy, gangsDoc, knownDoc, rulesDoc, sitesDoc] = await Promise.all([
     sql(
       env,
@@ -203,7 +207,7 @@ export async function noteWanted(env, { now = Date.now() } = {}) {
         `AND (double14 > 0 OR double6 = 20 OR blob2 = 'exploit' OR blob20 LIKE '%|typed command%' OR blob20 LIKE '%|import|try %') GROUP BY ip, kind, sent, place, shown, net, lure ORDER BY last DESC LIMIT ${WANTED.acts}`
     ),
     sql(env, `SELECT index1 AS ip, count(DISTINCT blob2) AS kinds, ${n} ${from} GROUP BY ip ORDER BY kinds DESC, n DESC LIMIT 200`),
-    readDoc(env, KEYS.gangs),
+    readShown(env, KEYS.gangs),
     readKnown(env),
     readDoc(env, KEYS.rules),
     readDoc(env, KEYS.sites),
@@ -234,16 +238,21 @@ export async function noteWanted(env, { now = Date.now() } = {}) {
     const now = gang ? gangBy(campaigns, gang) : gangs.find((g) => Object.hasOwn(g.members, ip));
     return now && now.id !== gang ? now : null;
   };
-  const doc = merge(await readDocForChange(env, KEYS.wanted), found, seconds, ({ id, gang, ip }) =>
+  const doc = merge(await readDocForChange(env, shownKey(env, KEYS.wanted)), found, seconds, ({ id, gang, ip }) =>
     dismissed.has(decisionOf(id)) ? "You took it off the list" : joined({ gang, ip }) ? `Is part of ${gangName(joined({ gang, ip }))} now` : ip && verdicts.get(ip) === "real" ? "Turned out to be a known service" : ""
   );
-  await writeDoc(env, KEYS.wanted, doc);
+  if (both) {
+    const seen = await seenIn(env, doc.list.filter((e) => e.ip).map((e) => e.ip));
+    for (const e of doc.list) e.in = e.gang ? (gangs.find((g) => g.id === e.gang) || {}).in || [] : allOf(seen, [e.ip]);
+    doc.all = true;
+  }
+  await writeDoc(env, shownKey(env, KEYS.wanted), doc);
   return `${doc.list.length} on the list, from ${acts.length} and ${rows.length} rows`;
 }
 
 // ---- the page ------------------------------------------------------------------------
 
-export function drawWanted(value, { here, token, bot = "", base = "", may = {}, off = new Set(), gangs = null, now = Math.floor(Date.now() / 1000) }) {
+export function drawWanted(value, { here, token, bot = "", base = "", may = {}, off = new Set(), gangs = null, accounts = () => "", now = Math.floor(Date.now() / 1000) }) {
   const doc = normalizeWanted(value);
   const list = doc.list.filter((e) => !off.has(decisionOf(e.id))).slice(0, WANTED.shown);
   const looked = doc.at ? ` Last worked out ${when(doc.at)}.` : "";
@@ -255,7 +264,7 @@ export function drawWanted(value, { here, token, bot = "", base = "", may = {}, 
   const nameOf = (e) => (e.gang ? e.name || `Campaign ${e.gang}` : e.ip);
   const linkTo = (e) => (e.gang ? `${bot}?campaign=${e.gang}` : `${bot}?ip=${encodeURIComponent(e.ip)}`);
   const named = (e) => (bot ? `<a href="${linkTo(e)}">${esc(nameOf(e))}</a>` : esc(nameOf(e)));
-  const what = (e) => (e.gang ? `Campaign, ${times(e.addresses, "address", "addresses")}` : ["One address", ...e.from.filter(Boolean)].join(", "));
+  const what = (e) => (e.gang ? `Campaign, ${times(e.addresses, "address", "addresses")}` : ["One address", ...e.from.filter(Boolean)].join(", ")) + (accounts(e.in) && ` · ${accounts(e.in)}`);
   const isNew = (move) => (move && (move.word === "New" || move.word === "Back") ? ` <span class="badge">${move.word}</span>` : "");
   const buttons = (e) =>
     [bot ? `<a class="btn" href="${linkTo(e)}">Open its page</a>` : "", may.feed && e.gang ? `<a class="btn" href="${base}/feed?what=block&amp;campaign=${e.gang}" download>Block list</a>` : ""].filter(Boolean).join("");
@@ -367,11 +376,12 @@ export async function wanted(request, env, ctx) {
       failure = "This could not be saved just now. Try again in a moment.";
     }
   }
-  const [doc, rulesDoc, gangs] = await Promise.all([KEYS.wanted, KEYS.rules, KEYS.gangs].map((key) => readDoc(env, key)));
+  const [doc, rulesDoc, gangs] = await Promise.all([KEYS.wanted, KEYS.rules, KEYS.gangs].map((key) => readShown(env, key)));
   const off = new Set(normalizeRules(rulesDoc).dismissed);
   const nonce = freshNonce();
   const body =
     heading(ctx.session, ctx.base, "gangs") + views(ctx.base, "wanted", ctx.session.role) + (failure ? `<p class="flash">${esc(failure)}</p>` : "") +
-    drawWanted(doc, { here, token: ctx.token, bot: pages.bot, base: ctx.base, off, gangs, may: { feed: mayOpen(role, "feed"), unwant: mayPress(role, "wanted", "unwant") } }) + `<div id="tip" hidden></div>`;
+    accountNav(env, here, true) + notYet(env, doc) +
+    drawWanted(doc, { accounts: inWords(env), here, token: ctx.token, bot: pages.bot, base: ctx.base, off, gangs, may: { feed: !isTogether(env) && mayOpen(role, "feed"), unwant: mayPress(role, "wanted", "unwant") } }) + `<div id="tip" hidden></div>`;
   return htmlResponse(page("Labyrinth: most wanted", body, { app: ctx.base, css: REPORT_CSS + GANGS_CSS + VIEWS_CSS + WANTED_CSS, script: WANTED_JS, nonce }), failure ? 400 : 200, [secure(nonce, true)]);
 }

@@ -22,7 +22,7 @@ import { withoutKnown } from "./known.js";
 import { PARTS, ROWLESS, SLOTS, WAYS, placeOf } from "./places.js";
 import { grouped } from "./shell.js";
 import { sha256, utf8 } from "./hmac.js";
-import { ARRIVED, happened, KEYS, canQuery, datasetOf, readDoc, readDocForChange, sql as ask, withoutIgnored, writeDoc } from "./store.js";
+import { ARRIVED, happened, readSole, KEYS, canQuery, datasetOf, readDoc, readDocForChange, sql as ask, withoutIgnored, writeDoc } from "./store.js";
 import { askTables, changeMaze, entryOf, logLine, planLine, pressLines, pressedLately, putTables } from "./trial-tables.js";
 import { TRIALS, beliefsOf, chanceOf, chancesAt, crowdOf, gainOf, groupOf, judge, keptFor, kindOf, listsFor, namer, normalizeBoard, normalizePlan, printOf, readCode, tileOf } from "./trials.js";
 import { TRAP_VERSION } from "./version.js";
@@ -228,7 +228,7 @@ export function sliceSql(slice, slices) {
 
 async function rows({ env, at, companies, plan }, { day, mark, lost, cut }) {
   const start = startOf(day);
-  const [gangsDoc, known] = await Promise.all([readDoc(env, KEYS.gangs), readDoc(env, KEYS.known)]);
+  const [gangsDoc, known] = await Promise.all([readSole(env, KEYS.gangs), readSole(env, KEYS.known)]);
   const from = `FROM ${datasetOf(env)} WHERE ${TIME} >= ${start} AND ${TIME} < ${start + DAY} AND ${hostsSql(companies)}${withoutIgnored(env)}${withoutKnown(known)}`;
   const marks = [];
   let many = 0;
@@ -736,7 +736,7 @@ const LATE =
 
 // Many campaigns and kits are only found days after somebody came, so both are filled in again.
 async function week({ env, at, plan }, day, cut) {
-  const { campaigns, kits } = groupsIn(cut >= CUT ? null : await readDoc(env, KEYS.gangs));
+  const { campaigns, kits } = groupsIn(cut >= CUT ? null : await readSole(env, KEYS.gangs));
   const name = namer(plan.salt);
   const found = new Map();
   const networks = new Set();

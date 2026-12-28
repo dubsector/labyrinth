@@ -175,10 +175,31 @@ export const CHECK_IP = "labyrinth-check";
 // Records of other accounts (accounts.js) are left out as well, unless the caller asks for
 // them: LABYRINTH_ACCOUNT is "home" once there are any, "all", or the number of one. It is
 // not set where no account was ever connected, and the question is then as it always was.
-const accountIs = (which) => (!which || which === "all" ? "" : which === "home" || which === "only" ? " AND double10 < 2" : ` AND floor(double10 / 2) = ${Math.floor(Number(which))}`);
+// Several numbers, as in "0,2", are those together (copies.js).
+const accountIs = (which) =>
+  !which || which === "all" ? "" : /,/.test(which) ? ` AND (${which.split(",").map((id) => `floor(double10 / 2) = ${Math.floor(Number(id))}`).join(" OR ")})` : (which === "home" || which === "only" ? " AND double10 < 2" : ` AND floor(double10 / 2) = ${Math.floor(Number(which))}`);
 export const ofAccount = (env, which) => (env && env.LABYRINTH_ACCOUNT ? { ...env, LABYRINTH_ACCOUNT: which } : env);
 // For what fills in a gap: the account that is looked at, and this one when it is all of them.
 export const oneOf = (env) => accountIs(env && env.LABYRINTH_ACCOUNT && (env.LABYRINTH_ACCOUNT === "all" ? "home" : env.LABYRINTH_ACCOUNT));
+// What is worked out a second time from the records of all accounts, for the pages only
+// (copies.js). Whatever decides something has "home" in its settings and gets its own.
+export const TWICE = [KEYS.gangs, KEYS.known, KEYS.wanted];
+// The campaigns of the second one are numbered from here, so that no number means two.
+// Names go round every 600 (nickname() in gangs.js): this is half a round away.
+export const COPY_IDS = 6000300;
+const connected = (env) => ((env && env.LABYRINTH_ACCOUNTS) || []).filter((a) => !a.gone);
+export const isTogether = (env) => Boolean(env && env.LABYRINTH_ACCOUNT && !["home", "only"].includes(env.LABYRINTH_ACCOUNT) && connected(env).length);
+export const shownKey = (env, key) => (isTogether(env) && TWICE.includes(key) ? `${key}-all` : key);
+// alone: the second one is not there yet, so this is the one of this account.
+export async function readShown(env, key) {
+  const at = shownKey(env, key);
+  if (at === key) return readDoc(env, key);
+  const doc = (await readDoc(env, at)) || (await readDoc(env, key));
+  return doc && !(doc.all === true) ? { ...doc, alone: true } : doc;
+}
+// For what is counted for one account: with more than one connected, another could have a
+// say in the second one, so it is only used where there is no other.
+export const readSole = (env, key) => readShown(connected(env).length === 1 ? env : ofAccount(env, "home"), key);
 export const onlyHere = (env) => accountIs(env && env.LABYRINTH_ACCOUNT && "home");
 // When it happened: a record from another account says how late it came (link.js).
 export const ARRIVED = "toUnixTimestamp(timestamp)";

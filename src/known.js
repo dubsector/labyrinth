@@ -14,7 +14,8 @@
 // of its own would pass (`strict`). Otherwise it is shown as one that cannot be checked.
 import { esc, page, htmlResponse, secure, heading, freshNonce } from "./shell.js";
 import { nearOne } from "./near.js";
-import { sql, canQuery, readDoc, writeDoc, withoutIgnored, datasetOf, KEYS } from "./store.js";
+import { ARRIVED, happened, isTogether, ofAccount, readShown, shownKey, sql, canQuery, readDoc, writeDoc, withoutIgnored, datasetOf, KEYS } from "./store.js";
+import { allOf, inWords, notYet, readIn, seenIn } from "./copies.js";
 import { addressCell, card, note, table, cell, numCell, when, fmt, duration, REPORT_CSS, REPORT_JS } from "./report.js";
 import { serviceFor } from "./classify.js";
 import { BOTS, makerAt, makerIn, ownerOf } from "./makers.js";
@@ -227,12 +228,12 @@ export async function checkClaim(env, bot, ip, org, now = Date.now()) {
 // The document, with who was checked on arrival since.
 export async function readKnown(env) {
   const [had, rows] = await Promise.all([
-    readDoc(env, KEYS.known),
+    readShown(env, KEYS.known),
     // No table yet means nobody arrived.
     env.LABYRINTH_DB ? env.LABYRINTH_DB.prepare("SELECT ip, claim, at, name, verdict, proof FROM said ORDER BY at DESC LIMIT 500").all().then((r) => r.results || [], () => []) : [],
   ]);
   if (!rows.length) return had;
-  const doc = normalizeKnown(had);
+  const doc = { ...normalizeKnown(had), ...(had && had.alone ? { alone: true } : {}) };
   for (const r of rows) {
     const [ip, at, name] = [String(r.ip), count(r.at), clean(r.name, 60)];
     if (!ADDRESS.test(ip) || !name) continue;
@@ -305,7 +306,7 @@ export function normalizeKnown(doc) {
     for (const [ip, had] of Object.entries(b.ips && typeof b.ips === "object" ? b.ips : {}).slice(0, KNOWN_LIMITS.addresses)) {
       if (ADDRESS.test(ip)) ips[ip] = Array.isArray(had) && VERDICTS.has(had[0]) ? [had[0], count(had[1]), PROOFS.has(had[2]) ? had[2] : "", ...(typeof had[3] === "string" ? [clean(had[3], 60)] : [])] : ["", 0, ""];
     }
-    out.bots.push({ name: clean(b.name, 60), kind: clean(b.kind, 40), role: ROLE.has(b.role) ? b.role : "crawler", given: clean(b.given, 40), about: clean(b.about, 120), addresses: count(b.addresses), probes: count(b.probes), ms: count(b.ms), last: count(b.last), ips });
+    out.bots.push({ name: clean(b.name, 60), kind: clean(b.kind, 40), role: ROLE.has(b.role) ? b.role : "crawler", given: clean(b.given, 40), about: clean(b.about, 120), addresses: count(b.addresses), probes: count(b.probes), ms: count(b.ms), ...readIn(b.in), last: count(b.last), ips });
   }
   return out;
 }
@@ -328,12 +329,15 @@ export function withoutKnown(doc) {
 
 export async function noteKnown(env, { now = Date.now() } = {}) {
   if (!env.LABYRINTH_KV || !canQuery(env)) return "skipped";
-  const [had, before] = await Promise.all([readDoc(env, KEYS.known), readKnown(env)]);
-  if (before && had && had.v === 2 && new Date(now).getUTCHours() % 3 !== 0 && !normalizeKnown(before).bots.some((b) => Object.values(b.ips).some(([v]) => !v))) return "not due";
+  // Of all accounts together, for the page (copies.js): what is known about an address here
+  // counts there too, and nobody outside is asked about the others.
+  const both = isTogether(env);
+  const [had, before] = await Promise.all([both ? null : readDoc(env, KEYS.known), readKnown(ofAccount(env, "home"))]);
+  if (!both && before && had && had.v === 2 && new Date(now).getUTCHours() % 3 !== 0 && !normalizeKnown(before).bots.some((b) => Object.values(b.ips).some(([v]) => !v))) return "not due";
   const seconds = Math.floor(now / 1000);
   const rows = await sql(
     env,
-    `SELECT index1 AS ip, blob4 AS ua, blob6 AS org, sum(_sample_interval) AS n, sum(double2 * _sample_interval) AS ms, max(toUnixTimestamp(timestamp)) AS last ` +
+    `SELECT index1 AS ip, blob4 AS ua, blob6 AS org, sum(_sample_interval) AS n, sum(double2 * _sample_interval) AS ms, max(${both ? happened(env) : ARRIVED}) AS last ` +
       `FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${KNOWN_WINDOW}' DAY${withoutIgnored(env)} GROUP BY ip, ua, org ORDER BY n DESC LIMIT 1500`
   );
   // What each address said it was, and what came of it.
@@ -361,6 +365,10 @@ export async function noteKnown(env, { now = Date.now() } = {}) {
   const listOf = (url) => {
     if (!lists.has(url)) {
       const had = kept.lists[url];
+      if (both) {
+        if (had) return had.ranges;
+        throw new Error("not for all accounts");
+      }
       if (had && seconds - had.at < DAY) return had.ranges;
       if (read >= KNOWN_LIMITS.lists) {
         if (had) return had.ranges;
@@ -373,7 +381,7 @@ export async function noteKnown(env, { now = Date.now() } = {}) {
   };
   let questions = 0;
   const ask = (name, type) => {
-    if (questions >= KNOWN_LIMITS.questions) throw new Error("enough for this run");
+    if (both || questions >= KNOWN_LIMITS.questions) throw new Error("enough for this run");
     questions++;
     return dns(name, type);
   };
@@ -397,6 +405,7 @@ export async function noteKnown(env, { now = Date.now() } = {}) {
         if (!free) checked++;
       } catch {
         // No answer is not an answer: what was known stands.
+        if (both) verdict ||= "open";
       }
     }
     if (!bots.has(name)) bots.set(name, { name, ...partsOf(name), about: (BOTS.find((b) => b.name === name) || (name === bot.name ? bot : { about: "" })).about, given: "", addresses: 0, probes: 0, ms: 0, last: 0, ips: {} });
@@ -409,6 +418,12 @@ export async function noteKnown(env, { now = Date.now() } = {}) {
     if (Object.keys(b.ips).length < KNOWN_LIMITS.addresses) b.ips[ip] = [verdict, at, how, bot.claim];
   }
   const out = [...bots.values()].sort((a, b) => b.probes - a.probes).slice(0, KNOWN_LIMITS.bots);
+  if (both) {
+    const seen = await seenIn(env, [...new Set(out.flatMap((b) => Object.keys(b.ips)))]);
+    for (const b of out) b.in = allOf(seen, Object.keys(b.ips));
+    await writeDoc(env, shownKey(env, KEYS.known), { v: 2, at: seconds, bots: out, all: true });
+    return `${out.length} bots`;
+  }
   // Whatever room is left goes to the lists that are a day old, so that they are
   // here when somebody arrives.
   if (env.LABYRINTH_DB) await Promise.all(LISTS.filter((url) => !kept.lists[url] || seconds - kept.lists[url].at >= DAY).slice(0, Math.max(0, KNOWN_LIMITS.lists - read)).map((url) => listOf(url)));
@@ -430,7 +445,7 @@ function checkedOf({ ips, role }) {
   return { word: { html: `<span class="${cls}">${word}</span>`, sort: word }, how };
 }
 
-export function drawKnown(doc, bot = "", marks = null) {
+export function drawKnown(doc, bot = "", marks = null, accounts = () => "") {
   const { bots, at } = normalizeKnown(doc);
   const lead = `<p class="lead">Bots that say who they are, what each is here for, and whether that could be checked. From the probes of the last ${KNOWN_WINDOW} days: they are trapped and counted like any other bot.</p>`;
   if (!bots.length) return lead + card("No known bots yet", `<p>${at ? "None has asked for bait so far." : "The list is made within the hour."}</p>`, "full");
@@ -467,6 +482,7 @@ export function drawKnown(doc, bot = "", marks = null) {
             ["What it does", esc(b.about)],
             ["How it was checked", is.how],
             ["Time wasted", duration(b.ms)],
+            ["Account", esc(accounts(b.in))],
             ["Addresses", `<span class="ips"${bot ? ` data-bot="${i}"` : ""}>${Object.keys(b.ips).map((ip) => `<span${bot ? ` data-ip="${esc(ip)}"` : ""}>${addressCell(ip, bot, marks).html}</span>`).join("")}</span>`],
           ];
           cells.more = `<div><dl class="facts">${lines.filter(([, html]) => html).map(([name, html]) => `<dt>${name}</dt><dd>${html}</dd>`).join("")}</dl></div>`;
@@ -546,9 +562,9 @@ export const SCORES_JS = `
 export async function known(request, env, ctx) {
   const wanted = new URL(request.url).searchParams.get("scores");
   if (wanted !== null) return scoresPart(env, wanted === "" ? -1 : Number(wanted));
-  const [{ marksOf, readBadges }, { GANGS_CSS }] = await Promise.all([import("./badges.js"), import("./gangs.js")]);
+  const [{ marksOf, readBadges }, { GANGS_CSS }, { accountNav }] = await Promise.all([import("./badges.js"), import("./gangs.js"), import("./accounts.js")]);
   const [doc, badges] = await Promise.all([readKnown(env), readBadges(env)]);
-  const body = heading(ctx.session, ctx.base, "known") + drawKnown(doc, `${ctx.base}/bot`, marksOf(badges)) + `<div id="tip" hidden></div>`;
+  const body = heading(ctx.session, ctx.base, "known") + accountNav(env, `${ctx.base}/known`, true) + notYet(env, doc) + drawKnown(doc, `${ctx.base}/bot`, marksOf(badges), inWords(env)) + `<div id="tip" hidden></div>`;
   const nonce = freshNonce();
   return htmlResponse(page("Labyrinth: known bots", body, { app: ctx.base, css: REPORT_CSS + GANGS_CSS + KNOWN_CSS, script: REPORT_JS + SCORES_JS, nonce }), 200, [secure(nonce)]);
 }
