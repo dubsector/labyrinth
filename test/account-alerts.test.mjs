@@ -77,18 +77,28 @@ test("a marked password: never more than the limits, and nothing out of a record
   assert.ok(sent.every((m) => !JSON.stringify(m).includes("call-this")));
   assert.match(sent.at(-1).message, /last message about (this account|other accounts) today/);
   for (const id of [1, 2, 3, 4, 5]) assert.ok(sent.filter((m) => m.message.startsWith(`Number ${id} `)).length <= TELL.each);
-  assert.match(String(noteAccountAlerts), /LIMIT \$\{ROOM\}/);
-  // Off for a while and on again: what happened meanwhile is not told.
-  const doc = await env.LABYRINTH_KV.get(KEYS.settings), many = sent.length;
-  await env.LABYRINTH_KV.put(KEYS.settings, JSON.stringify({ ...doc, ntfy: { ...doc.ntfy, used: false } }));
-  await noteAccountAlerts(env, { now: NOW + 23.1 * HOUR });
-  await env.LABYRINTH_KV.put(KEYS.settings, JSON.stringify(doc));
-  rows = [{ account: 5, site: "made5.test", last: sec(NOW + 23.2 * HOUR) }];
-  await noteAccountAlerts(env, { now: NOW + 23.3 * HOUR });
-  await noteAccountAlerts(env, { now: NOW + 23.4 * HOUR });
-  assert.equal(sent.length, many);
   // A new day.
   rows = [{ account: 5, site: "made5.test", last: sec(NOW + 24 * HOUR) }];
   await noteAccountAlerts(env, { now: NOW + 24 * HOUR + 60000 });
   assert.match(sent.at(-1).message, /^Number 5 reports it, on made5.test/);
+});
+
+test("off for a while and on again: what happened meanwhile is not told, and one account can't fill the answer", async (t) => {
+  let asked = "";
+  phone(t);
+  const env = envOf([account(1), account(2)], { used: true }), there = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", async (url, init) => (String(url).startsWith("https://ntfy") || (asked = init.body), there(url, init)));
+  await noteAccountAlerts(env, { now: NOW });
+  assert.ok(Number(/LIMIT (\d+)/.exec(asked)[1]) >= 8 * 20 * 13, "room for every name of every site of every account");
+  const doc = await env.LABYRINTH_KV.get(KEYS.settings);
+  await env.LABYRINTH_KV.put(KEYS.settings, JSON.stringify({ ...doc, ntfy: { ...doc.ntfy, used: false } }));
+  assert.equal(await noteAccountAlerts(env, { now: NOW + HOUR }), "off");
+  await env.LABYRINTH_KV.put(KEYS.settings, JSON.stringify(doc));
+  rows = [{ account: 1, site: "made1.test", last: sec(NOW + 1.5 * HOUR) }];
+  await noteAccountAlerts(env, { now: NOW + 2 * HOUR });
+  await noteAccountAlerts(env, { now: NOW + 3 * HOUR });
+  assert.equal(sent.length, 0);
+  rows = [{ account: 1, site: "made1.test", last: sec(NOW + 3.5 * HOUR) }];
+  await noteAccountAlerts(env, { now: NOW + 4 * HOUR });
+  assert.equal(sent.length, 1);
 });
