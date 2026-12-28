@@ -25,6 +25,13 @@ const TALK = {
   "resources/read": ["Asked to read the file", false],
   "prompts/get": ["Asked for the ready-made question", false],
 };
+// The same from what is kept of it: only the words for the message are ours to say.
+export function talkOf({ method = "", name = "", client = "", by = "" } = {}) {
+  if (!method) return null;
+  const words = Object.hasOwn(TALK, method) ? TALK[method] : null;
+  return { did: words ? words[0] : "Sent a message that this page does not know:", name: words && words[1] ? "" : name, looks: words ? words[1] : false, method, client, by };
+}
+export const isTalk = (method) => Object.hasOwn(TALK, method);
 const short = (value, max = 60) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "");
 
 // Where such a server usually is.
@@ -87,11 +94,12 @@ export function wantedFile(text) {
   const parts = wayTo(text).split("/");
   return parts.slice(parts.length > 1 && /^\.\w/.test(parts.at(-2)) ? -2 : -1).join("/");
 }
-const FILES = { ".env": "where a site keeps its passwords", passwd: "the list of users", shadow: "the passwords of its users", "win.ini": "a file every Windows has", hosts: "the names it knows", environ: "its settings and passwords" };
+export const FILES = { ".env": "where a site keeps its passwords", passwd: "the list of users", shadow: "the passwords of its users", "win.ini": "a file every Windows has", hosts: "the names it knows", environ: "its settings and passwords" };
 const lead = (goes) => goes.split(/, | on a | with | without /)[0].replace(/^(A|An|Old|Fiber)(?= )/, (word) => word.toLowerCase());
 
-// one: { kind, outcome, goes, title, text, said }. title is what a rule says itself.
-export function sentence({ kind, outcome, goes = "", title = "", text = "", said = null, pairs = 0 }) {
+// one: { kind, outcome, goes, title, wants, said }. title is what a rule says itself, and
+// wants the file it was after (wantedFile).
+export function sentence({ kind, outcome, goes = "", title = "", wants = "", said = null, pairs = 0 }) {
   const aim = goes ? lead(goes) : "";
   if (said) return said.looks ? `Looked for AI tools to use${said.client ? `, as ${said.client}` : ""}` : `${said.did}${said.name ? ` ${said.name}` : ""}${/^Used/.test(said.did) ? " of an AI tool server" : ""}`;
   if (title === "knocks") return `Looked whether ${aim} ${/s$/.test(aim) && !/^(Jenkins|Apache Struts|PHP)/.test(aim) ? "are" : "is"} there`;
@@ -100,7 +108,7 @@ export function sentence({ kind, outcome, goes = "", title = "", text = "", said
   if (kind === "pair") return "Tried a factory password";
   if (kind === "prompt") return "Wrote to the support chat";
   if (outcome === "read") {
-    const file = wantedFile(text);
+    const file = wants;
     const what = Object.hasOwn(FILES, file) ? FILES[file] : "";
     return file ? `Tried to read ${file}${what ? `, ${what}` : ""}` : `Tried to read a file${aim ? ` through ${aim}` : ""}`;
   }
@@ -125,7 +133,7 @@ export function sentence({ kind, outcome, goes = "", title = "", text = "", said
 
 // The part that matters, without the address it was sent to: what stands after the
 // question mark and the body, and the address too where the attack is in it.
-const essence = (one) => {
+export const essence = (one) => {
   const [line, ...rest] = String(one.core || "").split("\n");
   const way = one.kind === "folder" ? wayTo(line) : "";
   const query = (/\?[^ ]*/.exec(line) || [""])[0];
@@ -138,7 +146,7 @@ const essence = (one) => {
 const SAME = new Set(["look", "test"]);
 const EMPTY = new Set(["look", "test", "hole", "other"]);
 // Groups that differ only in where they went, put together. Each is one of groupPayloads,
-// with it: what explain() says, and said: what mcpIn() does. What is not explained by
+// with it: what told() says, said: what mcpIn() does, and same: a number for essence(). What is not explained by
 // anything stays by itself, since a guess about it belongs to that one alone.
 export function gather(groups) {
   const out = new Map();
@@ -147,13 +155,13 @@ export function gather(groups) {
     // One that says something in that language never joins one that does not.
     const talk = said ? `${said.method} ${said.name}` : "";
     const key =
-      said && said.looks ? `mcp ${g.agent}`
+      said && said.looks ? `mcp ${said.by}`
       : it.outcome === "other" ? `${g.skeleton}`
       : SAME.has(it.outcome) && EMPTY.has(g.kind) ? [g.kind, it.goes, it.outcome, it.title, talk].join("\n")
-      : [g.kind, it.goes, it.outcome, talk, essence(g)].join("\n");
+      : [g.kind, it.goes, it.outcome, talk, g.same].join("\n");
     const had = out.get(key);
     if (!had) {
-      out.set(key, { ...g, ips: new Map(g.ips), sentAt: new Map(g.sentAt), pairs: new Map(g.pairs), fetches: [...g.fetches], all: [g] });
+      out.set(key, { ...g, ips: new Map(g.ips), sentAt: new Map(g.sentAt), tried: new Map(g.tried), fetches: [...g.fetches], all: [g] });
       continue;
     }
     had.all.push(g);
@@ -166,7 +174,7 @@ export function gather(groups) {
     had.variants += g.variants;
     for (const [ip, n] of g.ips) had.ips.set(ip, (had.ips.get(ip) || 0) + n);
     for (const [ip, at] of g.sentAt) had.sentAt.set(ip, Math.min(had.sentAt.get(ip) || at, at));
-    for (const [name, pair] of g.pairs) had.pairs.set(name, pair);
+    for (const [name, one] of g.tried) had.tried.set(name, one);
     for (const f of g.fetches) if (!had.fetches.some((x) => x.host === f.host && x.path === f.path)) had.fetches.push(f);
   }
   return [...out.values()].sort((a, b) => rankOf({ kind: b.kind, outcome: b.it.outcome }) - rankOf({ kind: a.kind, outcome: a.it.outcome }) || b.last - a.last);

@@ -1,85 +1,116 @@
-// What bots send: every different request that carried something, kept once and
-// whole, and the page that shows them. cut.js takes it apart, attacks.js says which
-// kind it is and explain.js what it means.
+// What bots send, as far as the dashboard knows it: a cleaned copy (copy.js) of every
+// different request that carried something, and the page that shows them. attacks.js says
+// which kind it is and explain.js what it means.
+//
+// The request itself goes to the box (box.js), over a binding that can only put things
+// in, and nothing here can read it back. Its owner opens one there with a ticket from
+// this page (box-link.js). Without a box, or when it does not answer, only the copy is
+// kept. What was sent is never written down open.
 //
 // The copies are in D1, which every site's Worker writes to itself. How often
 // each was sent, when and by whom is not kept with it: every recorded hit
 // carries the number of its payload (double20 in record.js).
-//
-// Nothing here ever opens an address that a payload names, or runs any of it. Files
-// leave this page only as a download without a type.
-import { KINDS, actionKind, isLook, kindIn } from "./attacks.js";
-import { coreOf, wholeOf } from "./cut.js";
-import { explain, WOULD } from "./explain.js";
-import { LEVELS, gather, levelOf, mcpIn, rankOf, sentence } from "./plain.js";
+import { KINDS } from "./attacks.js";
+import { COPIES, isEndless, putCopy } from "./copies.js";
+import { cleanCopy, copyOf, defang } from "./copy.js";
+import { carries, wholeOf } from "./cut.js";
+import { told, WOULD } from "./explain.js";
+import { gather, levelOf, rankOf, sentence, talkOf } from "./plain.js";
 import { cisaDates } from "./cisa.js";
-import { esc, page, htmlResponse, secure, heading, freshNonce } from "./shell.js";
+import { esc, page, plain, htmlResponse, secure, heading, freshNonce } from "./shell.js";
 import { sql, canQuery, readDoc, withoutIgnored, datasetOf, dashboardPages, KEYS } from "./store.js";
 import { card, note, table, cell, numCell, when, fmt, duration, addressCell, REPORT_CSS, REPORT_JS } from "./report.js";
 import { gangBy, GANGS_CSS, normalizeGangs, gangName } from "./gangs.js";
 import { marksOf, readBadges } from "./badges.js";
+import { mayBe, noteChange, saidOf } from "./people.js";
+import { placeName } from "./planted.js";
 import { switchesOf } from "./outside.js";
 
 const DAY = 86400;
-// bytes: the most that all of them may take, half of what a free database holds.
-// perDay, perMinute: for attacks, and for those of which there is no end.
-export const PAYLOADS = { perDay: [2000, 500], perMinute: [300, 30], days: 90, bytes: 250e6, again: DAY / 4, remember: 2000, shown: 200, senders: 5000, back: 400 };
-// How much of what was inside a list shows (cut.js).
-const BEGIN = 4000;
-// Those of which there is no end. They have a day's most of their own, and a share of
-// the page, so that they never push out an attack.
-const ENDLESS = ["pair", "guess", "prompt", "other"];
-export const TABLES = [
-  "CREATE TABLE IF NOT EXISTS requests (id INTEGER PRIMARY KEY, skeleton INTEGER NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL, endless INTEGER NOT NULL, size INTEGER NOT NULL, kind TEXT NOT NULL, meta TEXT NOT NULL, head TEXT NOT NULL, body BLOB NOT NULL) STRICT",
-  "CREATE INDEX IF NOT EXISTS requests_first ON requests (endless, first)",
-  "CREATE INDEX IF NOT EXISTS requests_last ON requests (endless, last)",
-  "CREATE INDEX IF NOT EXISTS requests_size ON requests (last, size)",
-];
+// bytes: the most that all copies may take, half of what a free database holds.
+// perDay, perMinute: for attacks, and for those of which there is no end, where there is
+// no box to say so.
+export const PAYLOADS = { perDay: [2000, 500], perMinute: [300, 30], days: 90, bytes: 250e6, again: DAY / 4, remember: 2000, shown: 200, senders: 5000, back: 400, wait: 8000 };
 
 // ---- keeping ----------------------------------------------------------------
 
-const fresh = () => ({ seen: new Map(), full: [0, 0], minute: 0, inMinute: [0, 0], tables: false });
+const fresh = () => ({ seen: new Map(), full: [0, 0], minute: 0, inMinute: [0, 0], tables: false, since: 0 });
 let held = fresh();
 export const forgetPayloads = () => void (held = fresh());
 
+// Hands a request to the box, whole. Gives what add() there answers, or null.
+async function toBox(env, request, url, how, seconds) {
+  const { framed } = await import("./frame.js");
+  const { sent, family = "", attack = false, made = false, bait = false, caught = false, plant = null } = how;
+  const meta = { v: 1, at: seconds, method: request.method, url: url.href.slice(0, 16000), headers: [...request.headers], family, attack: Boolean(attack), length: sent ? sent.length : 0, made, bait, caught, plant };
+  const res = await env.LABYRINTH_BOX.fetch("https://box/", { method: "POST", body: framed(meta, (sent && sent.bytes) || new Uint8Array(0)), signal: AbortSignal.timeout(PAYLOADS.wait) });
+  if (res.status === 204) return null;
+  if (!res.ok) throw new Error(`the box answered ${res.status}`);
+  const got = await res.json();
+  return { copy: cleanCopy(got.copy), endless: got.endless ? 1 : 0, full: got.full === true, since: num(got.since) };
+}
+// The copy alone, for where there is no box.
+async function without(request, url, how) {
+  const whole = await wholeOf(request, url, how);
+  if (!whole) return null;
+  const { copy } = await copyOf(whole, { url, method: request.method, headers: request.headers, json: how.sent ? how.sent.json : undefined, ...how, attack: Boolean(how.attack) });
+  return { copy, endless: isEndless(copy.kind, whole.typed), full: false, since: 0 };
+}
+
 // Keeps what a request carried, if it carried something, and gives its number
-// for the hit's own record; 0 for nothing. Whoever sends a lot of different
-// things is counted and no more once the day's or the minute's are used up.
-export async function keepPayload(env, request, how, now = Date.now()) {
-  const made = await wholeOf(request, new URL(request.url), how);
-  if (!made) return 0;
+// for the hit's own record; 0 for nothing.
+//   sent, family, attack     as wholeOf() in cut.js takes them
+//   made, bait, caught       whether the host is all made up, the address a trap's own, and
+//                            the sender one that was caught before (copy.js)
+//   plant                    { place, weeks, value } of a planted password that is in it
+export async function keepPayload(env, request, how = {}, now = Date.now()) {
+  const url = new URL(request.url);
+  if (!carries(request, url, how)) return 0;
   const mine = held;
   const seconds = Math.floor(now / 1000);
-  const today = seconds - (seconds % DAY);
-  const endless = made.typed || ENDLESS.includes(made.kind) ? 1 : 0;
-  if (seconds - (mine.seen.get(made.id) || 0) < PAYLOADS.again || mine.full[endless] === today) return made.id;
-  const minute = Math.floor(seconds / 60);
-  if (mine.minute !== minute) Object.assign(mine, { minute, inMinute: [0, 0] });
-  if (mine.inMinute[endless] >= PAYLOADS.perMinute[endless]) return made.id;
-  mine.inMinute[endless]++;
-  const db = env.LABYRINTH_DB;
-  if (!mine.tables) {
-    await db.batch(TABLES.map((text) => db.prepare(text)));
-    mine.tables = true;
-  }
-  const meta = JSON.stringify(made.meta);
-  const done = await db
-    .prepare(
-      "INSERT INTO requests (id, skeleton, first, last, endless, size, kind, meta, head, body) SELECT ?1, ?2, ?3, ?3, ?4, ?5, ?6, ?7, ?8, ?9 WHERE EXISTS (SELECT 1 FROM requests WHERE id = ?1) OR (SELECT count(*) FROM requests WHERE endless = ?4 AND first >= ?10) < ?11 " +
-        "ON CONFLICT (id) DO UPDATE SET last = excluded.last WHERE requests.last < ?12"
-    )
-    .bind(made.id, made.skeleton, seconds, endless, meta.length + made.head.length + made.body.length, made.kind, meta, made.head, made.body, today, PAYLOADS.perDay[endless], seconds - PAYLOADS.again)
-    .run();
-  if (!done.meta.changes) {
-    const row = await db.prepare("SELECT 1 AS is_there FROM requests WHERE id = ?").bind(made.id).first();
-    if (!row) {
-      mine.full[endless] = today;
-      return made.id;
+  let got;
+  let boxed = Boolean(env.LABYRINTH_BOX);
+  if (boxed) {
+    try {
+      got = await toBox(env, request, url, how, seconds);
+    } catch (err) {
+      console.log("labyrinth", "the box did not take a payload:", err instanceof Error ? err.name : "error");
+      boxed = false;
     }
   }
+  if (!boxed) got = await without(request, url, how);
+  if (!got || !got.copy.id) return 0;
+  const { copy, endless } = got;
+  const today = seconds - (seconds % DAY);
+  if (seconds - (mine.seen.get(copy.id) || 0) < PAYLOADS.again || mine.full[endless] === today) return copy.id;
+  const db = env.LABYRINTH_DB;
+  if (!mine.tables) {
+    await db.batch(COPIES.map((text) => db.prepare(text)));
+    mine.tables = true;
+  }
+  let { full } = got;
+  // Whoever sends a lot of different things is counted and no more, once the day's or the
+  // minute's are used up. The box counts for itself.
+  if (!boxed) {
+    const minute = Math.floor(seconds / 60);
+    if (mine.minute !== minute) Object.assign(mine, { minute, inMinute: [0, 0] });
+    if (mine.inMinute[endless]++ >= PAYLOADS.perMinute[endless]) return copy.id;
+    const { n } = await db.prepare("SELECT count(*) AS n FROM payloads WHERE endless = ? AND first >= ?").bind(endless, today).first();
+    full = n >= PAYLOADS.perDay[endless];
+  }
+  await putCopy(db, copy, { first: seconds, last: seconds, endless, full, again: PAYLOADS.again }).run();
+  if (full && !boxed && !(await db.prepare("SELECT 1 AS is_there FROM payloads WHERE account = 0 AND id = ?").bind(copy.id).first())) {
+    mine.full[endless] = today;
+    return copy.id;
+  }
+  // What the box has dropped is dropped here too.
+  if (got.since > mine.since) {
+    await db.prepare("DELETE FROM payloads WHERE endless IN (0, 1) AND last < ? AND account = 0 AND sealed > 0").bind(got.since).run();
+    mine.since = got.since;
+  }
   if (mine.seen.size >= PAYLOADS.remember) mine.seen.clear();
-  mine.seen.set(made.id, seconds);
-  return made.id;
+  mine.seen.set(copy.id, seconds);
+  return copy.id;
 }
 
 // Once a day, those nobody has sent for a while, and the oldest of the rest once all
@@ -89,9 +120,12 @@ export async function dropOldPayloads(env, { now = Date.now() } = {}) {
   if (new Date(now).getUTCHours() !== 3) return "not now";
   const db = env.LABYRINTH_DB;
   const drop = (query, value) => db.prepare(query).bind(value).run().then((done) => done.meta.changes);
+  const before = Math.floor(now / 1000) - PAYLOADS.days * DAY;
+  // Those from before there was a box (moved.js), for as long as they are here.
+  await drop("DELETE FROM requests WHERE last < ?", before).catch(() => 0);
   try {
-    const old = await drop("DELETE FROM requests WHERE last < ?", Math.floor(now / 1000) - PAYLOADS.days * DAY);
-    const over = await drop("DELETE FROM requests WHERE id IN (SELECT id FROM (SELECT id, sum(size) OVER (ORDER BY last DESC, id) AS so_far FROM requests) WHERE so_far > ?)", PAYLOADS.bytes);
+    const old = await drop("DELETE FROM payloads WHERE last < ?", before);
+    const over = await drop("DELETE FROM payloads WHERE (account, id) IN (SELECT account, id FROM (SELECT account, id, sum(length(copy) + 150) OVER (ORDER BY last DESC, id) AS so_far FROM payloads) WHERE so_far > ?)", PAYLOADS.bytes);
     return `${old + over} old ones dropped`;
   } catch {
     return "nothing kept yet";
@@ -101,91 +135,52 @@ export async function dropOldPayloads(env, { now = Date.now() } = {}) {
 // ---- reading ----------------------------------------------------------------
 
 const num = (v) => Number(v) || 0;
-const ROLES = new Set(["load", "call", "test", "inside", "cloud", "address"]);
-// A row is read as carefully as it was written: it is what strangers sent.
+// A copy as the page needs it. It is read as carefully as if a stranger had written it.
 function readRow(row) {
-  let meta;
+  let kept;
   try {
-    meta = JSON.parse(row.meta);
+    kept = JSON.parse(row.copy);
   } catch {
     return null;
   }
-  if (!meta || typeof meta !== "object") return null;
-  const inner = meta.inner && typeof meta.inner.text === "string" && Array.isArray(meta.inner.how) ? { text: meta.inner.text, how: meta.inner.how.map(String), more: meta.inner.more === true } : null;
-  const fetches = (Array.isArray(meta.fetches) ? meta.fetches : []).filter((f) => f && typeof f.host === "string" && ROLES.has(f.role)).map((f) => ({ host: f.host, port: num(f.port), path: String(f.path || ""), role: f.role }));
-  const file = meta.file && typeof meta.file.is === "string" ? { is: meta.file.is, print: String(meta.file.print) } : null;
-  const pair = Array.isArray(meta.pair) && meta.pair.length === 2 ? meta.pair.map(String) : null;
-  // The bytes are only there where one is read alone: a list goes by how they began.
-  const bytes = row.body ? Uint8Array.from(row.body) : null;
-  const got = num(row.got);
-  const length = Math.max(got, num(meta.length));
-  const start = String(meta.start || "");
-  const plain = file ? "" : bytes ? new TextDecoder().decode(bytes) : start;
-  const left = length - (bytes ? got : Math.min(got, BEGIN));
-  const more = left > 0 ? `\n[and ${left.toLocaleString("en-US")} more bytes]` : "";
-  const head = String(row.head);
-  // A server action says so in a header, which is short and was not among the odd ones.
-  const action = /\nnext-action: [^\n]*/i.exec(head);
-  const talk = mcpIn(start, pathOf(head));
-  // A greeting with an attack in it is that attack.
-  const said = talk && (!talk.looks || row.kind === "other") ? talk : null;
-  const kind =
-    action && row.kind === "object" && !kindIn(start) ? actionKind(start)
-    : said && said.looks ? "look"
-    : said && row.kind === "other" && ["tools/call", "resources/read", "prompts/get"].includes(said.method) ? "tool"
-    : row.kind === "other" && isLook(`${head.split("\n")[0]}\n${start}`) ? "look"
-    // Sent to a page that runs it at once: a file would have a name, or be put in a place.
-    : row.kind === "upload" && /^post /i.test(head) && !/filename=/i.test(start) && !file ? "code"
-    : row.kind;
-  return {
-    id: num(row.id), skeleton: num(row.skeleton), first: num(row.first), last: num(row.last), kind: Object.hasOwn(KINDS, kind) ? kind : "other",
-    text: head + (file ? `\n\n[${file.is}, ${length.toLocaleString("en-US")} bytes]` : plain ? `\n\n${plain}${more}` : ""),
-    core: coreOf({ line: head.split("\n")[0], odd: [...(action ? [action[0].slice(1, 200)] : []), ...(Array.isArray(meta.odd) ? meta.odd : []).map(String)], body: start }),
-    inner, fetches, pair, file, bytes, got, length, said,
-    // Whether what is shown here is all of it.
-    whole: !file && length <= BEGIN && got >= length,
-    host: (/\nhost: ([^\n]{1,253})/i.exec(head) || ["", ""])[1], agent: (/\nuser-agent: ([^\n]{1,200})/i.exec(head) || ["", ""])[1],
-  };
+  const c = cleanCopy({ ...kept, id: row.id, skeleton: row.skeleton, kind: row.kind, sealed: num(row.sealed) });
+  return c.id ? { ...c, account: num(row.account), was: num(row.was), first: num(row.first), last: num(row.last), before: num(c.before), said: talkOf(c.talk) } : null;
 }
+// The numbers that a hit may have been recorded with.
+export const numbersOf = (row) => [row.id, row.was].filter(Boolean);
 
-// The newest of them, each with the start of what was inside.
-const COLUMNS = "id, skeleton, first, last, kind, meta, head, length(body) AS got";
+const COLUMNS = "account, id, skeleton, first, last, kind, sealed, was, copy";
 export async function readPayloads(env, { ids = null, limit = PAYLOADS.shown } = {}) {
   if (!env.LABYRINTH_DB) return [];
-  const some = (where, ...values) => env.LABYRINTH_DB.prepare(`SELECT ${COLUMNS} FROM requests WHERE ${where}`).bind(...values).all();
-  const queries = ids ? [some("id IN (SELECT value FROM json_each(?))", JSON.stringify(ids.slice(0, 200)))] : [0, 1].map((endless) => some("endless = ? ORDER BY last DESC LIMIT ?", endless, limit));
+  const some = (where, ...values) => env.LABYRINTH_DB.prepare(`SELECT ${COLUMNS} FROM payloads WHERE ${where}`).bind(...values).all();
+  const asked = ids && JSON.stringify(ids.slice(0, 200));
+  const queries = ids ? [some("account = 0 AND id IN (SELECT value FROM json_each(?))", asked), some("was > 0 AND was IN (SELECT value FROM json_each(?))", asked)] : [0, 1].map((endless) => some("endless = ? ORDER BY last DESC LIMIT ?", endless, limit));
   // No table yet means that nothing was kept.
   const found = await Promise.all(queries).catch(() => []);
   return found.flatMap(({ results = [] }) => results).map(readRow).filter(Boolean);
 }
-// One of them, all of it, or null.
-export async function readPayload(env, id) {
-  if (!env.LABYRINTH_DB || !Number.isSafeInteger(id)) return null;
-  const row = await env.LABYRINTH_DB.prepare(`SELECT ${COLUMNS}, body FROM requests WHERE id = ?`).bind(id).first().catch(() => null);
-  return row && readRow(row);
-}
 
 // Every address that attacks tell a machine to download from, the latest first. The
-// database takes them out of the newest attacks, so no request is read here.
+// database takes them out of the newest attacks, so no copy is read here.
 export async function readSources(env, { limit = 300 } = {}) {
   if (!env.LABYRINTH_DB) return [];
   const { results = [] } = await env.LABYRINTH_DB.prepare(
-    "SELECT json_extract(f.value, '$.host') AS host, json_extract(f.value, '$.port') AS port, json_extract(f.value, '$.path') AS path, min(r.first) AS first, max(r.last) AS last, group_concat(DISTINCT r.id) AS ids " +
-      "FROM (SELECT id, first, last, kind, meta FROM requests WHERE endless = 0 ORDER BY last DESC LIMIT 5000) r, json_each(r.meta, '$.fetches') f WHERE json_extract(f.value, '$.role') = 'load' OR (r.kind = 'fetch' AND json_extract(f.value, '$.role') = 'call') GROUP BY 1, 2, 3 ORDER BY last DESC LIMIT ?"
+    "SELECT json_extract(f.value, '$.host') AS host, json_extract(f.value, '$.port') AS port, json_extract(f.value, '$.path') AS path, min(r.first) AS first, max(r.last) AS last, group_concat(DISTINCT r.id || ',' || r.was) AS ids " +
+      "FROM (SELECT id, was, first, last, kind, copy FROM payloads WHERE endless = 0 ORDER BY last DESC LIMIT 5000) r, json_each(r.copy, '$.fetches') f WHERE json_extract(f.value, '$.role') = 'load' OR (r.kind = 'fetch' AND json_extract(f.value, '$.role') = 'call') GROUP BY 1, 2, 3 ORDER BY last DESC LIMIT ?"
   ).bind(limit).all().catch(() => ({}));
-  return results.map((r) => ({ host: String(r.host), port: num(r.port), path: String(r.path || ""), first: num(r.first), last: num(r.last), ids: String(r.ids || "").split(",").map(num) }));
+  return results.map((r) => ({ host: String(r.host), port: num(r.port), path: String(r.path || ""), first: num(r.first), last: num(r.last), ids: String(r.ids || "").split(",").map(num).filter(Boolean) }));
 }
 
 // The attacks that were new after a time, the oldest of them first.
 export async function readNewer(env, after, limit = 40) {
   if (!env.LABYRINTH_DB) return [];
-  const { results = [] } = await env.LABYRINTH_DB.prepare(`SELECT ${COLUMNS} FROM requests WHERE endless = 0 AND first > ? ORDER BY first LIMIT ?`).bind(after, limit).all().catch(() => ({}));
+  const { results = [] } = await env.LABYRINTH_DB.prepare(`SELECT ${COLUMNS} FROM payloads WHERE endless = 0 AND first > ? ORDER BY first LIMIT ?`).bind(after, limit).all().catch(() => ({}));
   return results.map(readRow).filter(Boolean);
 }
 
 // The kind that most of the attacks new after a time were, or "".
 export async function mostSince(env, after) {
-  const row = env.LABYRINTH_DB && (await env.LABYRINTH_DB.prepare("SELECT kind, count(*) AS n FROM requests WHERE endless = 0 AND first > ? GROUP BY kind ORDER BY n DESC LIMIT 1").bind(after).first().catch(() => null));
+  const row = env.LABYRINTH_DB && (await env.LABYRINTH_DB.prepare("SELECT kind, count(*) AS n FROM payloads WHERE endless = 0 AND first > ? GROUP BY kind ORDER BY n DESC LIMIT 1").bind(after).first().catch(() => null));
   return row && Object.hasOwn(KINDS, row.kind) ? KINDS[row.kind].name : "";
 }
 
@@ -204,13 +199,15 @@ export function groupPayloads(rows, senders) {
   }
   const groups = new Map();
   for (const row of [...rows].sort((a, b) => b.last - a.last)) {
-    const g = groups.get(row.skeleton) || { ...row, variants: 0, n: 0, ms: 0, ips: new Map(), sentAt: new Map(), fetches: [], pairs: new Map() };
+    const g = groups.get(row.skeleton) || { ...row, variants: 0, n: 0, ms: 0, ips: new Map(), sentAt: new Map(), fetches: [], ids: [], tried: new Map() };
     groups.set(row.skeleton, g);
     g.variants++;
     g.first = Math.min(g.first, row.first);
-    if (row.pair) g.pairs.set(row.pair.join("\n"), row.pair);
+    if (!g.ids.includes(row.id)) g.ids.push(row.id);
+    g.before ||= row.before;
+    for (const one of row.secrets) g.tried.set(`${row.user || ""}\n${one.in}\n${one.mark || one.shown || one.band || one.length}`, { ...one, user: row.user || "" });
     for (const f of row.fetches) if (!g.fetches.some((had) => had.host === f.host && had.path === f.path)) g.fetches.push(f);
-    for (const s of by.get(row.id) || []) {
+    for (const s of numbersOf(row).flatMap((id) => by.get(id) || [])) {
       g.n += num(s.n);
       g.ms += num(s.ms);
       g.last = Math.max(g.last, num(s.last));
@@ -224,33 +221,19 @@ export function groupPayloads(rows, senders) {
 
 // ---- showing ----------------------------------------------------------------
 
-// Hostile text for a reader: characters that hide or turn around what follows are
+// Text of a stranger's for a reader: characters that hide or turn around what follows are
 // spelled out, and no address in it can be followed or pasted by mistake.
-export function shownSafely(text) {
-  return String(text)
-    .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, (c) => `\\x${c.charCodeAt(0).toString(16).padStart(2, "0")}`)
-    .replace(/[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2028-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb]|\udb40[\udc00-\udfff]/g, (c) => [...c].map((one) => `\\u${one.codePointAt(0).toString(16).padStart(4, "0")}`).join(""))
-    .replace(/\bhttp(s?)(:\/\/|%3a%2f%2f)/gi, "hxxp$1$2")
-    .replace(/\b(\d{1,3}\.\d{1,3}\.\d{1,3})\.(\d{1,3})\b/g, "$1[.]$2")
-    .replace(/((?::\/\/|%3a%2f%2f)(?:[a-z0-9-]{1,63}\.){0,6}[a-z0-9-]{1,63})\.([a-z][a-z0-9-]{1,23})(?=[:/\s"'<>)}?&%;]|$)/gi, "$1[.]$2");
-}
-export const hostShown = (host) => host.replace(/\.(?=[^.]*$)/, "[.]");
+export const shownSafely = (text) =>
+  defang(
+    String(text)
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, (c) => `\\x${c.charCodeAt(0).toString(16).padStart(2, "0")}`)
+      .replace(/[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2028-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb]|\udb40[\udc00-\udfff]/g, (c) => [...c].map((one) => `\\u${/** @type {number} */ (one.codePointAt(0)).toString(16).padStart(4, "0")}`).join(""))
+  );
 const DOES = { load: "to download a program", call: "to be called back", test: "a service for testing, to see whether the attack worked", inside: "inside the server's own network", cloud: "where a cloud hands a server its keys", address: "named in the payload" };
-const pathOf = (text) => (/^\w+ ([^\s?]{1,200})/.exec(text) || ["", ""])[1];
+// What was cut out of an address says how long it was.
+const lengths = (n) => (n === 1 ? "1 character" : `${fmt(n)} characters`);
 
-const COPY = `<button type="button" class="btn copy">Copy, made safe</button>`;
-export const PAYLOADS_CSS =
-  `.sent{margin:0;padding:.6rem .8rem;border:1px solid var(--edge);border-radius:4px;background:var(--bg);font:inherit;font-size:14.5px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:26rem;overflow:auto}.sent.whole{max-height:none}` +
-  `.sent+.under{margin:.4rem 0 0;color:var(--dim)}.facts code{overflow-wrap:anywhere}`;
-export const COPY_SENT_JS = String.raw`
-for (const button of document.querySelectorAll("button.copy")) button.addEventListener("click", () => {
-  navigator.clipboard.writeText(button.closest("td").querySelector(".sent").textContent).then(() => {
-    const was = button.textContent;
-    button.textContent = "Copied";
-    setTimeout(() => { button.textContent = was; }, 1500);
-  }, () => {});
-});
-`;
+export const PAYLOADS_CSS = `.facts code{overflow-wrap:anywhere}.facts form{display:inline}`;
 
 const GUESSED = { steered: "The text tried to steer the lookup. Nothing it led to is kept.", nothing: "Claude looked it up and found nothing certain." };
 // What Claude made of one that nothing here explains (unknown.js).
@@ -272,22 +255,29 @@ export const againQuery = (env, ips) =>
   `SELECT index1 AS ip, max(toUnixTimestamp(timestamp)) AS last FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${PAYLOADS.days}' DAY AND index1 IN (${ips.map((ip) => `'${ip}'`).join(", ")})${withoutIgnored(env)} GROUP BY ip LIMIT ${ips.length}`;
 const WORDS = { Attack: "Would have done harm where it works.", "Not clear": "No rule here knows it.", Password: "A password was tried.", Test: "Harmless by itself: it finds out where an attack would work.", Message: "Written to the support chat.", Looking: "Asks what there is. No attack by itself." };
 
+// What somebody was let in with, or would have been: [[the name, what is known of the password], ...].
+const IN = { password: "", key: "a key", text: "somewhere in the text", authorization: "in the sign-in header", "proxy-authorization": "in the sign-in header", "x-api-key": "a key in a header", "api-key": "a key in a header", "x-goog-api-key": "a key in a header", "x-auth-token": "a key in a header", "x-access-token": "a key in a header" };
+function triedLine(one) {
+  const long = one.length ? lengths(one.length) : one.band ? `${one.band} characters` : "";
+  const value = one.shown !== undefined ? `<code>${esc(shownSafely(one.shown)) || "(empty)"}</code>` : one.in === "text" ? "" : `Unknown password${long ? `, ${long}` : ""}${one.mark ? `, sign <code>${esc(one.mark)}</code>` : ""}`;
+  const where = IN[one.in] ? `${value ? ", " : ""}${IN[one.in]}` : "";
+  const planted = one.plant ? `<strong>${value || where ? ". " : ""}Planted by us</strong>${placeName(one.plant.place) ? `, in ${esc(placeName(one.plant.place))}` : ""}${one.plant.weeks ? `, ${one.plant.weeks === 1 ? "a week" : `${one.plant.weeks} weeks`} before` : ""}` : "";
+  return `${one.user ? `<code>${esc(shownSafely(one.user))}</code> / ` : ""}${value}${where}${planted}`;
+}
+
 // groups: of groupPayloads. seen: when each address was last at a trap, or null when that
-// could not be read.
-export function drawPayloads(groups, { here = "", token = "", unknown = {}, bot = "", marks = null, gangs = [], asking = false, whyOpen = () => "", dates = null, seen = null, now = Date.now() } = {}) {
-  const intro = `<p class="lead">What bots sent, the worst first. The same thing sent to many addresses is one row. It is kept as it came, with the passwords they tried, and nothing was run. Press a row to read it.</p>`;
+// could not be read. open: whether the reader may go to the box.
+export function drawPayloads(groups, { here = "", token = "", unknown = {}, bot = "", marks = null, gangs = [], asking = false, whyOpen = () => "", dates = null, seen = null, now = Date.now(), open = false } = {}) {
+  const intro = `<p class="lead">What bots sent, the worst first. The same thing sent to many addresses is one row. Nothing was run. What they really sent is locked in the box, and this page only knows what kind of thing it was. Press a row to read it.</p>`;
   const where = new Map(gangs.flatMap((g) => Object.keys(g.members).map((ip) => [ip, g])));
-  const known = groups.map((g) => {
-    const it = explain({ kind: g.kind, text: g.core, inner: g.inner ? g.inner.text : "", fetches: g.fetches, said: g.said, whole: g.whole !== false }, dates);
-    // A greeting sent to a hole is that attack, and no greeting.
-    return { ...g, it, said: g.said && g.said.looks && (it.goes || it.outcome !== "look") ? null : g.said };
-  });
-  const place = (g) => `<code>${esc(shownSafely(`${g.host || ""}${pathOf(g.text)}`))}</code>`;
+  const known = groups.map((g) => ({ ...g, it: told(g, dates) }));
+  const place = (g) => `<code>${esc(shownSafely(`${g.host}${g.path}`))}</code>`;
   const row = (g) => {
     const kind = KINDS[g.kind];
     const { it } = g;
     const level = levelOf({ kind: g.kind, outcome: it.outcome });
-    const what = shownSafely(sentence({ kind: g.kind, outcome: it.outcome, goes: it.goes, title: it.title, text: g.core, said: g.said, pairs: g.pairs.size }));
+    const tried = [...g.tried.values()];
+    const what = shownSafely(sentence({ kind: g.kind, outcome: it.outcome, goes: it.goes, title: it.title, wants: g.wants, said: g.said, pairs: tried.length }));
     const ips = [...g.ips].sort((a, b) => b[1] - a[1]).map(([ip]) => ip);
     const from = [...new Set(ips.map((ip) => where.get(ip)).filter(Boolean))];
     // Those nobody could say anything about are not counted as gone.
@@ -295,12 +285,16 @@ export function drawPayloads(groups, { here = "", token = "", unknown = {}, bot 
     const again = seen ? ips.filter((ip) => (seen.get(ip) || 0) - (g.sentAt.get(ip) || g.last) > LATER) : [];
     const waiting = now / 1000 - g.last < LATER;
     const back = !looked.length && !(seen && waiting && ips.length) ? "–" : again.length ? (ips.length > 1 ? `${fmt(again.length)} of ${fmt(looked.length)}` : "Yes") : waiting ? "Not yet" : "No";
-    const guess = g.all.find((one) => unknown[one.skeleton]) || g.all[0];
+    const guess = g.all.find((one) => guessOf(unknown, one)) || g.all[0];
+    const said = guessOf(unknown, guess);
     const inOrder = [...g.all].sort((a, b) => a.first - b.first);
     const clients = [...new Set(g.all.map((one) => one.said && one.said.client).filter(Boolean))];
+    const names = (list) => list.map((name) => `<code>${esc(name)}</code>`).join(" ");
+    const ids = [...new Set(g.all.flatMap((one) => one.ids))];
+    const button = open && g.sealed ? ` <form method="post" action="${here}" target="_blank"><input type="hidden" name="token" value="${esc(token)}"><input type="hidden" name="do" value="open"><input type="hidden" name="id" value="${g.id}"><button type="submit" class="quiet">Open the box</button></form>` : "";
     const lines = [
       ["What it is", esc(it.is)],
-      ...(it.goes || (g.said && g.said.looks) ? [] : guessLines(unknown[guess.skeleton], { here, token, id: guess.skeleton, why: whyOpen(guess, unknown[guess.skeleton], asking) })),
+      ...(it.goes || (g.said && g.said.looks) ? [] : guessLines(said, { here, token, id: unknown[guess.skeleton] ? guess.skeleton : guess.before, why: whyOpen(guess, said, asking) })),
       ["Would have done", esc(it.did)],
       ["Calls itself", clients.slice(0, 5).map((name) => `<code>${esc(shownSafely(name))}</code>`).join(" ")],
       ["What it said, in order", g.said ? inOrder.slice(0, 20).map((one) => `${when(one.first)} ${esc(shownSafely(`${one.said.did}${one.said.name ? ` ${one.said.name}` : ""}`))}, at ${place(one)}`).join("<br>") + (inOrder.length > 20 ? `<br><span class="faint">and ${fmt(inOrder.length - 20)} more</span>` : "") : ""],
@@ -309,21 +303,25 @@ export function drawPayloads(groups, { here = "", token = "", unknown = {}, bot 
       ["CVE", it.cves.length ? `${it.cves.length > 1 ? "One of " : ""}${it.cves.map((id) => `<code>${id}</code>`).join(" ")}` : level === "Attack" ? "None matched. No number is shown without a match." : ""],
       ["How serious", it.serious ? esc(it.serious) : level === "Attack" ? "Not rated" : ""],
       ["Used in real attacks", it.since ? `Yes, on CISA's list since ${esc(it.since)}` : it.cves.length ? "Not on CISA's list" : ""],
-      ["Sent", `<pre class="sent">${esc(shownSafely(g.text))}</pre>`],
+      ["What was sent", g.sealed ? `${g.length ? `${fmt(g.length)} bytes and its headers` : "Only a request, with its headers"}, locked in the box.${g.hot ? "" : " A real person might have sent it, so it takes your own key as well."}${button}` : "Not kept. Only what is on this page is known of it."],
+      ["Sent to", `<code>${esc(g.method)}</code> ${place(g)}`],
       ["Also sent to", !g.said && g.all.length > 1 ? g.all.slice(1, 13).map(place).join("<br>") + (g.all.length > 13 ? `<br><span class="faint">and ${fmt(g.all.length - 13)} more</span>` : "") : ""],
-      ["Name and password", [...g.pairs.values()].slice(0, 40).map((pair) => `<code>${pair.map((p) => esc(shownSafely(p)) || "(empty)").join(" / ")}</code>`).join("<br>") + (g.pairs.size > 40 ? `<br><span class="faint">and ${fmt(g.pairs.size - 40)} more</span>` : "")],
-      ["File", g.file ? `${esc(g.file.is)}, ${fmt(g.length)} bytes${g.got < g.length ? `, of which the first ${fmt(g.got)} are kept` : ""}. SHA-256 <code>${esc(g.file.print)}</code>` : ""],
-      ["Hidden part, decoded", g.inner ? `<pre class="sent">${esc(shownSafely(g.inner.text))}</pre><p class="under">${esc(g.inner.how.join(", then "))}. Decoded for reading only, nothing was run.${g.inner.more ? " There are more layers, not opened." : ""}</p>` : ""],
-      ["Points to", g.fetches.slice(0, 8).map((f) => `<code>${esc(shownSafely(hostShown(f.host)))}${f.port ? `:${f.port}` : ""}${esc(shownSafely(f.path))}</code> ${DOES[f.role]}`).join("<br>") + (g.fetches.length > 8 ? `<br><span class="faint">and ${fmt(g.fetches.length - 8)} more</span>` : "")],
+      ["In the address", g.query.map(([name, n]) => `<code>${esc(name)}</code> with ${lengths(n)}`).join(", ")],
+      ["Fields", `${names(g.fields)}${g.others ? `${g.fields.length ? ` <span class="faint">and ${fmt(g.others)} more</span>` : `${fmt(g.others)}, with names that no attack tool uses`}` : ""}`],
+      ["Attack in the header", names(g.heads)],
+      [tried.length > 1 ? "Names and passwords" : "Name and password", tried.slice(0, 40).map(triedLine).join("<br>") + (tried.length > 40 ? `<br><span class="faint">and ${fmt(tried.length - 40)} more</span>` : "")],
+      ["File", g.file ? `${esc(g.file.is)}, ${fmt(g.length)} bytes${g.file.print ? `. SHA-256 <code>${esc(g.file.print)}</code>` : ""}` : ""],
+      ["Hidden part", g.inner.length ? `It was wrapped up as ${esc(g.inner.join(", then "))}` : ""],
+      ["Points to", g.fetches.slice(0, 8).map((f) => `<code>${esc(shownSafely(f.host))}${f.port ? `:${f.port}` : ""}${esc(shownSafely(f.path))}</code> ${DOES[f.role]}`).join("<br>") + (g.fetches.length > 8 ? `<br><span class="faint">and ${fmt(g.fetches.length - 8)} more</span>` : "")],
       ["Here", `Nothing was run.${g.ms ? ` It got a slow answer that says nothing, and lost ${duration(g.ms)}.` : ""}`],
-      ["Variants", g.variants > g.all.length ? `${fmt(g.variants)} that differ only in ${g.pairs.size > 1 ? "the name and password" : "addresses, numbers or random names"}` : ""],
+      ["Variants", ids.length > g.all.length ? `${fmt(ids.length)} that differ only in ${tried.length > 1 ? "the name and password" : "addresses, numbers or random names"}` : ""],
       ["Technique", `${esc(kind.name)}, ${esc(kind.attck)} in MITRE ATT&amp;CK`],
       ["First seen", when(g.first)],
       ["Campaigns", from.slice(0, 5).map((c) => `<a href="${bot}?campaign=${c.id}">${esc(gangName(c))}</a>`).join(", ")],
       ["From", ips.length ? `<span class="ips">${ips.slice(0, 12).map((ip) => `<span>${addressCell(ip, bot, marks).html}</span>`).join("")}</span>${ips.length > 12 ? `<span class="faint">and ${fmt(ips.length - 12)} more</span>` : ""}` : ""],
     ];
-    const paths = new Set(g.all.map((one) => pathOf(one.text)));
-    const aim = shownSafely(paths.size > 1 ? `${pathOf(g.text)} and ${fmt(paths.size - 1)} more` : pathOf(g.text));
+    const paths = new Set(g.all.map((one) => one.path));
+    const aim = shownSafely(paths.size > 1 ? `${g.path} and ${fmt(paths.size - 1)} more` : g.path);
     const cells = [
       { html: `<details><summary>${esc(what)}</summary></details>`, sort: what },
       { html: level === "Attack" ? `<span class="ip"><span class="badge">${level}</span></span>` : level, sort: rankOf({ kind: g.kind, outcome: it.outcome }), title: WORDS[level] },
@@ -334,7 +332,7 @@ export function drawPayloads(groups, { here = "", token = "", unknown = {}, bot 
       { html: back, sort: back === "–" ? "" : again.length },
       { html: when(g.last), sort: g.last },
     ];
-    cells.more = `<div><dl class="facts">${lines.filter(([, html]) => html).map(([name, html]) => `<dt>${name}</dt><dd>${html}</dd>`).join("")}</dl><p class="line">${COPY}${!g.file && g.got > BEGIN ? `<a class="btn" href="${here}?id=${g.id}">Show all of it</a>` : ""}${g.got ? `<a class="btn" href="${here}?id=${g.id}&amp;get=1" download>Download what was inside</a>` : ""}</p></div>`;
+    cells.more = `<div><dl class="facts">${lines.filter(([, html]) => html).map(([name, html]) => `<dt>${name}</dt><dd>${html}</dd>`).join("")}</dl></div>`;
     return cells;
   };
   return (
@@ -357,13 +355,14 @@ export function drawPayloads(groups, { here = "", token = "", unknown = {}, bot 
               { name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true },
             ],
             gather(known).map(row)
-          ) + note(`A CVE is the public number of a known hole. It is only shown when the payload matches the exploit for it. How serious a hole is comes from the U.S. National Vulnerability Database or from the maker's own notice, and which are used in real attacks from the U.S. agency CISA. Kept for ${PAYLOADS.days} days after it was last sent, the oldest for less once all of them take ${PAYLOADS.bytes / 1e6} MB. Of one request, the first 64 KB are kept. A file that a bot sent may be a real virus: it only leaves this page as a download that does not open by itself.`),
+          ) + note(`A CVE is the public number of a known hole. It is only shown when the payload matches the exploit for it. How serious a hole is comes from the U.S. National Vulnerability Database or from the maker's own notice, and which are used in real attacks from the U.S. agency CISA. In an address, {24} stands for 24 characters that may be somebody's own, and the same unknown password always has the same sign. Kept for ${PAYLOADS.days} days after it was last sent, the oldest for less once there is no room. Of one request, the first 64 KB are kept.`),
           "full"
         )
-      : card("Nothing yet", `<p>As soon as a bot sends an attack, a copy of it is here. Older visits were recorded without one.</p>`, "full")) +
+      : card("Nothing yet", `<p>As soon as a bot sends an attack, it is here. Older visits were recorded without one.</p>`, "full")) +
     `</div>`
   );
 }
+const guessOf = (unknown, one) => unknown[one.skeleton] || (one.before && unknown[one.before]) || undefined;
 // Where the malware comes from, on a card of its own.
 export function drawSources(sources, senders) {
   if (!sources.length) return "";
@@ -371,7 +370,7 @@ export function drawSources(sources, senders) {
   for (const s of senders) (by.get(num(s.id)) || by.set(num(s.id), []).get(num(s.id))).push(s);
   const rows = sources.map((s) => {
     const sent = s.ids.flatMap((id) => by.get(id) || []);
-    const whole = shownSafely(`${hostShown(s.host)}${s.port ? `:${s.port}` : ""}${s.path}`);
+    const whole = shownSafely(`${s.host}${s.port ? `:${s.port}` : ""}${s.path}`);
     const last = Math.max(s.last, ...sent.map((one) => num(one.last)));
     return [
       { html: `<code>${esc(whole)}</code>`, wide: true },
@@ -389,25 +388,23 @@ export function drawSources(sources, senders) {
   )}</div>`;
 }
 
-// One request, whole: on a page of its own, or what was inside it as a file. That one
-// never has a type or a name that something would open.
-async function onePayload(env, ctx, id) {
-  const one = await readPayload(env, id);
-  if (one && ctx.url.searchParams.has("get"))
-    return new Response(one.bytes, {
-      headers: {
-        "content-type": "application/octet-stream", "content-disposition": `attachment; filename="payload-${one.id}.bin"`, "x-content-type-options": "nosniff",
-        "content-security-policy": "default-src 'none'; sandbox", "cache-control": "no-store", "x-robots-tag": "noindex",
-      },
-    });
+// The way to the box for one of them: a page with a ticket, which the browser hands over
+// (box-link.js). The box is told nothing by this Worker, and tells it nothing back here.
+async function toTheBox(env, ctx, id) {
+  const { giveTicket, windowOf } = await import("./box-link.js");
+  const back = `<a href="${ctx.base}/payloads">Back to all of them</a>`;
+  if (!windowOf(env)) return htmlResponse(plain("The dashboard does not know where the box is, or has no key for its tickets. ", back), 503);
+  const { results = [] } = await env.LABYRINTH_DB.prepare("SELECT id FROM payloads WHERE account = 0 AND sealed > 0 AND (id = ?1 OR skeleton = (SELECT skeleton FROM payloads WHERE account = 0 AND id = ?1)) ORDER BY id = ?1 DESC, last DESC LIMIT 50").bind(id).all().catch(() => ({}));
+  if (!results.length || num(results[0].id) !== id) return htmlResponse(plain("That one is not in the box. ", back), 404);
+  const { to, ticket } = await giveTicket(env, { ids: results.map((r) => num(r.id)), who: String(ctx.session.email).toLowerCase() });
+  await noteChange(env, ctx.session.email, saidOf("payloads", ctx.form));
   const nonce = freshNonce();
-  const back = `<p><a href="${ctx.base}/payloads">Back to all of them</a></p>`;
-  const body = heading(ctx.session, ctx.base, "payloads") + back + (one ? card("All of it", `<pre class="sent whole">${esc(shownSafely(one.text))}</pre>`, "full") : card("Not here", "<p>That one is not kept any more.</p>", "full"));
-  return htmlResponse(page("Labyrinth: payload", body, { app: ctx.base, css: REPORT_CSS + PAYLOADS_CSS, script: "", nonce }), one ? 200 : 404, [secure(nonce)]);
+  const form = `</p><form id="go" method="post" action="${esc(to)}/ticket"><input type="hidden" name="ticket" value="${esc(ticket)}"><p><button type="submit" class="go">Go to the box</button></p></form><script nonce="${nonce}">document.getElementById("go").submit()</script><p>${back}`;
+  return htmlResponse(plain("The box is on an address of its own, and asks for the passkey you made for it. This ticket is good for one minute.", form), 200, [secure(nonce, false, to)]);
 }
 
 export async function payloads(request, env, ctx) {
-  if (ctx.url && ctx.url.searchParams.has("id")) return onePayload(env, ctx, Number(ctx.url.searchParams.get("id")));
+  if (ctx.form && ctx.form.get("do") === "open") return toTheBox(env, ctx, Number(ctx.form.get("id")));
   let failure = "";
   const { judge, normalizeUnknown, whyOpen } = await import("./unknown.js");
   if (ctx.form) {
@@ -437,8 +434,8 @@ export async function payloads(request, env, ctx) {
     heading(ctx.session, ctx.base, "payloads") +
     (failure ? `<p class="flash">${failure}</p>` : "") +
     (one === undefined ? "" : `<p class="flash">${one ? `Only what ${esc(gangName(one))} sent, as far as it was kept.` : "That campaign is not on the list any more, so this is everything."} <a href="${ctx.base}/payloads">Show everything</a></p>`) +
-    (env.LABYRINTH_DB ? drawPayloads(groups, { here: `${ctx.base}/payloads`, token: ctx.token, unknown: normalizeUnknown(unknown, Date.now()).seen, bot: dashboardPages(ctx.base).bot, marks: badges && marksOf(badges), gangs, asking, whyOpen, dates, seen }) + (one ? "" : drawSources(sources, senders)) : card("Not set up", `<p>Bind a D1 database as <code>LABYRINTH_DB</code>, and what bots send is kept there.</p>`, "full")) +
+    (env.LABYRINTH_DB ? drawPayloads(groups, { here: `${ctx.base}/payloads`, token: ctx.token, unknown: normalizeUnknown(unknown, Date.now()).seen, bot: dashboardPages(ctx.base).bot, marks: badges && marksOf(badges), gangs, asking, whyOpen, dates, seen, open: mayBe(ctx.session.role, "owner") }) + (one ? "" : drawSources(sources, senders)) : card("Not set up", `<p>Bind a D1 database as <code>LABYRINTH_DB</code>, and what bots send is kept there.</p>`, "full")) +
     `<div id="tip" hidden></div>`;
   const nonce = freshNonce();
-  return htmlResponse(page("Labyrinth: payloads", body, { app: ctx.base, css: REPORT_CSS + GANGS_CSS + PAYLOADS_CSS, script: REPORT_JS + COPY_SENT_JS, nonce }), 200, [secure(nonce)]);
+  return htmlResponse(page("Labyrinth: payloads", body, { app: ctx.base, css: REPORT_CSS + GANGS_CSS + PAYLOADS_CSS, script: REPORT_JS, nonce }), 200, [secure(nonce)]);
 }

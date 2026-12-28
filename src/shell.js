@@ -222,9 +222,9 @@ export function htmlResponse(html, status = 200, extraHeaders) {
 // the second lock: only our own script may run, forms may only post back here,
 // and nothing may frame the page. A page whose script fetches the raw data
 // (see export.js) may also connect, to this site and nowhere else.
-export const secure = (nonce, connects) => [
+export const secure = (nonce, connects, to = "") => [
   "content-security-policy",
-  `default-src 'none'; img-src data:; font-src 'self'; style-src 'unsafe-inline'; ${nonce ? `script-src 'nonce-${nonce}'; ` : ""}${nonce && connects ? "connect-src 'self'; " : ""}base-uri 'none'; form-action 'self'; frame-ancestors 'none'`,
+  `default-src 'none'; img-src data:; font-src 'self'; style-src 'unsafe-inline'; ${nonce ? `script-src 'nonce-${nonce}'; ` : ""}${nonce && connects ? "connect-src 'self'; " : ""}base-uri 'none'; form-action 'self'${to ? ` ${to}` : ""}; frame-ancestors 'none'`,
 ];
 
 // A value for a script's nonce, new for every page.

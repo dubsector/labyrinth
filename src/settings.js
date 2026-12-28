@@ -16,6 +16,7 @@ import { setMine, mineCount, noteOwner } from "./mine.js";
 import { activity } from "./sites.js";
 import { countryName } from "./bot.js";
 import { drawHealth, healthNow } from "./health-page.js";
+import { dropOld } from "./moved.js";
 import { ROLES, PEOPLE, REFUSED, FRESH, closedFor, emailOf, mayBe, mayPress, readChanges, readNames, readPeople, readSignIns, setOwn, setPerson } from "./people.js";
 import { changeAccount, readAccounts } from "./accounts.js";
 import { drawAccounts } from "./accounts-page.js";
@@ -60,7 +61,7 @@ const menuFor = (role) => (mayBe(role || "owner", "owner") ? MENU : MENU.slice(0
 const SECTIONS = MENU.flatMap(([, list]) => list.map(([id]) => id));
 // Where the switch that was just pressed is, to come back to.
 const ASKS_CLAUDE = ["names", "unknown", "paths", "texts", "note"];
-const AT = { font: "appearance", theme: "appearance", mine: "users", add: "users", role: "users", remove: "users", others: "signin", here: "signin", look: "lookups", claude: "claude", feed: "alerts", ntfy: "alerts", server: "alerts", test: "alerts", unshare: "sharing", connect: "accounts", accountsave: "accounts", newkey: "accounts", withdraw: "accounts" };
+const AT = { font: "appearance", theme: "appearance", mine: "users", add: "users", role: "users", remove: "users", others: "signin", here: "signin", look: "lookups", claude: "claude", feed: "alerts", ntfy: "alerts", server: "alerts", test: "alerts", unshare: "sharing", old: "health", connect: "accounts", accountsave: "accounts", newkey: "accounts", withdraw: "accounts" };
 function sectionOf(form) {
   const [act, what] = [form.get("do"), form.get("what")];
   if (act === "outside") return what === "share" ? "sharing" : ASKS_CLAUDE.includes(what) ? "claude" : "lookups";
@@ -94,6 +95,7 @@ export async function settings(request, env, ctx) {
       else if (act === "feed" || act === "ntfy") failure = await setOption(env, act, on);
       else if (act === "server") failure = await setOption(env, "server", { server: ctx.form.get("server"), topic: ctx.form.get("topic") });
       else if (act === "claude") failure = await setOption(env, "claude", Object.fromEntries(["month", "day", "texts", "note"].map((name) => [name, ctx.form.get(name)])));
+      else if (act === "old") failure = await dropOld(env);
       else if (["connect", "accountsave", "newkey", "withdraw"].includes(act)) {
         failure = await changeAccount(env, act, ctx.form);
         done = act === "withdraw" ? "withdrawn" : act === "accountsave" ? "saved" : "connected";
@@ -299,7 +301,7 @@ export function drawSettings(env, { show = SECTIONS[0], email = "", mine = { on:
         // Only what the last ones were: a list to sort is the owner's.
         (!env.LABYRINTH_DB ? "" : !signins ? row("Your last sign-ins", "They could not be read just now. Try again in a moment.", "") : signins.length ? `<h2 class="own">Your last sign-ins</h2><p class="lead">One you do not know? Sign out, change your password at your login, and tell an owner.</p>` + signins.map((s) => row(when(s.at), signInWords(s), s.refused ? `<span class="wait">${REFUSED[s.refused] || "Refused"}</span>` : "")).join("") : row("Your last sign-ins", "None yet. They are written down from your next sign-in on.", ""))
     ),
-    health: () => drawHealth(env, health, { row, titled, phone: options.ntfy.on, alerts: `${here}?show=alerts` }),
+    health: () => drawHealth(env, health, { row, titled, phone: options.ntfy.on, alerts: `${here}?show=alerts`, press: (act, label) => `<form method="post" action="${here}">${hidden({ do: act })}<button type="submit">${label}</button></form>` }),
     signins: () => card(
       "Sign-in history",
       !env.LABYRINTH_DB
