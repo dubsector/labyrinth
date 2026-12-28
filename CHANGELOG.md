@@ -11,7 +11,7 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
-## Dashboard 0.96.0 (dashboard-v0.96.0)
+## Dashboard 0.97.0 (dashboard-v0.97.0)
 
 - Fixed: one crew could show up as several campaigns. Some share one list of paths out over a few machines and come back hours later with new addresses, so no address is like most of the others. Two groups are now one campaign when every address in the smaller one has a counterpart of its own in the other, at the same provider and with the same program.
 - An address that once came without a user agent no longer loses the sign "same program".
