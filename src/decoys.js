@@ -946,8 +946,9 @@ export function serverDecoy(lower) {
 
 // A scanner at wp-login.php wants a login form to try passwords on. It gets
 // the page WordPress itself shows while it is being updated, which has nothing
-// to fill in. Nothing here ever serves a form: a form is a place where
-// somebody, some day, types a real password.
+// to fill in. Nothing in this file ever serves a form: a form is a place where
+// somebody, some day, types a real password. Only a company that is all made up
+// has forms (signin.js, blog.js), as nobody real has a password there.
 const MAINTENANCE = [
   "<!DOCTYPE html>",
   '<html lang="en-US">',

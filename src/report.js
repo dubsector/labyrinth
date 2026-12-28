@@ -83,6 +83,7 @@ export const TRAPS = {
   import: "Fake import box",
   assist: "Fake support assistant",
   onward: "Redirect to another trap",
+  blog: "Fake old blog",
   graphql: "Fake GraphQL server",
   exploit: "Break-in attempt, held",
   php: "Fake PHP config",

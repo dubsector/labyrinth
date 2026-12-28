@@ -50,6 +50,7 @@ export const ROOMS = {
   vite: { name: "Development server", kinds: ["vite"], places: [30], on: VITE_NAMES },
   shell: { name: "Command line", kinds: ["shell"], places: [22], on: "old" },
   cloud: { name: "Cloud keys", kinds: ["cloud"], places: [25, 26], on: "backup" },
+  blog: { name: "Old blog", kinds: ["blog"] },
   mail: { name: "Mail", kinds: ["mail"], on: "mail" },
   docs: { name: "Docs", kinds: ["trail"], on: "docs" },
   backup: { name: "Backups", kinds: ["store"], places: [16], on: "backup" },

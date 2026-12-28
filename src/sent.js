@@ -62,6 +62,30 @@ function moduleReply(sent, ctx) {
   const made = visit && ["cloud", "circle", "renew"].includes(visit.part) && visit.code && visit.code.answer(ctx.request, ctx.url, visit, { secret: ctx.secret, host: ctx.host.toLowerCase().replace(/^www\./, ""), names: ctx.names, part: partOf(ctx.url.hostname.toLowerCase()), planting: ctx.planting });
   return made ? made.decoy : null;
 }
+// The sign-in page of the old blog and its door for programs (blog.js). Where there is no such
+// blog, both are answered as if this family were not there.
+const sameSite = (request) => /^same-(origin|site)$/i.test(request.headers.get("sec-fetch-site") || "");
+function blogReply(sent, ctx) {
+  const { visit } = ctx;
+  const made = ctx.secret && visit && visit.part === "blog" && visit.code ? visit.code.answer(ctx.request, ctx.url, visit, { secret: ctx.secret, host: ctx.host.toLowerCase().replace(/^www\./, ""), sent }) : null;
+  if (made) return made.decoy || null;
+  if (visit) visit.next = null;
+  if (ctx.path === "/wp-login.php") {
+    const old = ctx.wild && !sameSite(ctx.request) ? loginReply(sent, ctx) : null;
+    return old && { ...old, family: "login" };
+  }
+  const attack = exploitOf(ctx.request, ctx.url);
+  if (attack) return sameSite(ctx.request) ? null : { ...exploitDecoy(attack), family: "exploit" };
+  const other = elseReply(sent, { ...ctx, visit: null });
+  return other && { ...other, family: other.family || "exploit" };
+}
+// Anything that is sent to a made-up company and that nothing else takes.
+function elseReply(sent, ctx) {
+  const asked = ctx.secret && !ctx.visit ? gqlReply(sent, ctx.path) : null;
+  if (asked) return asked;
+  const kind = kindIn(sent.text);
+  return kind ? exploitDecoy(KINDS[kind].name) : moduleReply(sent, ctx);
+}
 export const FAMILIES = [
   { name: "mcp", path: /^\/(api\/|v1\/)?(mcp|sse)\/?$|^\/mcp\/sse\/?$/, answer: mcpReply },
   // Where a stream from /sse says to send things. The name alone is too
@@ -71,6 +95,7 @@ export const FAMILIES = [
   // `wild`: only on a site where the owner switched Minotaur mode on (see
   // sites-list.js). Anything that could get a site flagged as dangerous
   // belongs behind it.
+  { name: "blog", path: /^\/(?:wp-login|xmlrpc)\.php$/, company: true, answer: blogReply },
   { name: "login", path: LOGIN_PATHS, wild: true, answer: loginReply },
   { name: "graphql", path: GRAPHQL_PATHS, answer: graphqlReply },
   // By the name alone, as the list of sites may not be read yet when a copy is made.
@@ -105,12 +130,7 @@ export const FAMILIES = [
     name: "exploit",
     path: /^\//,
     company: true,
-    answer: (sent, ctx) => {
-      const asked = ctx.secret && !ctx.visit ? gqlReply(sent, ctx.path) : null;
-      if (asked) return asked;
-      const kind = kindIn(sent.text);
-      return kind ? exploitDecoy(KINDS[kind].name) : moduleReply(sent, ctx);
-    },
+    answer: elseReply,
   },
 ];
 
@@ -298,6 +318,7 @@ export async function sentDecoy(taken, request, url, { bait, lures = null, voice
     url,
     request,
     secret,
+    wild,
     host: home,
     manner,
     mail,

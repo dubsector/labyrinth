@@ -40,13 +40,26 @@ export function cloudAt(pathname, part, request) {
   return part === "backup" && (STORE.test(pathname) || isSigned(request)) ? "store" : "";
 }
 
+// What the old blog has (blog.js), on the domain itself: its sign-in page and what that is
+// made of, its door for programs, and all that lies behind the sign-in.
+const BLOG = {
+  "/wp-login.php": "login", "/xmlrpc.php": "programs", "/wp-admin": "folder", "/wp-admin/load-styles.php": "styles", "/wp-admin/admin-ajax.php": "ajax",
+  "/wp-admin/images/wordpress-logo.svg": "logo", "/wp-includes/images/yes.svg": "yes", "/wp-includes/images/visibility.svg": "visibility",
+};
+export function blogAt(pathname) {
+  if (Object.hasOwn(BLOG, pathname)) return BLOG[pathname];
+  if (!pathname.startsWith("/wp-admin/")) return "";
+  return /^\/wp-admin\/(?:[\w-]{1,60}\/){0,4}(?:[\w-]{1,60}\.php)?$/.test(pathname) ? "admin" : "nothing";
+}
+
 // By the name of its switch: which addresses it has, how many ways it had before there were
 // places (places.js), which rows from then still go by, and how many
 // answers a visitor gets in a day where that is less than all of them together.
 // `part` is for one that has a name of its own (parts.js), or several, and `load` for one whose code is
 // only loaded when it is asked for: it gives { answer }, which trap.js calls. `together` is
 // for one that a visitor goes through with more than one program: they count as one. `moved`
-// says that this was not so before 0.47.0 (memory.js).
+// says that this was not so before 0.47.0 (memory.js). `apart`: its requests are counted by themselves,
+// as whoever guesses passwords would else use up all that a visitor has for the others.
 export const MODULES = {
   line: { at: (pathname) => /^\/(?:portal\/export|api\/v1\/(?:export\/invoices\.csv|queue))(?:\/[1-9]\d{3})?\/?$/.test(pathname), variants: LINE_WAYS.length },
   old: { part: "old", at: leftAt, variants: OLD_WAYS.length, perDay: OLD_PER_DAY, together: true, moved: true },
@@ -61,6 +74,7 @@ export const MODULES = {
   // The lists only for whoever shows a key, right or wrong: all others get the API's own answer.
   renew: { at: (pathname, part, request) => /^\/api\/v1\/(?:orders|invoices|keys\/renew)\/?$/.test(pathname) && (/renew/.test(pathname) || (request !== null && showsKey(request))), variants: 3, perDay: 100, together: true, load: () => import("./renew.js") },
   import: { at: importAt, variants: IMPORT_WAYS.length, perDay: IMPORT_PER_DAY, together: true },
+  blog: { part: "main", at: (pathname) => blogAt(pathname) !== "", variants: 2, perDay: 450, together: true, apart: true, load: () => import("./blog.js") },
   assist: { at: (pathname) => /^\/portal\/(?:assist|tickets(?:\/[1-9]\d{0,7})?)\/?$/.test(pathname), variants: 3, perDay: 50, together: true, load: () => import("./assist.js") },
 };
 export const MAZE = Object.keys(MODULES);
@@ -160,9 +174,10 @@ export async function openMaze(env, { part, secret, host, ip, client, bot = "", 
   const atOld = rows.get("old") || null;
   if (part === "shell" && atOld && atOld.moved) rows.delete("old");
   const row = rows.get(part) || null;
-  const today = [...rows.values()].reduce((sum, r) => sum + (r.day === dayOf(seconds) ? r.today : 0), 0);
+  const { apart = false } = MODULES[part];
+  const today = [...rows].reduce((sum, [id, r]) => sum + (r.day === dayOf(seconds) && !(MODULES[id] && MODULES[id].apart) ? r.today : 0), 0);
   const here = [...rows.values()].some((r) => r.at > seconds - DAY);
-  const visit = { part, who, now: seconds, row, variant: 0, over: today >= MEMORY.perDay || (row !== null && row.day === dayOf(seconds) && row.today >= (MODULES[part].perDay || Infinity)), closed: !here && shareToday(usage, now) >= FULL_AT, code: null, next: null, choice: {}, on: {}, texts: {}, old: null, group: 0, save: async () => "nothing to save" };
+  const visit = { part, who, now: seconds, row, variant: 0, over: (!apart && today >= MEMORY.perDay) || (row !== null && row.day === dayOf(seconds) && row.today >= (MODULES[part].perDay || Infinity)), closed: !here && shareToday(usage, now) >= FULL_AT, code: null, next: null, choice: {}, on: {}, texts: {}, old: null, group: 0, save: async () => "nothing to save" };
   if (visit.closed) return visit;
   if (MODULES[part].load) visit.code = await MODULES[part].load();
   // What its network has comes first, but for a visitor from before there were places: that one keeps its way.

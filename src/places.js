@@ -32,6 +32,7 @@
 const NEW = "0.47.0";
 const LINES = "0.49.0";
 const FIRST = "0.50.0";
+const BLOG = "0.52.0";
 // [what it is, value], each with the version it came with, and the words it had at first.
 const since = (version, ...list) => list.map(([say, value, first]) => ({ since: version, say, value, ...(first && { first }) }));
 
@@ -198,6 +199,8 @@ export const PARTS = {
     no: 18, name: "First pages", busy: true, row: false,
     places: [{ id: "wait", name: "How long the first page of a name takes", needs: [], door: true, choices: since(FIRST, ["quick at first, longer with each page a bot has read", 0], ["at least about 2.5 seconds", 2500]) }],
   },
+  // The answer to a guessed password at the old blog (blog.js). Many guesses in one request take twice as long.
+  blog: { no: 19, name: "Old blog", busy: false, row: true, places: [{ id: "wait", name: "How long a wrong password takes", needs: [], choices: since(BLOG, ["about 4 seconds", 4000], ["about 8 seconds", 8000]) }] },
 };
 
 // All places by their key, "old.wait": { key, part, id, at, row, busy, name, needs, like, door, slot, choices }. `slot` is null but at a slot.

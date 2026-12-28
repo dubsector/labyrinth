@@ -664,6 +664,7 @@ export function labyrinth(request, options = {}) {
     // A module whose code is only loaded where it is asked for (maze.js).
     if (visit && visit.code && visit.code.answer) {
       const made = visit.code.answer(request, url, visit, { secret, host: (options.home || url.hostname).toLowerCase().replace(/^www\./, ""), names: options.names || {}, part: options.part, planting });
+      if (made && made.none) return null;
       if (made) return serve(request, url, made.decoy, options, { via: made.via, planting });
     }
     // A name that sends on to the door of a module (onward.js).
@@ -772,7 +773,7 @@ const followsOn = (decoy, { part, api, wild }, status) => (!(wild === true && ap
 // of that at once.
 // Past what one network may see of a made-up company in a day (budget.js).
 const pastLimit = () => ({ status: 429, type: "text/plain; charset=utf-8", body: "Too many requests\n", quick: true, action: "past its limit for the day", headers: { "retry-after": String(waitOf("full")) } });
-const isDeep = (decoy) => decoy.kind === "rest" || decoy.kind === "trail" || decoy.family === "signin" || decoy.family === "portal" || decoy.family === "exchange" || decoy.family === "inside" || decoy.family === "registry" || decoy.family === "builds" || decoy.family === "line" || decoy.family === "old" || decoy.family === "shell" || decoy.family === "map" || decoy.family === "ask" || decoy.family === "cloud" || decoy.family === "vite" || decoy.family === "circle" || decoy.family === "renew" || decoy.family === "import" || decoy.family === "assist";
+const isDeep = (decoy) => decoy.kind === "rest" || decoy.kind === "trail" || decoy.family === "signin" || decoy.family === "portal" || decoy.family === "exchange" || decoy.family === "inside" || decoy.family === "registry" || decoy.family === "builds" || decoy.family === "line" || decoy.family === "old" || decoy.family === "shell" || decoy.family === "blog" || decoy.family === "map" || decoy.family === "ask" || decoy.family === "cloud" || decoy.family === "vite" || decoy.family === "circle" || decoy.family === "renew" || decoy.family === "import" || decoy.family === "assist";
 export function serve(request, url, made, options = {}, { steps = 0, via = null, planting = null, unknown = false } = {}) {
   const { onHit, pace, allow, manner } = options;
   const { method } = request;

@@ -85,7 +85,7 @@ import { mapAt } from "./portal-map.js";
 import { askAt } from "./ask.js";
 import { mannerOf } from "./manner.js";
 import { isViteHost, viteAt } from "./vite.js";
-import { cloudAt, moduleAt, openMaze, trialsOf, forgetMaze } from "./maze.js";
+import { blogAt, cloudAt, moduleAt, openMaze, trialsOf, forgetMaze } from "./maze.js";
 import { companyAt, answerFor, hidden, forgetCompanies } from "./daedalus.js";
 import { wildSites, apiSites, openSites, oneSite, homeOf, partOf, isAdded, PARTS } from "./sites-list.js";
 import { worldOf, usableSeed, isCompanyHost, isOffIn, turnFor } from "./world.js";
@@ -367,7 +367,7 @@ async function trap(request, env, url, ctx) {
   // So may the sign-in of a company that is all made up (signin.js), what lies
   // behind it (inside.js) and its code repository (repository.js).
   // And what it left readable (leftovers.js), and the parts of its pages (reading.js).
-  const door = (isPart(url.pathname) || isSignin(url.pathname) || isPortal(url.pathname) || isInside(url.pathname) || isLeftover(url.pathname) || isStore(url.pathname) || leftAt(url.pathname) || shellAt(url.pathname) || mapAt(url.pathname) || cloudAt(url.pathname, url.hostname.split(".")[0].toLowerCase(), request) || askAt(url.pathname) || devAt(env, url) || (isOnward(url.pathname) && Boolean(env[STORY]) && !offIn(env, "onward")) || url.pathname.startsWith("/git/")) && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname);
+  const door = (isPart(url.pathname) || isSignin(url.pathname) || isPortal(url.pathname) || isInside(url.pathname) || isLeftover(url.pathname) || isStore(url.pathname) || leftAt(url.pathname) || shellAt(url.pathname) || mapAt(url.pathname) || cloudAt(url.pathname, url.hostname.split(".")[0].toLowerCase(), request) || askAt(url.pathname) || devAt(env, url) || (blogAt(url.pathname) !== "" && Boolean(env[STORY]) && !offIn(env, "blog") && partOf(url.hostname.toLowerCase()) === "main") || (isOnward(url.pathname) && Boolean(env[STORY]) && !offIn(env, "onward")) || url.pathname.startsWith("/git/")) && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname);
   // So may the mail server of a company that is all made up.
   const mail = mayBeExchange(url.pathname) && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname);
   if (!builtIn && !front && !door && !mail && neverBait(url.pathname) && !markedTool(request) && !exploitOf(request, url)) return null;
