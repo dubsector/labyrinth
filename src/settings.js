@@ -16,7 +16,7 @@ import { setMine, mineCount } from "./mine.js";
 import { activity } from "./sites.js";
 import { countryName } from "./bot.js";
 import { drawHealth, healthNow } from "./health-page.js";
-import { ROLES, PEOPLE, REFUSED, closedFor, emailOf, mayBe, mayPress, readChanges, readNames, readPeople, readSignIns, setOwn, setPerson } from "./people.js";
+import { ROLES, PEOPLE, REFUSED, FRESH, closedFor, emailOf, mayBe, mayPress, readChanges, readNames, readPeople, readSignIns, setOwn, setPerson } from "./people.js";
 import { setupState, noteKey } from "./setup.js";
 import { DASHBOARD_VERSION, TRAP_VERSION } from "./version.js";
 import { HOW } from "./update.js";
@@ -200,6 +200,8 @@ const whoWaits = (bots, names) => {
   return said && `${said} waiting.`;
 };
 
+// "Signed in", or "Signed in, new device, new country".
+const signedIn = (s) => ["Signed in", ...s.fresh.map((f) => FRESH[f].toLowerCase())].join(", ");
 const signInWords = (s) => esc([s.browser, s.ip, countryName(s.country)].filter(Boolean).join(", "));
 // Under the username, so that two people are never mixed up.
 const mail = (p) => (p.name ? `${esc(p.email)}. ` : "");
@@ -296,7 +298,7 @@ export function drawSettings(env, { show = SECTIONS[0], email = "", mine = { on:
           : signins.length
             ? `<p class="lead">Who signed in to this dashboard, for ${PEOPLE.days} days. Marked ones got past your login and were refused here: that person is not listed, or came with another login account than before.</p>` +
               table("signins", "sign-ins", [{ name: "When", key: "When (UTC)", x: "t", desc: true, sorted: true }, { name: "Who" }, { name: "Address" }, { name: "Country" }, { name: "Browser" }, { name: "Result" }],
-                signins.map((s) => [{ html: when(s.at), sort: s.at }, s.refused ? cell(s.email) : whoCell(s.email), cell(s.ip), cell(countryName(s.country)), cell(s.browser), s.refused ? { html: `<span class="wait">${REFUSED[s.refused] || "Refused"}</span>` } : cell("Signed in")]))
+                signins.map((s) => [{ html: when(s.at), sort: s.at }, s.refused ? cell(s.email) : whoCell(s.email), cell(s.ip), cell(countryName(s.country)), cell(s.browser), s.refused ? { html: `<span class="wait">${REFUSED[s.refused] || "Refused"}</span>` } : cell(signedIn(s))]))
             : "<p>None yet. They are written down from the next sign-in on.</p>"
     ),
     users: () => card(

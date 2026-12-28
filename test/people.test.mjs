@@ -38,7 +38,7 @@ const EXP = Math.floor(Date.now() / 1000) + 3600;
 let made = 0;
 // Somebody signed in: what they carry, and the token their forms need.
 function signedIn(email, at = Date.now() + ++made) {
-  const payload = Buffer.from(JSON.stringify({ email, at, exp: EXP + made })).toString("base64url");
+  const payload = Buffer.from(JSON.stringify({ email, at, exp: EXP + made, proved: Date.now() })).toString("base64url");
   return { email, cookie: `labyrinth_session=${payload}.${b64(payload)}`, token: b64(`form.${email}.${EXP + made}`) };
 }
 // A login server whose word counts, for whoever it is told to name.

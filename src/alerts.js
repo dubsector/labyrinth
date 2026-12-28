@@ -1,11 +1,12 @@
+// @ts-check
 // A message to the owner's phone, through an ntfy server they chose, when
 // something happens that is worth one: a marked password was used, a new campaign
 // turned up, an attack came that never came before, a site is on a list of dangerous
-// ones, or something of Labyrinth's own stopped working (health.js). Mondays it says how the week was. Off until switched on.
+// ones, somebody signed in from a new device or country, or something of Labyrinth's own stopped working (health.js). Mondays it says how the week was. Off until switched on.
 //
 // The message names no address and nothing a scanner sent. Whoever wants to
 // know more opens the dashboard. At most ALERTS.perDay go out in a day.
-import { sql, canQuery, readDoc, readDocForChange, writeDoc, withoutIgnored, datasetOf, dashboardBase, KEYS } from "./store.js";
+import { sql, canQuery, readDoc, readDocForChange, writeDoc, withoutIgnored, datasetOf, dashboardBase, dashboardPages, KEYS } from "./store.js";
 import { normalizeOptions } from "./options.js";
 import { normalizeGangs, gangName } from "./gangs.js";
 import { flagged } from "./flags.js";
@@ -15,6 +16,7 @@ import { explain } from "./explain.js";
 import { KINDS } from "./attacks.js";
 import { duration } from "./report.js";
 import { cleanHost, oneSite } from "./sites-list.js";
+import { readUntold, markTold, readNames } from "./people.js";
 
 // hour: of Mondays, in UTC, for the week's report.
 export const ALERTS = { read: 40, text: 1500, perDay: 20, told: 100, hour: 13 };
@@ -51,7 +53,8 @@ export function normalizeAlerts(doc, now = Date.now()) {
 export async function sendAlert(env, { server, topic }, message) {
   const token = String(env.LABYRINTH_NTFY_TOKEN || "").trim();
   const host = String(env.LABYRINTH_DASHBOARD_HOST || "").trim().toLowerCase();
-  const body = { topic, ...message, ...(host ? { click: `https://${host}${dashboardBase(env) || "/"}` } : {}) };
+  const { page = "", ...what } = message;
+  const body = { topic, ...what, ...(host ? { click: `https://${host}${page || dashboardBase(env) || "/"}` } : {}) };
   let res;
   try {
     res = await fetch(server, {
@@ -88,6 +91,41 @@ export async function sendAlert(env, { server, topic }, message) {
 
 export const TEST = { title: "Labyrinth: test", message: "Alerts reach this phone.", tags: ["white_check_mark"], priority: 3 };
 
+// ---- a new sign-in ------------------------------------------------------------------
+
+// Sent at the sign-in itself, and by the hourly run for one that did not go out. It
+// counts apart from ALERTS.perDay: no number of other messages may keep this one back.
+// The user name is the login's own, or none: an address does not leave the dashboard.
+const NEW = { device: "This browser never did before", place: "Nobody signed in to this account from there before" };
+async function signInMessage(env, { email, country, browser, fresh }, names) {
+  const { countryName } = await import("./bot.js");
+  const { settings } = dashboardPages(dashboardBase(env));
+  const where = countryName(country);
+  return {
+    title: `Labyrinth: a sign-in from a new ${fresh.map((f) => ({ device: "device", place: "country" })[f]).join(" and ")}`,
+    message: `${names.get(email) || "Somebody on your list"} signed in with ${browser === "Unknown" ? "an unknown browser" : browser}${where ? ` from ${where}` : ""}. ${fresh.map((f) => NEW[f]).join(". ")}. If that was not them, open the sign-in history now.`,
+    tags: ["bust_in_silhouette"],
+    priority: 4,
+    page: `${settings}?show=signins`,
+  };
+}
+//   now    in milliseconds
+//   just   the sign-in that just happened, if it could not be written down
+/** @type {(env: any, how?: { now?: number, just?: any }) => Promise<number>} */
+export async function tellSignIns(env, { now = Date.now(), just = null } = {}) {
+  if (!env.LABYRINTH_KV) return 0;
+  const rows = just ? [just] : await readUntold(env, now);
+  if (!rows.length) return 0;
+  const { ntfy } = normalizeOptions(await readDoc(env, KEYS.settings));
+  // Switched on later, the phone is not told of old ones.
+  if (!ntfy.on) return (await markTold(env, rows.map((r) => r.id).filter(Boolean)), 0);
+  const names = await readNames(env).catch(() => new Map());
+  const went = [];
+  for (const row of rows) if (!(await sendAlert(env, ntfy, await signInMessage(env, row, names)))) went.push(row);
+  await markTold(env, went.map((r) => r.id).filter(Boolean));
+  return went.length;
+}
+
 // ---- the hourly run ----------------------------------------------------------------
 
 const many = (n, one, more) => (n === 1 ? `1 ${one}` : `${n} ${more}`);
@@ -118,6 +156,7 @@ export async function noteAlerts(env, { now = Date.now() } = {}) {
   if (!env.LABYRINTH_KV || !canQuery(env)) return "skipped";
   const { ntfy } = normalizeOptions(await readDoc(env, KEYS.settings));
   if (!ntfy.on) return "off";
+  await tellSignIns(env, { now }).catch((err) => console.log("labyrinth", "a new sign-in could not be told:", String(err && err.message)));
   const had = normalizeAlerts(await readDocForChange(env, KEYS.alerts), now);
   const seconds = Math.floor(now / 1000);
   const [came, gangsDoc, flagsDoc, healthDoc, used] = await Promise.all([
@@ -141,6 +180,7 @@ export async function noteAlerts(env, { now = Date.now() } = {}) {
   if (came.length) await writeDoc(env, KEYS.alerts, { ...had, through: next.through });
   const attacks = new Map();
   for (const p of came) {
+    /** @type {any} */
     const it = explain({ kind: p.kind, text: p.core.slice(0, ALERTS.text), inner: p.inner ? p.inner.text.slice(0, ALERTS.text) : "", fetches: p.fetches, whole: p.whole && p.core.length <= ALERTS.text });
     const name = it.goes || KINDS[p.kind].name;
     if (!had.known.includes(name)) attacks.set(name, it.cves.length === 1 ? `${name} (${it.cves[0]})` : name);

@@ -12,10 +12,11 @@ You need Node 24 or later. There is nothing to install and no account to have.
 ```
 npm test          every test, about a minute
 npm run lint      the house rules a test cannot see
+npm run types     TypeScript looks over the files that begin with // @ts-check (after npm install)
 npm run preview   the dashboard's pages from made-up data, in preview-out/
 ```
 
-Both `npm test` and `npm run lint` run on every pull request.
+All three run on every pull request.
 [What is in the repository](https://github.com/dubsector/labyrinth/wiki/Development).
 
 ## What a change has to keep

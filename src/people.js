@@ -1,3 +1,4 @@
+// @ts-check
 // Who may sign in, as what, when they did, and what they changed.
 //
 // Everybody on LABYRINTH_ALLOWED_EMAILS is an owner, always, and only the
@@ -47,6 +48,28 @@ export const asA = (role) => `${role === "viewer" ? "a" : "an"} ${ROLES[role][0]
 export function mayPress(role, page, act) {
   const list = Object.hasOwn(PRESSES, page) ? PRESSES[page] : {};
   return mayBe(role, Object.hasOwn(list, act) ? list[act] : "owner");
+}
+
+// What somebody has to sign in again for, unless they did in the last few minutes: it
+// lets others in, sends what was caught somewhere else, or would hide that somebody is
+// here. Whoever holds a session that is not theirs cannot do that. Each says what the
+// press does, for the button that finishes it; one that says nothing goes through.
+const ASKS = {
+  settings: {
+    add: (f) => `Add ${emailOf(f.get("email")) || "this person"} as ${roleOf(f)}`,
+    role: (f) => `Make ${emailOf(f.get("email")) || "this person"} ${roleOf(f)}`,
+    remove: (f) => `Remove ${emailOf(f.get("email")) || "this person"}`,
+    server: () => "Change where alerts go",
+    feed: (f) => (f.get("on") === "1" ? "Turn the data feed on" : ""),
+    ntfy: (f) => (f.get("on") === "1" ? "" : "Turn alerts off"),
+    outside: (f) => (f.get("what") === "share" && f.get("on") === "1" ? "Turn sharing on" : ""),
+  },
+  sites: { key: (f) => `Make a new key for ${host(f)}` },
+  bot: { share: () => "Share this bot's page" },
+};
+export function asksAgain(page, form) {
+  const act = String(form.get("do") || "");
+  return Object.hasOwn(ASKS, page) && Object.hasOwn(ASKS[page], act) ? ASKS[page][act](form) : "";
 }
 
 // The role an owner looks through for now, or "" for none: only one that may do less,
@@ -100,10 +123,12 @@ const TABLES = [
   "CREATE TABLE IF NOT EXISTS people (email TEXT PRIMARY KEY, role TEXT NOT NULL, added INTEGER NOT NULL, by TEXT NOT NULL, seen INTEGER NOT NULL, account TEXT NOT NULL, theme TEXT NOT NULL, font TEXT NOT NULL, name TEXT NOT NULL DEFAULT '') STRICT, WITHOUT ROWID",
   "CREATE TABLE IF NOT EXISTS ended (session TEXT PRIMARY KEY, ends INTEGER NOT NULL) STRICT, WITHOUT ROWID",
   "CREATE TABLE IF NOT EXISTS changes (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, who TEXT NOT NULL, what TEXT NOT NULL) STRICT",
-  "CREATE TABLE IF NOT EXISTS signins (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, email TEXT NOT NULL, ip TEXT NOT NULL, country TEXT NOT NULL, browser TEXT NOT NULL, refused TEXT NOT NULL) STRICT",
+  "CREATE TABLE IF NOT EXISTS signins (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, email TEXT NOT NULL, ip TEXT NOT NULL, country TEXT NOT NULL, browser TEXT NOT NULL, refused TEXT NOT NULL, fresh TEXT NOT NULL DEFAULT '', told INTEGER NOT NULL DEFAULT 1) STRICT",
 ];
 // New since 0.52.0.
 const NAME = "ALTER TABLE people ADD COLUMN name TEXT NOT NULL DEFAULT ''";
+// New since 0.104.0: what was new about a sign-in (FRESH), and whether the phone was told.
+const FRESHER = ["ALTER TABLE signins ADD COLUMN fresh TEXT NOT NULL DEFAULT ''", "ALTER TABLE signins ADD COLUMN told INTEGER NOT NULL DEFAULT 1"];
 // Runs these together, making the tables the first time.
 async function ask(env, list) {
   const db = env.LABYRINTH_DB;
@@ -115,6 +140,7 @@ async function ask(env, list) {
     if (/no such table/i.test(why)) await db.batch(TABLES.map((text) => db.prepare(text)));
     // Two at once: the second finds it done already.
     else if (/no such column: name|no column named name/i.test(why)) await db.batch([db.prepare(NAME)]).catch(() => {});
+    else if (/no such column: (fresh|told)|no column named (fresh|told)/i.test(why)) await db.batch(FRESHER.map((text) => db.prepare(text))).catch(() => {});
     else throw err;
     return (await run()).map((r) => (r && r.results) || []);
   }
@@ -154,6 +180,7 @@ export async function whoIs(env, { email, at = 0 }, session) {
 // or given to somebody else, and the account cannot. mark is the part of the seal
 // that names the login itself: with another login server, or another secret, the
 // next sign-in is remembered anew.
+/** @returns {Promise<{ ok: boolean, other?: boolean, always?: boolean, down?: boolean }>} */
 export async function letIn(env, email, { account = "", name = "", now = Date.now() } = {}) {
   const who = String(email || "").toLowerCase();
   const owners = ownersOf(env);
@@ -348,33 +375,56 @@ export async function readChanges(env) {
 // the console, /export, the feed, a shared link or the raw copy.
 //
 // Only words of our own are kept of what a browser says about itself.
+/** @type {[RegExp, string][]} */
 const BROWSERS = [[/\bEdgA?\//, "Edge"], [/\bOPR\//, "Opera"], [/\bFirefox\/|\bFxiOS\//, "Firefox"], [/\bChrome\/|\bCriOS\//, "Chrome"], [/\bVersion\/[^ ]+.* Safari\//, "Safari"]];
+/** @type {[RegExp, string][]} */
 const SYSTEMS = [[/\biPhone\b/, "iPhone"], [/\biPad\b/, "iPad"], [/\bAndroid\b/, "Android"], [/\bWindows\b/, "Windows"], [/\bMac OS X\b/, "Mac"], [/\bCrOS\b/, "ChromeOS"], [/\bLinux\b/, "Linux"]];
 export function browserOf(ua) {
   const said = String(ua || "").slice(0, 400);
-  const [browser, system] = [BROWSERS, SYSTEMS].map((list) => (list.find(([re]) => re.test(said)) || [])[1]);
+  const [browser, system] = [BROWSERS, SYSTEMS].map((list) => (list.find(([re]) => re.test(said)) || ["", ""])[1]);
   return browser && system ? `${browser} on ${system}` : browser || system || "Unknown";
 }
 export const REFUSED = { list: "Not listed", other: "Other login" };
 const IP = /^[0-9a-f:.]{3,45}$/i;
-export async function noteSignIn(env, { email, ip = "", country = "", ua = "", refused = "" }, now = Date.now()) {
-  if (!env.LABYRINTH_DB) return;
+// What can be new about a sign-in that worked: this browser never signed in as this
+// person before, or none of their sign-ins that are still listed came from this country.
+export const FRESH = { device: "New device", place: "New country" };
+//   known  whether this browser has signed in as this person before (dashboard.js)
+// Returns what was new, as names of FRESH, and the line's number: { id, fresh }.
+export async function noteSignIn(env, { email, ip = "", country = "", ua = "", refused = "", known = true }, now = Date.now()) {
+  if (!env.LABYRINTH_DB) return { id: 0, fresh: [] };
   const at = Math.floor(now / 1000);
+  const who = String(email || "").toLowerCase().slice(0, 120);
+  const from = /^[A-Z][A-Z0-9]$/.test(country) ? country : "";
   const drop = "DELETE FROM signins WHERE at < ? OR id IN (SELECT id FROM signins WHERE (refused != '') = ? ORDER BY id DESC LIMIT -1 OFFSET ?)";
+  const no = Object.hasOwn(REFUSED, refused) ? refused : "";
   try {
-    await ask(env, [
-      ["INSERT INTO signins (at, email, ip, country, browser, refused) VALUES (?, ?, ?, ?, ?, ?)", at, String(email || "").toLowerCase().slice(0, 120), IP.test(ip) ? ip : "", /^[A-Z][A-Z0-9]$/.test(country) ? country : "", browserOf(ua), Object.hasOwn(REFUSED, refused) ? refused : ""],
+    const [[before]] = no ? [[]] : await ask(env, [["SELECT count(*) AS n, sum(country = ?) AS here, sum(country != '') AS placed FROM signins WHERE email = ? AND refused = '' AND at >= ?", from, who, at - PEOPLE.days * 86400]]);
+    // Somebody's first sign-in is a new device, and says nothing about the country.
+    const fresh = no ? [] : [known ? "" : "device", from && Number(before.placed) && !Number(before.here) ? "place" : ""].filter(Boolean);
+    const [[line]] = await ask(env, [
+      ["INSERT INTO signins (at, email, ip, country, browser, refused, fresh, told) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id", at, who, IP.test(ip) ? ip : "", from, browserOf(ua), no, fresh.join(" "), fresh.length ? 0 : 1],
       // Apart, so that no end of refused ones can push out the others.
       [drop, at - PEOPLE.days * 86400, 0, PEOPLE.signins],
       [drop, at - PEOPLE.days * 86400, 1, PEOPLE.refused],
     ]);
+    return { id: Number(line && line.id) || 0, fresh };
   } catch {
     console.log("labyrinth", "a sign-in could not be written down");
+    // The phone is told all the same: whoever can stop the list must not stop that.
+    return { id: 0, fresh: no || known ? [] : ["device"] };
   }
 }
+// The new ones the phone has not been told of, from the last two days.
+export async function readUntold(env, now = Date.now()) {
+  if (!env.LABYRINTH_DB) return [];
+  const [rows] = await ask(env, [["SELECT id, at, email, country, browser, fresh FROM signins WHERE told = 0 AND at > ? ORDER BY id LIMIT 10", Math.floor(now / 1000) - 2 * 86400]]);
+  return rows.map((r) => ({ id: Number(r.id), at: Number(r.at), email: String(r.email), country: String(r.country), browser: String(r.browser), fresh: String(r.fresh).split(" ").filter((f) => Object.hasOwn(FRESH, f)) }));
+}
+export const markTold = (env, ids) => (env.LABYRINTH_DB && ids.length ? ask(env, ids.map((id) => ["UPDATE signins SET told = 1 WHERE id = ?", id])) : null);
 // The newest first: everybody's, or one person's.
 export async function readSignIns(env, email = "") {
   if (!env.LABYRINTH_DB) return [];
-  const [rows] = await ask(env, [email ? ["SELECT at, email, ip, country, browser, refused FROM signins WHERE email = ? ORDER BY id DESC LIMIT 20", String(email).toLowerCase()] : ["SELECT at, email, ip, country, browser, refused FROM signins ORDER BY id DESC LIMIT ?", PEOPLE.signins + PEOPLE.refused]]);
-  return rows.map((r) => ({ at: Number(r.at), email: String(r.email), ip: String(r.ip), country: String(r.country), browser: String(r.browser), refused: String(r.refused) }));
+  const [rows] = await ask(env, [email ? ["SELECT at, email, ip, country, browser, refused, fresh FROM signins WHERE email = ? ORDER BY id DESC LIMIT 20", String(email).toLowerCase()] : ["SELECT at, email, ip, country, browser, refused, fresh FROM signins ORDER BY id DESC LIMIT ?", PEOPLE.signins + PEOPLE.refused]]);
+  return rows.map((r) => ({ at: Number(r.at), email: String(r.email), ip: String(r.ip), country: String(r.country), browser: String(r.browser), refused: String(r.refused), fresh: String(r.fresh || "").split(" ").filter((f) => Object.hasOwn(FRESH, f)) }));
 }

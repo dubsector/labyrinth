@@ -371,7 +371,7 @@ const livePage = await (async () => {
     return { t: Math.floor(Date.now() / 1000) - 20 - i * 4, ip: `192.0.2.${10 + i}`, path: asked[i % 5][1], kind: asked[i % 5][0], asn: 64500 + i, country, city, spot: spotOf({ latitude, longitude, colo }), ms: [70000, 25000, 400, 48000][i % 4], stayed: i % 2 };
   });
   const html = await (await live(null, {}, { session, base: "/lab", pages: { liveNew: "/lab/live/new", bot: "/lab/bot", live: "/lab/live" } })).text();
-  const said = JSON.stringify({ bots: drawnFrom(rows), hour: { n: 1214, ms: 6720000 } });
+  const said = JSON.stringify({ bots: drawnFrom(rows), hour: { n: 1214, ms: 6720000 } }).replace(/</g, "\\u003c");
   return html.replace("const HAS =", () => `window.fetch = async () => ({ ok: true, status: 200, json: async () => ({ now: Date.now(), ...${said} }) });const HAS =`);
 })();
 const KNOWN_SCORES = Object.fromEntries([...[31, 32, 33, 34, 62, 63].map((n) => [`192.0.2.${n}`, [15, ""]]), ["192.0.2.61", [99, "tried a known attack"]], ["198.51.100.21", [15, ""]], ["203.0.113.50", [98, ""]], ["203.0.113.51", [91, ""]], ["203.0.113.77", [94, ""]], ["198.51.100.90", [41, ""]], ["198.51.100.91", [36, ""]]]);
