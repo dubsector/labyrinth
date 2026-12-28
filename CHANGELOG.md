@@ -11,6 +11,19 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
+## Dashboard 0.96.0 (dashboard-v0.96.0)
+
+- Fixed: one crew could show up as several campaigns. Some share one list of paths out over a few machines and come back hours later with new addresses, so no address is like most of the others. Two groups are now one campaign when every address in the smaller one has a counterpart of its own in the other, at the same provider and with the same program.
+- An address that once came without a user agent no longer loses the sign "same program".
+- **About two thirds fewer paid lookups.** Claude is no longer asked where the answer is known or where there is none to find:
+  - A path of a kind that is always the same, such as a file in `node_modules`, a settings file ending in `.env` or a WordPress folder, is explained by its name.
+  - Once two paths in a folder were looked up and belong to one product, the other paths in it are explained by those two. This and the kinds above only explain a path. They never trap one.
+  - A new name that a single address used on one occasion waits until it shows up again. Parts of an ordinary browser's user agent, such as `en-US` and `Build`, are no longer taken for names.
+  - Clients that look like a plain browser, and bots that carry a link of their own, get their name at once and no longer wait two days for a lookup.
+- Fixed: Claude Haiku was counted at too high a price. Nothing uses it unless you chose it for the lookups.
+
+Sites need to do nothing.
+
 ## Dashboard 0.95.0 (dashboard-v0.95.0)
 
 - It carries Maze 0.49.0.

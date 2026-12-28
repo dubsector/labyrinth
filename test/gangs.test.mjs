@@ -539,8 +539,45 @@ test("one address that two crews have in common does not make them one", () => {
 
 test("one request without a user agent does not make it another program", () => {
   const paths = [...asked(C, Array.from({ length: 12 }, (_, i) => `/c-${i}`)), ...asked(D, Array.from({ length: 12 }, (_, i) => `/d-${i}`))];
-  const blank = net(D, { ua: "", names: "", first: NOW - 5000, last: NOW - 4990 });
-  for (const nets of [[net(C), net(D, { first: NOW - 5000 }), blank], [blank, net(C), net(D, { first: NOW - 5000 })]]) assert.deepEqual(short(findGangs({ nets, paths })).map(([ips, why]) => [ips, why]), [[[C, D], ["network", "tool"]]]);
+  const blank = net(D, { n: 1, ua: "", names: "", first: NOW - 5000, last: NOW - 4990 });
+  const many = net(D, { n: 30, first: NOW - 5000 });
+  for (const nets of [[net(C), many, blank], [blank, net(C), many]]) assert.deepEqual(short(findGangs({ nets, paths })).map(([ips, why]) => [ips, why]), [[[C, D], ["network", "tool"]]]);
+  // One that mostly comes without any is a program of its own.
+  assert.deepEqual(short(findGangs({ nets: [net(C), net(D, { n: 1, first: NOW - 5000 }), { ...blank, n: 30 }], paths })), []);
+});
+
+test("a crew whose program connects in two ways is still that crew", () => {
+  const world = crowd([]);
+  const one = crew();
+  const odd = one.nets.filter((_, i) => i % 3 === 0).map((r) => ({ ...r, http: "HTTP/2 TLSv1.3", first: r.first + 1 }));
+  const last = one.nets.map((r, i) => (i < 12 ? r : { ...r, http: "HTTP/2 TLSv1.3" }));
+  for (const nets of [[...one.nets, ...odd], [...odd, ...one.nets], last]) assert.deepEqual(findGangs({ nets: [...world.nets, ...nets], paths: [...world.paths, ...one.paths] }).map((g) => g.ips.length), [16]);
+});
+
+test("strangers at one provider who use the same popular list are no crew", () => {
+  const popular = Array.from({ length: 30 }, (_, i) => `/popular-${i}`);
+  // Half of everybody asks for these, so having them says little.
+  const world = crowd(popular.slice(0, 20));
+  for (const [uas, most] of [[["a/1", "b/1", "c/1", "d/1"], 4], [["a/1"], 6]]) {
+    const some = Array.from({ length: 6 }, (_, i) => `192.0.${i + 2}.7`);
+    const nets = some.map((ip, i) => net(ip, { ua: uas[i % uas.length], first: NOW - 280000 + i * 30000, last: NOW - 279000 + i * 30000 }));
+    const paths = some.flatMap((ip, i) => asked(ip, popular.filter((_, k) => (k * 7 + i * 5) % 30 < 20), i * 30000 - 280000));
+    const found = findGangs({ nets: [...world.nets, ...nets], paths: [...world.paths, ...paths] });
+    assert.ok(found.every((g) => g.ips.filter((ip) => some.includes(ip)).length <= most), `${uas.length} programs: ${found.map((g) => g.ips.length)}`);
+  }
+});
+
+test("two who split the same list the same way with programs of their own stay apart", () => {
+  const world = crowd([]);
+  const found = all(world, crew(), crew({ ua: "other/9", block: "198.51.100", start: NOW - 6 * 86400 }));
+  assert.ok(found.every((g) => g.ips.length <= 8), JSON.stringify(found.map((g) => g.ips.length)));
+});
+
+test("proof holds for the whole crew, however few of them gave it", () => {
+  const world = crowd([]);
+  const one = crew();
+  const found = findGangs({ nets: [...world.nets, ...one.nets], paths: [...world.paths, ...one.paths], issued: [{ ip: one.nets[0].ip, token: "t" }], used: [{ ip: one.nets[4].ip, token: "t" }] });
+  assert.deepEqual(found.map((g) => [g.ips.length, g.level, g.why.includes("marker"), g.why.includes("wave")]), [[16, "confirmed", true, false]]);
 });
 
 test("many crews do not make it slow", () => {
