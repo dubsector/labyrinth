@@ -228,7 +228,7 @@ export function exportQuery(env, { what, range, site }) {
       `SELECT ${env.LABYRINTH_ACCOUNT ? takenApart(columnsOf(what), what) : columnsOf(what)} FROM ${dataset} ` +
       `WHERE timestamp > NOW() - INTERVAL '${RANGES[range].days}' DAY${withoutIgnored(env)}` +
       `${quoted ? ` AND ${SITE_COLUMN[what]} IN (${quoted})` : ""} ORDER BY time FORMAT JSONEachRow`,
-    file: `labyrinth-${what}-${range}${quoted ? `-${oneSite(site)}` : ""}-${new Date().toISOString().slice(0, 10)}.ndjson`,
+    file: `labyrinth-${what}-${range}${quoted ? `-${oneSite(site)}` : ""}${env.LABYRINTH_ACCOUNT ? `-account-${env.LABYRINTH_ACCOUNT}` : ""}-${new Date().toISOString().slice(0, 10)}.ndjson`,
   };
 }
 

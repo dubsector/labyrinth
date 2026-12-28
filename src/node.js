@@ -66,6 +66,7 @@ async function send(env, link, kind, now) {
   const found = (await sql(env, queryFor(env, kind, start, end))).map((r) => packed(kind, r));
   let { rows, next } = cutRows(found, end);
   if (!rows.length) return 0;
+  if (found.length > rows.length && found[rows.length].t < next) console.log("labyrinth", `${kind}: too many in one second, the rest of it is not sent`);
   // Fewer at a time when they are long.
   for (let most = LINK.rows; most > 1 && JSON.stringify(rows).length > LINK.bytes * 0.8; ) ({ rows, next } = cutRows(found, end, (most = Math.floor(most / 2))));
   const { status, said } = await call(link, "push", { kind, from, to: next, rows }, now);

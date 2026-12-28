@@ -6,7 +6,7 @@
 import { BREAK_IN, BROWSER, DRIVEN, SCRIPT, SWEEP, TOOK_PAGES, aimOf, browserIn, dressOf, isLogin, reachOf, wornIn } from "./aims.js";
 import { esc, page, htmlResponse, secure, heading, freshNonce, BUSY_JS } from "./shell.js";
 import { mayBe, mayOpen, mayPress } from "./people.js";
-import { ARRIVED, happened, sql, canQuery, readDoc, readDocForChange, withoutIgnored, isIgnored, ignoredIps, datasetOf, KEYS } from "./store.js";
+import { ARRIVED, happened, sql, canQuery, readDoc, readDocForChange, withoutIgnored, isIgnored, ignoredIps, datasetOf, KEYS, ofAccount } from "./store.js";
 import { card, note, table, cell, numCell, when, fmt, duration, trapName, lureText, addressCell, badges, REPORT_CSS, REPORT_JS } from "./report.js";
 import { targetFor, afterFor, wantedAs, UNSAID, shownAs, isScript } from "./classify.js";
 import { providerFor } from "./providers.js";
@@ -52,7 +52,7 @@ export async function collectBot(run, { ips, dataset, except = "", alone = false
   const recent = `FROM ${dataset} WHERE timestamp > NOW() - INTERVAL '${DAYS}' DAY`;
   const from = `${recent} AND index1 IN (${list.join(", ")})${except}`;
   const n = "sum(_sample_interval) AS n, sum(double2 * _sample_interval) AS ms";
-  const seen = "min(${time}) AS first, max(${time}) AS last";
+  const seen = `min(${time}) AS first, max(${time}) AS last`;
   const [[totals = {}], who, did, steps] = await Promise.all([
     run(`SELECT ${n}, sum(double3 * _sample_interval) AS stayed, sumIf(_sample_interval, double2 > 0) AS timed, max(double2) AS longest, ${seen} ${from} LIMIT 1`),
     run(
@@ -748,11 +748,16 @@ export async function bot(request, env, ctx) {
     const sharing = sharingOn(switches, normalizeShares(sharesDoc));
     fillWho(data.who, networksDoc, !gang && on.abuse && outside.said ? outside.said.abuse : null);
     nameTesters(data.who, gangsDoc);
-    if (act === "share" && sharing && !gang && num(data.totals.n)) {
+    if (act === "share" && sharing && !gang && env.LABYRINTH_ACCOUNT) {
+      // Only what this account recorded itself is ever shown to others.
+      const facts = await factsNow(ofAccount(env, "home"), ip, { host: url.hostname, hosts: hosts || [] });
+      unshared = facts ? await shareBot(env, facts, ctx.form.get("days"), { email: ctx.session.email }).catch(() => "The link could not be saved just now. Try again in a moment.") : "Only visits to sites of this account can be shared, and there are none from this address.";
+      if (!unshared) return again("&done=shared");
+    } else if (act === "share" && sharing && !gang && num(data.totals.n)) {
       const words = await wordsOf(env, { sites, steps: data.steps, host: url.hostname, email: ctx.session.email });
       unshared = await shareBot(env, factsToShare(data, { ip, known, inGang, rules, words, worn, outside, hosts, whatItIs: foundOf(namesDoc, rulesDoc) }), ctx.form.get("days"), { email: ctx.session.email }).catch(() => "The link could not be saved just now. Try again in a moment.");
       if (!unshared) return again("&done=shared");
-    } else if (act === "share" && env.LABYRINTH_ACCOUNT) unshared = "Only visits to sites of this account can be shared, and there are none from this address.";
+    }
     const link = normalizeShares(sharesDoc).find((l) => l.bot.ip === ip);
     const share = gang || !sharing || !mayPress(role, "bot", "share") || !env.LABYRINTH_KV || !num(data.totals.n) ? "" : shareMenu({ link, stop: mayBe(role, "owner") || Boolean(link && madeBy(link, ctx.session)), origin: url.origin, pages, ip, token: ctx.token, failure: unshared, made: url.searchParams.get("done") === "shared" });
     const done = text(url.searchParams.get("done"));

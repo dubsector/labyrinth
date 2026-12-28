@@ -19,7 +19,7 @@ import { cleanHost, normalizeSites } from "./sites-list.js";
 // Each call is a request and a written row, and the free plan has 100,000 of both.
 export const ACCOUNTS = { most: 10, ever: 200, sites: 20, name: 40, daily: 15000, all: 40000, calls: 10000, allCalls: 20000, atOnce: 60 };
 const TABLE =
-  "CREATE TABLE IF NOT EXISTS accounts (id INTEGER PRIMARY KEY, name TEXT NOT NULL, open TEXT NOT NULL UNIQUE, gone INTEGER NOT NULL, sites TEXT NOT NULL, daily INTEGER NOT NULL, added INTEGER NOT NULL, heard INTEGER NOT NULL, turn INTEGER NOT NULL, version TEXT NOT NULL, day TEXT NOT NULL, taken INTEGER NOT NULL, dropped INTEGER NOT NULL, probes INTEGER NOT NULL, misses INTEGER NOT NULL, calls INTEGER NOT NULL, recent TEXT NOT NULL) STRICT";
+  "CREATE TABLE IF NOT EXISTS accounts (id INTEGER PRIMARY KEY, name TEXT NOT NULL, open TEXT NOT NULL UNIQUE, gone INTEGER NOT NULL, sites TEXT NOT NULL, daily INTEGER NOT NULL, added INTEGER NOT NULL, heard INTEGER NOT NULL, turn INTEGER NOT NULL, version TEXT NOT NULL, day TEXT NOT NULL, taken INTEGER NOT NULL, dropped INTEGER NOT NULL, probes INTEGER NOT NULL, misses INTEGER NOT NULL, calls INTEGER NOT NULL, asked INTEGER NOT NULL, recent TEXT NOT NULL) STRICT";
 const isNew = (err) => /no such table/i.test(String(err && err.message));
 async function run(env, text, ...values) {
   const go = () => env.LABYRINTH_DB.prepare(text).bind(...values).run();
@@ -40,7 +40,7 @@ const listOf = (text) => {
     return [];
   }
 };
-const NUMBERS = ["id", "gone", "daily", "added", "heard", "turn", "taken", "dropped", "probes", "misses", "calls"];
+const NUMBERS = ["id", "gone", "daily", "added", "heard", "turn", "taken", "dropped", "probes", "misses", "calls", "asked"];
 /** @type {(r: any) => any} */
 const readRow = (r) => ({ name: String(r.name), open: String(r.open), version: String(r.version), day: String(r.day), sites: listOf(r.sites), ...Object.fromEntries(NUMBERS.map((k) => [k, Number(r[k]) || 0])) });
 
@@ -67,7 +67,9 @@ export async function withAccounts(env) {
 
 // For the experiments and the ways through the maze. A made-up company in another account
 // can only be looked at with the records of that account. That is done where every company
-// is in the same one, so that no account ever has a say about the company of another.
+// is in the same one, so that no account ever has a say about the company of another. What
+// was learned until then stays when a company is added somewhere else: it is only which
+// of our own versions did better.
 export async function forMaze(env) {
   if (!env.LABYRINTH_ACCOUNT) return env;
   // Tried once more, and the job fails if it can't be known: it would count the wrong records.
@@ -84,6 +86,8 @@ export const SHOWN = ["home", "live", "liveNew", "bot", "export"];
 export const CHOICE = "labyrinth_account";
 export function chosenAccount(env, asked) {
   if (!env.LABYRINTH_ACCOUNT) return "";
+  // Which there are can't be read just now, so the choice stays what it was, or this one.
+  if (env.LABYRINTH_ACCOUNTS_UNREAD) return /^\d{1,3}$/.test(asked) ? asked : "home";
   return asked === "home" || (env.LABYRINTH_ACCOUNTS || []).some((a) => String(a.id) === asked) ? asked : "all";
 }
 export function accountNav(env, address) {
@@ -149,7 +153,7 @@ export async function changeAccount(env, act, form, now = Date.now()) {
   // A number is never given twice: the records of an account that left keep theirs.
   const next = all.reduce((most, a) => Math.max(most, a.id), 0) + 1;
   if (next > ACCOUNTS.ever) return "No more accounts can be connected here.";
-  await run(env, "INSERT INTO accounts (id, name, open, gone, sites, daily, added, heard, turn, version, day, taken, dropped, probes, misses, calls, recent) VALUES (?, ?, ?, 0, ?, ?, ?, 0, 0, '', '', 0, 0, 0, 0, 0, '[]')", next, name, open, JSON.stringify(sites), daily, seconds);
+  await run(env, "INSERT INTO accounts (id, name, open, gone, sites, daily, added, heard, turn, version, day, taken, dropped, probes, misses, calls, asked, recent) VALUES (?, ?, ?, 0, ?, ?, ?, 0, 0, '', '', 0, 0, 0, 0, 0, 0, '[]')", next, name, open, JSON.stringify(sites), daily, seconds);
   return "";
 }
 
@@ -178,7 +182,11 @@ export async function atDoor(request, env, url, now = Date.now()) {
   const account = readRow(row);
   if (door === "now" ? Math.abs(now - head.turn) > SECONDS * 1000 : head.turn <= account.turn) return answer(403, { error: "again" });
   if (door !== "now" && account.day === dayOf(now) && account.calls >= ACCOUNTS.calls * 1.5) return answer(429, { error: "often" });
+  const began = Date.now();
   const body = await request.text();
+  // A body may take its time, over midnight as well, and all that follows goes by the clock.
+  now += Date.now() - began;
+  if (!isRecent(head.at, now) || (door === "now" && Math.abs(now - head.turn) > SECONDS * 1000)) return answer(403, { error: "clock" });
   if (body.length > LINK.bytes) return answer(413, { error: "size" });
   if (!(await isSigned({ door, ...head, body }))) return answer(403, { error: "signature" });
   let asked = null;
@@ -212,12 +220,16 @@ async function atOnce(env, account, { rows }, turn, now) {
     env,
     `UPDATE accounts SET recent = (SELECT json_group_array(value) FROM (SELECT value FROM json_each(accounts.recent) WHERE value > ?1 UNION ALL SELECT ?2)), heard = ?3, ` +
       `taken = ${TODAY("taken", "?4")} + ?5, dropped = ${TODAY("dropped", "?4")} + ?6, calls = ${TODAY("calls", "?4")} + 1, day = ?4 ` +
-      `WHERE id = ?7 AND open = ?8 AND gone = 0 AND ${TODAY("taken", "?4")} + ?5 <= daily AND ${TODAY("calls", "?4")} < ?9 ` +
+      `WHERE id = ?7 AND open = ?8 AND gone = 0 AND day <= ?4 AND ${TODAY("taken", "?4")} + ?5 <= daily AND ${TODAY("calls", "?4")} < ?9 ` +
       `AND (SELECT count(*) FROM json_each(accounts.recent) WHERE value > ?1) < ?10 AND NOT EXISTS (SELECT 1 FROM json_each(accounts.recent) WHERE value = ?2) ` +
       `AND (SELECT sum(${TODAY("taken", "?4")}) FROM accounts) + ?5 <= ?11 AND (SELECT sum(${TODAY("calls", "?4")}) FROM accounts) < ?12`,
     now - 2 * SECONDS * 1000, turn, Math.floor(now / 1000), dayOf(now), good.length, rows.length - good.length, account.id, account.open, ACCOUNTS.calls, ACCOUNTS.atOnce, ACCOUNTS.all, ACCOUNTS.allCalls
   );
-  if (!meta || meta.changes !== 1) return answer(429, { error: "often" });
+  if (!meta || meta.changes !== 1) {
+    // The other side asks again when it did not hear the answer (soon.js).
+    const { results } = await run(env, "SELECT 1 FROM accounts, json_each(accounts.recent) AS used WHERE accounts.id = ?1 AND used.value = ?2 LIMIT 1", account.id, turn);
+    return results && results.length ? answer(409, { error: "again" }) : answer(429, { error: "often" });
+  }
   for (const record of good) env.LABYRINTH_AE.writeDataPoint(record);
   return answer(200, { taken: good.length });
 }
@@ -240,7 +252,7 @@ async function push(env, account, { kind, from, to, rows }, turn, now) {
   const column = kind === "probes" ? "probes" : "misses";
   const { meta } = await run(
     env,
-    `UPDATE accounts SET ${column} = ?1, heard = ?2, turn = ?3, day = ?4, taken = ${TODAY("taken", "?4")} + ?5, dropped = ${TODAY("dropped", "?4")} + ?6, calls = ${TODAY("calls", "?4")} + 1 WHERE id = ?7 AND ${column} = ?8 AND turn < ?3 AND open = ?9 AND gone = 0 ` +
+    `UPDATE accounts SET ${column} = ?1, heard = ?2, turn = ?3, day = ?4, taken = ${TODAY("taken", "?4")} + ?5, dropped = ${TODAY("dropped", "?4")} + ?6, calls = ${TODAY("calls", "?4")} + 1 WHERE id = ?7 AND ${column} = ?8 AND turn < ?3 AND open = ?9 AND gone = 0 AND day <= ?4 ` +
       `AND (?5 = 0 OR (${TODAY("taken", "?4")} + ?5 <= daily AND (SELECT sum(${TODAY("taken", "?4")}) FROM accounts) + ?5 <= ?10))`,
     to, seconds, turn, today, room, rows.length - room, account.id, from, account.open, ACCOUNTS.all
   );
@@ -249,10 +261,11 @@ async function push(env, account, { kind, from, to, rows }, turn, now) {
   return answer(200, { at: to, taken: room });
 }
 
-// What the other account needs to know, and nothing about anybody else (handed.js).
+// What the other account needs to know, and nothing about anybody else (handed.js). Once a
+// minute at most, as each answer reads several documents out of the day's allowance.
 async function config(env, account, { version }, turn, now) {
   const seconds = Math.floor(now / 1000);
-  const { meta } = await run(env, "UPDATE accounts SET heard = ?1, turn = ?2, version = ?3 WHERE id = ?4 AND turn < ?2 AND open = ?5 AND gone = 0", seconds, turn, /^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(String(version)) ? String(version) : "", account.id, account.open);
+  const { meta } = await run(env, "UPDATE accounts SET heard = ?1, asked = ?1, turn = ?2, version = ?3 WHERE id = ?4 AND turn < ?2 AND asked <= ?1 - 60 AND open = ?5 AND gone = 0", seconds, turn, /^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(String(version)) ? String(version) : "", account.id, account.open);
   if (!meta || meta.changes !== 1) return answer(403, { error: "again" });
   const [{ withFresh }, { cutFor }] = await Promise.all([import("./fresh.js"), import("./handed.js")]);
   const from = withFresh(env);

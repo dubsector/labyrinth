@@ -49,7 +49,7 @@
 
 import { noteOwner } from "./mine.js";
 import { esc, page, plain, htmlResponse, secure, heading } from "./shell.js";
-import { sql, canQuery, readDoc, withoutIgnored, datasetOf, dashboardBase, dashboardPages, trimSlash, KEYS, ofAccount, oneOf } from "./store.js";
+import { sql, canQuery, readDoc, withoutIgnored, datasetOf, dashboardBase, dashboardPages, trimSlash, KEYS, ofAccount, oneOf, happened } from "./store.js";
 import { normalizeRules } from "./rules.js";
 import { withDecisions } from "./decide.js";
 import { newerVersion } from "./update.js";
@@ -538,11 +538,10 @@ export async function dashboard(request, env, ctx = null) {
     const { SHOWN, CHOICE, chosenAccount } = await import("./accounts.js");
     if (name && SHOWN.includes(name)) {
       const asked = url.searchParams.get("account");
-      // The page of a bot is reached from everywhere, so it shows all of them. What is
-      // pressed there, like sharing it, is about the records of this account.
-      const which = form ? "home" : chosenAccount(env, asked ?? (name === "bot" ? "" : readCookie(request, CHOICE) || ""));
+      // The page of a bot is reached from everywhere, so it shows all of them.
+      const which = chosenAccount(env, asked ?? (name === "bot" ? "" : readCookie(request, CHOICE) || ""));
       shown = ofAccount(env, which);
-      if (asked !== null && ["home", "live"].includes(name) && !url.searchParams.has("piece")) picked = setCookie(CHOICE, which, 90 * 86400, BASE);
+      if (asked !== null && ["home", "live"].includes(name) && !url.searchParams.has("piece") && !env.LABYRINTH_ACCOUNTS_UNREAD) picked = setCookie(CHOICE, which, 90 * 86400, BASE);
     }
   }
   const answer = await entry.show(request, shown, { url, session: { ...session, role, as: as && { role: as, token }, name: who.name, newer, danger, low, wrong, ...own }, token, base: BASE, home: HOME, pages, form });
@@ -668,7 +667,7 @@ async function activity(request, env, { url, session, base, home, pages }) {
   const hiding = chosen.get("known") === "hide";
   // A site that was taken off the list since is no choice any more.
   const site = chosen !== url.searchParams && (/** @type {any[]} */ (normalizeSites(sites).gone)).includes(chosen.get("site")) ? "" : chosen.get("site");
-  const body = head + (top ? (await import("./accounts.js")).accountNav(env, home) : "") + (await report((text) => sql(env, text), { dataset: datasetOf(env), base: home, botPage: pages.bot, livePage: pages.live, marks: marksOf(badges), verdicts: verdictsOf(knownBots), exportBase: mayOpen(session.role, "export") ? pages.export : "", range: chosen.get("range"), site, rules, names: siteNames(sites), listed: normalizeSites(sites), own: oneOf(env), account: env.LABYRINTH_ACCOUNT || "", except: withoutIgnored(env) + (hiding ? withoutKnown(knownBots) : ""), hiding, only: chosen.get("only") || "", networks, lookup, remember: true, piece, kits, news: piece === "who" ? normalizeNews(newsDoc) : null, testers: (rows) => nameTesters(rows, gangsDoc), signs: top && !byTool ? {} : normalizeGangs(gangsDoc).signs }));
+  const body = head + (top ? (await import("./accounts.js")).accountNav(env, home) : "") + (await report((text) => sql(env, text), { dataset: datasetOf(env), base: home, botPage: pages.bot, livePage: pages.live, marks: marksOf(badges), verdicts: verdictsOf(knownBots), exportBase: mayOpen(session.role, "export") ? pages.export : "", range: chosen.get("range"), site, rules, names: siteNames(sites), listed: normalizeSites(sites), own: oneOf(env), time: happened(env), account: env.LABYRINTH_ACCOUNT || "", except: withoutIgnored(env) + (hiding ? withoutKnown(knownBots) : ""), hiding, only: chosen.get("only") || "", networks, lookup, remember: true, piece, kits, news: piece === "who" ? normalizeNews(newsDoc) : null, testers: (rows) => nameTesters(rows, gangsDoc), signs: top && !byTool ? {} : normalizeGangs(gangsDoc).signs }));
   // How long the page took to draw, nearly all of it waiting for answers.
   console.log("labyrinth", "activity drawn:", JSON.stringify({ piece, range: chosen.get("range") || "", ms: Date.now() - started }));
   if (!top) return htmlResponse(body, 200, [secure(randB64url(16))]);

@@ -3,7 +3,8 @@
 // over, so that the Live page there shows it as early as one of its own. Visits that end
 // within the same second go together. What was sent is saved here with a mark next to
 // double10, and what could not be sent without it: the round of every minute (node.js)
-// sends that later. So nothing is lost when the line is down or there are too many at once.
+// sends that later. So nothing is lost when the line is down or there are many at once, up
+// to a hundred in one second (cutRows in node.js).
 //
 // Called after the bot has gone, so no bot waits for it.
 import { HEADER, LINK, readLink, signed } from "./link.js";
@@ -21,18 +22,28 @@ const marked = (point) => ({ ...point, doubles: point.doubles.map((n, i) => (i =
 async function sent(link, rows, now) {
   const body = JSON.stringify({ rows });
   if (body.length > LINK.bytes) return false;
+  const head = await signed(link, { door: "now", at: Math.floor(now / 1000), turn: now, body });
+  // Without an answer nobody knows whether the visits were saved there. The very same call
+  // is made once more then: it is good for one time only, so "again" says that they were.
+  const first = await called(link, head, body);
+  if (first === 200) return true;
+  if (first && first < 500) return false;
+  const second = await called(link, head, body);
+  return second === 200 || second === 409;
+}
+async function called(link, head, body) {
   try {
     const res = await fetch(`${link.url}/node/now`, {
       method: "POST",
-      headers: { "content-type": "application/json", [HEADER]: await signed(link, { door: "now", at: Math.floor(now / 1000), turn: now, body }) },
+      headers: { "content-type": "application/json", [HEADER]: head },
       body,
       redirect: "manual",
       signal: AbortSignal.timeout(SOON.wait),
     });
     if (res.body) await res.body.cancel();
-    return res.status === 200;
+    return res.status;
   } catch {
-    return false;
+    return 0;
   }
 }
 

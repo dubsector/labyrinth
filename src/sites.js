@@ -126,7 +126,7 @@ export async function sites(request, env, ctx) {
   const list = added.map((s) => ({ ...s, hits: 0, hit: 0, seen: 0, ...(active.rows.find((a) => a.host === s.host) || {}) }));
   for (const a of active.rows) if (!gone.includes(a.host) && !list.some((s) => s.host === a.host)) list.push({ ...a, name: "" });
 
-  for (const a of env.LABYRINTH_ACCOUNTS || []) if (!a.gone) for (const host of a.sites) if (!list.some((s) => s.host === host)) list.push({ host, name: "", hits: 0, hit: 0, seen: 0 });
+  for (const a of env.LABYRINTH_ACCOUNTS || []) if (!a.gone) for (const host of a.sites) if (!gone.includes(host) && !list.some((s) => s.host === host)) list.push({ host, name: "", hits: 0, hit: 0, seen: 0 });
 
   const hidden = (fields) => Object.entries({ token: ctx.token, ...fields }).map(([k, v]) => `<input type="hidden" name="${k}" value="${esc(v)}">`).join("");
   const now = Math.floor(Date.now() / 1000);

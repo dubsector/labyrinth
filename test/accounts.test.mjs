@@ -13,6 +13,8 @@ import { KEYS, ofAccount, onlyHere, withoutIgnored } from "../src/store.js";
 import { mayPress } from "../src/people.js";
 import { LIVE, forgetLive, inStep, newest } from "../src/live.js";
 import { SOON, forgetSoon, sendingSoon } from "../src/soon.js";
+import { collectBot } from "../src/bot.js";
+import { collect, render } from "../src/report.js";
 import { answerDoor, doorFor, goodReceipt } from "../src/check.js";
 import { doorSecret } from "../src/accounts.js";
 import { TRAP_VERSION } from "../src/version.js";
@@ -312,7 +314,7 @@ test("right after a visit: calls at the same moment get in, each once, and never
   const fresh = () => ({ rows: [probe(sec(now.at) - 1)] });
   const many = await Promise.all([0, 1, 2, 3].map((i) => ask(env, pair, "now", fresh(), { turn: NOON - i })));
   assert.deepEqual(many.map((a) => a.status), [200, 200, 200, 200]);
-  assert.equal((await ask(env, pair, "now", fresh(), { turn: NOON - 2 })).status, 429, "the same call once more");
+  assert.equal((await ask(env, pair, "now", fresh(), { turn: NOON - 2 })).status, 409, "the same call once more");
   assert.equal((await ask(env, pair, "now", fresh(), { turn: NOON - 20000 })).status, 403, "an old number");
   const rows = Array.from({ length: 60 }, () => probe(sec(now.at) - 1));
   const big = await Promise.all([10, 11, 12].map((i) => ask(env, pair, "now", { rows }, { turn: NOON - i })));
@@ -423,4 +425,78 @@ test("the other account remembers its visitors over night, and fills an emptied 
   t.mock.timers.setTime(night + 3 * MIN);
   await nodeScheduled(node, night + 3 * MIN);
   assert.ok(node.LABYRINTH_KV.kv.has(KEYS.sites));
+});
+
+test("no question about a bot or for Activity holds a placeholder that was not filled in", async () => {
+  for (const env of [{}, { LABYRINTH_ACCOUNT: "all" }]) {
+    const asked = [];
+    const run = async (text) => (asked.push(text), []);
+    const time = (await import("../src/store.js")).happened(env);
+    await collectBot(run, { ips: ["192.0.2.1"], dataset: "labyrinth", time });
+    await collect(run, { dataset: "labyrinth", range: "7d", time });
+    assert.ok(asked.length > 10);
+    assert.deepEqual(asked.filter((text) => /\$\{|undefined|NaN/.test(text)), []);
+    assert.equal(asked.some((text) => text.includes("double17 / 1024")), Boolean(env.LABYRINTH_ACCOUNT));
+  }
+});
+
+test("a call that comes from the day before can't set the counters back", async () => {
+  const env = home();
+  const pair = await freshPair();
+  await connect(env, pair.open, { daily: "100" });
+  const late = Date.parse("2027-03-02T23:59:58Z"), next = late + 5000;
+  const rows = (at, n) => ({ rows: Array.from({ length: n }, () => probe(sec(at) - 1)) });
+  assert.equal((await ask(env, pair, "now", rows(next, 90), { turn: next, at: (now.at = next) })).status, 200);
+  assert.equal((await ask(env, pair, "now", rows(late, 1), { turn: late, at: (now.at = late) })).status, 429);
+  assert.equal((await ask(env, pair, "now", rows(next, 90), { turn: next + 1, at: (now.at = next) })).status, 429);
+  const push = { kind: "probes", from: 0, to: sec(late) - 120, rows: rows(late - 200000, 1).rows };
+  assert.notEqual((await ask(env, pair, "push", push, { turn: late + 1, at: (now.at = late) })).status, 200);
+  assert.equal((await readAccounts(env, next))[0].taken, 90);
+});
+
+test("the settings are handed down once a minute at most", async () => {
+  const env = home();
+  const pair = await freshPair();
+  await connect(env, pair.open);
+  const asks = (at) => ask(env, pair, "config", { version: TRAP_VERSION }, { turn: at, at: (now.at = at) });
+  assert.equal((await asks(NOON)).status, 200);
+  assert.equal((await asks(NOON + 1000)).status, 403);
+  assert.equal((await asks(NOON + 5 * MIN)).status, 200);
+});
+
+test("when nobody can say which accounts there are, a choice never opens up to all of them", () => {
+  const env = { LABYRINTH_ACCOUNT: "home", LABYRINTH_ACCOUNTS: [], LABYRINTH_ACCOUNTS_UNREAD: true };
+  assert.deepEqual(["2", "home", "", "all", "2 OR 1"].map((asked) => chosenAccount(env, asked)), ["2", "home", "home", "home", "home"]);
+});
+
+test("a visit whose answer got lost is asked about once more, and never sent twice", async (t) => {
+  const pair = await freshPair();
+  const env = { LABYRINTH_ROLE: "node", LABYRINTH_LINK: `${pair.open}.${pair.secret}@lab.test`, LABYRINTH_AE: dataset() };
+  const point = { blobs: probe(0).b, doubles: probe(0).d, indexes: ["192.0.2.4"] };
+  const run = async (answers) => {
+    forgetSoon();
+    const heads = [], work = [];
+    t.mock.method(globalThis, "fetch", async (url, init) => {
+      heads.push(init.headers[HEADER] + init.body);
+      const next = answers.shift();
+      if (!next) throw new Error("no answer");
+      return Response.json({}, { status: next });
+    });
+    sendingSoon(env, { waitUntil: (p) => void work.push(p) }).LABYRINTH_AE.writeDataPoint(point);
+    await Promise.all(work);
+    return [heads.length, new Set(heads).size, env.LABYRINTH_AE.rows.at(-1).doubles[9]];
+  };
+  assert.deepEqual(await run([0, 409]), [2, 1, 2], "it was saved there the first time");
+  assert.deepEqual(await run([0, 200]), [2, 1, 2]);
+  assert.deepEqual(await run([0, 0]), [2, 1, 0], "the round of the minute brings it");
+  assert.deepEqual(await run([409]), [1, 1, 0], "somebody else had that number");
+  assert.deepEqual(await run([429]), [1, 1, 0]);
+  forgetSoon();
+});
+
+test("the raw data on Activity is that of the account that is shown", async () => {
+  const at = await collect(async () => [], { dataset: "labyrinth", range: "7d" });
+  const drawn = (account) => render(at, { base: "/lab", exportBase: "/lab/export", rules: { v: 1 }, hiding: false, account });
+  assert.match(drawn("2"), /what=probes&amp;range=7d&amp;account=2/);
+  assert.doesNotMatch(drawn(""), /account/);
 });

@@ -61,7 +61,7 @@ export function drawAccounts(accounts, { row, hidden, here, card, ago, ask = 0, 
       accounts.map(one).join("") +
       row(
         "Connect an account",
-        `Make a pair of keys on your computer, in the folder of your dashboard: <code>node node_modules/@dubsector/labyrinth/tools/account-key.mjs ${esc(address)}</code> The public one goes here, the other into the Worker of that account. ${ACCOUNTS.most} accounts at most, and ${fmt(ACCOUNTS.all)} records a day from all of them together.`,
+        `Make a pair of keys on your computer, in the folder of your dashboard, with this command:<br><code>node node_modules/@dubsector/labyrinth/tools/account-key.mjs ${esc(address)}</code><br>The public one goes here, the other into the Worker of that account. ${ACCOUNTS.most} accounts at most, and ${fmt(ACCOUNTS.all)} records a day from all of them together.`,
         "",
         form(hidden({ do: "connect" }) + fields({ name: "", sites: [], daily: ACCOUNTS.daily }, isIn("connect")) + key(isIn("connect")) + `<button type="submit">Connect</button>`)
       )
