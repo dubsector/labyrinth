@@ -81,11 +81,11 @@ test("a marked password: never more than the limits, and nothing out of a record
   // Off for a while and on again: what happened meanwhile is not told.
   const doc = await env.LABYRINTH_KV.get(KEYS.settings), many = sent.length;
   await env.LABYRINTH_KV.put(KEYS.settings, JSON.stringify({ ...doc, ntfy: { ...doc.ntfy, used: false } }));
-  await noteAccountAlerts(env, { now: NOON + 23.1 * HOUR });
+  await noteAccountAlerts(env, { now: NOW + 23.1 * HOUR });
   await env.LABYRINTH_KV.put(KEYS.settings, JSON.stringify(doc));
-  rows = [{ account: 5, site: "made5.test", last: sec(NOON + 23.2 * HOUR) }];
-  await noteAccountAlerts(env, { now: NOON + 23.3 * HOUR });
-  await noteAccountAlerts(env, { now: NOON + 23.4 * HOUR });
+  rows = [{ account: 5, site: "made5.test", last: sec(NOW + 23.2 * HOUR) }];
+  await noteAccountAlerts(env, { now: NOW + 23.3 * HOUR });
+  await noteAccountAlerts(env, { now: NOW + 23.4 * HOUR });
   assert.equal(sent.length, many);
   // A new day.
   rows = [{ account: 5, site: "made5.test", last: sec(NOW + 24 * HOUR) }];
