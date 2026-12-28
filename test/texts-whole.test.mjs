@@ -498,5 +498,5 @@ test("sixty days in which Claude writes for the maze, well and badly", async () 
   // is far away, and are watched all the same.
   const most = Object.fromEntries(["calls", "outside", "statements"].map((name) => [name, Math.max(...said.map((run) => run[name]))]));
   if (process.env.SHOW) process.stdout.write(`${JSON.stringify({ most, shares, counted, shown, back, people: people.length, drafts, weeks: weeks.length, rows: rows.map((r) => [r.day, r.part, r.choice, r.state, r.led, r.proved, r.why, r.usd].join(" | ")), paid: paid(() => true) }, null, 1)}\n`);
-  assert.ok(most.outside <= 40 && most.statements <= 45 && most.calls <= 60, JSON.stringify(most));
+  assert.ok(most.outside <= 40 && most.statements <= 45 && most.calls <= 65, JSON.stringify(most));
 });

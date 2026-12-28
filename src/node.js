@@ -124,7 +124,8 @@ export async function nodeScheduled(env, now = Date.now()) {
   const minute = Math.floor(now / 60000);
   if (minute % 5 === 0 || !(await noted(env, KEYS.sites).catch(() => null))) await step("settings", () => fetchConfig(env, link, now));
   else await step("records", async () => {
-    const [first, second] = minute % 2 ? ["misses", "probes"] : ["probes", "misses"];
+    // The probes are never more than two minutes apart: the Live page waits for them.
+    const [first, second] = minute % 5 === 2 ? ["misses", "probes"] : ["probes", "misses"];
     return (await send(env, link, first, now)) || (await send(env, link, second, now));
   });
   if (minute % 60 === 24) await step("allowance", async () => (await import("./usage.js")).noteUsage(env, { now }));

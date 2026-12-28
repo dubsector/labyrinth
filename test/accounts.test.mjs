@@ -11,6 +11,7 @@ import { cutRows, nodeScheduled } from "../src/node.js";
 import { drawAccounts, stateOf } from "../src/accounts-page.js";
 import { KEYS, ofAccount, onlyHere, withoutIgnored } from "../src/store.js";
 import { mayPress } from "../src/people.js";
+import { LIVE, forgetLive, inStep, newest } from "../src/live.js";
 import { TRAP_VERSION } from "../src/version.js";
 
 // 12:01 on a day: neither the minute for the settings nor one for other work.
@@ -274,4 +275,29 @@ test("the section shows each account, and asks before one is withdrawn", async (
   assert.doesNotMatch(shown, /"do":"withdraw"/);
   assert.match(drawAccounts([one], { ...parts, ask: 1 }), /"do":"withdraw"/);
   assert.deepEqual([{ ...one, heard: 0 }, { ...one, heard: 1 }, { ...one, gone: 5 }].map((a) => stateOf(a, 100000)[0]), ["Waiting", "Quiet", "Withdrawn"]);
+});
+
+test("on the Live page the bots of another account come in one after another, as they did there", async (t) => {
+  const env = { ...home({ CF_ACCOUNT_ID: "a", LABYRINTH_AE_TOKEN: "t" }) };
+  await connect(env, (await freshPair()).open);
+  const seconds = sec(NOON), asked = [];
+  // Three that happened ten seconds apart and came together, up to four minutes late, and one from here.
+  const rows = [0, 10, 20].map((i) => ({ t: seconds - 30, tag: 2, late: 1024 * (240 - i) + 5, ip: `192.0.2.${i + 1}`, path: "/old-page", kind: "page", ms: 4000 }));
+  rows.push({ t: seconds - 40, tag: 1, late: 7, ip: "192.0.2.99", path: "/old-page", kind: "page", ms: 4000 });
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    asked.push(init.body);
+    return Response.json({ data: init.body.includes("index1 AS ip") ? rows : [{ n: 4, ms: 16000 }] });
+  });
+  forgetLive();
+  const { bots } = await newest(ofAccount(await withAccounts(env), "all"), NOON, seconds + 100);
+  const at = Object.fromEntries(bots.map((b) => [b.ip, b.t]));
+  assert.deepEqual([at["192.0.2.11"] - at["192.0.2.1"], at["192.0.2.21"] - at["192.0.2.11"]], [10, 10]);
+  // None is before what the page shows at that moment, or it would never be seen coming in.
+  for (const b of bots) assert.ok(b.t >= seconds - LIVE.behind, b.ip);
+  assert.equal(at["192.0.2.99"], seconds - 40);
+  // What came in here a while ago is asked for again, though the page knows a later time.
+  assert.ok(Number(/>= (\d+)/.exec(asked.find((q) => q.includes("AS ip")))[1]) <= seconds - LIVE.over);
+  assert.deepEqual(inStep({ t: 5, ip: "x" }), { t: 5, ip: "x" });
+  // The longest way: saved just after a call, two minutes to settle, and two to the next one.
+  assert.ok(LINK.settle + 2 * 60 < LIVE.away);
 });
