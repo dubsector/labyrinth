@@ -1,3 +1,4 @@
+// @ts-check
 // On a Labyrinth in another account: each visit goes to the dashboard as soon as it is
 // over, so that the Live page there shows it as early as one of its own. Visits that end
 // within the same second go together. What was sent is saved here with a mark next to

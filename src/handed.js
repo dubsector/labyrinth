@@ -1,3 +1,4 @@
+// @ts-check
 // What a Labyrinth in another account is given (accounts.js, "config"): a fixed list of
 // fields, made for that account alone. Its own sites with their switches, its own made-up
 // companies, and the plan of the experiments for them. They have the names and the shape

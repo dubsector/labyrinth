@@ -1,3 +1,4 @@
+// @ts-check
 // The line between the dashboard and a Labyrinth in another Cloudflare account.
 // The other account always calls, and only two doors answer it: "push" takes the
 // records it made, and "config" gives it what it needs to know. This file holds what

@@ -1,3 +1,4 @@
+// @ts-check
 // The other Cloudflare accounts that send their records here, kept in the dashboard's
 // database: what each is called, which sites are its own, how much it may send in a day,
 // and the public half of its key. Read anew for every call, so an account that was

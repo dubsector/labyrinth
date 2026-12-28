@@ -1,3 +1,4 @@
+// @ts-check
 // Signing in with Cloudflare Access, for an owner with no login server.
 //
 // Access guards one address only, the dashboard's callback. A visitor without
@@ -26,6 +27,7 @@ const SLACK = 60;
 
 // { team, aud } if both are set and look right; { problem } in words if only
 // one is, or one is something else; null if Access is not used at all.
+/** @returns {{ issuer: string, aud: string, problem?: undefined } | { problem: string } | null} */
 export function accessOf(env) {
   const team = String((env && env.LABYRINTH_ACCESS_TEAM) || "").trim().toLowerCase();
   const aud = String((env && env.LABYRINTH_ACCESS_AUD) || "").trim().toLowerCase();
@@ -39,6 +41,7 @@ export function accessOf(env) {
 }
 export const accessLogout = (access) => `${access.issuer}/cdn-cgi/access/logout`;
 
+/** @type {{ issuer: string, at: number, keys: any[] }} */
 let held = { issuer: "", at: 0, keys: [] };
 async function keyFor(issuer, kid) {
   const find = () => (held.issuer === issuer ? held.keys.find((k) => k && k.kid === kid) : null);
@@ -51,10 +54,11 @@ async function keyFor(issuer, kid) {
   return find();
 }
 
-// The e-mail address Access vouches for, or null: no token, one for something
+// The e-mail address Access vouches for and when it made the token, in seconds:
+// { email, at }. Or null: no token, one for something
 // else, one that ran out, a wrong signature, or a machine's token, which has no
 // address. Throws only if the keys could not be had.
-export async function accessEmail(request, { issuer, aud }, now = Date.now()) {
+export async function accessWho(request, { issuer, aud }, now = Date.now()) {
   const parts = String(request.headers.get(HEADER) || "").split(".");
   if (parts.length !== 3) return null;
   let header, claims;
@@ -65,13 +69,14 @@ export async function accessEmail(request, { issuer, aud }, now = Date.now()) {
   }
   if (!header || !claims || header.alg !== "RS256" || !header.kid) return null;
   const seconds = now / 1000;
-  if (claims.iss !== issuer || ![].concat(claims.aud || []).includes(aud) || claims.type !== "app") return null;
+  if (claims.iss !== issuer || ![claims.aud].flat().includes(aud) || claims.type !== "app") return null;
   if (!(claims.exp > seconds) || Number(claims.nbf || 0) > seconds + SLACK) return null;
   if (typeof claims.email !== "string" || !claims.email.includes("@")) return null;
   const jwk = await keyFor(issuer, header.kid);
   if (!jwk) return null;
   try {
-    return (await signedBy(jwk, parts)) ? loginName(claims.email) || null : null;
+    const email = (await signedBy(jwk, parts)) && loginName(claims.email);
+    return email ? { email, at: Number(claims.iat) || 0 } : null;
   } catch {
     return null;
   }

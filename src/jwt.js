@@ -1,3 +1,4 @@
+// @ts-check
 // Reading and checking the signed tokens a login hands over.
 const te = new TextEncoder();
 const td = new TextDecoder();

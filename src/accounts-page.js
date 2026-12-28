@@ -1,3 +1,4 @@
+// @ts-check
 // Settings, Accounts: the other Cloudflare accounts that send their records here
 // (accounts.js). Only an owner gets this section, and only an owner may press anything in
 // it (people.js). Made of the rows the other sections have.

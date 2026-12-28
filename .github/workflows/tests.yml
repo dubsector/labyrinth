@@ -24,6 +24,9 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      # There is nothing to install: the tests use what comes with Node.
+      # There is nothing to install: the tests use what comes with Node. The check of the
+      # types is the one thing that is fetched, at the version package.json names. Files
+      # that begin with // @ts-check take part.
       - run: npm run lint
       - run: npm test
+      - run: npx --yes --ignore-scripts --package "typescript@$(node -p "require('./package.json').devDependencies.typescript")" tsc -p tsconfig.json

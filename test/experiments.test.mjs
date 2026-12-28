@@ -45,7 +45,7 @@ function settings(docs = {}, more = {}) {
 const EXP = NOW + 3600;
 let made = 0;
 function signedIn(email, at = Date.now() + ++made) {
-  const payload = Buffer.from(JSON.stringify({ email, at, exp: EXP + made })).toString("base64url");
+  const payload = Buffer.from(JSON.stringify({ email, at, exp: EXP + made, proved: Date.now() })).toString("base64url");
   return { email, cookie: `labyrinth_session=${payload}.${b64(payload)}`, token: b64(`form.${email}.${EXP + made}`) };
 }
 // Nothing on these pages asks the database of numbers.

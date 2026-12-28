@@ -11,6 +11,17 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
+## Dashboard 0.104.0 (dashboard-v0.104.0)
+
+- New: a message to your phone when somebody signs in from a new device or a new country. It names the person, the browser and the country, never an e-mail address or an IP address. It needs alerts to be on, under Settings, Alerts. The first sign-in of everybody after this update counts as a new device.
+- New: what lets others in or sends data away asks you to sign in again first, unless you did in the last five minutes. That is adding, changing or removing a person, changing where alerts go or turning them off, turning the data feed or sharing on, sharing a bot's page, and making a new key for a site. Whoever has got hold of a session that is not theirs can do none of it. Signing in again also ends every copy of the old session.
+- The sign-in history says when a device or a country was new.
+- For those who work on the code: files that begin with `// @ts-check` are checked by TypeScript on every pull request. Nothing is built, and what gets deployed is still plain JavaScript.
+
+With Pocket ID, version 2.10 or later is needed for signing in again to be checked. An older one, or another login that does not say when somebody signed in, is asked to ask again, and its answer is taken as it comes.
+
+Sites need to do nothing.
+
 ## Dashboard 0.103.0 (dashboard-v0.103.0)
 
 - Fixed: on the Most wanted page, a campaign that became part of another one was said to have been passed by others. Now it says which campaign it is part of.

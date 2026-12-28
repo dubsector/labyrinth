@@ -1,3 +1,4 @@
+// @ts-check
 // A Labyrinth in another Cloudflare account than the dashboard (LABYRINTH_ROLE "node").
 // It traps by itself and records into its own account, as any other does. Once a minute
 // it calls the dashboard: four times to send on what is new, and the fifth to fetch its
