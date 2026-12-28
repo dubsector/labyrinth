@@ -1,7 +1,7 @@
 // The Live page: a turning globe, and a list that says the same in words. Each request
 // that was trapped is a dot where the bot's address is registered, a short line to the
 // gate that caught it, which is one of Cloudflare's data centers, and an arc from there up
-// to the Labyrinth mark. The mark floats above the globe, so the picture says nothing
+// to the maze below the Labyrinth mark. Both float above the globe, so the picture says nothing
 // about where a site is. The owner's own addresses and the test hits are left out, as
 // everywhere (withoutIgnored in store.js), and the quiet gates are all there are.
 //
@@ -39,6 +39,10 @@ export const KINDS = [
   ["Other", "#9aa6a0", "#6b6f6a"],
 ];
 
+// What hands something out: a file, a copy, a list or data. On the globe that runs back down to
+// the bot. Everything else is somebody who looks around, signs in or breaks in, and runs up.
+const TAKEN = new Set("env git json sql yml toml settings api rest graphql registry store builds queue map cloud vite old health folder php key gz tar zip big locked trail note renew circle".split(" "));
+
 // ---- what is new ---------------------------------------------------------------------------
 
 const text = (v) => String(v ?? "");
@@ -74,7 +78,7 @@ export function drawnFrom(rows, after = afterFor(null)) {
     return {
       id: `${same}|${twins.get(same)}`, t: Number(r.t), ms: Math.max(0, Math.round(Number(r.ms) || 0)), stayed: Number(r.stayed) > 0,
       ip: text(r.ip), city: text(r.city), cc: text(r.country), at: placeFor(spot, r.country, r.asn), gate,
-      what, kind: kind < 0 ? KINDS.length - 1 : kind, trap: trapName(text(r.kind)), path: text(r.path),
+      what, kind: kind < 0 ? KINDS.length - 1 : kind, trap: trapName(text(r.kind)), path: text(r.path), takes: TAKEN.has(text(r.kind)),
     };
   });
 }
@@ -158,9 +162,9 @@ export function drawLive() {
     tile("Time wasted", "n-ms", "In the last hour.") +
     tile("Gates busy", "n-gates", "Data centers holding one of them.") +
     `</div><div class="live"><section class="card"><h2>Where they come from</h2>` +
-    `<div class="round"><canvas id="globe" width="1280" height="1280" tabindex="0" role="application" aria-label="A globe. Colored arcs lead from where each bot's address is registered, through the gate that caught it, to the Labyrinth mark above. The list next to it says the same in words. The arrow keys turn it, plus and minus zoom, and 0 brings it back."></canvas>` +
+    `<div class="round"><canvas id="globe" width="1280" height="1280" tabindex="0" role="application" aria-label="A globe. Colored arcs lead from where each bot's address is registered, through the gate that caught it, to a round maze below the Labyrinth mark. The list next to it says the same in words. The arrow keys turn it, plus and minus zoom, and 0 brings it back."></canvas>` +
     `<div class="zoom"><button type="button" class="btn" id="closer" aria-label="Zoom in" title="Zoom in">+</button><button type="button" class="btn" id="farther" aria-label="Zoom out" title="Zoom out" aria-disabled="true">&minus;</button><button type="button" class="btn" id="back" hidden>Reset</button></div></div>` +
-    `<p class="note">Drag the globe to turn it, and zoom with the buttons. After a click on it, the mouse wheel zooms too. A bot has one line for each kind of thing it asks for at once. The more of them wait for an answer, the thicker the line. A bot that has left leaves a faint line, which fades away over ${LIVE.trail / 60} minutes.</p>` +
+    `<p class="note">Drag the globe to turn it, and zoom with the buttons. After a click on it, the mouse wheel zooms too. A bot has one line for each kind of thing it asks for at once. The more of them wait for an answer, the thicker the line. The dots run up and into the maze while a bot looks around, signs in or breaks in, and out of it and down to the bot while it takes something, such as a file or data. When there are many, they take turns in the maze. A bot that has left leaves a faint line, which fades away over ${LIVE.trail / 60} minutes.</p>` +
     `<ul class="key" id="key" aria-label="What the colors say">${KINDS.map(([name], i) => `<li><i class="spot k${i}"></i>${name}<b></b></li>`).join("")}<li><i class="spot gate"></i>Gate</li></ul></section>` +
     `<section class="card"><h2>Latest visits</h2><div class="asks"><span id="state" role="status">Asking for the newest bots</span><button type="button" class="btn" id="pause">Pause</button></div>` +
     `<ol class="come" id="come"></ol><p class="empty" id="none" hidden>No bot in the last hour.</p></section></div>`
@@ -180,13 +184,15 @@ const xyz = (lat, lon) => [Math.cos(lat * RAD) * Math.sin(lon * RAD), Math.sin(l
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 
 // ---- the clock: everything is shown a while after it was, by the clock of the dashboard ----
-let ahead = 0;
+// It is set by the answers of the dashboard. Where a later one says that it is behind, it goes
+// a tenth faster until it is right, or all that moves would leap once.
+let ahead = 0, right = 0;
 const clock = () => Date.now() + ahead - HAS.behind * 1000;
 const mmss = (ms) => { const s = Math.floor(ms / 1000); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
 const long = (ms) => { const s = Math.round(ms / 1000), m = Math.floor(s / 60), h = Math.floor(m / 60); return s < 60 ? s + "s" : m < 60 ? m + "m " + (s % 60) + "s" : h < 24 ? h + "h " + (m % 60) + "m" : Math.floor(h / 24) + "d " + (h % 24) + "h"; };
 
 // ---- the bots ----
-const gates = new Map(HAS.gates.split("|").map((one) => { const [lat, lon, name] = one.slice(3).split(","); return [one.slice(0, 3), { name, p: xyz(Number(lat), Number(lon)) }]; }));
+const gates = new Map(HAS.gates.split("|").map((one) => { const [lat, lon, name] = one.slice(3).split(","); return [one.slice(0, 3), { name, p: xyz(Number(lat), Number(lon)), named: 0, spot: null, leaves: false, gone: 1e9, best: null, off: 0 }]; }));
 const known = new Set();
 let bots = [], waiting = [];
 const list = $("come");
@@ -259,7 +265,7 @@ const say = (id, said) => { if ($(id).textContent !== said) $(id).textContent = 
 // ---- the arcs ----
 // A bot is one arc for each kind of thing it is after at the same time, side by side. An arc
 // flies up once, stays with its name for as long as the bot is there, and fades once. A dot runs
-// along it all the while. One that asks again within STAY is still there. The more requests of
+// along it every five seconds, or three where it takes something. One that asks again within STAY is still there. The more requests of
 // its kind are stuck, the thicker it is, and from two on their number stands next to its name.
 const arcs = new Map();
 // The records are to the second, so what overlaps by less than BOTH may be one after the other.
@@ -268,11 +274,12 @@ let made = 0;
 function fly(b, now, fresh) {
   const from = Math.max(b.from, fresh ? now : 0), until = Math.max(b.to, from + LEAST) + STAY, key = b.ip + " " + b.gate;
   if (until <= now || !(b.at || b.gate)) return;
-  const mine = [...arcs.values()].filter((a) => a.key === key), ask = { from, to: b.to, until, what: b.what, kind: b.kind };
+  const mine = [...arcs.values()].filter((a) => a.key === key), ask = { from, to: b.to, until, what: b.what, kind: b.kind, takes: b.takes };
+  // The dots of one bot share the way into the maze, so each further arc sets off a little later.
   const arcOf = ({ what, kind }) => {
     let a = mine.find((a) => a.kind === kind);
     if (!a) {
-      a = { id: ++made, key, ip: b.ip, gate: b.gate, p: b.at && xyz(b.at[0], b.at[1]), from, until: 0, held: 0, what, kind, asks: [], asked: new Map(), glow: 1, pulse: 0, named: 0, n: 1, since: now, many: 0, room: 0, wide: 1, beside: null, left: false, seen: false, more: 0 };
+      a = { id: ++made, key, ip: b.ip, gate: b.gate, p: b.at && xyz(b.at[0], b.at[1]), from: from + mine.length * 700, until: 0, held: 0, what, kind, asks: [], asked: new Map(), takes: false, lap: -1, dots: 1, goes: false, went: from + mine.length * 700, kept: true, time: 0, sweeps: [], glow: 1, pulse: 0, named: 0, n: 1, since: now, many: 0, room: 0, wide: 1, beside: null, left: false, spot: null, leaves: false, gone: 1e9, out: 0, slip: 0, off: 0 };
       arcs.set(a.id, a);
       mine.push(a);
     }
@@ -303,6 +310,11 @@ function fly(b, now, fresh) {
     // The last one stays, as the arc fades by it.
     one.asks = one.asks.filter((r) => r.until > now || r.until === one.until);
   }
+}
+// Whether something is being taken: by those that wait for an answer now, or by the last one that did.
+function takesNow(a, now) {
+  const here = a.asks.filter((r) => r.from <= now), stuck = here.filter((r) => r.to > now);
+  return stuck.length ? stuck.some((r) => r.takes) : here.length ? here.reduce((had, r) => (r.to > had.to ? r : had)).takes : false;
 }
 // Whoever was there leaves a faint line and a dot, one for each kind of thing, for a while
 // after the last request. So there is something to see also for who just opened the page.
@@ -363,8 +375,8 @@ const onGlobe = () => [...arcs.values()].slice(-HAS.arcs);
 
 // ---- the globe ----
 const canvas = $("globe"), g = canvas.getContext("2d");
-const W = 1280, CX = W / 2, CY = W * 0.56, R = W * 0.36, MARK = [CX, W * 0.075], TILT = 18 * RAD, NEAREST = 12;
-let spots = [], beside = [W, 0, W, 0], drawn = 0, spin = 0.4, tilt = TILT, zoom = 1, CT = Math.cos(tilt), ST = Math.sin(tilt), sin = 0, cos = 1, colors = {}, big = 24, face = "monospace";
+const W = 1280, CX = W / 2, CY = W * 0.58, R = W * 0.36, MARK = [CX, 201], TILT = 18 * RAD, NEAREST = 12;
+let spots = [], beside = [W, 0, W, 0], drawn = 0, awake = 1, spin = 0.4, tilt = TILT, zoom = 1, CT = Math.cos(tilt), ST = Math.sin(tilt), sin = 0, cos = 1, colors = {}, big = 24, face = "monospace";
 const turn = ([x, y, z]) => { const z1 = z * cos - x * sin; return [x * cos + z * sin, y * CT - z1 * ST, y * ST + z1 * CT]; };
 const dots = [], land = atob(HAS.land);
 for (let r = 0; r < 90; r++) {
@@ -415,11 +427,167 @@ function trace(lines, r) {
   }
   g.stroke();
 }
+// ---- the maze below the mark ----
+// It is a real one: from where the inner part is open a single way leads to the middle, and all
+// else there is a dead end. For each ring: how far out it is, where it is open, and where a wall goes
+// across the hall inside it, in degrees. The outer wall stands still, with its opening towards
+// whoever looks, so that the lines have a place to end. All inside of it turns as one, and
+// the outer hall goes all the way round, so that the inner part can be reached however it stands.
+const RINGS = [[0.22, [320], []], [0.48, [150], [235]], [0.74, [0], [285]], [1, [90], []]], OUTER = RINGS.length - 1;
+// WIDE is half its width on the canvas, and all other lengths are parts of that: how thick and how
+// high the walls are, how thick the plate below them is, how far away the eye is that looks DOWN on
+// it, and half the width of the GATE, where the outer wall is open.
+const MAZE = [CX, 236], WIDE = 122, THICK = 0.055, HIGH = 0.012, PLATE = 0.012, EYE = 6, DOWN = 32 * RAD, GATE = 0.17, ROUND = 30000, HOVER = 6, FULL = 2 * Math.PI;
+// So much green is in the floor, in the plate, in the sides of the walls from the dark side to the
+// light one, and in the top of a wall. All of it is dimmer than the mark, which comes first. On a light
+// page more green is darker, and the sides need more of a difference to be seen as such.
+const SHADES = [0, 8, 16, 20, 23, 26, 29, 32, 35, 38, 60], DAY = [0, 9, 26, 50, 45, 40, 35, 30, 25, 20, 72], EDGE = 2, TOP = 10;
+// Where a wall stands, for each hall and each ring by angle. Each goes round twice, so that the
+// turn can be added to an angle without a look at where the circle ends.
+const STEPS = 2048, walls = new Uint8Array(RINGS.length * 4 * STEPS);
+RINGS.forEach(([radius, gaps, across], i) => {
+  for (let a = 0; a < 2 * STEPS; a++) {
+    const near = (all, far) => all.some((at) => Math.abs(((a * 360) / STEPS - at + 900) % 360 - 180) * RAD * radius < far);
+    walls[i * 4 * STEPS + a] = near(across, THICK * 0.55);
+    walls[(i * 4 + 2) * STEPS + a] = !near(gaps, i === OUTER ? GATE : 0.12);
+  }
+});
+// Where something in the maze is on the canvas, by its angle, how far out it is and how high.
+function seenAt(angle, far, z = HIGH) {
+  const y = Math.sin(angle) * far, near = EYE / (EYE + y * Math.cos(DOWN) - z * Math.sin(DOWN));
+  return [MAZE[0] + Math.cos(angle) * far * near * WIDE, MAZE[1] - (z * Math.cos(DOWN) + y * Math.sin(DOWN)) * near * WIDE, y];
+}
+// The maze is drawn in squares of about half the size of those of the mark. What the eye passes behind
+// each of them, from the height of the walls down to the floor, stays the same while the maze turns. So
+// this is worked out once: the places in the list of walls, how light a wall would be there, and how
+// far back. What stands still is known at once, and nothing behind it is looked at.
+let grid = {}, whirl = 0.34;
+function lookDown() {
+  const k = canvas.width / W, unit = Math.max(1, Math.round(k * 2.56)), left = Math.floor((MAZE[0] - WIDE * 1.1) * k), top = Math.floor((MAZE[1] - WIDE * 0.6) * k);
+  const wide = Math.ceil((WIDE * 2.2 * k) / unit), high = Math.ceil((WIDE * 1.35 * k) / unit), from = [0], way = [], lit = [], back = [], floor = [], ramp = [], up = EYE * Math.sin(DOWN), away = EYE * Math.cos(DOWN);
+  for (let i = 0; i < wide * high; i++) {
+    const u = ((left + ((i % wide) + 0.5) * unit) / k - MAZE[0]) / WIDE, v = (MAZE[1] - (top + (Math.floor(i / wide) + 0.5) * unit) / k) / WIDE;
+    const at = (z) => { const t = (z - up) / (v * Math.cos(DOWN) - up); return [u * t, t * (away + v * Math.sin(DOWN)) - away]; };
+    for (let n = 0; n < 9; n++) {
+      const [x, y] = at(HIGH * (1 - n / 8)), far = Math.hypot(x, y), angle = Math.atan2(y, x), ring = RINGS.findIndex(([radius]) => far < radius), hall = ring < 0 || far < RINGS[ring][0] - THICK;
+      if (ring < 0 || (hall && (!ring || ring === OUTER))) continue;
+      const place = (ring * 4 + (hall ? 0 : 2)) * STEPS + (Math.floor((1 - angle / FULL) * STEPS) % STEPS);
+      if (ring === OUTER && !walls[place]) continue;
+      way.push(place); back.push(y);
+      lit.push(n ? 6 + Math.round(3 * Math.cos(angle + 0.6)) : TOP);
+      if (ring === OUTER) break;
+    }
+    // Below the opening the plate is cut out as wide as that. There the lines come up from below, and
+    // the floor begins little by little, so that they go under it and have no end to be seen.
+    const ground = at(0), below = at(-PLATE), cut = Math.abs(ground[0]) < GATE && ground[1] < -0.86, on = Math.hypot(...ground) < 1;
+    from.push(way.length);
+    floor.push(cut ? 0 : on ? 1 : Math.hypot(...below) < 1 ? EDGE : 0);
+    ramp.push(cut ? Math.ceil(within((ground[1] + 1.03) / 0.17) * 8) : 0);
+  }
+  grid = { size: canvas.width, unit, left, top, wide, high, from: Uint32Array.from(from), way: Uint16Array.from(way), lit: Uint8Array.from(lit), back: Float32Array.from(back), hit: new Int32Array(wide * high) };
+  grid.floor = runsOf((i) => floor[i]);
+  grid.ramp = runsOf((i) => ramp[i]);
+}
+// Squares of one shade next to each other become one: for each shade x, y and width, one after the other.
+function runsOf(shadeOf) {
+  const { unit, left, top, wide, high } = grid, runs = SHADES.map(() => []);
+  for (let row = 0; row < high; row++) for (let col = 0, from = 0, had = 0; col <= wide; col++) {
+    const shade = col < wide ? shadeOf(row * wide + col) : 0;
+    if (shade === had) continue;
+    if (had) runs[had].push(left + from * unit, top + row * unit, (col - from) * unit);
+    [had, from] = [shade, col];
+  }
+  return runs;
+}
+// Above land it gets an edge. That lies under the lines, or it would cut them off next to the gate.
+function edging() {
+  if (grid.size !== canvas.width) lookDown();
+  if (zoom <= 1.2) return;
+  const { unit, floor } = grid;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = colors.sea;
+  for (const run of floor) for (let n = 0; n < run.length; n += 3) g.fillRect(run[n] - unit, run[n + 1] - unit, run[n + 2] + 2 * unit, 3 * unit);
+  g.setTransform(canvas.width / W, 0, 0, canvas.width / W, 0, 0);
+}
+function maze() {
+  const { unit, from, way, lit, floor, ramp, hit } = grid, turned = Math.floor(whirl * STEPS);
+  // The first wall on the way of the eye hides all that is behind it.
+  const standing = runsOf((i) => {
+    hit[i] = -1;
+    for (let n = from[i], end = from[i + 1]; n < end; n++) if (walls[way[n] + (way[n] < OUTER * 4 * STEPS ? turned : 0)]) return lit[hit[i] = n];
+    return 0;
+  });
+  // In whole pixels of the screen, or there would be seams between the squares.
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  const fill = (run) => { for (let n = 0; n < run.length; n += 3) g.fillRect(run[n], run[n + 1], run[n + 2], unit); };
+  g.fillStyle = colors.maze[1];
+  ramp.forEach((run, part) => { g.globalAlpha = part / 8; fill(run); });
+  g.globalAlpha = 1;
+  for (const runs of [floor, standing]) runs.forEach((run, shade) => { g.fillStyle = colors.maze[shade]; fill(run); });
+  g.setTransform(canvas.width / W, 0, 0, canvas.width / W, 0, 0);
+}
+// Draws the walls again that are nearer than something that was drawn into the maze around these
+// places. Each square goes by the place that is nearest to it, as a tail may lie further back than its dot.
+function hide(places, size) {
+  const { unit, left, top, wide, high, lit, back, hit } = grid, k = canvas.width / W, col = (at) => Math.floor((at * k - left) / unit), row = (at) => Math.floor((at * k - top) / unit);
+  const xs = places.map(([x]) => x), ys = places.map(([, y]) => y), deeps = places.map(([, , deep]) => deep), most = Math.max(...deeps), least = Math.min(...deeps);
+  const first = Math.max(0, col(Math.min(...xs) - size)), end = Math.min(wide - 1, col(Math.max(...xs) + size)), low = Math.min(high - 1, row(Math.max(...ys) + size));
+  const deepAt = (c, r) => {
+    const x = (left + (c + 0.5) * unit) / k, y = (top + (r + 0.5) * unit) / k;
+    let near = 1e9, deep = 0;
+    for (const at of places) { const far = (at[0] - x) ** 2 + (at[1] - y) ** 2; if (far < near) [near, deep] = [far, at[2]]; }
+    return deep;
+  };
+  let color = 0;
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  for (let r = Math.max(0, row(Math.min(...ys) - size)); r <= low; r++) for (let c = first, from = c, had = 0; c <= end + 1; c++) {
+    const n = c > end ? -1 : hit[r * wide + c], shade = n >= 0 && back[n] < most && (back[n] < least || back[n] < deepAt(c, r)) ? lit[n] : 0;
+    if (shade === had) continue;
+    if (had) { if (had !== color) g.fillStyle = colors.maze[color = had]; g.fillRect(left + from * unit, top + r * unit, (c - from) * unit, unit); }
+    [had, from] = [shade, c];
+  }
+  g.setTransform(k, 0, 0, k, 0, 0);
+}
+// The way through it, as corners: an angle, and how far out. The first of them are in the part that
+// stands still, from the DOOR to where the inner part is open. That is somewhere else for each
+// dot, as the inner part turns. From there on the way is always the same, and turns with it.
+const FRONT = -Math.PI / 2, HALL = 0.87, DOOR = seenAt(FRONT, 1);
+const INWARDS = [[0, HALL], [0, 0.61], [-150, 0.61], [-150, 0.35], [40, 0.35], [40, 0]].map(([angle, far]) => [angle * RAD, far]);
+// How long it is up to each corner of the part that turns, and how long the part before it.
+const ENDS = INWARDS.reduce((ends, [angle, far], i) => [...ends, i ? ends[i - 1] + Math.abs(far - INWARDS[i - 1][1]) + Math.abs(angle - INWARDS[i - 1][0]) * far : 0], []), INNER = ENDS[ENDS.length - 1];
+const outerOf = (sweep) => 1 - HALL + Math.abs(sweep) * HALL;
+// Where that is, for a part of the way from 0 at the door to 1 in the middle.
+function inMaze(part, sweep) {
+  const outer = outerOf(sweep), at = part * (outer + INNER), left = at - outer;
+  if (at < 1 - HALL) return seenAt(FRONT, 1 - at);
+  if (left < 0) return seenAt(FRONT + Math.sign(sweep) * (at - 1 + HALL) / HALL, HALL);
+  let i = 1;
+  while (i < ENDS.length - 1 && ENDS[i] < left) i++;
+  const [a, b] = [INWARDS[i - 1], INWARDS[i]], t = Math.min(1, (left - ENDS[i - 1]) / (ENDS[i] - ENDS[i - 1]));
+  return seenAt(a[0] + (b[0] - a[0]) * t + whirl * FULL, a[1] + (b[1] - a[1]) * t);
+}
+// How far round the outer hall a dot has to go, which is at the opening of the inner part in the
+// very moment that it is there, by how far it was a moment ago. So the turn until then is added. It
+// goes about the shorter way round, and keeps to it.
+function sweepOf(sweep, since, down, time) {
+  const outer = outerOf(sweep), part = outer / (outer + INNER), then = down ? time * (1 - part) : RUN + time * part;
+  const to = (whirl + (then - since) / ROUND) * FULL - FRONT - sweep;
+  return sweep + to - FULL * Math.round(to / FULL);
+}
+// The same for one that sets off, and how long it takes: the longer the way, the longer the time, so
+// that all of them are about as fast. The one depends on the other, so both come nearer step by step.
+function setOff(since, down) {
+  let sweep = 0, time = QUICK;
+  for (let n = 0; n < 8; n++) {
+    time = Math.max(QUICK, Math.min(SLOW, (outerOf(sweep) + INNER) * PACE));
+    sweep = sweepOf(sweep, since, down, time);
+  }
+  return [sweep, time];
+}
 // The colors as they are in this theme, and letters as large as those next to it.
 function look() {
   const probe = add("i", "", "", document.body);
-  const of = (name) => { probe.style.color = "var(" + name + ")"; return getComputedStyle(probe).color; };
-  colors = { land: of("--land"), sea: of("--sea"), rim: of("--shore"), border: of("--border"), country: of("--country"), green: of("--green"), text: of("--text"), k: HAS.names.map((_, i) => of("--k" + i)) };
+  const mixed = (color) => { probe.style.color = color; return getComputedStyle(probe).color; }, of = (name) => mixed("var(" + name + ")");
+  colors = { land: of("--land"), sea: of("--sea"), rim: of("--shore"), border: of("--border"), country: of("--country"), green: of("--green"), text: of("--text"), maze: SHADES.map((part, i) => mixed("light-dark(" + [DAY[i], part].map((part) => "color-mix(in srgb, var(--green) " + part + "%, var(--sea))") + ")")), k: HAS.names.map((_, i) => of("--k" + i)) };
   probe.remove();
   face = getComputedStyle(document.body).fontFamily || face;
   const wide = canvas.clientWidth || 680;
@@ -429,75 +597,113 @@ function look() {
   const size = Math.round(Math.min(W, wide * Math.min(2, window.devicePixelRatio || 1)));
   if (canvas.width !== size) canvas.width = canvas.height = size;
 }
-// A name next to a point, on whichever side there is room, or nowhere. It keeps its side for
-// as long as it can, so that it does not jump about while the globe turns.
-const sides = new Map();
 let written = [];
 function write() {
   g.font = "600 " + big + "px " + face; g.lineJoin = "round"; g.lineWidth = big / 4; g.strokeStyle = colors.sea;
-  for (const [said, x, y, color, bright, dot] of written) {
-    if (dot) { g.globalAlpha = bright; for (const [fill, size] of [[colors.sea, 0.34], [dot, 0.24]]) { g.fillStyle = fill; g.beginPath(); g.arc(x - big * 0.5, y - big * 0.34, big * size, 0, 7); g.fill(); } }
+  for (const [said, x, y, color, bright, dot, at] of written) {
+    if (dot) { g.globalAlpha = bright; for (const [fill, size] of [[colors.sea, 0.34], [dot, 0.24]]) { g.fillStyle = fill; g.beginPath(); g.arc(at, y - big * 0.34, big * size, 0, 7); g.fill(); } }
     g.globalAlpha = bright; g.strokeText(said, x, y); g.fillStyle = color; g.fillText(said, x, y);
   }
   g.globalAlpha = 1;
   written = [];
 }
-// With { many, room } a number comes after it, which has so much of its room as yet, and with
-// { dot } one in the color of its arc before it.
-function name(said, x, y, color, taken, bright, key, close, { many = 0, room = 0, first = 0, dot = "" } = {}) {
-  g.font = "600 " + big + "px " + face;
-  const before = dot ? big : 0, wide = before + g.measureText(said).width, count = " \u00d7" + many, w = wide + (room > 0 ? room * g.measureText(count).width : 0), off = big * 0.8, had = sides.get(key) ?? first;
-  const places = [[x + off, y - off * 1.4], [x - off - w, y - off * 1.4], [x + off, y + off * 0.4], [x - off - w, y + off * 0.4], ...[1.2, 3, 5].map((far) => [x - w / 2, y + off * far])];
-  for (const side of [had, 0, 1, 2, 3, 4, 5, 6].slice(0, close ? 6 : 8)) {
-    const [left, top] = places[side], box = [left - 4, top - 2, left + w + 4, top + big + 2];
-    if (box[0] < 0 || box[2] > W || box[1] < 0 || box[3] > W || taken.some((t) => box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1])) continue;
-    taken.push(box);
-    if (sides.size > 200) sides.clear();
-    sides.set(key, side);
-    written.push([said, left + before, top + big * 0.8, color, bright, dot]);
-    if (room > 0) written.push([count, left + wide, top + big * 0.8, color, bright * room]);
-    return true;
-  }
-  return false;
+// The room of a name next to a point: above or below it, to the right or to the left, or right below.
+function boxOf([x, y], w, side) {
+  const off = big * 0.8, left = [x + off, x - off - w, x + off, x - off - w, x - w / 2][side], top = y + off * [-1.4, -1.4, 0.4, 0.4, 1.2][side];
+  return [left - 4, top - 2, left + w + 4, top + big + 2];
 }
-// The way from a place on the globe up to the mark. Those of one bot part from each other on
-// the way and meet again at both ends.
+// How far that is from all that is taken and from the edge. It is less than 0 where it is on something.
+const roomOf = (box, taken) => taken.reduce((least, t) => Math.min(least, Math.max(t[0] - box[2], box[0] - t[2], t[1] - box[3], box[1] - t[3])), Math.min(box[0], W - box[2], box[1], W - box[3]));
+// How long a name takes to come up, and to go.
+const COME = 500, LEAVE = 300;
+// A name keeps its place next to its point for as long as there is room. It never leaps to another
+// one: it fades where it is, moving on with its line, and comes up elsewhere once it is gone. This is
+// for the arc or the gate whose name has a place, and says how bright the name may be. A box with a
+// fifth part, such as the sign of a gate, may be under a name for as long as that one fades.
+function keep(one, box, taken, past) {
+  const near = roomOf(box, taken.filter((t) => !t[4]));
+  if (near < 0 || roomOf(box, taken) < -4) one.leaves = true;
+  one.named = Math.min(1, one.named + (past || 500) / (one.leaves ? -LEAVE : COME));
+  // Somebody who turns the globe by hand may push it onto something before it is gone.
+  const bright = Math.max(0, Math.min(one.named, 1 + near / 8));
+  if (one.leaves) one.named = bright;
+  if (one.leaves && !bright) [one.spot, one.gone] = [null, 0];
+  return bright;
+}
+// A place for a name that has none, clear of the first of these lists if there is one, or else of the
+// next one. It says which, or -1. Where the name has just lost a place it takes a moment first, and then
+// only one with room to spare will do for a while, or it would soon have to go again.
+function find(one, places, boxAt, lists, past) {
+  one.gone += past || 1e9;
+  if (one.gone < 240) return -1;
+  let spot;
+  const which = lists.findIndex((taken) => (spot = places.find((spot) => roomOf(boxAt(spot), taken) >= (one.gone < 640 ? big : 0))) !== undefined);
+  if (which >= 0) [one.spot, one.leaves, one.named] = [spot, false, 0];
+  return which;
+}
+// With { many, room } a number comes after it, which has so much of its room as yet, and with { dot }
+// one in the color of its arc on the side of that arc.
+const widthOf = (said, { many = 0, room = 0, dot = "" } = {}) => (dot ? big : 0) + g.measureText(said).width + (room > 0 ? room * g.measureText(" \u00d7" + many).width : 0);
+function name(said, box, color, bright, { many = 0, room = 0, dot = "", right = false } = {}) {
+  const left = box[0] + 4 + (dot && !right ? big : 0), line = box[1] + 2 + big * 0.8;
+  written.push([said, left, line, color, bright, dot, right ? box[2] - 4 - big * 0.5 : left - big * 0.5]);
+  if (room > 0) written.push([" \u00d7" + many, left + g.measureText(said).width, line, color, bright * room]);
+}
+// The way from a place on the globe up to the door of the maze, which it reaches from below. Each comes
+// from a direction of its own, and they only meet at the very end. Those of one bot part from each
+// other on the way. One that starts behind the globe goes through a point a little OVER the edge, half
+// way round to the top, and from there down to the door, which is in front of the globe. Far behind,
+// that point is next to the maze. While its place passes right behind, it swings over the top to the
+// other side. The maze hides it there, so that only a stub is to be seen of the line for a moment.
+const OVER = 0.4;
 function wayFrom(at, beside, r) {
-  const px = CX + at[0] * r, py = CY - at[1] * r, out = 1.25 + 0.25 * Math.max(0, at[1]);
-  const [ux, uy] = [MARK[0] - px, MARK[1] + 50 - py], far = Math.hypot(ux, uy) || 1, aside = [(-uy / far) * beside * 2, (ux / far) * beside * 2];
-  const cx = CX + at[0] * r * out * 1.15 + aside[0], cy = Math.min(CY - at[1] * r * out, MARK[1] + 190) - 120 + aside[1];
-  return (t) => { const u = 1 - t; return [u * u * px + 2 * u * t * cx + t * t * MARK[0], u * u * py + 2 * u * t * cy + t * t * (MARK[1] + 50)]; };
+  const front = within(at[2] / 0.2), hidden = within((-0.1 - at[2]) / 0.15), high = Math.max(0, at[1]), round = at[0] / Math.hypot(at[0], (0.045 * r) / R);
+  const half = round * Math.sqrt((1 - at[1] / (Math.hypot(at[0], at[1]) || 1)) / 2), to = half + (0.38 * round + 0.35 * at[0] - half) * hidden;
+  // Far behind the edge nobody sees where it begins. There it comes up from below that point, whatever
+  // its place is, as it would have to turn back sharply from a place close behind the maze.
+  const px = CX + (at[0] + (1.15 * to - at[0]) * hidden) * r, py = CY - (at[1] + (0.5 - at[1]) * hidden) * r;
+  const [ux, uy] = [DOOR[0] - px, DOOR[1] - py], far = Math.hypot(ux, uy) || 1, aside = [(-uy / far) * beside * 2, (ux / far) * beside * 2];
+  const ex = DOOR[0] + front * (56 * at[0] + 0.25 * beside) + (1 - front) * 60 * round, ey = DOOR[1] + 76;
+  const x = CX + at[0] * (1.68 - 0.91 * high) * r + aside[0], y = DOOR[1] + 50 + 60 * high + 110 * Math.max(0, at[2]) + aside[1];
+  const way = (cx, cy) => (t) => { const u = 1 - t, a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t; return [a * px + b * cx + c * ex + d * DOOR[0], a * py + b * cy + c * ey + d * DOOR[1]]; };
+  // What bends the line behind the globe so that it goes through that point.
+  const up = r + 16 * 2 ** ((beside * round) / 54), [ox, oy] = way(0, 0)(OVER), part = 3 * (1 - OVER) ** 2 * OVER;
+  const bx = (CX + to * up - ox) / part, by = (CY - Math.sqrt(1 - to * to) * up - oy) / part;
+  return way(bx + (px + (x - px) * 0.72 - bx) * front, by + (py + (y - py) * 0.72 - by) * front);
 }
-// Draws what goes up from a place on the globe. Where that place is behind the globe, the
-// globe hides the part of the line that crosses it, and only that: so a line comes round the
-// edge bit by bit and does not turn up at once.
+const outside = ([x, y], r) => Math.hypot(x - CX, y - CY) >= r;
+// Where such a line comes over the edge of the globe: 0 for one from in front, and 1 where it never does.
+// All before that is behind the globe, and all after it is in front, where the door is. So it has no gap.
+function overEdge(point, z, r) {
+  if (z >= 0) return 0;
+  let k = 0;
+  while (k < 1 && !outside(point(k), r)) k += 1 / 32;
+  if (!k || k >= 1) return k && 1;
+  for (let step = 1 / 64; step > 0.0002; step /= 2) k += outside(point(k), r) ? -step : step;
+  return k;
+}
+// How much of the line there is to be seen before that. It is less the further its place is behind the
+// edge, so that nothing turns up at once.
 const depth = (z) => within((z + 0.2) / 0.2);
-function around(z, r, line) {
+// Draws what goes up from a place on the globe, as far as it has come.
+function around(point, over, z, r, reach, line) {
   const d = depth(z);
-  if (d >= 1) return line(1);
-  for (const outside of [true, false]) {
-    if (!outside && !d) break;
-    g.save(); g.beginPath();
-    if (outside) g.rect(0, 0, W, W);
-    g.arc(CX, CY, r, 0, 7); g.clip("evenodd");
-    line(outside ? 1 : d);
-    g.restore();
-  }
+  const path = (from, to) => { g.beginPath(); g.moveTo(...point(from)); for (let k = 1; k <= 25; k++) g.lineTo(...point(from + ((to - from) * k) / 25)); };
+  if (d >= 1) { path(0, reach); return line(1); }
+  if (d) { g.save(); g.beginPath(); g.arc(CX, CY, r, 0, 7); g.clip(); path(0, Math.min(reach, over + 0.03)); line(d); g.restore(); }
+  if (reach <= over) return;
+  // It begins a little before the edge, and what is too much there is cut along the edge. That cut is
+  // small where the line comes back over the edge close to there, or it would go through that part too.
+  let back = over;
+  while (back < 1 && outside(point(back + 1 / 32), r)) back += 1 / 32;
+  const [x, y] = point(over), [x2, y2] = point(back), [x0, y0] = point(over - 0.03), at = Math.atan2(y - CY, x - CX), cut = within((Math.hypot(x2 - x, y2 - y) - 30) / 120), wide = (60 * cut) / r;
+  g.save(); g.beginPath(); g.rect(0, 0, W, W);
+  g.moveTo(CX + Math.cos(at - wide) * r, CY + Math.sin(at - wide) * r); g.arc(CX, CY, r, at - wide, at + wide); g.arc(CX, CY, r - 60, at + wide, at - wide, true); g.closePath(); g.clip("evenodd");
+  path(Math.max(0, over - 0.03 * cut * Math.min(1, 40 / Math.hypot(x0 - x, y0 - y))), reach); line(1); g.restore();
 }
-const reachOf = ([x, y], r) => Math.hypot(x - CX, y - CY) / r;
-// How far up such a line it comes out from behind the globe, 0 for one that is all in front.
-function comesOut(point, z, r) {
-  const d = depth(z);
-  if (d >= 1) return 0;
-  let had = reachOf(point(1), r);
-  if (had < 1) return 1 - d;
-  for (let k = 23; k >= 0; k--) {
-    const far = reachOf(point(k / 24), r);
-    if (far < 1) return ((k + (1 - far) / (had - far)) / 24) * (1 - d);
-    had = far;
-  }
-  return 0;
-}
+// How much such a line is one that swings over the top, by how far to the side its place is. The maze
+// hides most of it then, so its name goes to its last part little by little, right below the door.
+const swings = ([x, , z], wide) => within((-0.1 - z) / 0.15) * within(2 - Math.abs(x) / wide);
 // The way on the ground from a bot to its gate, as points on the globe.
 function roadOf(p, gate) {
   if (!p || !gate) return null;
@@ -525,8 +731,71 @@ const diamond = (x, y, s) => { g.moveTo(x, y - s); g.lineTo(x + s, y); g.lineTo(
 const within = (v) => Math.max(0, Math.min(1, v));
 // From 0 behind the globe to 1 in front of it, so that nothing pops up at its edge.
 const side = (z) => within((z + 0.08) / 0.16);
+// How long a dot runs along a line, how far the three of them are apart, and when the next one
+// starts. In the maze PACE is the time for as long a way as half its width. No dot takes less than
+// QUICK there, nor more than SLOW, or the last of three would still be under way when the next one
+// starts. And no more than MANY of them go through it at once.
+const RUN = 1600, LAG = 190, LAP = 5000, PACE = 530, QUICK = 2200, SLOW = LAP - RUN - 2 * LAG, MANY = 6;
+// The dots inside of the maze, each with a short tail along its way. In the middle there is a soft
+// glow where one ends, or where one begins. It is on the floor, so it comes first. Then come the
+// dots, and those that are further back before the others.
+function wander(inside) {
+  const [mx, my] = seenAt(0, 0, 0);
+  let lit = false;
+  for (const { glow, color, part, down } of inside) {
+    const near = down ? Math.min((1 - part) / 0.04, 1.2 - (1 - part) / 0.2) : part > 1 ? 2 - part : (part - 0.93) / 0.07;
+    if (near <= 0) continue;
+    lit = true; g.fillStyle = color; g.globalAlpha = 0.22 * glow * near;
+    for (let far = 26; far > 5; far -= 4) { g.beginPath(); g.ellipse(mx, my, far, far * 0.55, 0, 0, 7); g.fill(); }
+  }
+  g.globalAlpha = 1; g.lineCap = "round";
+  if (lit) hide([[mx, my, 0]], 26);
+  const dots = inside.filter(({ part }) => part <= 1).map((one) => ({ ...one, at: inMaze(one.part, one.sweep) })).sort((a, b) => b.at[2] - a.at[2]);
+  for (const { glow, color, part, down, sweep, size, at } of dots) {
+    // It gets smaller as it goes in.
+    const least = Math.min(7.5, size * 0.65), small = least + (size - least) * within(1 - part / 0.05), bright = glow * within((1 - part) * 20), tail = [at];
+    for (let n = 1; n < 7; n++) tail.push(inMaze(within(part + (down ? n : -n) * 0.012), sweep));
+    g.strokeStyle = g.fillStyle = color; g.globalAlpha = bright * 0.3;
+    for (const [long, wide] of [[7, 0.7], [5, 1.1], [3, 1.5]]) { g.lineWidth = small * wide; g.beginPath(); g.moveTo(at[0], at[1]); for (let n = 1; n < long; n++) g.lineTo(tail[n][0], tail[n][1]); g.stroke(); }
+    g.globalAlpha = bright; g.beginPath(); g.arc(at[0], at[1], small, 0, 7); g.fill();
+    g.fillStyle = colors.text; g.beginPath(); g.arc(at[0], at[1], small * 0.42, 0, 7); g.fill();
+    g.globalAlpha = 1; hide(tail, small);
+  }
+}
+// What stays the same for a dot, or for three in a row, from when it sets off: which way it goes, and
+// whether it goes through the maze. Where too many would be in it at the same time they take turns, and
+// the one that has waited longest is the next one: whoever has been there since goes only where there is
+// room for all those as well that have waited longer. Or one that comes at a bad moment would never get
+// in. What is taken and what is asked for each leave half of the room to the other, if that is waiting
+// for it. All others end at the door, or begin there.
+function lapOf(a, lap, now, shown) {
+  if (a.lap !== lap) {
+    [a.lap, a.takes, a.time, a.sweeps] = [lap, takesNow(a, now), 0, []];
+    a.dots = a.takes && lap > 0 ? 3 : 1;
+    // When it is in there at the latest, as what is asked for has the line to go before. It goes by when it
+    // sets off, which is not always now: another line of the same bot does so later, and one that comes
+    // back among those that are drawn has done so before.
+    const sets = a.from + lap * LAP, begins = sets + (a.dots > 1 ? 0 : RUN), ends = begins + SLOW + 2 * LAG;
+    const others = shown.filter((one) => one !== a), alike = others.filter((one) => one.dots === a.dots), ahead = alike.filter((one) => !one.goes && one.went < a.went).length;
+    // The most dots there are at once while it is in there. There can only be more of them from when
+    // another one goes in, so it is enough to count at those moments.
+    const most = (list) => {
+      const there = list.filter((one) => one.goes && one.begins < ends && one.ends > begins);
+      const at = (time) => there.reduce((sum, one) => sum + (one.begins <= time && one.ends > time ? one.dots : 0), a.dots);
+      return Math.max(at(begins), ...there.filter((one) => one.begins > begins).map((one) => at(one.begins)));
+    };
+    const room = others.some((one) => one.dots !== a.dots && (ahead || !one.goes)) ? MANY / 2 : MANY;
+    a.goes = a.kept && most(others) <= MANY && most(alike) + ahead * a.dots <= room;
+    if (a.goes) [a.went, a.begins, a.ends] = [sets, begins, ends];
+  }
+  return a.takes && (lap > 0 || still.matches);
+}
 // Whatever comes or goes does so little by little, by the time since the last picture.
 function draw(now, past = within((now - drawn) / 1000) * 1000) {
+  // Where the clock stands, the maze turns on around dots that do not. So those in it go, and come
+  // back little by little once the clock runs, however long it stood.
+  const stands = now === drawn;
+  awake = within(awake + (stands ? -past : Math.min(100, past)) / 400);
   drawn = now;
   sin = Math.sin(spin); cos = Math.cos(spin); CT = Math.cos(tilt); ST = Math.sin(tilt);
   const r = R * zoom;
@@ -539,22 +808,29 @@ function draw(now, past = within((now - drawn) / 1000) * 1000) {
   g.lineWidth = 2.4; trace(coasts, r);
   g.lineWidth = 1.6; trace(borders, r);
   g.setLineDash([5, 6]); trace(open, r); g.setLineDash([]);
-  // The mark is where all of it ends, above the globe, and does not turn.
-  g.fillStyle = colors.green;
-  for (const [x, y, w] of HAS.mark) g.fillRect(MARK[0] - 41 + x * 5.12, MARK[1] - 41 + y * 5.12, w * 5.12 + 0.5, 5.6);
-  const shown = onGlobe();
+  // Where there are too many lines, those that are not among the last ones fade within a moment, and come
+  // back the same way. One that has not been drawn yet has nothing to fade.
+  const all = [...arcs.values()], shown = all.filter((a, i) => {
+    const before = all.length - i;
+    a.kept = before <= HAS.arcs;
+    if (!a.kept && (a.lap < 0 || before > 2 * HAS.arcs)) a.glow = 0;
+    a.glow = within(a.glow + (a.kept && now >= a.until ? -past / FADE : (a.kept ? past : -past) / 400));
+    if (a.kept || a.glow) return true;
+    [a.goes, a.spot, a.named] = [false, null, 0];
+    return false;
+  });
   spots = [];
   // All the gates, small and quiet. One that holds a bot is larger, and has its name.
   const busy = new Map();
   for (const a of shown) {
-    a.glow = within(a.glow + (now < a.until ? past / 400 : -past / FADE));
     a.pulse = within(a.pulse + (now < a.held ? past : -past) / 600);
     if (a.gate) busy.set(a.gate, Math.max(a.glow, busy.get(a.gate) || 0));
   }
   g.beginPath();
   for (const [code, gate] of gates) { const [x, y, z] = turn(gate.p); if (z > 0 && !busy.has(code)) diamond(CX + x * r, CY - y * r, 5 * within(z * 8)); }
   g.globalAlpha = 0.5; g.fillStyle = colors.green; g.fill(); g.globalAlpha = 1;
-  const flying = [], names = [], sets = arrange(shown, now, past), under = [];
+  const flying = [], inside = [], names = [], sets = arrange(shown, now, past), under = [];
+  edging();
   // The trails lie under all that is there now.
   fadeTrails(now, past);
   for (const t of trails.values()) {
@@ -563,11 +839,7 @@ function draw(now, past = within((now - drawn) / 1000) * 1000) {
     g.strokeStyle = g.fillStyle = colors.k[t.kind]; g.lineCap = "round";
     const bright = 0.6 * t.glow ** 0.7, point = wayFrom(at, t.beside, r);
     g.lineWidth = 1 + 3.4 * t.glow;
-    around(at[2], r, (there) => {
-      g.beginPath(); g.moveTo(...point(0));
-      for (let k = 1; k <= 24; k++) g.lineTo(...point(k / 24));
-      g.globalAlpha = bright * there; g.stroke();
-    });
+    around(point, overEdge(point, at[2], r), at[2], r, 1, (there) => { g.globalAlpha = bright * there; g.stroke(); });
     if (t.road === undefined) t.road = roadOf(t.p, t.gate);
     if (t.road) { g.globalAlpha = bright; g.lineWidth = 1 + 2.4 * t.glow; walk(t.road, t.beside, r); }
     if (mine > 0) {
@@ -580,23 +852,42 @@ function draw(now, past = within((now - drawn) / 1000) * 1000) {
   for (const a of shown) {
     const age = now - a.from, color = colors.k[a.kind];
     const own = a.p && turn(a.p), at = a.gate ? turn(gates.get(a.gate).p) : own;
-    const reach = still.matches ? 1 : within(age / 1300);
-    const point = wayFrom(at, a.beside, r);
+    const reach = still.matches ? 1 : within(age / RUN);
+    const point = wayFrom(at, a.beside, r), rim = overEdge(point, at[2], r), hides = rim * (1 - depth(at[2])), low = swings(at, 0.085), out = hides + Math.max(0, 0.75 - hides) * low, clear = 1 - within((out - 0.85) / 0.12);
+    // A line that only just touches the edge comes out here in one picture and there in the next. Its name
+    // does not leap with it, but comes after it slowly. Where that is far, it goes and comes up again there.
+    const leap = out - a.out;
+    if (!a.spot || !past) a.slip = 0;
+    else { if (Math.abs(leap) > 0.01 + past * 0.0008) a.slip -= leap; a.slip -= Math.sign(a.slip) * Math.min(Math.abs(a.slip), past * 0.0002); }
+    [a.out, a.low] = [out, low > 0];
+    a.off = a.slip && Math.hypot(...point(out).map((v, i) => v - point(out + a.slip)[i])) > big * 1.2 ? a.off + past : 0;
     g.lineCap = "round"; g.lineJoin = "round"; g.strokeStyle = color;
-    if (reach > 0) around(at[2], r, (there) => {
-      g.beginPath(); g.moveTo(...point(0));
-      for (let k = 1; k <= 25; k++) g.lineTo(...point((reach * k) / 25));
+    if (reach > 0) around(point, rim, at[2], r, reach, (there) => {
       for (const [width, alpha] of [[22, 0.1], [12, 0.16], [6.5, 0.95]]) { g.globalAlpha = alpha * a.glow * there; g.lineWidth = width * a.wide; g.stroke(); }
     });
-    const out = comesOut(point, at[2], r), clear = 1 - within((out - 0.8) / 0.15);
-    // The dot draws the arc, and then runs along it again and again. It comes and goes softly at both ends.
-    const run = (Math.max(0, age) % 1900) / 1300;
-    if (!still.matches && run < 1) {
-      const p = point(run), there = Math.max(depth(at[2]), within((reachOf(p, r) - 0.98) / 0.04));
-      if (there > 0) flying.push([...p, color, a.glow * within(Math.min(reach < 1 ? 1 : run * 8, (1 - run) * 8)) * there, Math.max(10, 4 + 3.25 * a.wide)]);
+    // The dot draws the arc on the way up, as whoever wants something asks first. It goes into the maze
+    // and through it to the middle, where it ends. What a bot takes begins there, comes out and runs down
+    // to it, as three dots one after the other. An arc never turns round while a dot is under way.
+    const lap = Math.floor(Math.max(0, age) / LAP), since = age % LAP, down = lapOf(a, lap, now, shown), size = Math.max(10, 4 + 3.25 * a.wide);
+    if (!awake) a.sweeps = [];
+    if (!still.matches) for (let k = 0; k < a.dots; k++) {
+      const gone = since - k * LAG;
+      if (gone < 0) continue;
+      if (!a.sweeps.length && !(stands && a.time)) [a.sweeps[0], a.time] = setOff(gone, down);
+      if (!stands) a.sweeps[k] = sweepOf(a.sweeps[k] ?? a.sweeps[0], gone, down, a.time);
+      const far = within((gone - (down ? a.time : 0)) / RUN), over = gone - a.time - RUN, part = over > 0 ? 1 + over / (LAP - RUN - a.time) : (gone - (down ? 0 : RUN)) / a.time;
+      if (far > 0 && far < 1) {
+        const t = down ? 1 - far : far, p = point(t), there = Math.max(depth(at[2]), within((t - rim) / 0.03 + 0.5));
+        if (there > 0) flying.push([...p, color, a.glow * (reach < 1 && !down ? 1 : within(t * 8)) * (a.goes ? 1 : within((1 - t) * 8)) * there, size * (1 - k * 0.2), 5 - k]);
+      }
+      if (a.goes && awake && part >= 0 && (part <= 1 || !down)) inside.push({ glow: a.glow * awake, color, part: down ? 1 - part : part, down, sweep: a.sweeps[k] ?? a.sweeps[0], size: size * (1 - k * 0.2) });
     }
+    // Without dots that run, a small arrow says which way. Where the place is behind the globe, it is
+    // half way along what is to be seen, as the line turns sharply near its end. A stub is all bend, and has none.
+    else if (clear > 0 && swings(at, 0.035) < 1) { const t = out + (1 - out) * (0.55 + (down ? -0.35 : 0.22) * within((at[2] + 0.1) / 0.3)); flying.push([...point(t), color, a.glow * clear * (1 - swings(at, 0.035)), 0, 0, point(t + (down ? -0.03 : 0.03))]); }
     // The name stands on the part that is to be seen.
-    names.push([a, (more) => point(out + (1 - out) * (0.45 + Math.max(-0.22, Math.min(0.22, (a.beside / LANE) * 0.1)) + more)), clear]);
+    const from = within(out + a.slip);
+    if (age >= 0) names.push([a, (more) => point(from + (1 - from) * within(0.4 + Math.max(-0.3, Math.min(0.3, (a.beside / LANE) * 0.16)) + more)), 1 - within((from - 0.85) / 0.12)]);
     const mine = own ? side(own[2]) : 0;
     if (a.road === undefined) a.road = roadOf(a.p, a.gate);
     if (a.road) { g.globalAlpha = 0.9 * a.glow; g.lineWidth = 5 * a.wide; walk(a.road, a.beside, r); }
@@ -615,33 +906,97 @@ function draw(now, past = within((now - drawn) / 1000) * 1000) {
   g.globalAlpha = 1;
   // The names last, over everything. What the bots are after comes first: a color alone does
   // not say it. Bots that are after the same, next to each other, share the name.
-  const taken = [[MARK[0] - 46, MARK[1] - 46, MARK[0] + 46, MARK[1] + 46], beside];
-  const near = [...busy].map(([code, glow]) => [gates.get(code).name, turn(gates.get(code).p), glow]).filter(([, p]) => p[2] > -0.08).map(([said, p, glow]) => [said, CX + p[0] * r, CY - p[1] * r, p[2], glow]);
+  const taken = [...[[MARK, 64, -64 - HOVER, 64], [MAZE, WIDE * 1.05, -WIDE * 0.56, WIDE * 0.45], [MAZE, WIDE * 0.8, WIDE * 0.45, WIDE * 0.72]].map(([[x, y], half, from, to]) => [x - half, y + from, x + half, y + to]), beside];
+  const near = [...busy].map(([code, glow]) => [gates.get(code), turn(gates.get(code).p), glow]).filter(([, p]) => p[2] > -0.08).map(([gate, p, glow]) => [gate, CX + p[0] * r, CY - p[1] * r, p[2], glow]);
   g.fillStyle = colors.green; g.strokeStyle = colors.green; g.lineWidth = 2;
   for (const [, x, y, z, glow] of near) {
     g.globalAlpha = side(z) * (0.5 + 0.5 * glow); g.beginPath(); diamond(x, y, 5 + 7 * glow); g.fill();
     g.globalAlpha = side(z) * glow * 0.5; g.beginPath(); diamond(x, y, 20); g.stroke();
-    taken.push([x - 12, y - 12, x + 12, y + 12]);
+    taken.push([x - 12, y - 12, x + 12, y + 12, 1]);
   }
   g.globalAlpha = 1;
-  for (const [x, y, color, bright, size] of flying) { g.globalAlpha = bright; g.fillStyle = color; g.beginPath(); g.arc(x, y, size, 0, 7); g.fill(); g.fillStyle = colors.text; g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); }
+  // The maze hides a dot as it hides its line, but not at the door, where the line comes up through the gate.
+  for (const below of [true, false]) {
+    if (!below) maze();
+    for (const [x, y, color, bright, size, core, to] of flying) {
+      if (Math.hypot(x - DOOR[0], y - DOOR[1]) > 34 !== below) continue;
+      g.globalAlpha = bright; g.fillStyle = color; g.beginPath();
+      if (to) {
+        const far = Math.hypot(to[0] - x, to[1] - y) || 1, u = ((to[0] - x) / far) * 13, v = ((to[1] - y) / far) * 13;
+        g.moveTo(x + u, y + v); g.lineTo(x - u - v, y - v + u); g.lineTo(x - u + v, y - v - u); g.closePath(); g.lineWidth = 6; g.strokeStyle = colors.sea; g.stroke(); g.fill();
+        continue;
+      }
+      g.arc(x, y, size, 0, 7); g.fill(); g.fillStyle = colors.text; g.beginPath(); g.arc(x, y, core, 0, 7); g.fill();
+    }
+    g.globalAlpha = 1;
+  }
+  if (inside.length) wander(inside);
   g.globalAlpha = 1;
-  const said = [];
-  for (const [a, at, clear] of names) {
-    const [x, y] = at(0);
-    // Not one with a number, as that would then seem to be of all of them.
-    const shared = a.n < 2 && said.some(([what, sx, sy]) => what === a.what && Math.hypot(sx - x, sy - y) < 220);
-    a.named = within(a.named + ((shared ? -1 : 1) * (past || 500)) / 500);
+  // The mark hovers over the middle of it and does not turn. It goes up and down a little, six times
+  // in one turn of the maze, and stands still where the maze does.
+  const k = canvas.width / W, cell = Math.max(1, Math.round(k * 7)), left = Math.round(MARK[0] * k - cell * 8), top = (MARK[1] + HOVER * Math.sin(whirl * FULL * 6)) * k - cell * 8;
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  // Its face is closed, or the maze would show through the eyes and the mouth.
+  g.fillStyle = colors.sea;
+  g.beginPath();
+  for (const [x, y, w, h] of [[3, 7, 10, 3], [4, 10, 8, 4], [5, 14, 6, 1]]) g.rect(left + x * cell, top + y * cell, w * cell, h * cell);
+  g.fill();
+  for (const more of zoom > 1.2 ? [Math.ceil(k * 5), 0] : [0]) {
+    g.fillStyle = more ? colors.sea : colors.green;
+    // As one shape, so that there are no seams in it between two pixels of the screen.
+    g.beginPath();
+    for (const [x, y, w] of HAS.mark) g.rect(left + x * cell - more, top + y * cell - more, w * cell + 2 * more, cell + 2 * more);
+    g.fill();
+  }
+  g.setTransform(k, 0, 0, k, 0, 0);
+  g.font = "600 " + big + "px " + face;
+  const words = names.map(([a, at, clear]) => { const more = { many: a.many, room: a.room, dot: colors.k[a.kind] }, w = widthOf(a.what, more); return { a, at, clear, more, boxAt: ([more, side]) => boxOf(at(more), w, side) }; });
+  const seen = near.filter(([, , , z]) => z > 0.08).map(([gate, x, y, z, glow]) => { const w = widthOf(gate.name); return { gate, bright: within((z - 0.08) * 6) * glow, boxAt: (side) => boxOf([x, y], w, side) }; });
+  // The names of the cities look for their room first, but only so that the others keep out of it if they can.
+  const said = [], cities = [], held = words.filter(({ a }) => a.spot).map(({ a, boxAt }) => boxAt(a.spot));
+  for (const { gate, boxAt } of seen) {
+    const free = (taken) => [gate.best, 0, 1, 2, 3, 4].find((side) => side !== null && roomOf(boxAt(side), taken) >= 0), side = free([...taken, ...cities, ...held]) ?? free([...taken, ...cities]);
+    if (side !== undefined) cities.push(boxAt(side));
+    gate.best = side ?? null;
+    gate.off = gate.best !== null && gate.spot !== null && gate.best !== gate.spot ? gate.off + past : 0;
+  }
+  // First come all those that have a place, so that none that looks for one drives them away.
+  for (const keeps of [true, false]) for (const { a, at, clear, more, boxAt } of words) {
+    if (Boolean(a.spot) !== keeps) continue;
     // On the left of the other arcs of its bot it is written on the left too.
-    if (a.left ? a.beside > -2 : a.beside < -10) { a.left = !a.left; a.named = 0; a.seen = false; sides.delete(a.id); }
-    if (!a.named || !clear) continue;
-    // Where there is no room for it, a little further up or down the arc. There it stays.
-    const more = (a.seen ? [a.more] : [0, -0.14, 0.14]).find((more) => name(a.what, ...at(more), colors.text, taken, a.named * a.glow * clear, a.id, false, { many: a.many, room: a.room, first: a.left ? 1 : 0, dot: colors.k[a.kind] }));
-    [a.seen, a.more] = [more !== undefined, more];
-    if (!a.seen) a.named = 0;
-    else if (!shared && a.n < 2) said.push([a.what, x, y]);
+    const [x, y] = at(0), left = a.left;
+    a.left = a.left ? a.beside <= -2 : a.beside < -10;
+    if (!clear) { a.spot = null; continue; }
+    // Not one with a number, as that would then seem to be of all of them.
+    const shared = a.n < 2 && said.some(([what, sx, sy]) => what === a.what && Math.hypot(sx - x, sy - y) < (keeps ? 200 : 240));
+    if (shared && !keeps) continue;
+    // On one that swings below the maze it is on the lower side, or it would soon have to go again.
+    // Where there is no room for it at once, a little further up or down the arc. There it stays. It is
+    // always next to its arc, or it would seem to belong to another one.
+    const places = [0, -0.14, 0.14, -0.28, 0.28, 0.42, -0.42, 0.56].flatMap((more) => (a.low ? [2, 3, 4] : a.left ? [1, 0, 2, 3, 4] : [0, 1, 2, 3, 4]).map((side) => [more, side])), all = [...taken, ...cities];
+    // It takes the room of a city only where nothing else says what this one is after, and it finds no other.
+    const only = !names.some(([b]) => b !== a && b.spot && b.what === a.what);
+    if (keeps) { if (shared || a.off > 120 || a.left !== left || (roomOf(boxAt(a.spot), cities) < 0 && (!only || places.some((spot) => roomOf(boxAt(spot), all) >= big)))) a.leaves = true; }
+    else {
+      const which = find(a, places, boxAt, only ? [all, taken] : [all], past);
+      if (which < 0) continue;
+      // The name of that city goes first.
+      if (which && past) a.named = -LEAVE / COME;
+    }
+    const box = boxAt(a.spot), bright = keep(a, box, taken, past);
+    if (!a.spot) continue;
+    taken.push(bright ? box : [...box, 1]);
+    if (bright) name(a.what, box, colors.text, bright * a.glow * clear, { ...more, right: a.spot[1] % 2 > 0 });
+    if (!a.leaves && a.n < 2) said.push([a.what, x, y]);
   }
-  for (const [city, x, y, z, glow] of near) if (z > 0.08) name(city, x, y, colors.green, taken, within((z - 0.08) * 6) * glow, city, true);
+  for (const keeps of [true, false]) for (const { gate, bright, boxAt } of seen) {
+    if ((gate.spot !== null) !== keeps || (!keeps && find(gate, [gate.best ?? 0, 0, 1, 2, 3, 4], boxAt, [taken], past) < 0)) continue;
+    if (gate.off > 600) gate.leaves = true;
+    const box = boxAt(gate.spot), there = keep(gate, box, taken, past);
+    if (gate.spot === null) continue;
+    taken.push(box);
+    if (there) name(gate.name, box, colors.green, there * bright);
+  }
   // The countries take the room that is left, the large ones first, and more of them from near.
   // One that loses its place fades there, before it looks for another. The bots' names go over it.
   const small = Math.round(big * 0.86), level = 2.6 + 1.5 * Math.log2(zoom);
@@ -799,7 +1154,8 @@ function take(got) {
   // The quickest answer says best what time it is there, and the clock never runs backwards.
   // A larger step is a computer whose own clock was set.
   const by = Number(got.now) - Date.now();
-  ahead = first || Math.abs(by - ahead) > 30000 ? by : Math.max(ahead, by);
+  right = Math.max(right, by);
+  if (first || Math.abs(by - ahead) > 30000) ahead = right = by;
   const fresh = got.bots.filter((b) => !known.has(b.id)).reverse();
   for (const b of fresh) {
     known.add(b.id);
@@ -848,6 +1204,8 @@ function frame(t) {
   if (paused || document.hidden || t - last < 24) return;
   const past = Math.min(100, t - last);
   if (!fingers.size) spin += (past * 0.00006 * within((t - since - REST) / 3000)) / zoom;
+  if (!still.matches) whirl = (whirl + Math.min(1000, t - last) / ROUND) % 1;
+  ahead = Math.min(right, ahead + (t - last) / 10);
   last = t;
   // Where nothing is asked for any more, the bots stay as they were and only the globe turns.
   if (!running()) return draw(drawn || clock(), past);
@@ -856,8 +1214,10 @@ function frame(t) {
   draw(now);
 }
 look();
-for (const media of [matchMedia("(prefers-color-scheme: light)"), still]) media.addEventListener("change", () => (look(), draw(clock())));
-addEventListener("resize", () => (look(), draw(clock())));
+// Where the time on the globe stands still, it does so here too, or bots would fade that stay as they were.
+const again = () => (look(), draw(running() ? clock() : drawn || clock()));
+for (const media of [matchMedia("(prefers-color-scheme: light)"), still]) media.addEventListener("change", again);
+addEventListener("resize", again);
 requestAnimationFrame(frame);
 ask();
 `;
