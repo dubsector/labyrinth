@@ -3,7 +3,7 @@
 // no entry to work: one that has recorded anything is listed by its address.
 import { normalizeFlags, LISTS } from "./flags.js";
 import { allowance, usedToday, LOW } from "./usage.js";
-import { LOGO, QUILL, API_MARK, esc, page, htmlResponse, secure, heading, freshNonce, TIME_JS, MARK_CSS } from "./shell.js";
+import { EYE_MARK, LOGO, QUILL, API_MARK, esc, page, htmlResponse, secure, heading, freshNonce, TIME_JS, MARK_CSS } from "./shell.js";
 import { sql, readDoc, readDocForChange, writeDoc, canQuery, withoutIgnored, datasetOf, missesOf, CHECK_IP, KEYS, ofAccount } from "./store.js";
 import { accountOf } from "./accounts.js";
 import { table, card, note, numCell, cell, when, fmt, REPORT_CSS } from "./report.js";
@@ -59,7 +59,7 @@ export async function activity(env) {
 // Where to check a site: where it has been reached before, as some have only www.
 const reachedAt = (s) => (!s.asked || !s.asked.length ? addressOf(s) : s.asked.includes(s.host) ? s.host : s.asked[0]);
 
-const DONE = { remove: "removed", pause: "paused", resume: "resumed", dropkey: "dropped", minotaur: "wild", calm: "calm", api: "api", noapi: "noapi", named: "named", retire: "retired" };
+const DONE = { remove: "removed", pause: "paused", resume: "resumed", dropkey: "dropped", minotaur: "wild", calm: "calm", api: "api", noapi: "noapi", named: "named", retire: "retired", showall: "showsall", lock: "locks" };
 const MESSAGES = {
   paused: "Paused. Within a few minutes nothing from that site is trapped or saved.",
   resumed: "Switched on again. It takes a few minutes.",
@@ -67,6 +67,8 @@ const MESSAGES = {
   wild: "Minotaur mode is on for that site. It takes up to five minutes to start.",
   calm: "Minotaur mode is off for that site. It takes up to five minutes to stop.",
   companyremoved: "Removed. Its pages and its story are deleted, and what it recorded is kept. Delete the domain's route and records at Cloudflare too.",
+  showsall: "Shown in full from now on. It takes up to five minutes to start. What was locked before stays locked.",
+  locks: "From now on, what a real person might have sent is locked for you alone. It takes up to five minutes to start. What was kept before stays as it is.",
   api: "The fake API is on for that site. It takes up to five minutes to start.",
   noapi: "The fake API is off for that site. It takes up to five minutes to stop.",
   named: "Added. From now on it counts as part of its site.",
@@ -98,6 +100,9 @@ export async function sites(request, env, ctx) {
   let made = null;
   if (ctx.form && ["minotaur", "calm"].includes(ctx.form.get("do")) && ctx.form.get("sure") !== "1") {
     return new Response(null, { status: 303, headers: { location: `${here}?sure=${encodeURIComponent(cleanHost(ctx.form.get("host")))}#sure`, "cache-control": "no-store", "x-robots-tag": "noindex" } });
+  }
+  if (ctx.form && ctx.form.get("do") === "showall" && ctx.form.get("sure") !== "1") {
+    return new Response(null, { status: 303, headers: { location: `${here}?all=${encodeURIComponent(cleanHost(ctx.form.get("host")))}#sure`, "cache-control": "no-store", "x-robots-tag": "noindex" } });
   }
   if (ctx.form) {
     try {
@@ -133,6 +138,7 @@ export async function sites(request, env, ctx) {
   const companies = `${ctx.base}/daedalus`;
   const begun = Object.values(normalizeDrafts(draftsDoc).companies).filter((d) => d.empty && !added.some((s) => s.host === d.host));
   const fake = asked.get("add") === "company";
+  const vaulted = Boolean(env.LABYRINTH_VAULT);
   // A switch that is its own button: lit when on, gray when off.
   const lamp = (svg, on) => `<span class="mino${on ? " lit" : ""}">${svg}</span>`;
   const chip = (svg, name, said, s, on, act) =>
@@ -154,6 +160,8 @@ export async function sites(request, env, ctx) {
             `<div class="chips">${chip(LOGO, "Minotaur", "Minotaur mode", s, s.minotaur, s.minotaur ? "calm" : "minotaur")}` +
             (s.minotaur ? chip(API_MARK, "API", "The fake API", s, s.api, s.api ? "noapi" : "api") : "") +
             (s.daedalus ? `<a class="btn chip${s.minotaur ? " lit" : ""}" href="${companies}?host=${encodeURIComponent(s.host)}" title="Daedalus mode is ${s.minotaur ? "on" : "off"}. Opens its six steps" aria-label="Daedalus mode is ${s.minotaur ? "on" : "off"} for ${esc(s.host)}. Open its six steps">${lamp(QUILL, s.minotaur)}Daedalus</a>` : "") +
+            // What is sent to a made-up company is always shown.
+            (vaulted && !s.daedalus ? chip(EYE_MARK, "Show all", "Showing everything that is sent", s, s.showAll, s.showAll ? "lock" : "showall") : "") +
             "</div>",
           sort: s.minotaur ? "On" : "Off",
         },
@@ -174,7 +182,7 @@ export async function sites(request, env, ctx) {
   const body =
     heading(ctx.session, ctx.base, "sites") +
     flash +
-    (failure ? "" : question(list.find((s) => s.host === asked.get("sure")), { here, hidden })) +
+    (failure ? "" : question(list.find((s) => s.host === asked.get("sure")), { here, hidden }) + askAll(vaulted && list.find((s) => s.host === asked.get("all")), { here, hidden })) +
     `<div class="grid">` +
     (made ? card(`Connect ${esc(made.host)}`, setup(made, ctx.url.host), "full") : "") +
     card(
@@ -185,7 +193,8 @@ export async function sites(request, env, ctx) {
           ? table("sites", "sites", [{ name: "Name" }, { name: "Address" }, { name: "State" }, { name: "Last hit", key: "Last hit (UTC)", x: "t", desc: true }, { name: "Hits, 90 days", num: true, sorted: true }, { name: "Modes" }, { name: "Connection", x: "skip" }], rows) +
             (checking ? note(flagNote(flags, Boolean(env.LABYRINTH_SAFE_BROWSING_KEY))) : "") +
             `<div class="beware"><b>Minotaur mode</b> adds the traps that could get a site flagged as dangerous. Now: fake logins that seem to work, a zip that no password opens, and the intranet of a company that does not exist. Browsers and security companies look for fakes like these, and one that gets noticed can put a warning in front of the whole site. Leave it off for any site you cannot risk.</div>` +
-            (added.some((s) => s.minotaur) ? `<div class="beware"><b>Fake API</b> gives a site in Minotaur mode a made-up API with documentation, customers and orders, and made-up notes for its developers that lead an AI bot through 22 documents. Only turn it on for a site that has no API of its own: an old copy of a real app could take the made-up records for real ones.</div>` : "")
+            (added.some((s) => s.minotaur) ? `<div class="beware"><b>Fake API</b> gives a site in Minotaur mode a made-up API with documentation, customers and orders, and made-up notes for its developers that lead an AI bot through 22 documents. Only turn it on for a site that has no API of its own: an old copy of a real app could take the made-up records for real ones.</div>` : "") +
+            (vaulted ? `<div class="beware"><b>Show all</b> shows you in full what is sent to a site's traps, on Payloads. Without it, what a real person might have sent is locked, and only your own key opens it, in the vault. The switch counts for what comes in from then on. What was locked before stays locked, and what was shown stays shown.</div>` : "")
           : `<p class="empty">None yet. Add the first one below.</p>`),
       "full"
     ) +
@@ -249,6 +258,14 @@ const SHOWS = { api: "The fake API", staging: "A copy of the pages, with its own
 // These show it only for a made-up company. Whether a site with a Worker of its own is one is
 // not known here, so the page says it and offers the name all the same.
 const COMPANY_ONLY = new Set(["mail", "backup", "ci", "old", "portal"]);
+// Strangers may be in it, so this asks first as well.
+function askAll(s, { here, hidden }) {
+  if (!s || s.showAll) return "";
+  return (
+    `<section class="card ask" id="sure"><h2>Show everything that is sent to ${esc(s.host)}?</h2><p>Now and then a real person ends up at a trap, by an old link for example. What they sent is then on your Payloads page too, such as an address or a password. Only owners see it.</p>` +
+    `<div class="line"><form method="post" action="${here}">${hidden({ do: "showall", host: s.host, sure: "1" })}<button type="submit">Show everything</button></form><a class="btn" href="${here}">Leave it as it is</a></div></section>`
+  );
+}
 // Minotaur mode matters too much for one wrong click, so it asks first.
 function question(s, { here, hidden }) {
   if (!s) return "";
@@ -416,7 +433,7 @@ const CSS =
   `pre{margin:.5rem 0;padding:.75rem .9rem;background:var(--bg);border:1px solid var(--line);border-radius:4px;overflow:auto;font-size:14px;line-height:1.45}` +
   `.line{display:flex;flex-wrap:nowrap;align-items:center;gap:.5rem}.line input{min-width:11rem}td form,td .line{margin:0}td .under{margin-top:.5rem}ol{margin:0;padding-left:1.3rem}li{margin:.4rem 0}` +
   `.result{margin:.4rem 0 0;max-width:26rem;white-space:normal}.result:empty{display:none}.result.good{color:var(--link)}.result.bad{color:var(--warn)}.warn{color:var(--warn)}` +
-  `.next{margin:1rem 0 .4rem}.beware{margin:.9rem 0 0;padding:.6rem .9rem;border:1px solid var(--warn);border-left-width:3px;border-radius:4px}${MARK_CSS}.chips{display:flex;gap:.5rem}.chips form{margin:0}form button.chip,.chip{gap:.5rem;padding:0 .7rem 0 .4rem;color:var(--edge)}form button.chip.lit,.chip.lit{color:var(--green);border-color:var(--green);background:var(--lit,var(--raised));font-weight:var(--on,inherit);box-shadow:var(--ring,none);text-shadow:0 0 .4rem var(--glow,var(--green))}.chip .mino .logo{width:1.7rem;height:1.7rem}.card.ask{margin:0 0 1.25rem;border-color:var(--warn)}.card.ask form{margin:0}` +
+  `.next{margin:1rem 0 .4rem}.beware{margin:.9rem 0 0;padding:.6rem .9rem;border:1px solid var(--warn);border-left-width:3px;border-radius:4px}${MARK_CSS}.chips{display:flex;flex-wrap:wrap;gap:.5rem;width:8.5rem}.chips form{margin:0}form button.chip,.chip{gap:.5rem;padding:0 .7rem 0 .4rem;color:var(--edge)}form button.chip.lit,.chip.lit{color:var(--green);border-color:var(--green);background:var(--lit,var(--raised));font-weight:var(--on,inherit);box-shadow:var(--ring,none);text-shadow:0 0 .4rem var(--glow,var(--green))}.chip .mino .logo{width:1.7rem;height:1.7rem}.card.ask{margin:0 0 1.25rem;border-color:var(--warn)}.card.ask form{margin:0}` +
   `.flash{border:1px solid var(--mark);border-left-width:3px;border-radius:4px;background:var(--panel);padding:.6rem .9rem;margin:0 0 1.25rem}.flash.bad{border-color:var(--bad)}` +
   `form p{margin:.5rem 0}form button:not(.quiet){background:var(--go);border-color:var(--go);color:var(--bg);font-weight:600}td{vertical-align:middle}`;
 

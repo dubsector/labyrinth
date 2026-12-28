@@ -36,12 +36,12 @@ id = "<the dashboard's KV namespace id>"
 # service = "<the name of the dashboard's Worker>"
 # entrypoint = "lookups"
 
-# Optional: the box, a Worker of its own that keeps what bots sent, locked (wrangler.box.toml
+# Optional: the vault, a Worker of its own that keeps what bots sent, locked (wrangler.vault.toml
 # in the repository has the steps). Through this binding things can only be put in. Without it the dashboard
 # still says what each attack was, and what was sent is not kept.
 # [[services]]
-# binding = "LABYRINTH_BOX"
-# service = "labyrinth-box"
+# binding = "LABYRINTH_VAULT"
+# service = "labyrinth-vault"
 # entrypoint = "add"
 
 # Cloudflare's own log line of a call has the whole address in it, and with it what a

@@ -11,6 +11,29 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
+## Maze 0.53.0 (trap-v0.53.0) and Dashboard 0.108.0 (dashboard-v0.108.0)
+
+- **What a bot sent is on the Payloads page itself.** Press a row, and an owner reads it as it came, passwords included, as plain text. Nobody else gets it: no Viewer or Analyst, no shared page, no alert, not the feed and not Claude. The dashboard asks the vault for one at a time, at most 300 an hour, and keeps none of it. Until now it had no way to ask, so whoever gets in as an owner can now read these without the passkey of the vault.
+- What a real person might have sent stays locked, and only your own key opens it, in the vault.
+- New on **Sites**: **Show all**. For a site where you want to read everything, nothing is locked for your own key any more. It is off until you turn it on, and counts for what comes in from then on.
+- "The box" is now called **the vault**, in all texts, settings, secrets, files and names.
+- A trapped visit with a long key or a mail address in its path, and nothing else, now goes into the vault whole. Before, only its length was kept, and the rest was nowhere. Everywhere outside the vault it is still only a length. Files that are asked for by a number made of their contents, as in a code folder or a registry, are left out. Visits that no trap caught are not kept, as before, and most paths with a key in them are such.
+- The key tools of the vault need Node 24.18 or newer, and now say so before they do anything.
+
+New here: `wrangler.vault.toml` has the steps, and the end of `wrangler.toml` the two bindings of the dashboard.
+
+**If you have set up the box**, it goes on working until all of it is in the vault, and nothing in it is deleted. Your own key stays the same. The passkeys belong to the old address, so you make new ones.
+
+1. Make the new database with `wrangler d1 create labyrinth-vault`. Copy `wrangler.vault.toml` to `wrangler.vault.private.toml` and fill it in as you did for the box. Leave `LABYRINTH_TOLD` in it. Switch on `LABYRINTH_VAULT_OLD_DB`, with the id of the box's database, and the cron.
+2. In `wrangler.box.private.toml` set `main = "from-box.js"` and deploy it. The box goes on taking things in. Its window is closed from now on.
+3. Run `node tools/vault-from-box.mjs` as it says at its top. It brings the secrets over.
+4. Deploy the vault. When its log says "all of them are here", twice in a row, go on.
+5. In the settings of the dashboard and of each site, change `LABYRINTH_BOX` to `LABYRINTH_VAULT` and `labyrinth-box` to `labyrinth-vault`. For the dashboard, set `LABYRINTH_VAULT_URL` to the address of the vault and add `LABYRINTH_VAULT_SHOW`. Deploy the dashboard first, then the sites.
+6. Wait until the log says "all of them are here" once more after the last site. Then take the old database and the cron out of the vault's settings and deploy it again.
+7. Run `node tools/vault-keys.mjs` with `--passkey`, open a payload in the vault, and make your passkeys.
+
+Leave the Worker and the database of the box where they are for some weeks. They take in nothing any more.
+
 ## Dashboard 0.107.0 (dashboard-v0.107.0)
 
 - It carries Maze 0.52.0, so sites have nothing to do.
@@ -23,7 +46,7 @@ With one account the pages stay as they were.
 
 ## Maze 0.52.0 (trap-v0.52.0) and Dashboard 0.106.0 (dashboard-v0.106.0)
 
-- New: the box. What bots send is kept whole in a Worker and a database of its own, and every single one is locked. Sites can only put things in. The dashboard cannot read it, and has no key.
+- New: the box. What bots send is kept whole in a Worker and a database of its own, and every single one is locked. Sites can only put things in. The dashboard cannot read it, and has no key (from Dashboard 0.108.0 on, its owner can read there what a trap caught).
 - What a real person might have sent is locked so that only a key you keep yourself opens it, and that key is on no server. Everything else opens in the box's own window, with a ticket from the dashboard and a passkey made for the box alone. It is shown as plain text, and there is no download.
 - Two kinds of lock are used together, one of them made to hold against quantum computers. Where Cloudflare does not offer that one yet, the other is used alone.
 - The Payloads page shows a cleaned copy: what kind of attack it was, where it went, what the fields were called and how long everything was. Planted passwords are still recognized, on every site. Other passwords are shown on a made-up host, and on a real site only where everybody guesses them. The same unknown password always has the same sign.

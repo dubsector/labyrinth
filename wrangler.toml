@@ -38,8 +38,8 @@ OIDC_ISSUER = "https://auth.example.com"
 # The raw copy in R2 leaves the scanners' addresses out. This line keeps them;
 # the owner's own (LABYRINTH_IGNORE_IPS) are never copied.
 # LABYRINTH_ARCHIVE_IPS = "full"
-# Where the box can be opened, if there is one: its address on workers.dev.
-# LABYRINTH_BOX_URL = "https://labyrinth-box.example.com"
+# Where the vault can be opened, if there is one: its address on workers.dev.
+# LABYRINTH_VAULT_URL = "https://labyrinth-vault.example.com"
 
 # Trapped probes, and requests that found nothing. Sites that carry the trap
 # bind the same two datasets and the same KV namespace.
@@ -85,10 +85,17 @@ enabled = true
 enabled = true
 invocation_logs = false
 
-# Optional: the box, a Worker of its own that keeps what bots sent, locked (wrangler.box.toml
+# Optional: the vault, a Worker of its own that keeps what bots sent, locked (wrangler.vault.toml
 # has the steps). Through this binding things can only be put in. Without it the dashboard
 # still says what each attack was, and what was sent is not kept.
 # [[services]]
-# binding = "LABYRINTH_BOX"
-# service = "labyrinth-box"
+# binding = "LABYRINTH_VAULT"
+# service = "labyrinth-vault"
 # entrypoint = "add"
+# And for the dashboard alone: this one gives the text of a payload, for its owner to read
+# on the Payloads page. Never give it to the Worker of a site. Without it, payloads are
+# opened in the vault's own window.
+# [[services]]
+# binding = "LABYRINTH_VAULT_SHOW"
+# service = "labyrinth-vault"
+# entrypoint = "show"

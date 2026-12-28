@@ -87,7 +87,7 @@ import { mannerOf } from "./manner.js";
 import { isViteHost, viteAt } from "./vite.js";
 import { cloudAt, moduleAt, openMaze, trialsOf, forgetMaze } from "./maze.js";
 import { companyAt, answerFor, hidden, forgetCompanies } from "./daedalus.js";
-import { wildSites, apiSites, oneSite, homeOf, partOf, isAdded, PARTS } from "./sites-list.js";
+import { wildSites, apiSites, openSites, oneSite, homeOf, partOf, isAdded, PARTS } from "./sites-list.js";
 import { worldOf, usableSeed, isCompanyHost, isOffIn, turnFor } from "./world.js";
 import { mayBeExchange, isService, nothingHere, buildFrom } from "./exchange.js";
 import { turnWorld } from "./decoys.js";
@@ -149,7 +149,7 @@ async function refresh(env, kv, fresh, ctx) {
   try {
     const keys = [KEYS.rules, KEYS.pacing, KEYS.decisions, KEYS.returning, KEYS.sites, KEYS.mine];
     const [rules, policy, decisions, returning, sites, mine] = fresh ? await Promise.all(keys.map((key) => kv.get(key, { type: "json" }))) : await near(env, keys, { ctx });
-    held = { at: now, kv, rules: withDecisions(normalizeRules(rules), decisions), policy: normalizePolicy(policy, bounds(env)), stages: stagesOf(returning), limits: limitsOf(returning), groups: groupsOf(returning), wild: wildSites(sites), api: apiSites(sites), mine: normalizeMine(mine) };
+    held = { at: now, kv, rules: withDecisions(normalizeRules(rules), decisions), policy: normalizePolicy(policy, bounds(env)), stages: stagesOf(returning), limits: limitsOf(returning), groups: groupsOf(returning), wild: wildSites(sites), api: apiSites(sites), open: openSites(sites), mine: normalizeMine(mine) };
   } catch (err) {
     console.log("labyrinth", "could not read what was learned:", String(err && err.message));
     if (held.kv !== kv || !held.rules) held = { at: now, kv, rules: emptyRules(), policy: null, stages: new Map(), wild: new Set(), api: new Set() };
@@ -249,6 +249,8 @@ function storyFor(env, story) {
 // A name the owner has taken back (sites-list.js) is no site's.
 const belongs = (sites, hostname) => partOf(hostname.toLowerCase()) !== "" && sites.has(oneSite(hostname.toLowerCase()));
 const isWild = (hostname) => belongs(held.wild, hostname);
+// Without the list, what a real person might have sent is locked.
+const isOpen = (hostname) => Boolean(held.open) && belongs(held.open, hostname);
 // For a site's own Worker: which part of a made-up company a host shows
 // (parts.js), "main" for the domain itself and "" for one that is not in use.
 export async function partAt(rawEnv, hostname, ctx) {
@@ -527,14 +529,14 @@ function hooks(request, env, ctx, rules, policy, said, sent = null) {
       // Who else knows this one, if the owner has that switched on. Not only the
       // dashboard's Worker: a site with one of its own binds the same database.
       if (env.LABYRINTH_DB && !isNodeRole(env)) ctx.waitUntil(import("./arrive.js").then(({ arrived }) => arrived(env, hit.ip, { ua: c.userAgent, org: (request.cf && request.cf.asOrganization) || "" })).catch((err) => console.log("labyrinth", "not looked up on arrival:", String(err && err.message).slice(0, 120))));
-      // What it sent goes into the box, whole, each different one once (payloads.js).
+      // What it sent goes into the vault, whole, each different one once (payloads.js).
       const url = new URL(request.url);
       const made = isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname);
       const attack = hit.kind === "exploit";
       const via = hit.lures && hit.lures.via;
       const bait = Boolean(via) || isBait(url.pathname, undefined, url.hostname) || settledBait(rules, url.pathname, url.hostname);
       const before = caughtBefore(hit.ip, bait || attack);
-      const payload = env.LABYRINTH_DB && !head ? import("./payloads.js").then(({ keepPayload }) => keepPayload(env, request, { sent, family: ["shell", "import"].includes(hit.kind) ? hit.kind : (hit.sent && hit.sent.family) || "", attack, made, bait, caught: before, plant: plantedIn(env, request, url, sent, hit) })).catch((err) => (console.log("labyrinth", "payload not kept:", String(err && err.name)), 0)) : 0;
+      const payload = env.LABYRINTH_DB && !head ? import("./payloads.js").then(({ keepPayload }) => keepPayload(env, request, { sent, family: ["shell", "import"].includes(hit.kind) ? hit.kind : (hit.sent && hit.sent.family) || "", attack, made, bait, caught: before, all: isOpen(url.hostname), plant: plantedIn(env, request, url, sent, hit) })).catch((err) => (console.log("labyrinth", "payload not kept:", String(err && err.name)), 0)) : 0;
       // Stored once the scanner has left, so the row says how long it stayed.
       ctx.waitUntil(
         Promise.all([stay, payload]).then(([how, id]) => {

@@ -12,5 +12,5 @@
     "noFallthroughCasesInSwitch": true,
     "noUnusedLocals": true
   },
-  "include": ["src/**/*.js", "worker.js", "box.js"]
+  "include": ["src/**/*.js", "worker.js", "vault.js", "from-box.js"]
 }

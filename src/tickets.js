@@ -1,11 +1,11 @@
 // @ts-check
-// A ticket for the box (box-window.js): the dashboard's word that its owner, signed in
+// A ticket for the vault (vault-window.js): the dashboard's word that its owner, signed in
 // again a moment ago, wants to read one payload. The dashboard signs it with a key the
-// box has only the public half of. It names the payload and the owner, lives for a
+// vault has only the public half of. It names the payload and the owner, lives for a
 // minute and works once.
 //
-// It is given to the browser, which hands it to the box in a form. The dashboard itself
-// has no way to ask the box for anything.
+// It is given to the browser, which hands it to the vault in a form. The dashboard itself
+// is given nothing for it.
 import { fromBase64, toBase64 } from "./seal.js";
 
 /** @type {any} */
@@ -13,10 +13,10 @@ const subtle = crypto.subtle;
 const text = new TextEncoder();
 const SIGNS = "sign1.";
 const CHECKS = "check1.";
-const ABOUT = "labyrinth box ticket|";
+const ABOUT = "labyrinth vault ticket|";
 export const TICKET = { seconds: 60, ids: 50 };
 
-// { private, public }: one for the dashboard, one for the box. Made by tools/box-keys.mjs.
+// { private, public }: one for the dashboard, one for the vault. Made by tools/vault-keys.mjs.
 export async function makeTicketPair() {
   const pair = await subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
   const { d, x } = await subtle.exportKey("jwk", pair.privateKey);
@@ -35,7 +35,7 @@ export async function signTicket(key, { ids, who, to }, now = Date.now()) {
 }
 
 // What a ticket says, once its seal is good, or null. Whether it is still good for
-// anything is for the box to say.
+// anything is for the vault to say.
 export async function readTicket(key, value) {
   const [, x] = /^check1\.([\w-]{43})$/.exec(String(key || "").trim()) || [];
   const [, said, seal] = /^([\w-]{40,4000})\.([\w-]{86})$/.exec(String(value || "")) || [];

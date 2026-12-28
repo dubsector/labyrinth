@@ -1,12 +1,12 @@
 // @ts-check
-// Moves what was kept before there was a box into it, a few at a time (the box's cron).
-// While that lasts the box has the dashboard's database as well, as LABYRINTH_OLD_DB. The
+// Moves what was kept before there was a vault into it, a few at a time (the vault's cron).
+// While that lasts the vault has the dashboard's database as well, as LABYRINTH_OLD_DB. The
 // binding and the cron are taken away again when it is done.
 //
 // It only ever copies. The old table goes when the owner says so. The dashboard offers
-// that once this here has looked in the box for every one of them, and has written the
+// that once this here has looked in the vault for every one of them, and has written the
 // count into the dashboard's database (moved.js).
-import { boxOf, keysOf, putRow, sentOf } from "./box.js";
+import { vaultOf, keysOf, lockedRow, putRow, sentOf } from "./vault.js";
 import { COPIES, isEndless, putCopy } from "./copies.js";
 import { copyOf } from "./copy.js";
 import { wholeOf } from "./cut.js";
@@ -44,7 +44,8 @@ function requestOf(head) {
   return { url, method, headers };
 }
 
-async function moveOne(env, db, old, row) {
+// One old row, taken apart as it would be if it came now, or null.
+async function takenApart(env, row) {
   const body = Uint8Array.from(row.body);
   const { url, method, headers } = requestOf(row.head);
   let meta = {};
@@ -58,11 +59,16 @@ async function moveOne(env, db, old, row) {
   // the number that the same request gets now.
   const again = (attack) => wholeOf(/** @type {any} */ ({ method, headers }), url, { sent, family: FAMILY[row.kind] || "", attack });
   const now = (await again(row.kind === "hole" ? "known" : "")) || (await again("known"));
-  if (!now) return false;
-  const whole = { ...now, kind: row.kind, head: String(row.head), meta: { ...now.meta, length } };
+  return now && { url, method, headers, json: sent.json, made, whole: { ...now, kind: row.kind, head: String(row.head), meta: { ...now.meta, length } } };
+}
+
+async function moveOne(env, db, old, row) {
+  const taken = await takenApart(env, row);
+  if (!taken) return false;
+  const { url, method, headers, json, made, whole } = taken;
   // With what is known of it today: who sent it is not, so one that is no known attack
   // and went to no bait is its owner's alone.
-  const { copy, hot } = await copyOf(whole, { url, method, headers, json: sent.json, attack: row.kind === "hole", made, bait: isBait(url.pathname, undefined, url.hostname), caught: false, plant: null }, keysOf(env));
+  const { copy, hot } = await copyOf(whole, { url, method, headers, json, attack: row.kind === "hole", made, bait: isBait(url.pathname, undefined, url.hostname), caught: false, plant: null, all: shownAll(env).has(url.hostname) }, keysOf(env));
   const at = { first: Number(row.first), last: Number(row.last), endless: Number(row.endless) || isEndless(row.kind) };
   // Two old ones can be the same but for who sent them, and get the same number now. The
   // later one gets a number of its own then, so that neither is lost.
@@ -74,22 +80,51 @@ async function moveOne(env, db, old, row) {
 }
 
 // The hosts that are all made up: "" when there are none, and null when nobody has said.
-// What was sent to them stays readable in the box, and all else is locked for its owner
+// What was sent to them stays readable in the vault, and all else is locked for its owner
 // alone. That cannot be done over, so nothing is moved before it is settled.
 function madeUpOf(env) {
-  const said = String(env.LABYRINTH_BOX_MADE_UP || "").trim();
+  const said = String(env.LABYRINTH_VAULT_MADE_UP || "").trim();
   if (/^none$/i.test(said)) return "";
   return said && companyHosts(said).size === said.split(",").length ? said : null;
+}
+
+// The hosts of which the owner wants to read everything, as with "Show all" on the Sites page.
+const shownAll = (env) => companyHosts(String(env.LABYRINTH_VAULT_SHOW_ALL || ""));
+
+// Old ones of such a host that were moved while it was not on that list are locked for their
+// owner alone. As long as they lie open in the old table they can be locked once more, now
+// so that the vault opens them too. Gives how many were.
+const SHUT = "SELECT r.*, p.id AS now FROM requests r JOIN payloads p ON p.was > 0 AND p.was = r.id AND p.account = 0 AND p.sealed > 0 WHERE json_extract(p.copy, '$.hot') = 0 AND json_extract(p.copy, '$.read') IS NULL AND json_extract(p.copy, '$.host') IN (SELECT value FROM json_each(?)) ORDER BY r.id LIMIT ?";
+async function openUp(env, db, old) {
+  const hosts = [...shownAll(env)];
+  const { results } = hosts.length ? await old.prepare(SHUT).bind(JSON.stringify(hosts), MOVE.perRun).all() : { results: [] };
+  let done = 0;
+  for (const row of results) {
+    const id = Number(row.now);
+    // Not here yet, where another vault is still being copied into this one.
+    if (!(await db.prepare("SELECT 1 AS is_there FROM rows WHERE id = ?").bind(id).first())) continue;
+    const taken = await takenApart(env, row);
+    if (taken) {
+      const { sealed, owner, box, size } = await lockedRow(env, { id, whole: taken.whole, url: taken.url.href.slice(0, 8000), hot: true });
+      await db.batch([
+        db.prepare("UPDATE rows SET sealed = ?2, owner = ?3, box = ?4, size = ?5 WHERE id = ?1").bind(id, sealed, owner, box, size),
+        db.prepare("INSERT INTO opened (at, what, id, who, ticket, told) VALUES (unixepoch(), 'all', ?, '', '', 1)").bind(id),
+      ]);
+    }
+    await old.prepare("UPDATE payloads SET copy = json_set(copy, '$.read', ?2) WHERE account = 0 AND id = ?1").bind(id, taken ? 1 : 0).run();
+    done++;
+  }
+  return done;
 }
 
 const NOT_MOVED = "NOT EXISTS (SELECT 1 FROM payloads WHERE was > 0 AND was = requests.id AND sealed > 0)";
 const NEXT = `SELECT id, length(body) AS size FROM requests WHERE id > ?1 AND id NOT IN (SELECT id FROM stuck) AND ${NOT_MOVED} ORDER BY id LIMIT ?2`;
 // One that ended a run, for a run of its own: it may only have been the last straw.
 const ALONE = `SELECT id, length(body) AS size FROM requests WHERE id IN (SELECT id FROM stuck WHERE tries = 1) AND ${NOT_MOVED} ORDER BY id LIMIT 1`;
-const say = (what) => console.log("the box", "moving in:", what);
+const say = (what) => console.log("the vault", "moving in:", what);
 const TO_COUNT = "SELECT was, id FROM payloads WHERE was > 0 AND was > ?1 AND was IN (SELECT id FROM requests) ORDER BY was LIMIT ?2";
 
-// Looks in the box itself for every one of them, a page after the other, and writes down
+// Looks in the vault itself for every one of them, a page after the other, and writes down
 // what it found where the dashboard sees it.
 async function count(db, old, state, seconds) {
   let { "count-from": from = 0, "count-there": there = 0 } = state;
@@ -107,9 +142,9 @@ async function count(db, old, state, seconds) {
     return countSaid(Number(n), there);
   }
   await setAll(db, { "count-from": from, "count-there": there });
-  return `all of them were moved, and ${there} are counted in the box so far`;
+  return `all of them were moved, and ${there} are counted in the vault so far`;
 }
-const countSaid = (n, there) => (n === there ? `all of them are in the box: ${n} old ones, and ${there} counted there` : `NOT all of them are in the box: ${n} old ones, but ${there} counted there`);
+const countSaid = (n, there) => (n === there ? `all of them are in the vault: ${n} old ones, and ${there} counted there` : `NOT all of them are in the vault: ${n} old ones, but ${there} counted there`);
 const setAll = (db, all) => db.prepare("INSERT INTO state SELECT value ->> 0, value ->> 1 FROM json_each(?) WHERE true ON CONFLICT (name) DO UPDATE SET value = excluded.value").bind(JSON.stringify(Object.entries(all))).run();
 
 // One run. Those that did not fit are tried again once the end is reached, so that it
@@ -117,10 +152,12 @@ const setAll = (db, all) => db.prepare("INSERT INTO state SELECT value ->> 0, va
 export async function moveSome(env, now = Date.now()) {
   const old = env.LABYRINTH_OLD_DB;
   if (!old) return "nothing to move";
-  if (madeUpOf(env) === null) return "not started: LABYRINTH_BOX_MADE_UP has to name the hosts that are all made up, with commas between them, or say none";
-  const db = await boxOf(env);
+  if (madeUpOf(env) === null) return "not started: LABYRINTH_VAULT_MADE_UP has to name the hosts that are all made up, with commas between them, or say none";
+  const db = await vaultOf(env);
   const seconds = Math.floor(now / 1000);
   const today = Math.floor(seconds / 86400);
+  const opened = await openUp(env, db, old);
+  if (opened) return `${opened} that were locked for their owner alone can be shown now`;
   const { results: kept } = await db.prepare("SELECT name, value FROM state WHERE name GLOB 'move*' OR name GLOB 'count-*'").all();
   const state = Object.fromEntries(kept.map((row) => [row.name, Number(row.value)]));
   if (seconds < (state["move-rest"] || 0)) return state["count-old"] < 0 ? "some are left, which are tried again within half an hour" : `${countSaid(state["count-old"] || 0, state["count-found"] || 0)}. It looks again within half an hour`;
