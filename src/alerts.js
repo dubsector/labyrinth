@@ -12,14 +12,14 @@ import { normalizeGangs, gangName } from "./gangs.js";
 import { flagged } from "./flags.js";
 import { tellHealth } from "./health.js";
 import { mostSince, readNewer } from "./payloads.js";
-import { explain } from "./explain.js";
+import { told } from "./explain.js";
 import { KINDS } from "./attacks.js";
 import { duration } from "./report.js";
 import { cleanHost, oneSite } from "./sites-list.js";
 import { readUntold, markTold, readNames, FRESH } from "./people.js";
 
 // hour: of Mondays, in UTC, for the week's report.
-export const ALERTS = { read: 40, text: 1500, perDay: 20, told: 100, hour: 13 };
+export const ALERTS = { read: 40, perDay: 20, told: 100, hour: 13 };
 const count = (value) => Math.max(0, Math.round(Number(value) || 0));
 const dayOf = (now) => new Date(now).toISOString().slice(0, 10);
 
@@ -156,6 +156,7 @@ export async function noteAlerts(env, { now = Date.now() } = {}) {
   if (!env.LABYRINTH_KV || !canQuery(env)) return "skipped";
   const { ntfy } = normalizeOptions(await readDoc(env, KEYS.settings));
   if (!ntfy.on) return "off";
+  await import("./box-link.js").then(({ lostTickets }) => lostTickets(env, now)).catch((err) => console.log("labyrinth", "the tickets could not be looked at:", String(err && err.message)));
   await tellSignIns(env, { now }).catch((err) => console.log("labyrinth", "a new sign-in could not be told:", String(err && err.message)));
   const had = normalizeAlerts(await readDocForChange(env, KEYS.alerts), now);
   const seconds = Math.floor(now / 1000);
@@ -181,7 +182,7 @@ export async function noteAlerts(env, { now = Date.now() } = {}) {
   const attacks = new Map();
   for (const p of came) {
     /** @type {any} */
-    const it = explain({ kind: p.kind, text: p.core.slice(0, ALERTS.text), inner: p.inner ? p.inner.text.slice(0, ALERTS.text) : "", fetches: p.fetches, whole: p.whole && p.core.length <= ALERTS.text });
+    const it = told(p);
     const name = it.goes || KINDS[p.kind].name;
     if (!had.known.includes(name)) attacks.set(name, it.cves.length === 1 ? `${name} (${it.cves[0]})` : name);
   }
@@ -213,16 +214,16 @@ export async function noteAlerts(env, { now = Date.now() } = {}) {
   let sent = 0;
   // What each message is about counts as told once that message is out.
   const pick = (from, keys) => Object.fromEntries(keys.map((key) => [key, from[key]]));
-  const told = { ...next, ...pick(had, out.flatMap((m) => m.settles)) };
+  const settled = { ...next, ...pick(had, out.flatMap((m) => m.settles)) };
   for (const { settles, ...message } of out) {
     if (next.sent >= ALERTS.perDay) break;
     const failed = await sendAlert(env, ntfy, message);
     // Not told, so it is told next hour.
     if (failed) {
-      await writeDoc(env, KEYS.alerts, { ...told, sent: next.sent, last: next.last, failed });
+      await writeDoc(env, KEYS.alerts, { ...settled, sent: next.sent, last: next.last, failed });
       return `failed: ${failed}`;
     }
-    Object.assign(told, pick(next, settles));
+    Object.assign(settled, pick(next, settles));
     sent++;
     next.sent++;
     next.last = seconds;

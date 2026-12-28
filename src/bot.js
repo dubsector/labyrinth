@@ -672,7 +672,7 @@ function holesOf({ steps, did, totals }, dates, sent, holesTried) {
   const at = new Map();
   for (const s of steps) at.set(num(s.payload), Math.max(at.get(num(s.payload)) || 0, num(s.t)));
   const asked = [...did.map((r) => ({ kind: r.kind, path: text(r.path), last: num(r.last) || num(totals.last) })), ...steps.map((s) => ({ kind: s.kind, path: text(s.path), sent: text(s.sent), last: num(s.t) }))].filter((r) => text(r.kind) === "exploit");
-  return holesTried({ asked, payloads: sent.filter((p) => at.has(p.id)).map((p) => ({ ...p, last: at.get(p.id) })) }, dates);
+  return holesTried({ asked, payloads: sent.flatMap((p) => [p.id, p.was].filter((id) => id && at.has(id)).map((id) => ({ ...p, last: at.get(id) }))) }, dates);
 }
 // The attacks among its steps, by kind, the most first. What was sent is on the
 // Payloads page.
@@ -680,7 +680,7 @@ async function kindsSent(steps, sent) {
   const ids = steps.map((s) => num(s.payload)).filter(Boolean);
   if (!sent.length) return [];
   const { KINDS } = await import("./attacks.js");
-  const kinds = new Map(sent.map((p) => [p.id, KINDS[p.kind].name]));
+  const kinds = new Map(sent.flatMap((p) => [p.id, p.was].filter(Boolean).map((id) => [id, KINDS[p.kind].name])));
   const counts = new Map();
   for (const id of ids) if (kinds.has(id)) counts.set(kinds.get(id), (counts.get(kinds.get(id)) || 0) + 1);
   return [...counts].sort((x, y) => y[1] - x[1]);

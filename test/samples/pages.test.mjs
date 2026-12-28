@@ -105,10 +105,12 @@ function settings(text) {
     if (!Object.hasOwn(docs, key)) without.add(key);
     return !docs[key] ? null : how && how.type === "json" ? structuredClone(docs[key]) : JSON.stringify(docs[key]);
   };
-  const sent = (id) => ({
-    id, skeleton: id, first: NOW - 50, last: NOW, kind: "script", head: `${text} http://made-up.test/${text}`, got: 500, body: id === 5 ? [...Buffer.from(text)] : null, host: text, port: 1, path: text, ids: "5,7", ip, n: 3, at: NOW,
-    meta: JSON.stringify({ start: text, length: 900, odd: [text], pair: [text, text], inner: { text, how: [text], more: true }, fetches: ["load", "call", "test", "inside", "cloud", "address"].map((role) => ({ host: text, port: 0, path: text, role })) }),
-  });
+  // A payload as the dashboard keeps it: its cleaned copy, with the text in every place.
+  const copy = {
+    made: 1, hot: 1, kind: "script", outcome: "script", how: text, method: "POST", host: text, path: `/${text}`, query: [[text, 3]], heads: [text], fields: [text], size: 9, length: 900, file: { is: text, print: text }, inner: [text], user: text, wants: text,
+    fetches: ["load", "call", "test", "inside", "cloud", "address"].map((role) => ({ host: "made-up.test", port: 0, path: `/${text}`, role })), secrets: [{ in: "password", length: 9, mark: text, shown: text }], talk: { method: text, name: text },
+  };
+  const sent = (id) => ({ account: 0, id, skeleton: id, was: 0, sealed: 1, first: NOW - 50, last: NOW, kind: "script", copy: JSON.stringify(copy), host: text, port: 1, path: text, ids: "5,7", ip, n: 3, at: NOW });
   const account = { id: 1, name: text, open: "a", version: text, day: "2026-01-15", sites: JSON.stringify([text, "far.test"]), gone: 0, daily: 9, added: NOW, heard: NOW, turn: 1, taken: 1, dropped: 1, probes: 1, misses: 1, calls: 1, asked: 1, recent: "" };
   const team = (query) => {
     if (/FROM signins/.test(query)) return [{ at: NOW, email: text, ip: text, country: text, browser: text, refused: text }];
@@ -211,15 +213,13 @@ const ASKED = [
   ["sites", 850, "", "?done=TEXT", "?add=TEXT", "?sure=a.test", "?sure=TEXT"],
   ["daedalus", 220, "", "?host=a.test", "?host=company.test", "?host=TEXT", "?host=company.test&do=TEXT"],
   ["gangs", 570, "", "?done=TEXT"],
-  ["payloads", 1300, "", "?campaign=1", "?campaign=TEXT"],
-  ["payloads", 310, "?id=5", "?id=7"],
-  ["payloads", 52, "?id=TEXT"],
+  ["payloads", 1850, "", "?campaign=1", "?campaign=TEXT"],
   ["known", 150, ""],
   ["bot", 620, `?ip=${ip}`, `?ip=${ip}&done=TEXT`],
   ["bot", 600, "?campaign=1", "?gang=1"],
   // What shows when the pointer rests on a bot.
   ["bot", 52, `?ip=${ip}&peek=1`],
-  ["settings", 850, ...SETTINGS.map((show) => `?show=${show}`), "?show=accounts&ask=1", "?show=TEXT&done=TEXT"],
+  ["settings", 1080, ...SETTINGS.map((show) => `?show=${show}`), "?show=accounts&ask=1", "?show=TEXT&done=TEXT"],
   ["setup", 100, ""],
   ["share", 930, `/${SHARED}`],
 ];
@@ -229,7 +229,6 @@ const FILES = [
   ["known", "application/json", "?scores=1"],
   // Says true, false or null.
   ["sites", "application/json", "?arrived=0123456789abcdef"],
-  ["payloads", "application/octet-stream", "?id=5&get=1"],
   ["export", "application/x-ndjson", "?what=addresses", "?what=columns", "?what=probes&range=7d", "?what=misses&range=7d&site=a.test"],
   ["export", "text/csv", "?what=experiment-log&month=2026-01&page=1", "?what=experiment-texts&month=2026-01&all=1"],
   ["export", "text/plain", "?what=experiment-note&week=2026-01-05", "?what=experiment-columns"],
@@ -264,8 +263,8 @@ for (const [name, least, ...all] of ASKED) {
           const address = dashboardPages("/lab")[name] + asked;
           const what = `${address}, ${which}`;
           const [even, odd] = [await drawn(address, plainly(text), numbers), await drawn(address, text, numbers)];
-          // A payload that is not there, and a bot without a number of requests.
-          const status = asked === "?id=TEXT" || (asked.endsWith("&peek=1") && !numbers) ? 404 : 200;
+          // A bot without a number of requests.
+          const status = asked.endsWith("&peek=1") && !numbers ? 404 : 200;
           assert.deepEqual([even.status, odd.status], [status, status], what);
           assert.equal(difference(settled(even.body), settled(odd.body), met), "", what);
           assert.deepEqual(faultsOf(odd), [], what);

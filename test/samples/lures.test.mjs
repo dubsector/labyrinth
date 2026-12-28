@@ -3,14 +3,14 @@
 // (tokens.test.mjs); this one is about the text and the paths.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { labyrinth, schedule } from "../src/trap.js";
-import { createLures, CATALOG, lureNumber } from "../src/lures.js";
-import { labyrinthFetch, labyrinthMiss, luresOf } from "../src/index.js";
-import { recordHit } from "../src/record.js";
-import { pace, defaultPolicy, planFor, READER_FILE_MS } from "../src/pacing.js";
-import { cleanBait, neverBait, normalizeRules, emptyRules } from "../src/rules.js";
-import { baitSuggestions } from "../src/suggest.js";
-import { faults, noteFaults } from "./lint.mjs";
+import { labyrinth, schedule } from "../../src/trap.js";
+import { createLures, CATALOG, lureNumber } from "../../src/lures.js";
+import { labyrinthFetch, labyrinthMiss, luresOf } from "../../src/index.js";
+import { recordHit } from "../../src/record.js";
+import { pace, defaultPolicy, planFor, READER_FILE_MS } from "../../src/pacing.js";
+import { cleanBait, neverBait, normalizeRules, emptyRules } from "../../src/rules.js";
+import { baitSuggestions } from "../../src/suggest.js";
+import { faults, noteFaults } from "../lint.mjs";
 
 const KEY = "a-key-for-the-tests-0123456789abcdef";
 const SITE = "https://site.test";
@@ -932,8 +932,8 @@ test("what is recorded about a lure is its number, never anything that was sent"
   const store = { LABYRINTH_AE: { writeDataPoint: (point) => points.push(point) } };
   const hostile = `${"../".repeat(30)}<script>alert(1)</script>${"A".repeat(100)}`.slice(0, 200);
   assert.equal(hostile.length, 200);
-  const record = (lures, path = "/.env") => {
-    recordHit(store, { path, kind: "env", ip: CLIENT, site: "site.test", delayMs: 7000, lures }, null, {});
+  const record = (lures, path = "/.env", more = {}) => {
+    recordHit(store, { ...more, path, kind: "env", ip: CLIENT, site: "site.test", delayMs: 7000, lures }, null, {});
     const point = points.pop();
     return [point.blobs[0], point.blobs[16], point.blobs[17], point.blobs[18], ...point.doubles.slice(5, 9)];
   };
@@ -950,7 +950,9 @@ test("what is recorded about a lure is its number, never anything that was sent"
   for (const name of [hostile, "__proto__", "L8", "", "10 OR 1=1"]) assert.equal(lureNumber(name), 0);
   // A path is stored without its token even when nothing says it is a lure's.
   assert.equal(record(null, `/backups/nightly-${W}/db-20261215.sql`)[0], "/backups/nightly-{t}/db-20261215.sql");
-  assert.equal(record(null, `/${hostile}`)[0], `/${hostile}`.slice(0, 200));
+  assert.equal(record(null, `/${hostile}`, { made: true })[0], `/${hostile}`.slice(0, 200));
+  // On a real site what may be somebody's key is only a length.
+  assert.equal(record(null, "/reset/4f8b2c1d9e7a6b5c3d2e1f0a")[0], "/reset/{24}");
 });
 
 test("a near miss is written down as one, and never becomes bait", async () => {
@@ -967,8 +969,8 @@ test("a near miss is written down as one, and never becomes bait", async () => {
     [`/ops/handover-${"0".repeat(20)}`, "/ops/handover-{t}", ""],
     [`/exports/vault-${"0".repeat(20)}.json`, "/exports/vault-{t}.json", ""],
     [`/handover-${"0".repeat(20)}`, "/handover-{t}", ""],
-    [`/${"0".repeat(20)}`, `/${"0".repeat(20)}`, ""],
-    [`/assets/app.${W}.js`, `/assets/app.${W}.js`, ""],
+    [`/${"0".repeat(20)}`, "/{20}", ""],
+    [`/assets/app.${W}.js`, `/assets/app.{${W.length}}.js`, ""],
     ["/about-us", "/about-us", ""],
   ];
   for (const [path] of table) {

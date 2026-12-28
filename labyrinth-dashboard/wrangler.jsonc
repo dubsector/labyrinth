@@ -72,6 +72,7 @@
   // a task of its own: the free plan allows a run 10 ms of CPU and 50 outside requests.
   "triggers": { "crons": ["*/3 * * * *"] },
 
-  // Keeps recent logs, with the CPU time of every run.
-  "observability": { "enabled": true }
+  // Keeps recent logs. Cloudflare's own line about each call is left out: it has the
+  // whole address in it, and with it what a bot wrote there.
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } }
 }

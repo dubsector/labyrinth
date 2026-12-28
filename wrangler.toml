@@ -38,6 +38,8 @@ OIDC_ISSUER = "https://auth.example.com"
 # The raw copy in R2 leaves the scanners' addresses out. This line keeps them;
 # the owner's own (LABYRINTH_IGNORE_IPS) are never copied.
 # LABYRINTH_ARCHIVE_IPS = "full"
+# Where the box can be opened, if there is one: its address on workers.dev.
+# LABYRINTH_BOX_URL = "https://labyrinth-box.example.com"
 
 # Trapped probes, and requests that found nothing. Sites that carry the trap
 # bind the same two datasets and the same KV namespace.
@@ -54,8 +56,8 @@ dataset = "labyrinth_misses"
 binding = "LABYRINTH_KV"
 id = "your-kv-namespace-id"
 
-# Each day's totals, kept for good: no addresses, only sums. Also what bots sent (90
-# days), the users of the dashboard with their sign-in history and the change log, and a
+# Each day's totals, kept for good: no addresses, only sums. Also what kind of
+# attacks bots sent (90 days), the users of the dashboard with their sign-in history and the change log, and a
 # copy of what was saved in the last minutes, so the dashboard shows it at once. Optional.
 # The tables make themselves. Your own: npx wrangler d1 create labyrinth
 [[d1_databases]]
@@ -77,3 +79,16 @@ crons = ["*/3 * * * *"]
 # Keeps recent logs, with the CPU time of every run.
 [observability]
 enabled = true
+# Cloudflare's own log line of a call has the whole address in it, and with it what a
+# bot wrote there.
+[observability.logs]
+enabled = true
+invocation_logs = false
+
+# Optional: the box, a Worker of its own that keeps what bots sent, locked (wrangler.box.toml
+# has the steps). Through this binding things can only be put in. Without it the dashboard
+# still says what each attack was, and what was sent is not kept.
+# [[services]]
+# binding = "LABYRINTH_BOX"
+# service = "labyrinth-box"
+# entrypoint = "add"
