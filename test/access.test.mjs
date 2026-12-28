@@ -141,7 +141,7 @@ test("signing in again: signed out there first, and only a token made after that
   const body = new URLSearchParams({ token: formToken, do: "feed", on: "1" }).toString();
   const asked = await get("/settings", { method: "POST", body, headers: { origin: HOST, cookie: session, "content-type": "application/x-www-form-urlencoded", "content-length": String(body.length) } });
   assert.equal(asked.status, 403);
-  const to = new URL(/<a class="go" href="([^"]+)"/.exec(await asked.text())[1]);
+  const to = new URL(/<a class="btn" href="([^"]+)"/.exec(await asked.text())[1]);
   assert.equal(to.origin + to.pathname, "https://my-team.cloudflareaccess.com/cdn-cgi/access/logout");
   assert.equal(to.searchParams.get("returnTo"), `${HOST}/callback`);
   const cookie = `${session}; ${cookieOf(asked, "labyrinth_oidc")}`;
@@ -151,6 +151,6 @@ test("signing in again: signed out there first, and only a token made after that
   assert.ok(!cookieOf(old, "labyrinth_session"));
   const fresh = await get("/callback", { headers: { "cf-access-jwt-assertion": await token({ iat: at + 2 }), cookie } });
   assert.equal(fresh.status, 200);
-  assert.match(await fresh.text(), /<button type="submit" class="go">Turn the data feed on<\/button>/);
+  assert.match(await fresh.text(), /<button type="submit">Turn the data feed on<\/button>/);
   assert.ok(cookieOf(fresh, "labyrinth_session"));
 });

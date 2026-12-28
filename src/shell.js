@@ -145,7 +145,7 @@ const BASE_CSS =
   `.columns label{display:flex;align-items:center;gap:.6rem;min-height:34px;white-space:nowrap;cursor:pointer}.columns div input{flex:none;width:1.1rem;min-height:0;height:1.1rem;margin:0;accent-color:var(--green)}.columns .btn{width:100%}.columns div .btn{margin-top:.5rem}` +
   // The plain pages: one quiet panel in the middle of the screen.
   `.plain{max-width:34rem;margin:12vh auto 0;text-align:center;padding:2.25rem 1.5rem}.plain .logo{width:4rem;height:4rem}` +
-  `.plain h1{font-size:1.3rem;letter-spacing:.04em;color:var(--green);margin:.75rem 0 1rem}.plain p{margin:0}.plain a{display:inline-block;padding:.65rem .15rem}` +
+  `.plain h1{font-size:1.3rem;letter-spacing:.04em;color:var(--green);margin:.75rem 0 1rem}.plain p{margin:0}.plain a{display:inline-block;padding:.65rem .15rem}.plain a.btn{display:inline-flex;padding:0 .9rem}.plain .act{margin:1.25rem 0 .5rem}` +
   // A big screen shows more of a list: as many rows as fit under the bar and the
   // filter, and more of what is cut to one line.
   `@media (min-width:1100px){.scroll{max-height:max(600px,100vh - 11rem)}}@media (min-width:1700px){td.line{max-width:27vw}}` +

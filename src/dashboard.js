@@ -279,7 +279,7 @@ export async function dashboard(request, env, ctx = null) {
     const page = Object.keys(pages).find((key) => pages[key] === to.split("?")[0]);
     const what = asksAgain(page, fields);
     fields.set("token", await formToken(cfg.cookieSecret, now));
-    const button = form && what ? `</p><form method="post" action="${esc(to)}">${[...fields].map(([key, value]) => `<input type="hidden" name="${esc(key)}" value="${esc(value)}">`).join("")}<button type="submit" class="go">${esc(what)}</button></form><p>` : "";
+    const button = form && what ? `</p><form class="act" method="post" action="${esc(to)}">${[...fields].map(([key, value]) => `<input type="hidden" name="${esc(key)}" value="${esc(value)}">`).join("")}<button type="submit">${esc(what)}</button></form><p>` : "";
     return htmlResponse(plain(`Signed in again. ${button ? "One more click does it." : "Now you can make that change."}`, `${button}<a href="${esc(to)}">${button ? "Leave it as it is" : "Go back"}</a>`), 200, [
       ["set-cookie", setCookie("labyrinth_session", next, Math.max(1, before.exp - Math.floor(Date.now() / 1000)), BASE)],
       ["set-cookie", device],
@@ -505,7 +505,7 @@ export async function dashboard(request, env, ctx = null) {
         /** @type {[string, object]} */
         const [to, stash] = access ? [`${accessLogout(access)}?returnTo=${encodeURIComponent(redirectUri)}`, {}] : await loginAt(true);
         // A page and not a redirect: a form of ours may only lead to our own address.
-        return htmlResponse(plain("Sign in again to do this. It keeps somebody with a stolen session from doing it, and counts for five minutes.", `</p><p><a class="go" href="${esc(to)}">Sign in again</a> <a href="${esc(again.to)}">Not now</a>`), 403, [
+        return htmlResponse(plain("Sign in again to do this. That way nobody can do it with a stolen session. It counts for five minutes.", `</p><p class="act"><a class="btn" href="${esc(to)}">Sign in again</a></p><p><a href="${esc(again.to)}">Not now</a>`), 403, [
           ["set-cookie", setCookie("labyrinth_oidc", await seal(cfg.cookieSecret, { ...stash, began: Date.now(), again }), LOGIN_TTL, BASE)],
         ]);
       } catch (err) {

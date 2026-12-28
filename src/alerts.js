@@ -16,7 +16,7 @@ import { explain } from "./explain.js";
 import { KINDS } from "./attacks.js";
 import { duration } from "./report.js";
 import { cleanHost, oneSite } from "./sites-list.js";
-import { readUntold, markTold, readNames } from "./people.js";
+import { readUntold, markTold, readNames, FRESH } from "./people.js";
 
 // hour: of Mondays, in UTC, for the week's report.
 export const ALERTS = { read: 40, text: 1500, perDay: 20, told: 100, hour: 13 };
@@ -96,14 +96,14 @@ export const TEST = { title: "Labyrinth: test", message: "Alerts reach this phon
 // Sent at the sign-in itself, and by the hourly run for one that did not go out. It
 // counts apart from ALERTS.perDay: no number of other messages may keep this one back.
 // The user name is the login's own, or none: an address does not leave the dashboard.
-const NEW = { device: "This browser never did before", place: "Nobody signed in to this account from there before" };
+const NEW = { device: "That browser is new for this account", place: "That country is new for this account" };
 async function signInMessage(env, { email, country, browser, fresh }, names) {
   const { countryName } = await import("./bot.js");
   const { settings } = dashboardPages(dashboardBase(env));
   const where = countryName(country);
   return {
-    title: `Labyrinth: a sign-in from a new ${fresh.map((f) => ({ device: "device", place: "country" })[f]).join(" and ")}`,
-    message: `${names.get(email) || "Somebody on your list"} signed in with ${browser === "Unknown" ? "an unknown browser" : browser}${where ? ` from ${where}` : ""}. ${fresh.map((f) => NEW[f]).join(". ")}. If that was not them, open the sign-in history now.`,
+    title: `Labyrinth: a sign-in from a new ${fresh.map((f) => FRESH[f]).join(" and ")}`,
+    message: `${names.get(email) || "Somebody on your list"} signed in with ${browser === "Unknown" ? "an unknown browser" : browser}${where ? ` from ${where}` : ""}. ${fresh.length > 1 ? "Both are new for this account" : NEW[fresh[0]]}. If that was not them, open the sign-in history now.`,
     tags: ["bust_in_silhouette"],
     priority: 4,
     page: `${settings}?show=signins`,

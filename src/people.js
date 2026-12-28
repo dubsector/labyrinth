@@ -388,7 +388,7 @@ export const REFUSED = { list: "Not listed", other: "Other login" };
 const IP = /^[0-9a-f:.]{3,45}$/i;
 // What can be new about a sign-in that worked: this browser never signed in as this
 // person before, or none of their sign-ins that are still listed came from this country.
-export const FRESH = { device: "New device", place: "New country" };
+export const FRESH = { device: "device", place: "country" };
 //   known  whether this browser has signed in as this person before (dashboard.js)
 // Returns what was new, as names of FRESH, and the line's number: { id, fresh }.
 export async function noteSignIn(env, { email, ip = "", country = "", ua = "", refused = "", known = true }, now = Date.now()) {

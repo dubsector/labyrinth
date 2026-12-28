@@ -196,7 +196,7 @@ async function longSince(env) {
   await quiet(() => signIn(env, b, OWNER, "one", { when: Date.now() - 3600_000 }));
   return b;
 }
-const linkIn = (html) => /<a class="go" href="([^"]+)"/.exec(html)[1].replace(/&amp;/g, "&");
+const linkIn = (html) => /<a class="btn" href="([^"]+)"/.exec(html)[1].replace(/&amp;/g, "&");
 
 test("what lets others in or sends data away asks to sign in again, and one more click does it", async () => {
   const env = settings();
@@ -214,7 +214,7 @@ test("what lets others in or sends data away asks to sign in again, and one more
   assert.equal(again.status, 200);
   const page = await again.text();
   assert.match(page, /One more click does it/);
-  assert.match(page, /<button type="submit" class="go">Add new@site\.test as Analyst<\/button>/);
+  assert.match(page, /<button type="submit">Add new@site\.test as Analyst<\/button>/);
   assert.deepEqual(people(env), [], "coming back changes nothing by itself");
   const form = Object.fromEntries([...page.matchAll(/<input type="hidden" name="([^"]*)" value="([^"]*)">/g)].map((m) => [m[1], m[2]]));
   assert.equal((await send(env, b, "/settings", form)).status, 303);
