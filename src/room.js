@@ -110,6 +110,7 @@ export class LiveRoom {
 
   // ---- who comes and goes ----------------------------------------------------------
 
+  /** @type {(asked: { enter?: any[], leave?: any[] }, now: number) => Promise<Response>} */
   async visits({ enter = [], leave = [] }, now) {
     if (this.off) return json({ off: true }, 403);
     if (this.day !== dayOf(now)) [this.day, this.used, this.saved] = [dayOf(now), {}, {}];
