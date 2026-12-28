@@ -1,0 +1,277 @@
+// A Labyrinth in another Cloudflare account and the dashboard, both whole, talking to each
+// other through the two doors. All records in here are harmless and made up.
+import { test, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { withLabyrinth, forget } from "../src/index.js";
+import { HEADER, KINDS, LINK, belongsTo, freshPair, isAddress, readLink, signed, takeRecord } from "../src/link.js";
+import { ACCOUNTS, accountNav, changeAccount, chosenAccount, forMaze, readAccounts, withAccounts } from "../src/accounts.js";
+import { cutFor } from "../src/handed.js";
+import { cutRows, nodeScheduled } from "../src/node.js";
+import { drawAccounts, stateOf } from "../src/accounts-page.js";
+import { KEYS, ofAccount, onlyHere, withoutIgnored } from "../src/store.js";
+import { mayPress } from "../src/people.js";
+import { TRAP_VERSION } from "../src/version.js";
+
+// 12:01 on a day: neither the minute for the settings nor one for other work.
+const NOON = Date.parse("2027-03-02T12:01:00Z");
+const MIN = 60000;
+function d1() {
+  const db = new DatabaseSync(":memory:");
+  const prepare = (text, args = []) => {
+    const all = () => {
+      const results = db.prepare(text).all(...args);
+      return { results, meta: { changes: Number(db.prepare("SELECT changes() AS n").get().n) } };
+    };
+    return { bind: (...more) => prepare(text, more), all: async () => all(), run: async () => all(), first: async () => db.prepare(text).get(...args) || null };
+  };
+  return { db, prepare, batch: async (list) => Promise.all(list.map((s) => s.run())) };
+}
+function kvOf(docs = {}) {
+  const kv = new Map(Object.entries(docs).map(([k, v]) => [k, JSON.stringify(v)]));
+  const seen = { puts: 0 };
+  return { kv, seen, get: async (key, how) => (kv.has(key) ? ((how && (how.type || how)) === "json" ? JSON.parse(kv.get(key)) : kv.get(key)) : null), put: async (key, text) => void (seen.puts++, kv.set(key, text)), delete: async (key) => void kv.delete(key) };
+}
+const dataset = () => ({ rows: [], writeDataPoint(p) { this.rows.push(p); } });
+const SITES = { v: 1, sites: [{ host: "shop.test", name: "The real shop", at: 5, key: "a".repeat(64), keyAt: 5 }, { host: "madeup.test", name: "Made up", at: 6, minotaur: true, api: true }], gone: ["former.test"] };
+const home = (more = {}) => ({ LABYRINTH_ROLE: "dashboard", LABYRINTH_DASHBOARD_HOST: "lab.test", LABYRINTH_DASHBOARD_PATH: "/", LABYRINTH_DB: d1(), LABYRINTH_KV: kvOf({ [KEYS.sites]: SITES }), LABYRINTH_AE: dataset(), LABYRINTH_MISS_AE: dataset(), ...more });
+const form = (fields) => new URLSearchParams(fields);
+const connect = (env, open, more = {}) => changeAccount(env, "connect", form({ name: "Second", sites: "madeup.test", daily: "1000", open, ...more }), NOON);
+const probe = (t, more = {}) => {
+  const b = KINDS.probes.texts.map(() => ""), d = KINDS.probes.numbers.map(() => 0);
+  Object.assign(b, { 0: "/old-page", 1: "page", 3: "a tool", 4: "64500", 6: "DE", 8: "madeup.test", 15: TRAP_VERSION, ...more.b });
+  Object.assign(d, { 1: 7000, 16: 3, 19: 77, ...more.d });
+  return { t, i: more.i || "192.0.2.10", b, d };
+};
+const worker = withLabyrinth({ fetch: async () => new Response("nothing here", { status: 404 }) });
+const ctx = { waitUntil: (p) => void Promise.resolve(p).catch(() => {}), passThroughOnException() {} };
+const now = { at: NOON };
+async function ask(env, link, door, content, { at = now.at, turn = at, body = JSON.stringify(content), mark = {}, late = body } = {}) {
+  const { atDoor } = await import("../src/accounts.js");
+  const headers = { [HEADER]: await signed({ ...link, ...mark }, { door, at: Math.floor(at / 1000), turn, body }), "content-length": String(late.length) };
+  const url = new URL(`https://lab.test/node/${door}`);
+  const res = await atDoor(new Request(url, { method: "POST", headers, body: late }), env, url, now.at);
+  return { status: res.status, said: await res.json() };
+}
+const sec = (ms) => Math.floor(ms / 1000);
+beforeEach(() => {
+  forget();
+  now.at = NOON;
+});
+
+test("the secret of the other account is read back, and nothing else passes for one", async () => {
+  const pair = await freshPair();
+  assert.deepEqual(readLink(`${pair.open}.${pair.secret}@lab.test/lab/`), { ...pair, url: "https://lab.test/lab" });
+  for (const bad of ["", "x", `${pair.open}@lab.test`, `${pair.open}.${pair.secret}@lab.test?x=1`, `${pair.open}.${pair.secret}@http://lab.test`]) assert.equal(readLink(bad), null);
+});
+
+test("only a signed call that is new gets in", async () => {
+  const env = home();
+  const pair = await freshPair(), other = await freshPair();
+  assert.equal(await connect(env, pair.open), "");
+  const good = { kind: "probes", from: 0, to: sec(NOON) - 120, rows: [probe(sec(NOON) - 300)] };
+  assert.equal((await ask(env, other, "push", good)).said.error, "withdrawn", "a key nobody connected");
+  assert.equal((await ask(env, pair, "push", good, { mark: { secret: other.secret } })).said.error, "signature");
+  assert.equal((await ask(env, pair, "push", good, { late: JSON.stringify({ ...good, from: 1 }) })).said.error, "signature", "a changed body");
+  assert.equal((await ask(env, pair, "push", good, { at: NOON - 301000 })).said.error, "clock");
+  assert.equal(env.LABYRINTH_AE.rows.length, 0);
+  assert.deepEqual((await ask(env, pair, "push", good)).said, { at: sec(NOON) - 120, taken: 1 });
+  assert.equal((await ask(env, pair, "push", good)).said.error, "again", "the same call once more");
+  assert.equal((await ask(env, pair, "push", good, { turn: NOON + 1 })).said.error, "often");
+  now.at = NOON + MIN;
+  assert.deepEqual((await ask(env, pair, "push", good)).said, { error: "place", at: sec(NOON) - 120 }, "records that came before");
+  assert.equal(env.LABYRINTH_AE.rows.length, 1);
+  now.at = NOON + 2 * MIN;
+  assert.equal(await changeAccount(env, "withdraw", form({ id: "1" }), now.at), "");
+  assert.equal((await ask(env, pair, "push", { ...good, from: good.to, to: good.to + 60 })).status, 403, "out at once");
+  assert.match(await connect(env, pair.open), /used here before/);
+});
+
+test("the doors are not there for anybody else", async () => {
+  const env = home();
+  const pair = await freshPair();
+  const { atDoor } = await import("../src/accounts.js");
+  const url = new URL("https://lab.test/node/push");
+  assert.equal(await atDoor(new Request(url, { method: "POST", body: "{}" }), env, url, NOON), null);
+  assert.equal(await atDoor(new Request(url, { headers: { [HEADER]: "x" } }), env, url, NOON), null);
+  const elsewhere = new URL("https://shop.test/node/push");
+  const headers = { [HEADER]: await signed(pair, { door: "push", at: sec(NOON), turn: NOON, body: "{}" }) };
+  assert.equal(await atDoor(new Request(elsewhere, { method: "POST", headers, body: "{}" }), env, elsewhere, NOON), null);
+  assert.equal((await atDoor(new Request(url, { method: "POST", headers: { ...headers, "content-length": String(LINK.bytes + 1) }, body: "{}" }), env, url, NOON)).status, 413);
+});
+
+test("a record is marked by the dashboard, and says how late it came", () => {
+  const its = { account: 3, sites: ["madeup.test"], now: NOON };
+  const taken = takeRecord("probes", probe(sec(NOON) - 90, { d: { 9: 1 } }), its);
+  assert.equal(taken.doubles[9], 7);
+  assert.equal(taken.doubles[16], 3 + 1024 * 90);
+  assert.equal(taken.doubles[19], 0, "no number of something that is not here");
+  const miss = { t: sec(NOON) - 90, i: "2001:db8::1", b: ["/old-page", "GET", "", "", "", "", "", "madeup.test", "", "", "", TRAP_VERSION, ""], d: [1, 5] };
+  assert.deepEqual(takeRecord("misses", miss, its).doubles, [1, 5, 0, 0, 0, 0, 0, 0, 0, 6]);
+});
+
+test("what no Labyrinth would write is dropped", () => {
+  const its = { account: 1, sites: ["madeup.test"], now: NOON };
+  const t = sec(NOON) - 90;
+  assert.ok(takeRecord("probes", probe(t), its));
+  for (const [why, row] of Object.entries({
+    "another site": probe(t, { b: { 8: "shop.test" } }),
+    "a name that only ends alike": probe(t, { b: { 8: "notmadeup.test" } }),
+    "no address": probe(t, { i: "' OR 1" }),
+    "the name of the dashboard's own tests": probe(t, { i: "labyrinth-check" }),
+    "too long": probe(t, { b: { 0: `/${"a".repeat(200)}` } }),
+    "a path with a query": probe(t, { b: { 0: "/old-page?mail=x" } }),
+    "a kind with odd characters": probe(t, { b: { 1: "<b>" } }),
+    "a number that is none": probe(t, { d: { 1: 1.5 } }),
+    "one that is too large": probe(t, { d: { 9: 2 } }),
+    "tomorrow": probe(sec(NOON) + 60),
+    "three days ago": probe(sec(NOON) - 3 * 86400),
+    "a field too many": { ...probe(t), b: [...probe(t).b, "more"] },
+    "nothing": null,
+  })) assert.equal(takeRecord("probes", row, its), null, why);
+  assert.equal(takeRecord("probes", { ...probe(t), raw: "all of it" }, its).raw, undefined);
+  assert.equal(takeRecord("probes", probe(t, { b: { 3: "a\u202etool\u200b" } }), its).blobs[3], "a tool ");
+  for (const ip of ["192.0.2.1", "2001:db8::1", "::1", "unknown"]) assert.ok(isAddress(ip), ip);
+  for (const ip of ["", ":::", "1.2.3", "300.1.1.1", "1:2:3", "::1::"]) assert.ok(!isAddress(ip), ip);
+  assert.ok(belongsTo("api.madeup.test", ["madeup.test"]) && belongsTo("www.madeup.test", ["madeup.test"]) && !belongsTo("else.madeup.test", ["madeup.test"]));
+});
+
+test("an account stops at its limit, and all of them at theirs", async () => {
+  const env = home();
+  const pair = await freshPair();
+  await connect(env, pair.open, { daily: "100" });
+  const rows = (n) => Array.from({ length: n }, () => probe(sec(now.at) - 200));
+  const first = await ask(env, pair, "push", { kind: "probes", from: 0, to: sec(now.at) - 120, rows: rows(70) });
+  assert.equal(first.said.taken, 70);
+  now.at += 5 * MIN;
+  assert.equal((await ask(env, pair, "push", { kind: "probes", from: first.said.at, to: sec(now.at) - 120, rows: rows(70) })).said.taken, 30);
+  const [a] = await readAccounts(env, now.at);
+  assert.deepEqual([a.taken, a.dropped, env.LABYRINTH_AE.rows.length], [100, 40, 100]);
+  assert.equal(stateOf(a, sec(now.at))[0], "Limit reached");
+  const [next] = await readAccounts(env, now.at + 86400000);
+  assert.deepEqual([next.taken, next.dropped], [0, 0]);
+  const second = await freshPair();
+  await connect(env, second.open, { name: "Third", sites: "other.test", daily: "15000" });
+  env.LABYRINTH_DB.db.prepare("UPDATE accounts SET taken = ? WHERE id = 1").run(ACCOUNTS.all - 10);
+  assert.equal((await ask(env, second, "push", { kind: "probes", from: 0, to: sec(now.at) - 120, rows: Array.from({ length: 30 }, () => probe(sec(now.at) - 200, { b: { 8: "other.test" } })) })).said.taken, 10);
+  assert.equal((await ask(env, pair, "push", { kind: "probes", from: 0, to: 5, rows: rows(LINK.rows + 1) }, { turn: now.at + MIN })).status, 429);
+});
+
+test("only what belongs to the account is handed down", async () => {
+  const env = home();
+  for (const key of [KEYS.rules, KEYS.decisions, KEYS.mine, KEYS.returning, KEYS.pacing, KEYS.usage]) await env.LABYRINTH_KV.put(key, JSON.stringify({ v: 1, secret: "learned-on-shop" }));
+  await env.LABYRINTH_KV.put(KEYS.maze, JSON.stringify({ v: 1, day: 3, flagged: { "madeup.test": 5, "shop.test": 6 }, trials: null }));
+  const docs = await cutFor(env, ["madeup.test"]);
+  assert.deepEqual(Object.keys(docs), [KEYS.sites]);
+  assert.deepEqual(JSON.parse(docs[KEYS.sites]), { v: 1, sites: [{ host: "madeup.test", minotaur: true, api: true }] });
+  assert.doesNotMatch(JSON.stringify(docs), /shop|former|learned|aaaa|Made up/);
+  await env.LABYRINTH_KV.put(KEYS.sites, JSON.stringify({ ...SITES, sites: SITES.sites.map((s) => (s.host === "madeup.test" ? { ...s, daedalus: 9 } : s)) }));
+  const more = await cutFor(env, ["madeup.test"]);
+  assert.deepEqual(JSON.parse(more[KEYS.maze]).flagged, { "madeup.test": 5 });
+});
+
+test("records of other accounts count for nothing here, unless a page asks for them", async () => {
+  const env = home();
+  const before = withoutIgnored(env);
+  assert.equal(withoutIgnored(await withAccounts(env)), before, "with no account connected nothing changes");
+  assert.equal(onlyHere(await withAccounts(env)), "");
+  assert.equal(accountNav(await withAccounts(env), "/"), "");
+  await connect(env, (await freshPair()).open, { name: "<b>Second</b>" });
+  const more = await withAccounts(env);
+  assert.equal(withoutIgnored(more), ` AND double10 < 2${before}`);
+  assert.equal(onlyHere(ofAccount(more, "all")), " AND double10 < 2", "what decides something never asks for all");
+  assert.equal(withoutIgnored(ofAccount(more, "all")), before);
+  assert.equal(withoutIgnored(ofAccount(more, "1")), ` AND floor(double10 / 2) = 1${before}`);
+  assert.deepEqual(["1", "home", "9", "1 OR 1", ""].map((asked) => chosenAccount(more, asked)), ["1", "home", "all", "all", "all"]);
+  assert.match(accountNav(more, "/"), /&lt;b&gt;Second/);
+  const broken = await withAccounts({ ...env, LABYRINTH_DB: { prepare: () => ({ all: async () => { throw new Error("down"); } }) } });
+  assert.equal(onlyHere(broken), " AND double10 < 2", "left out as well when it cannot be told");
+  // The made-up company lies in account 1, and no other is anywhere else.
+  assert.equal((await forMaze(more)).LABYRINTH_ACCOUNT, "home");
+  await env.LABYRINTH_KV.put(KEYS.sites, JSON.stringify({ v: 1, sites: [{ host: "madeup.test", at: 1, minotaur: true, api: true, daedalus: 9 }], gone: [] }));
+  assert.equal((await forMaze(more)).LABYRINTH_ACCOUNT, 1);
+  await env.LABYRINTH_KV.put(KEYS.sites, JSON.stringify({ v: 1, sites: ["madeup.test", "second.test"].map((host) => ({ host, at: 1, minotaur: true, api: true, daedalus: 9 })), gone: [] }));
+  assert.equal((await forMaze(more)).LABYRINTH_ACCOUNT, "home");
+});
+
+test("both ends together: settings come down, records go up, each once", async (t) => {
+  const env = home();
+  const pair = await freshPair();
+  await connect(env, pair.open);
+  const saved = { labyrinth: [], labyrinth_misses: [] };
+  const node = { LABYRINTH_ROLE: "node", LABYRINTH_LINK: `${pair.open}.${pair.secret}@lab.test`, LABYRINTH_DB: d1(), LABYRINTH_KV: kvOf(), CF_ACCOUNT_ID: "b", LABYRINTH_AE_TOKEN: "t" };
+  let down = false;
+  t.mock.timers.enable({ apis: ["Date"], now: NOON });
+  t.mock.method(globalThis, "fetch", async (input, init) => {
+    const url = String(input);
+    if (url.startsWith("https://lab.test/")) {
+      if (down) throw new Error("no way through");
+      return worker.fetch(new Request(url, { ...init, headers: { ...init.headers, "content-length": String(init.body.length) } }), env, ctx);
+    }
+    const [, table, from, to] = /FROM (\w+) WHERE toUnixTimestamp\(timestamp\) >= (\d+) AND toUnixTimestamp\(timestamp\) < (\d+)/.exec(init.body);
+    const rows = saved[table].filter((r) => r.t >= Number(from) && r.t < Number(to)).sort((a, b) => a.t - b.t).slice(0, LINK.rows + 1);
+    return Response.json({ data: rows.map((r) => ({ t: String(r.t), index1: r.i, ...Object.fromEntries(r.b.map((v, i) => [`blob${i + 1}`, v])), ...Object.fromEntries(r.d.map((v, i) => [`double${i + 1}`, v])) })) });
+  });
+  const run = async (minutes) => {
+    for (let i = 0; i < minutes; i++) {
+      await nodeScheduled(node, Date.now());
+      t.mock.timers.tick(MIN);
+    }
+  };
+  await run(1);
+  assert.deepEqual(JSON.parse(node.LABYRINTH_KV.kv.get(KEYS.sites)).sites, [{ host: "madeup.test", minotaur: true, api: true }]);
+  for (let i = 0; i < 250; i++) saved.labyrinth.push(probe(sec(Date.now()) - 200 + Math.floor(i / 3), { b: { 0: `/old-page-${i}` } }));
+  await run(12);
+  const paths = () => env.LABYRINTH_AE.rows.map((r) => r.blobs[0]);
+  assert.equal(paths().length, 250);
+  assert.equal(new Set(paths()).size, 250);
+  // The line breaks for three hours. What came in meanwhile is there afterwards, with its own time.
+  down = true;
+  const lost = sec(Date.now());
+  saved.labyrinth.push(probe(lost, { b: { 0: "/while-it-was-down" } }));
+  await run(180);
+  assert.equal(paths().length, 250);
+  down = false;
+  await run(6);
+  const late = env.LABYRINTH_AE.rows.at(-1);
+  assert.equal(late.blobs[0], "/while-it-was-down");
+  assert.ok(Math.floor(late.doubles[16] / 1024) >= 3 * 3600 && late.doubles[16] % 1024 === 3);
+  const [account] = await readAccounts(env, Date.now());
+  assert.equal(account.version, TRAP_VERSION);
+  assert.equal(node.LABYRINTH_KV.seen.puts, 1, "stored only when something changed");
+});
+
+test("rows are cut between two seconds", () => {
+  const rows = (list) => list.map((t) => ({ t }));
+  assert.deepEqual(cutRows(rows([1, 2, 3]), 9, 3), { rows: rows([1, 2, 3]), next: 9 });
+  assert.deepEqual(cutRows(rows([1, 2, 3, 3]), 9, 3), { rows: rows([1, 2]), next: 3 });
+  assert.deepEqual(cutRows(rows([4, 4, 4, 4]), 9, 3), { rows: rows([4, 4, 4]), next: 5 });
+});
+
+test("only an owner may press anything there, and what is wrong is said", async () => {
+  for (const act of ["connect", "accountsave", "newkey", "withdraw"]) {
+    assert.ok(mayPress("owner", "settings", act));
+    for (const role of ["analyst", "viewer"]) assert.ok(!mayPress(role, "settings", act), `${role} ${act}`);
+  }
+  const env = home();
+  const { open } = await freshPair();
+  assert.match(await connect(env, "short"), /not a public key/);
+  assert.match(await connect(env, open, { name: " " }), /name/);
+  assert.match(await connect(env, open, { sites: "not a site" }), /sites/);
+  assert.match(await connect(env, open, { daily: "15001" }), /between 100 and 15000/);
+  assert.equal(await connect(env, open), "");
+  assert.match(await connect(env, (await freshPair()).open), /already belongs/);
+  assert.match(await changeAccount(env, "withdraw", form({ id: "7" }), NOON), /no such account/);
+});
+
+test("the section shows each account, and asks before one is withdrawn", async () => {
+  const parts = { row: (name, about, does, more = "") => `[${name}|${about}|${does}|${more}]`, hidden: (f) => JSON.stringify(f), here: "/settings", card: (title, inner) => inner, ago: () => "a while ago", now: 100000 };
+  const one = { id: 1, name: "<i>Second", sites: ["madeup.test"], daily: 1000, taken: 5, dropped: 2, gone: 0, heard: 99990, version: "0.1.0" };
+  const shown = drawAccounts([one], parts);
+  assert.match(shown, /&lt;i&gt;Second/);
+  assert.match(shown, /Reporting/);
+  assert.match(shown, new RegExp(`${TRAP_VERSION.replaceAll(".", "\\.")} is out`));
+  assert.doesNotMatch(shown, /"do":"withdraw"/);
+  assert.match(drawAccounts([one], { ...parts, ask: 1 }), /"do":"withdraw"/);
+  assert.deepEqual([{ ...one, heard: 0 }, { ...one, heard: 1 }, { ...one, gone: 5 }].map((a) => stateOf(a, 100000)[0]), ["Waiting", "Quiet", "Withdrawn"]);
+});

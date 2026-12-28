@@ -22,7 +22,7 @@ import { withoutKnown } from "./known.js";
 import { PARTS, ROWLESS, SLOTS, WAYS, placeOf } from "./places.js";
 import { grouped } from "./shell.js";
 import { sha256, utf8 } from "./hmac.js";
-import { KEYS, canQuery, datasetOf, readDoc, readDocForChange, sql, withoutIgnored, writeDoc } from "./store.js";
+import { ARRIVED, happened, KEYS, canQuery, datasetOf, readDoc, readDocForChange, sql as ask, withoutIgnored, writeDoc } from "./store.js";
 import { askTables, changeMaze, entryOf, logLine, planLine, pressLines, pressedLately, putTables } from "./trial-tables.js";
 import { TRIALS, beliefsOf, chanceOf, chancesAt, crowdOf, gainOf, groupOf, judge, keptFor, kindOf, listsFor, namer, normalizeBoard, normalizePlan, printOf, readCode, tileOf } from "./trials.js";
 import { TRAP_VERSION } from "./version.js";
@@ -88,6 +88,9 @@ export async function trying({ env, at, marks }, step, day, slice, work) {
 export const ended = (step, day, slice) => [day, `try ${step}`, slice, 1, 0, 1];
 // Half as many after two of those runs, a quarter after four.
 const fewer = (many, cut) => Math.max(50, Math.round(many / 2 ** Math.floor(cut / CUT)));
+
+// Records of another account come a few minutes late, and say by how much (link.js).
+const sql = (env, text) => ask(env, text.replaceAll(ARRIVED, happened(env)));
 
 export async function noteTrials(env, { now = Date.now() } = {}) {
   if (!env.LABYRINTH_KV || !env.LABYRINTH_DB || !canQuery(env)) return "skipped";
@@ -199,7 +202,7 @@ async function mendPlan({ env, plan }) {
 
 // ---- rows ------------------------------------------------------------------------------------
 
-const TIME = "toUnixTimestamp(timestamp)";
+const TIME = ARRIVED;
 // Left before it was done. A hang-up that nobody reported is stored near the full length, and says nothing.
 const LEFT = "double3 = 0 AND double2 > 0 AND double2 < double4 * 0.95";
 const GROUPED = `index1 AS ip, blob2 AS decoy, ${PORTAL_SQL} AS portal, if(blob9 LIKE 'old.%', 1, 0) AS onOld, double16 AS code, blob10 AS kind, blob13 AS stack, blob16 AS version, blob5 AS asn, blob7 AS country`;

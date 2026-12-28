@@ -46,7 +46,7 @@
 
 import { noteOwner } from "./mine.js";
 import { page, plain, htmlResponse, secure, heading } from "./shell.js";
-import { sql, canQuery, readDoc, withoutIgnored, datasetOf, dashboardBase, dashboardPages, trimSlash, KEYS } from "./store.js";
+import { sql, canQuery, readDoc, withoutIgnored, datasetOf, dashboardBase, dashboardPages, trimSlash, KEYS, ofAccount } from "./store.js";
 import { normalizeRules } from "./rules.js";
 import { withDecisions } from "./decide.js";
 import { newerVersion } from "./update.js";
@@ -441,7 +441,20 @@ export async function dashboard(request, env) {
     // Nothing to show yet, so the way to get there instead.
     if (name === "home" && own.bare) return new Response(null, { status: 302, headers: { location: pages.setup, "cache-control": "no-store", "x-robots-tag": "noindex" } });
   }
-  const answer = await entry.show(request, env, { url, session: { ...session, role, as: as && { role: as, token }, name: who.name, newer, danger, low, wrong, ...own }, token, base: BASE, home: HOME, pages, form });
+  // Which account's records the page shows, where there is more than one (accounts.js).
+  let shown = env;
+  let picked = "";
+  if (env.LABYRINTH_ACCOUNT) {
+    const { SHOWN, CHOICE, chosenAccount } = await import("./accounts.js");
+    if (SHOWN.includes(name)) {
+      const asked = url.searchParams.get("account");
+      const which = chosenAccount(env, asked ?? (readCookie(request, CHOICE) || ""));
+      shown = ofAccount(env, which);
+      if (asked !== null) picked = setCookie(CHOICE, which, 90 * 86400, BASE);
+    }
+  }
+  const answer = await entry.show(request, shown, { url, session: { ...session, role, as: as && { role: as, token }, name: who.name, newer, danger, low, wrong, ...own }, token, base: BASE, home: HOME, pages, form });
+  if (picked) answer.headers.append("set-cookie", picked);
   // The app's description and its icons, and no other file: Chrome loads them as the page would.
   const policy = answer.headers.get("content-security-policy") || "";
   if (policy.includes("img-src data:")) answer.headers.set("content-security-policy", policy.replace("img-src data:", `manifest-src ${url.origin}${pages.app}; img-src data: ${ICONS.map((name) => url.origin + pages[name]).join(" ")}`));
@@ -562,7 +575,7 @@ async function activity(request, env, { url, session, base, home, pages }) {
   const hiding = chosen.get("known") === "hide";
   // A site that was taken off the list since is no choice any more.
   const site = chosen !== url.searchParams && normalizeSites(sites).gone.includes(chosen.get("site")) ? "" : chosen.get("site");
-  const body = head + (await report((text) => sql(env, text), { dataset: datasetOf(env), base: home, botPage: pages.bot, livePage: pages.live, marks: marksOf(badges), verdicts: verdictsOf(knownBots), exportBase: mayOpen(session.role, "export") ? pages.export : "", range: chosen.get("range"), site, rules, names: siteNames(sites), listed: normalizeSites(sites), except: withoutIgnored(env) + (hiding ? withoutKnown(knownBots) : ""), hiding, only: chosen.get("only") || "", networks, lookup, remember: true, piece, kits, news: piece === "who" ? normalizeNews(newsDoc) : null, testers: (rows) => nameTesters(rows, gangsDoc), signs: top && !byTool ? {} : normalizeGangs(gangsDoc).signs }));
+  const body = head + (top ? (await import("./accounts.js")).accountNav(env, home) : "") + (await report((text) => sql(env, text), { dataset: datasetOf(env), base: home, botPage: pages.bot, livePage: pages.live, marks: marksOf(badges), verdicts: verdictsOf(knownBots), exportBase: mayOpen(session.role, "export") ? pages.export : "", range: chosen.get("range"), site, rules, names: siteNames(sites), listed: normalizeSites(sites), except: withoutIgnored(env) + (hiding ? withoutKnown(knownBots) : ""), hiding, only: chosen.get("only") || "", networks, lookup, remember: true, piece, kits, news: piece === "who" ? normalizeNews(newsDoc) : null, testers: (rows) => nameTesters(rows, gangsDoc), signs: top && !byTool ? {} : normalizeGangs(gangsDoc).signs }));
   // How long the page took to draw, nearly all of it waiting for answers.
   console.log("labyrinth", "activity drawn:", JSON.stringify({ piece, range: chosen.get("range") || "", ms: Date.now() - started }));
   if (!top) return htmlResponse(body, 200, [secure(randB64url(16))]);

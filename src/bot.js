@@ -6,7 +6,7 @@
 import { BREAK_IN, BROWSER, DRIVEN, SCRIPT, SWEEP, TOOK_PAGES, aimOf, browserIn, dressOf, isLogin, reachOf, wornIn } from "./aims.js";
 import { esc, page, htmlResponse, secure, heading, freshNonce, BUSY_JS } from "./shell.js";
 import { mayBe, mayOpen, mayPress } from "./people.js";
-import { sql, canQuery, readDoc, readDocForChange, withoutIgnored, isIgnored, ignoredIps, datasetOf, KEYS } from "./store.js";
+import { ARRIVED, happened, sql, canQuery, readDoc, readDocForChange, withoutIgnored, isIgnored, ignoredIps, datasetOf, KEYS } from "./store.js";
 import { card, note, table, cell, numCell, when, fmt, duration, trapName, lureText, addressCell, badges, REPORT_CSS, REPORT_JS } from "./report.js";
 import { targetFor, afterFor, wantedAs, UNSAID, shownAs, isScript } from "./classify.js";
 import { providerFor } from "./providers.js";
@@ -46,7 +46,7 @@ const num = (v) => Number(v) || 0;
 
 // Every address has been checked to be nothing but an address, so it is safe
 // in a query.
-export async function collectBot(run, { ips, dataset, except = "", alone = false }) {
+export async function collectBot(run, { ips, dataset, except = "", alone = false, time = ARRIVED }) {
   const list = ips.filter((ip) => ADDRESS.test(ip) && numberOf(ip)).map((ip) => `'${ip}'`);
   if (!list.length) return { steps: [], who: [], did: [], totals: {}, origins: [], twins: [], handed: [] };
   const recent = `FROM ${dataset} WHERE timestamp > NOW() - INTERVAL '${DAYS}' DAY`;
@@ -61,7 +61,7 @@ export async function collectBot(run, { ips, dataset, except = "", alone = false
     ),
     run(`SELECT blob1 AS path, blob2 AS kind, max(double6) AS lure, max(double3) AS stayed, max(double2) AS longest, ${n}, max(toUnixTimestamp(timestamp)) AS last ${from} GROUP BY path, kind ORDER BY ms DESC LIMIT ${BOT_LIMITS.groups}`),
     run(
-      `SELECT toUnixTimestamp(timestamp) AS t, index1 AS ip, blob1 AS path, blob2 AS kind, double2 AS ms, double3 AS stayed, blob9 AS site, blob20 AS sent, ` +
+      `SELECT ${time} AS t, index1 AS ip, blob1 AS path, blob2 AS kind, double2 AS ms, double3 AS stayed, blob9 AS site, blob20 AS sent, ` +
         `double6 AS lure, double7 AS flags, blob19 AS token, double13 AS net, double14 AS used, double15 AS from_net, double16 AS tests, double19 AS far, double20 AS payload ${from} ORDER BY t DESC LIMIT ${BOT_LIMITS.steps}`
     ),
   ]);
@@ -363,7 +363,7 @@ export async function factsNow(env, ip, { host, hosts = [] }) {
   if (!canQuery(env) || !ADDRESS.test(ip) || !numberOf(ip) || isIgnored(env, ip)) return null;
   const [docs, data, held, named] = await Promise.all([
     Promise.all([KEYS.gangs, KEYS.known, KEYS.rules, KEYS.decisions, KEYS.sites, KEYS.badges, KEYS.outside, KEYS.others, KEYS.networks, KEYS.names].map((key) => docOf(env, key))),
-    collectBot((query) => sql(env, query), { ips: [ip], dataset: datasetOf(env), except: withoutIgnored(env) }),
+    collectBot((query) => sql(env, query), { ips: [ip], dataset: datasetOf(env), time: happened(env), except: withoutIgnored(env) }),
     answersHeld(env, ip),
     hosts.length || env.LABYRINTH_LOOKUP_OFF ? hosts : hostNames(ip).catch(() => []),
   ]);
@@ -598,7 +598,7 @@ async function peek(env, ip) {
   if (!ADDRESS.test(ip) || !numberOf(ip) || isIgnored(env, ip) || !canQuery(env)) return piece("Nothing to show.", 404);
   try {
     const [data, held, gangsDoc, knownDoc, rulesDoc, decisions, worn, switches, others, networks] = await Promise.all([
-      collectBot((query) => sql(env, query), { ips: [ip], dataset: datasetOf(env), except: withoutIgnored(env), alone: true }),
+      collectBot((query) => sql(env, query), { ips: [ip], dataset: datasetOf(env), time: happened(env), except: withoutIgnored(env), alone: true }),
       answersHeld(env, ip),
       ...[KEYS.gangs, KEYS.known, KEYS.rules, KEYS.decisions, KEYS.badges, KEYS.outside, KEYS.others, KEYS.networks].map((key) => docOf(env, key)),
     ]);
@@ -624,7 +624,7 @@ async function peek(env, ip) {
 export async function scoresFor(env, ips) {
   const list = ips.filter((ip) => ADDRESS.test(ip) && numberOf(ip) && !isIgnored(env, ip));
   const [each, held, gangsDoc, knownDoc, rulesDoc, decisions, worn, switches, others, networks] = await Promise.all([
-    collectEach((query) => sql(env, query), { ips: list, dataset: datasetOf(env), except: withoutIgnored(env) }),
+    collectEach((query) => sql(env, query), { ips: list, dataset: datasetOf(env), time: happened(env), except: withoutIgnored(env) }),
     answersHeld(env, list),
     ...[KEYS.gangs, KEYS.known, KEYS.rules, KEYS.decisions, KEYS.badges, KEYS.outside, KEYS.others, KEYS.networks].map((key) => docOf(env, key)),
   ]);
@@ -732,7 +732,7 @@ export async function bot(request, env, ctx) {
   try {
     const [data, hosts, held] = await Promise.all([
 
-      collectBot((query) => sql(env, query), { ips: gang ? Object.keys(gang.members) : [ip], dataset: datasetOf(env), except: withoutIgnored(env) }),
+      collectBot((query) => sql(env, query), { ips: gang ? Object.keys(gang.members) : [ip], dataset: datasetOf(env), time: happened(env), except: withoutIgnored(env) }),
       gang || env.LABYRINTH_LOOKUP_OFF ? null : hostNames(ip).catch(() => null),
       gang ? {} : answersHeld(env, ip),
     ]);

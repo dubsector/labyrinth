@@ -6,6 +6,7 @@
 //
 // It shows on the Settings page under Health, in a line on every page while something
 // is wrong, and through the owner's alerts (alerts.js). It needs the LABYRINTH_DB database.
+import { belongsTo } from "./link.js";
 import { sql, canQuery, readDoc, writeDoc, withoutIgnored, datasetOf, KEYS } from "./store.js";
 import { normalizeGangs } from "./gangs.js";
 import { normalizeKnown } from "./known.js";
@@ -114,6 +115,9 @@ function lookAt({ gangs, known, wanted, rows, gone, before }, now) {
 }
 
 // Once an hour, before the alerts go out. Written down only when it changed, or once a day.
+// Without the sites that another account traps for by now: here they are quiet for a good reason.
+const withoutMoved = (env, rows) => rows && rows.filter((r) => !((env && env.LABYRINTH_ACCOUNTS) || []).some((a) => !a.gone && belongsTo(String(r.site), a.sites)));
+
 export async function noteHealth(env, { now = Date.now() } = {}) {
   if (!env.LABYRINTH_KV || !env.LABYRINTH_DB) return "no database, skipped";
   const at = Math.floor(now / 1000);
@@ -123,7 +127,7 @@ export async function noteHealth(env, { now = Date.now() } = {}) {
     canQuery(env) ? sql(env, `SELECT blob9 AS site, sum(if(toUnixTimestamp(timestamp) > ${at - DAY}, 1, 0) * _sample_interval) AS day, sum(if(toUnixTimestamp(timestamp) > ${at - DAY}, 0, 1) * _sample_interval) AS week FROM ${datasetOf(env)} WHERE toUnixTimestamp(timestamp) > ${at - 8 * DAY}${withoutIgnored(env)} GROUP BY site ORDER BY week DESC LIMIT 200`).catch(() => null) : null,
   ]);
   const before = normalizeHealth(stored);
-  const { levels, sites, sick } = lookAt({ gangs, known, wanted, rows, gone: normalizeSites(sitesDoc).gone, before }, at);
+  const { levels, sites, sick } = lookAt({ gangs, known, wanted, rows: withoutMoved(env, rows), gone: normalizeSites(sitesDoc).gone, before }, at);
   const open = [...sickRuns(runs, at), ...sick];
   const next = normalizeHealth({ at, levels, sites, open });
   const shape = (doc) => JSON.stringify([doc.open.map((p) => p.id), doc.levels, doc.sites.map((s) => s.host)]);

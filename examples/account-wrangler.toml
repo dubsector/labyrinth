@@ -1,0 +1,40 @@
+# A Labyrinth in a second Cloudflare account, with an allowance of its own. It traps by
+# itself, keeps what bots sent in its own account, and sends its records to your dashboard
+# once a minute. The dashboard's account is never opened to it: it only holds a key that
+# signs what it sends, and Settings, Accounts can withdraw that at any time.
+#
+# On your computer:   node tools/account-key.mjs lab.example.com
+# The public key goes into Settings, Accounts. The other line is this Worker's secret:
+#   npx wrangler secret put LABYRINTH_LINK
+# Three more secrets, all of this account and none shared with the first one:
+#   LABYRINTH_SEED       any long random text
+#   LABYRINTH_AE_TOKEN   an API token that may only read this account's analytics
+#   LABYRINTH_KEY        any other long random text
+name = "labyrinth"
+main = "front-worker.js"
+compatibility_date = "2026-11-17"
+
+[vars]
+LABYRINTH_ROLE = "node"
+CF_ACCOUNT_ID = "<the id of this second account>"
+
+# Every minute: one call to the dashboard, with new records or for its settings.
+[triggers]
+crons = ["* * * * *"]
+
+[[analytics_engine_datasets]]
+binding = "LABYRINTH_AE"
+dataset = "labyrinth"
+
+[[analytics_engine_datasets]]
+binding = "LABYRINTH_MISS_AE"
+dataset = "labyrinth_misses"
+
+[[kv_namespaces]]
+binding = "LABYRINTH_KV"
+id = "<a KV namespace of this account>"
+
+[[d1_databases]]
+binding = "LABYRINTH_DB"
+database_name = "labyrinth"
+database_id = "<a D1 database of this account>"

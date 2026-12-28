@@ -196,6 +196,11 @@ export const columnRows = () =>
 // leaves the address out unless its owner asked for it.
 export const columnsOf = (what, { addresses = true } = {}) =>
   COLUMNS[what].filter(([column]) => addresses || column !== "index1").map(([column, name]) => `${column} AS ${name}`).join(", ");
+// With other accounts connected, two columns hold a second thing (link.js). Here they are
+// taken apart again, and each line says which account it is from and how late it came.
+const SHARED = { "double10 AS unknown_name": "double10 - 2 * floor(double10 / 2) AS unknown_name", "double17 AS lookup_ms": "double17 - 1024 * floor(double17 / 1024) AS lookup_ms" };
+const takenApart = (columns, what) =>
+  `${columns.replace(/double1[07] AS \w+/g, (c) => SHARED[c] || c)}, floor(double10 / 2) AS account${what === "probes" ? ", floor(double17 / 1024) AS seconds_late" : ""}`;
 
 // The one query an export sends, and the name of the file it becomes, or
 // { error } when what was asked for is not on the short lists above. Nothing
@@ -216,7 +221,7 @@ export function exportQuery(env, { what, range, site }) {
   const dataset = what === "probes" ? datasetOf(env) : missesOf(env);
   return {
     text:
-      `SELECT ${columnsOf(what)} FROM ${dataset} ` +
+      `SELECT ${env.LABYRINTH_ACCOUNT ? takenApart(columnsOf(what), what) : columnsOf(what)} FROM ${dataset} ` +
       `WHERE timestamp > NOW() - INTERVAL '${RANGES[range].days}' DAY${withoutIgnored(env)}` +
       `${quoted ? ` AND ${SITE_COLUMN[what]} IN (${quoted})` : ""} ORDER BY time FORMAT JSONEachRow`,
     file: `labyrinth-${what}-${range}${quoted ? `-${oneSite(site)}` : ""}-${new Date().toISOString().slice(0, 10)}.ndjson`,

@@ -12,7 +12,8 @@
 // seconds. That is one request and one query, or none while the last answer is fresh:
 // 240 requests an hour of the 100,000 a day. The first answer goes back an hour, the ones
 // after it only as far as what is new, so that a burst has room.
-import { sql, canQuery, readDoc, withoutIgnored, datasetOf, KEYS } from "./store.js";
+import { accountNav } from "./accounts.js";
+import { happened, sql, canQuery, readDoc, withoutIgnored, datasetOf, KEYS } from "./store.js";
 import { page, htmlResponse, secure, heading, freshNonce, MINOTAUR } from "./shell.js";
 import { afterFor } from "./classify.js";
 import { normalizeRules } from "./rules.js";
@@ -107,7 +108,7 @@ export async function newest(env, now = Date.now(), after = 0) {
   const [bots, hour] = await Promise.all([
     again(`bots ${begin === since ? 0 : begin} ${others}`, LIVE.kept, async () => {
       const [rows, rules, decisions] = await Promise.all([
-        sql(env, `SELECT toUnixTimestamp(timestamp) AS t, index1 AS ip, blob1 AS path, blob2 AS kind, blob5 AS asn, blob7 AS country, blob8 AS city, double1 AS spot, double2 AS ms, double3 AS stayed ${from}${begin}${others} ORDER BY t DESC LIMIT ${LIVE.rows}`),
+        sql(env, `SELECT ${happened(env)} AS t, index1 AS ip, blob1 AS path, blob2 AS kind, blob5 AS asn, blob7 AS country, blob8 AS city, double1 AS spot, double2 AS ms, double3 AS stayed ${from}${begin}${others} ORDER BY t DESC LIMIT ${LIVE.rows}`),
         readDoc(env, KEYS.rules),
         readDoc(env, KEYS.decisions),
       ]);
@@ -173,7 +174,7 @@ export function drawLive() {
 export async function live(request, env, { session, base, pages }) {
   const nonce = freshNonce();
   const has = { ask: pages.liveNew, bot: pages.bot, home: pages.live, ...LIVE, gates: GATES, land: LAND, coasts: COASTS, borders: BORDERS, open: OPEN, lands: LANDS, names: KINDS.map(([name]) => name), mark: MINOTAUR.flatMap((row, y) => row.map(([a, b]) => [a, y, b - a + 1])) };
-  return htmlResponse(page("Labyrinth: live", heading(session, base, "live") + drawLive(), { app: base, css: REPORT_CSS + LIVE_CSS, script: `const HAS = ${JSON.stringify(has).replace(/</g, "\\u003c")};${LIVE_JS}`, nonce }), 200, [secure(nonce, true)]);
+  return htmlResponse(page("Labyrinth: live", heading(session, base, "live") + accountNav(env, pages.live) + drawLive(), { app: base, css: REPORT_CSS + LIVE_CSS, script: `const HAS = ${JSON.stringify(has).replace(/</g, "\\u003c")};${LIVE_JS}`, nonce }), 200, [secure(nonce, true)]);
 }
 
 // Runs in the browser. What a scanner sent only ever goes in through textContent.

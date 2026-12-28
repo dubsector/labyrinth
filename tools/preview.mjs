@@ -11,6 +11,8 @@
 //
 // tools/screenshots.mjs turns them into pictures.
 import { live, drawnFrom } from "../src/live.js";
+import { accountNav } from "../src/accounts.js";
+import { TRAP_VERSION } from "../src/version.js";
 import { spotOf } from "../src/distance.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import { page, plain, heading, views, VIEWS_CSS } from "../src/shell.js";
@@ -240,9 +242,16 @@ const marks = new Map([["192.0.2.14", 1], ["198.51.100.77", 2], ["203.0.113.9", 
 const results = answers(world({ now, days: RANGES[range].days, probes: 420 }), { bucket: RANGES[range].bucket, earlier: world({ now: now - RANGES[range].days * 86400, days: RANGES[range].days, probes: 300, seed: 9 }) });
 // QUIET=1: nobody followed a hint, as on most sites on most days.
 if (process.env.QUIET) results.followed = { rows: [] };
-const activity = page(
+// Two more accounts, made up: one that reports, and one that went quiet on an old version.
+const others = [
+  { id: 1, name: "Second account", sites: ["shop.example.net", "example.net"], daily: 15000, taken: 1284, dropped: 0, gone: 0, heard: Math.floor(Date.now() / 1000) - 40, version: TRAP_VERSION },
+  { id: 2, name: "Old project", sites: ["example.org"], daily: 5000, taken: 5000, dropped: 312, gone: 0, heard: Math.floor(Date.now() / 1000) - 5400, version: "0.49.0" },
+];
+const choosing = { LABYRINTH_ACCOUNT: "all", LABYRINTH_ACCOUNTS: others };
+const drawActivity = (choice = "") => page(
   "Labyrinth",
   heading(session, "/lab", "home", { learn: waitingCount }) +
+    choice +
     render({ key: range, range: RANGES[range], site: "", results }, { base: "/lab", botPage: "/lab/bot", marks, exportBase: "/lab/export", rules, hiding: false, now }),
   { css: REPORT_CSS, script: REPORT_JS, nonce: "preview" }
 );
@@ -471,7 +480,7 @@ const health = {
   runs: new Map(Object.keys(CHECKS).map((name) => [name, name === "most wanted" ? { ...runOf(name), good: now - 7 * 3600, bad: 2, state: "bad", error: "The numbers could not be read: 422, the question is too long" } : name === "raw copy" ? { ...runOf(name), good: 0, state: "off", note: "skipped" } : name === "dangerous site lists" ? { ...runOf(name), good: now - 5400, bad: 1, state: "bad", error: "No answer within 10 seconds" } : runOf(name)])),
   doc: { at: now, levels: { campaigns: [25, 25, 0], known: [15, 15, 0], wanted: [10, 10, 0] }, sites: [{ host: "example.com", day: 412, week: 2660 }, { host: "shop.example.com", day: 96, week: 742 }], open: [{ id: "empty", title: "13 campaigns show 0 probes", about: "Each was here in the last two weeks, so its count is wrong.", since: now - 9000 }] },
 };
-const settingsPage = (show, role = "owner") => page("Labyrinth: settings", heading({ ...session, role, email: role === "owner" ? session.email : "maya@example.com", name: role === "owner" ? "daedalus" : "maya", wrong: show === "health" ? 2 : 0 }, "/lab", "settings") + drawSettings(teamEnv, { ...seen, health, show, role, people: team, changes: changed, called: new Map([[session.email, "daedalus"], ["maya@example.com", "maya"]]), name: role === "owner" ? "daedalus" : "maya", signins: show === "signin" ? cameIn.filter((s) => s.email === (role === "owner" ? session.email : "maya@example.com")) : cameIn, email: role === "owner" ? session.email : "maya@example.com", options: { ...seen.options, theme: session.theme || "system", font: session.font || "follow" } }, { here: pages.settings, token: "preview", pages }), { css: REPORT_CSS + SETTINGS_CSS, script: REPORT_JS, nonce: "preview" });
+const settingsPage = (show, role = "owner", asked = 0) => page("Labyrinth: settings", heading({ ...session, role, email: role === "owner" ? session.email : "maya@example.com", name: role === "owner" ? "daedalus" : "maya", wrong: show === "health" ? 2 : 0 }, "/lab", "settings") + drawSettings(teamEnv, { ...seen, health, accounts: others, ask: asked, show, role, people: team, changes: changed, called: new Map([[session.email, "daedalus"], ["maya@example.com", "maya"]]), name: role === "owner" ? "daedalus" : "maya", signins: show === "signin" ? cameIn.filter((s) => s.email === (role === "owner" ? session.email : "maya@example.com")) : cameIn, email: role === "owner" ? session.email : "maya@example.com", options: { ...seen.options, theme: session.theme || "system", font: session.font || "follow" } }, { here: pages.settings, token: "preview", pages }), { css: REPORT_CSS + SETTINGS_CSS, script: REPORT_JS, nonce: "preview" });
 // History: thirty days of it, busier each week.
 const { draw: drawHistory } = await import("../src/history.js");
 const dayAt = (i) => new Date((now - (i + 1) * 86400) * 1000).toISOString().slice(0, 10);
@@ -513,6 +522,9 @@ const files = {
   "settings-health.html": settingsPage("health"),
   "settings-lookups.html": settingsPage("lookups"),
   "settings-claude.html": settingsPage("claude"),
+  "activity-accounts.html": drawActivity(accountNav(choosing, "/lab")),
+  "settings-accounts.html": settingsPage("accounts"),
+  "settings-accounts-withdraw.html": settingsPage("accounts", "owner", 1),
   "settings-users.html": settingsPage("users"),
   "settings-signins.html": settingsPage("signins"),
   "settings-changes.html": settingsPage("changes"),
@@ -532,7 +544,7 @@ const files = {
   "wanted.html": wantedPage,
   "reports.html": reportsPage,
   "live.html": livePage,
-  "activity.html": activity,
+  "activity.html": drawActivity(),
   "learning.html": learning,
   "plain-signed-out.html": plain("Signed out. ", `<a href="/lab">Sign in again</a>.`),
   "plain-locked.html": plain("Dashboard locked: no login is set up yet."),

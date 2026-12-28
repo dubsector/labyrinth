@@ -52,13 +52,14 @@
 // dashboard and the daily job are imported when they are first asked for, so a
 // scanner's request, or a visitor's, never pays for code it does not use.
 import { near } from "./near.js";
+import { HEADER } from "./link.js";
 import { labyrinth, serve, isBait, markedTool, toolFor } from "./trap.js";
 import { pace, voiceFor, normalizePolicy, defaultPolicy, DEFAULTS, READER_FILE_MS } from "./pacing.js";
 import { normalizeRules, emptyRules, learnedBait, neverBait } from "./rules.js";
 import { withDecisions } from "./decide.js";
 import { clientFor, firmTool, isCrawler } from "./classify.js";
 import { clientOf, recordHit, recordMiss } from "./record.js";
-import { KEYS, readDoc, isIgnored, normalizeMine, isDashboardRole, dashboardBase, dashboardPages, onDashboardHost, trimSlash } from "./store.js";
+import { KEYS, readDoc, isIgnored, normalizeMine, isDashboardRole, isNodeRole, dashboardBase, dashboardPages, onDashboardHost, trimSlash } from "./store.js";
 import { createBudget, BUDGET } from "./budget.js";
 import { exploitOf } from "./exploits.js";
 import { isCheck, answerCheck, isDoor, answerDoor } from "./check.js";
@@ -180,7 +181,7 @@ const isDashboard = (env, url) =>
 async function dashboardPage(request, env, ctx) {
   try {
     const [{ dashboard }, { withFresh }, { loadMine }] = await Promise.all([import("./dashboard.js"), import("./fresh.js"), import("./mine.js")]);
-    return await dashboard(request, await loadMine(withFresh(env)), ctx);
+    return await dashboard(request, await (await import("./accounts.js")).withAccounts(await loadMine(withFresh(env))), ctx);
   } catch (err) {
     console.log("labyrinth", "dashboard failed:", String(err && err.message));
     return failed();
@@ -275,6 +276,13 @@ export const mannerFor = (env, hostname) => mannerOf(ownSecret(env), hostname, h
 // What settles the times that a site names (waits.js), where no world is in force.
 const turnAt = (env, hostname) => turnFor(ownSecret(env), homeOf(hostname.toLowerCase()));
 const siteOf = (env, hostname) => worldOf(env.LABYRINTH_SEED, homeOf(hostname.toLowerCase()), { story: env[STORY] || null, hosts: env.LABYRINTH_COMPANY_HOSTS, wild: isWild(hostname), key: env.LABYRINTH_KEY });
+
+// A Labyrinth in another account that sends its records or asks what was learned
+// (accounts.js). Null for everybody else.
+async function door(request, env, url) {
+  if (!request.headers.has(HEADER) || !isDashboardRole(env)) return null;
+  return (await import("./accounts.js")).atDoor(request, env, url);
+}
 
 // Those that another web server passes on.
 const passedOn = new WeakSet();
@@ -492,7 +500,7 @@ function hooks(request, env, ctx, rules, policy, said, sent = null) {
       if (own) return;
       // Who else knows this one, if the owner has that switched on. Not only the
       // dashboard's Worker: a site with one of its own binds the same database.
-      if (env.LABYRINTH_DB) ctx.waitUntil(import("./arrive.js").then(({ arrived }) => arrived(env, hit.ip, { ua: c.userAgent, org: (request.cf && request.cf.asOrganization) || "" })).catch((err) => console.log("labyrinth", "not looked up on arrival:", String(err && err.message).slice(0, 120))));
+      if (env.LABYRINTH_DB && !isNodeRole(env)) ctx.waitUntil(import("./arrive.js").then(({ arrived }) => arrived(env, hit.ip, { ua: c.userAgent, org: (request.cf && request.cf.asOrganization) || "" })).catch((err) => console.log("labyrinth", "not looked up on arrival:", String(err && err.message).slice(0, 120))));
       // What it sent, whole, each different one once (payloads.js).
       const payload = env.LABYRINTH_DB && !head ? import("./payloads.js").then(({ keepPayload }) => keepPayload(env, request, { sent, family: ["shell", "import"].includes(hit.kind) ? hit.kind : (hit.sent && hit.sent.family) || "", attack: hit.kind === "exploit" })).catch((err) => (console.log("labyrinth", "payload not kept:", String(err && err.message).slice(0, 120)), 0)) : 0;
       // Stored once the scanner has left, so the row says how long it stayed.
@@ -582,10 +590,10 @@ export const JOBS = [
   ["what is new", async (env, now, step) => {
     // One that stays empty leaves the other its turn.
     if (every3(now, 1) || (!every3(now, 0) && !(await readDoc(env, KEYS.news)))) return step("new this week", async () => (await import("./news.js")).noteNews(env, { now }));
-    if (every3(now, 0) || !(await readDoc(env, KEYS.way))) return `through the maze: ${await step("through the maze", async () => (await import("./way.js")).noteWay(env, { now }))}`;
+    if (every3(now, 0) || !(await readDoc(env, KEYS.way))) return `through the maze: ${await step("through the maze", async () => (await import("./way.js")).noteWay(await (await import("./accounts.js")).forMaze(env), { now }))}`;
     return "not now";
   }],
-  ["maze", async (env, now, step, alone) => (await import("./maze-day.js")).noteMaze(env, { now, step: alone ? step : null })],
+  ["maze", async (env, now, step, alone) => (await import("./maze-day.js")).noteMaze(await (await import("./accounts.js")).forMaze(env), { now, step: alone ? step : null })],
   ["names bots go by", async (env, now) => (await import("./names.js")).noteSaid(env, { now })],
   ["sorted", async (env, now) => (await import("./sort.js")).noteSorts(env, { now })],
   ["new names", async (env, now) => (await import("./names.js")).noteNames(env, { now })],
@@ -616,8 +624,9 @@ export const OFTEN = "*/3 * * * *";
 
 export async function labyrinthScheduled(controller, rawEnv, ctx) {
   const plain = settings(rawEnv) || {};
+  if (isNodeRole(plain)) return (await import("./node.js")).nodeScheduled(plain, (controller && controller.scheduledTime) || Date.now());
   if (!isDashboardRole(plain) || !plain.LABYRINTH_KV) return;
-  const env = await (await import("./mine.js")).loadMine((await import("./fresh.js")).withFresh(plain));
+  const env = await (await import("./accounts.js")).withAccounts(await (await import("./mine.js")).loadMine((await import("./fresh.js")).withFresh(plain)));
   const now = (controller && controller.scheduledTime) || Date.now();
   // An installation that still calls once an hour gets all of it in one go.
   const jobs = controller && controller.cron === OFTEN ? JOBS.slice(Math.floor(new Date(now).getUTCMinutes() / 3), Math.floor(new Date(now).getUTCMinutes() / 3) + 1) : JOBS;
@@ -674,13 +683,15 @@ export function withLabyrinth(site, { story = null } = {}) {
         const page = await dashboardPage(request, env, ctx);
         if (page) return page;
       }
+      const called = await door(request, env, url);
+      if (called) return called;
       const visit = await relay(request, env, url, ctx);
       if (visit) return visit;
       // The dashboard's own Worker may be the whole of a site: a made-up company
       // (daedalus.js). No site is asked for then.
       let company = null;
-      if (isDashboardRole(env) && !onDashboardHost(env, url.hostname)) {
-        if (isDoor(url.pathname)) {
+      if (isNodeRole(env) || (isDashboardRole(env) && !onDashboardHost(env, url.hostname))) {
+        if (isDoor(url.pathname) && !isNodeRole(env)) {
           const opened = await answerDoor(request, env, url);
           if (opened) return opened;
         }

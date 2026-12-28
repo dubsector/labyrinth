@@ -17,6 +17,8 @@ import { activity } from "./sites.js";
 import { countryName } from "./bot.js";
 import { drawHealth, healthNow } from "./health-page.js";
 import { ROLES, PEOPLE, REFUSED, closedFor, emailOf, mayBe, mayPress, readChanges, readNames, readPeople, readSignIns, setOwn, setPerson } from "./people.js";
+import { changeAccount, readAccounts } from "./accounts.js";
+import { drawAccounts } from "./accounts-page.js";
 import { setupState, noteKey } from "./setup.js";
 import { DASHBOARD_VERSION, TRAP_VERSION } from "./version.js";
 import { HOW } from "./update.js";
@@ -39,6 +41,8 @@ const MESSAGES = {
   tested: "Sent. The test should be on your phone now.",
   looked: "Looked up. The answers are on each bot's page.",
   none: "Nothing is waiting: everything has been looked up.",
+  connected: "Connected. It calls within a minute of getting its secret.",
+  withdrawn: "Withdrawn. Nothing from it is taken any more.",
   begins: "Saved. The first line comes within a day, and you will find it on the Experiments page.",
   gone: "Saved. All lines that Claude wrote are out of your fake company within ten minutes.",
 };
@@ -49,14 +53,14 @@ const flashOf = (failure, done) => (failure ? `<p class="flash bad">${esc(failur
 // The menu at the left. One section is shown at a time.
 const MENU = [
   ["You", [["appearance", "Appearance"], ["tables", "Tables"], ["signin", "Sign-in"]]],
-  ["Labyrinth", [["health", "Health"], ["lookups", "Lookups"], ["claude", "Claude"], ["alerts", "Alerts"], ["sharing", "Sharing"], ["users", "Users"], ["signins", "Sign-in history"], ["changes", "Change log"], ["about", "About"]]],
+  ["Labyrinth", [["health", "Health"], ["lookups", "Lookups"], ["claude", "Claude"], ["alerts", "Alerts"], ["sharing", "Sharing"], ["accounts", "Accounts"], ["users", "Users"], ["signins", "Sign-in history"], ["changes", "Change log"], ["about", "About"]]],
 ];
 // Only the first part is for everybody.
 const menuFor = (role) => (mayBe(role || "owner", "owner") ? MENU : MENU.slice(0, 1));
 const SECTIONS = MENU.flatMap(([, list]) => list.map(([id]) => id));
 // Where the switch that was just pressed is, to come back to.
 const ASKS_CLAUDE = ["names", "unknown", "paths", "texts", "note"];
-const AT = { font: "appearance", theme: "appearance", mine: "users", add: "users", role: "users", remove: "users", others: "signin", look: "lookups", claude: "claude", feed: "alerts", ntfy: "alerts", server: "alerts", test: "alerts", unshare: "sharing" };
+const AT = { font: "appearance", theme: "appearance", mine: "users", add: "users", role: "users", remove: "users", others: "signin", look: "lookups", claude: "claude", feed: "alerts", ntfy: "alerts", server: "alerts", test: "alerts", unshare: "sharing", connect: "accounts", accountsave: "accounts", newkey: "accounts", withdraw: "accounts" };
 function sectionOf(form) {
   const [act, what] = [form.get("do"), form.get("what")];
   if (act === "outside") return what === "share" ? "sharing" : ASKS_CLAUDE.includes(what) ? "claude" : "lookups";
@@ -90,6 +94,10 @@ export async function settings(request, env, ctx) {
       else if (act === "feed" || act === "ntfy") failure = await setOption(env, act, on);
       else if (act === "server") failure = await setOption(env, "server", { server: ctx.form.get("server"), topic: ctx.form.get("topic") });
       else if (act === "claude") failure = await setOption(env, "claude", Object.fromEntries(["month", "day", "texts", "note"].map((name) => [name, ctx.form.get(name)])));
+      else if (["connect", "accountsave", "newkey", "withdraw"].includes(act)) {
+        failure = await changeAccount(env, act, ctx.form);
+        done = act === "withdraw" ? "withdrawn" : act === "accountsave" ? "saved" : "connected";
+      }
       else if (act === "unshare") failure = await stopSharing(env, String(ctx.form.get("key") || ""));
       else if (act === "mine") failure = await setMine(env, { on });
       else if (act === "others") failure = await setMine(env, { only: request.headers.get("cf-connecting-ip") || "", email: ctx.session.email, all });
@@ -133,7 +141,7 @@ export async function settings(request, env, ctx) {
 
   // Only what the section shows is read.
   const on = (sections, read, none = null) => (sections.includes(show) ? read() : none);
-  const [optionsDoc, switches, alertsDoc, feedDoc, sharesDoc, asked, active, bots, names, spend, people, changes, signins, called, health] = await Promise.all([
+  const [optionsDoc, switches, alertsDoc, feedDoc, sharesDoc, asked, active, bots, names, spend, people, changes, signins, called, health, accounts] = await Promise.all([
     readDoc(env, KEYS.settings),
     on(["lookups", "claude", "sharing", "about"], () => readDoc(env, KEYS.outside)),
     on(["alerts"], () => readDoc(env, KEYS.alerts)),
@@ -149,9 +157,10 @@ export async function settings(request, env, ctx) {
     on(["signin", "signins"], () => readSignIns(env, show === "signin" ? ctx.session.email : "").catch(() => null)),
     on(["changes", "signins"], () => readNames(env).catch(() => new Map())),
     on(["health"], () => healthNow(env).catch(() => null)),
+    on(["accounts"], () => readAccounts(env).catch(() => null)),
   ]);
   const state = active && setupState(env, { email: ctx.session.name || ctx.session.email, host: ctx.url.host, active, switches });
-  const view = { show, email: ctx.session.email, spend, limits: limitsOf(optionsDoc, env), mine: { on: !env.LABYRINTH_MINE || env.LABYRINTH_MINE.on, count: mineCount(env, { email: ctx.session.email, all }) }, options: { ...normalizeOptions(optionsDoc), ...(ctx.session.theme ? { theme: ctx.session.theme } : {}), ...(ctx.session.font ? { font: ctx.session.font } : {}) }, role, people, changes, signins, called, health, name: ctx.session.name, on: switchesOf(switches, env), alerts: normalizeAlerts(alertsDoc), read: Number(feedDoc && feedDoc.at) || 0, asked, state, bots, names, shares: normalizeShares(sharesDoc), sharing: sharingOn(switches, normalizeShares(sharesDoc)), origin: ctx.url.origin };
+  const view = { show, accounts, ask: Number(ctx.url.searchParams.get("ask")) || 0, email: ctx.session.email, spend, limits: limitsOf(optionsDoc, env), mine: { on: !env.LABYRINTH_MINE || env.LABYRINTH_MINE.on, count: mineCount(env, { email: ctx.session.email, all }) }, options: { ...normalizeOptions(optionsDoc), ...(ctx.session.theme ? { theme: ctx.session.theme } : {}), ...(ctx.session.font ? { font: ctx.session.font } : {}) }, role, people, changes, signins, called, health, name: ctx.session.name, on: switchesOf(switches, env), alerts: normalizeAlerts(alertsDoc), read: Number(feedDoc && feedDoc.at) || 0, asked, state, bots, names, shares: normalizeShares(sharesDoc), sharing: sharingOn(switches, normalizeShares(sharesDoc)), origin: ctx.url.origin };
   const body = heading({ ...ctx.session, font: view.options.font, theme: view.options.theme }, ctx.base, "settings") + flashOf(failure, ctx.url.searchParams.get("done")) + drawSettings(env, view, { here, token: ctx.token, pages: ctx.pages, newer: ctx.session.newer });
   const nonce = freshNonce();
   return htmlResponse(page("Labyrinth: settings", body, { app: ctx.base, css: REPORT_CSS + SETTINGS_CSS, script: (["changes", "signins", "health"].includes(show) ? REPORT_JS : TIME_JS) + LOOK_JS + COPY_JS + COLUMNS_JS, nonce }), failure ? 400 : 200, [secure(nonce, true)]);
@@ -215,7 +224,7 @@ function ago(at, now = Math.floor(Date.now() / 1000)) {
   return minutes < 2880 ? `${Math.round(minutes / 60)} hours ago` : `${Math.round(minutes / 1440)} days ago`;
 }
 
-export function drawSettings(env, { show = SECTIONS[0], email = "", mine = { on: true, count: 1 }, options, on, alerts, read, asked, state, bots = 0, names = { waiting: 0 }, spend = null, limits = limitsOf(null, env), shares = [], sharing = false, origin = "", role = "owner", people = null, changes = [], signins = [], called = null, health = null, name = "" }, { here, token, pages, newer = "" }) {
+export function drawSettings(env, { show = SECTIONS[0], email = "", mine = { on: true, count: 1 }, options, on, alerts, read, asked, state, bots = 0, names = { waiting: 0 }, spend = null, limits = limitsOf(null, env), shares = [], sharing = false, origin = "", role = "owner", people = null, changes = [], signins = [], called = null, health = null, accounts = [], ask = 0, name = "" }, { here, token, pages, newer = "" }) {
   const hidden = (fields) => Object.entries({ token, ...fields }).map(([k, v]) => `<input type="hidden" name="${k}" value="${esc(v)}">`).join("");
   // Two buttons, of which one is pressed.
   const pick = (fields, name, choices, now, label) =>
@@ -331,6 +340,7 @@ export function drawSettings(env, { show = SECTIONS[0], email = "", mine = { on:
               )) +
         row("The team's own visits", "Leaves out the addresses the owners sign in from, for 30 days after their last visit.", onOff({ do: "mine" }, mine.on, "The team's own visits"))
     ),
+    accounts: () => drawAccounts(accounts, { row, hidden, here, card, ago, ask }),
     changes: () => card(
       "Change log",
       !env.LABYRINTH_DB

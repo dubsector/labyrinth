@@ -110,7 +110,7 @@ test("a form sent by hand is refused before anything happens", async () => {
     ["/daedalus", { do: "start", host: "company.test", name: "x" }], ["/daedalus?do=start", { host: "company.test" }],
     ["/learn", { do: "pause", what: "learning", on: "1" }], ["/learn", { do: "bait", path: "/x", target: "Other" }], ["/learn", { do: "run" }], ["/learn", {}],
     ["/learn/experiments", { do: "switch", on: "0" }], ["/learn/experiments", { do: "research", size: "0" }], ["/learn/experiments", { do: "putback", place: "old.wait" }], ["/learn/experiments", {}],
-    ...["outside", "feed", "ntfy", "server", "claude", "unshare", "mine", "test", "look", "add", "role", "remove", "", "nothing", "constructor"].map((act) => ["/settings", { do: act, what: "shodan", on: "1", email: VIC, role: "owner", month: "900", day: "900" }]),
+    ...["outside", "feed", "ntfy", "server", "claude", "unshare", "mine", "test", "look", "add", "role", "remove", "connect", "accountsave", "newkey", "withdraw", "", "nothing", "constructor"].map((act) => ["/settings", { do: act, what: "shodan", on: "1", email: VIC, role: "owner", month: "900", day: "900" }]),
     ["/payloads", { id: "1", word: "right" }], ["/bot", { do: "other", ip: "192.0.2.1" }],
   ];
   for (const [path, form] of owners) for (const who of [ana, vic]) assert.equal((await press(env, who, path, form)).status, 403, `${who.email} ${path} ${form.do}`);
@@ -147,7 +147,7 @@ test("no page offers what is not for the one who looks", async () => {
   // What an analyst may only look at still says how things stand.
   assert.match(await (await open(env, ana, "/sites")).text(), /value="Shop"/);
   // The second half of the settings is not there, by its address either.
-  for (const show of ["users", "changes", "signins", "claude", "alerts", "about"]) for (const who of [ana, vic]) {
+  for (const show of ["accounts", "users", "changes", "signins", "claude", "alerts", "about"]) for (const who of [ana, vic]) {
     const html = await (await open(env, who, `/settings?show=${show}`)).text();
     assert.match(html, /show=appearance" aria-current="true"/);
     assert.doesNotMatch(html, new RegExp(`show=${show}|LABYRINTH_|${OWNER}`));
@@ -389,6 +389,7 @@ test("every change is one line in the log, without a key, a password or an addre
   const does = [
     [owner, "/settings", { do: "outside", what: "shodan", on: "0" }, "turned Shodan off"], [owner, "/settings", { do: "server", server: "https://ntfy.test", topic }, "changed where alerts go"],
     [owner, "/settings", { do: "claude", month: "20", day: "2" }, "set Claude's limits to $20 a month and $2 a day"], [owner, "/settings", { do: "role", email: ANA, role: "viewer" }, `made ${ANA} Viewer`],
+    [owner, "/settings", { do: "connect", name: "Second", sites: "madeup.test", daily: "1000", open: "ab".repeat(32) }, "connected the account Second, 1000 records a day at most"], [owner, "/settings", { do: "withdraw", id: "1" }, "withdrew account number 1"],
     [owner, "/sites", { do: "save", host: "shop.test", name: "Shop" }, "saved the site shop.test"], [owner, "/sites", { do: "key", host: "shop.test" }, "made a new key for shop.test"], [owner, "/learn", { do: "bait", path: "/old.zip", target: "Other" }, "added the trap /old.zip"],
   ];
   for (const [who, path, form, line] of does) {

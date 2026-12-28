@@ -1,0 +1,220 @@
+// The other Cloudflare accounts that send their records here, kept in the dashboard's
+// database: what each is called, which sites are its own, how much it may send in a day,
+// and the public half of its key. Read anew for every call, so an account that was
+// withdrawn is out at once.
+//
+// None of them is trusted. Whoever takes one over can send made-up records, so all of it
+// is checked again here, and nothing it sends changes anything outside that account
+// (withoutIgnored() in store.js): not what other sites learn, not the block list or the feed,
+// and not a report.
+import { isDashboardRole, onDashboardHost, dashboardBase, KEYS, ofAccount, readDoc } from "./store.js";
+import { esc } from "./shell.js";
+import { DOORS, HEADER, KINDS, LINK, PUBLIC, isRecent, isSigned, readHeader, takeRecord } from "./link.js";
+import { cleanHost, normalizeSites } from "./sites-list.js";
+
+// daily: records of one account in a day, and `all` those of all of them together.
+export const ACCOUNTS = { most: 10, ever: 200, sites: 20, name: 40, daily: 15000, all: 40000 };
+const TABLE =
+  "CREATE TABLE IF NOT EXISTS accounts (id INTEGER PRIMARY KEY, name TEXT NOT NULL, open TEXT NOT NULL UNIQUE, gone INTEGER NOT NULL, sites TEXT NOT NULL, daily INTEGER NOT NULL, added INTEGER NOT NULL, heard INTEGER NOT NULL, turn INTEGER NOT NULL, version TEXT NOT NULL, day TEXT NOT NULL, taken INTEGER NOT NULL, dropped INTEGER NOT NULL, probes INTEGER NOT NULL, misses INTEGER NOT NULL) STRICT";
+const isNew = (err) => /no such table/i.test(String(err && err.message));
+async function run(env, text, ...values) {
+  const go = () => env.LABYRINTH_DB.prepare(text).bind(...values).run();
+  try {
+    return await go();
+  } catch (err) {
+    if (!isNew(err)) throw err;
+    await env.LABYRINTH_DB.prepare(TABLE).run();
+    return go();
+  }
+}
+const dayOf = (now) => new Date(now).toISOString().slice(0, 10);
+const listOf = (text) => {
+  try {
+    const list = JSON.parse(text);
+    return Array.isArray(list) ? list.filter((host) => cleanHost(host) === host).slice(0, ACCOUNTS.sites) : [];
+  } catch {
+    return [];
+  }
+};
+const NUMBERS = ["id", "gone", "daily", "added", "heard", "turn", "taken", "dropped", "probes", "misses"];
+const readRow = (r) => ({ name: String(r.name), open: String(r.open), version: String(r.version), day: String(r.day), sites: listOf(r.sites), ...Object.fromEntries(NUMBERS.map((k) => [k, Number(r[k]) || 0])) });
+
+// All there ever were, with what each sent today. Throws when they cannot be read.
+export async function readAccounts(env, now = Date.now()) {
+  if (!env.LABYRINTH_DB) return [];
+  try {
+    const { results } = await env.LABYRINTH_DB.prepare("SELECT * FROM accounts ORDER BY id").all();
+    return (results || []).map(readRow).map((a) => (a.day === dayOf(now) ? a : { ...a, taken: 0, dropped: 0 }));
+  } catch (err) {
+    // Nothing was ever connected.
+    if (isNew(err)) return [];
+    throw err;
+  }
+}
+
+// The settings with word of whether there are records of other accounts, for every
+// question about records (withoutIgnored in store.js). When that cannot be read, they
+// are left out all the same.
+export async function withAccounts(env) {
+  const all = await readAccounts(env).catch(() => null);
+  return all && !all.length ? env : { ...env, LABYRINTH_ACCOUNT: "home", LABYRINTH_ACCOUNTS: all || [] };
+}
+
+// For the experiments and the ways through the maze. A made-up company in another account
+// can only be looked at with the records of that account. That is done where every company
+// is in the same one, so that no account ever has a say about the company of another.
+export async function forMaze(env) {
+  if (!env.LABYRINTH_ACCOUNT) return env;
+  const companies = normalizeSites(await readDoc(env, KEYS.sites)).sites.filter((s) => s.daedalus).map((s) => s.host);
+  const homes = new Set(companies.map((host) => (env.LABYRINTH_ACCOUNTS.find((a) => !a.gone && a.sites.includes(host)) || { id: 0 }).id));
+  const [one] = homes;
+  return homes.size === 1 && one ? ofAccount(env, one) : env;
+}
+
+// The pages that show records can show all of them or those of one account. What was
+// chosen last holds for all these pages, in a cookie.
+export const SHOWN = ["home", "live", "liveNew", "bot", "export"];
+export const CHOICE = "labyrinth_account";
+export function chosenAccount(env, asked) {
+  if (!env.LABYRINTH_ACCOUNT) return "";
+  return asked === "home" || (env.LABYRINTH_ACCOUNTS || []).some((a) => String(a.id) === asked) ? asked : "all";
+}
+export function accountNav(env, address) {
+  const all = env.LABYRINTH_ACCOUNTS || [];
+  if (!env.LABYRINTH_ACCOUNT || !all.length) return "";
+  const one = (value, label) => `<a href="${esc(address)}?account=${value}"${String(env.LABYRINTH_ACCOUNT) === value ? ` aria-current="true"` : ""}>${esc(label)}</a>`;
+  return `<div class="filters"><nav class="seg" aria-label="Account">${one("all", "All accounts")}${one("home", "This account")}${all.map((a) => one(String(a.id), a.name)).join("")}</nav></div>`;
+}
+
+// ---- what the owner does ---------------------------------------------------------
+
+const cleanName = (value) => String(value || "").replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, " ").trim().slice(0, ACCOUNTS.name);
+function sitesFrom(value) {
+  const given = String(value || "").split(/[\s,]+/).filter(Boolean);
+  const list = [...new Set(given.map((host) => cleanHost(host).replace(/^www\.(?=[^.]+\.)/, "")))];
+  return !list.length || list.includes("") || list.length > ACCOUNTS.sites ? null : list;
+}
+function dailyFrom(value) {
+  const n = Number(String(value || "").replace(/[ ,.]/g, ""));
+  return Number.isInteger(n) && n >= 100 && n <= ACCOUNTS.daily ? n : 0;
+}
+
+// A sentence about what is wrong, or "" when it is done.
+export async function changeAccount(env, act, form, now = Date.now()) {
+  if (!env.LABYRINTH_DB) return "This needs a database: no LABYRINTH_DB is bound.";
+  const all = await readAccounts(env, now);
+  const id = Number(form.get("id"));
+  const its = all.find((a) => a.id === id);
+  if (act !== "connect" && !its) return "There is no such account.";
+  const others = all.filter((a) => !a.gone && a !== its);
+  const seconds = Math.floor(now / 1000);
+  if (act === "withdraw") {
+    await run(env, "UPDATE accounts SET gone = ? WHERE id = ?", seconds, id);
+    return "";
+  }
+  const open = String(form.get("open") || "").trim().toLowerCase();
+  if (act !== "accountsave") {
+    if (!PUBLIC.test(open)) return "That is not a public key. It has 64 characters, and the tool shows it first.";
+    // One that was withdrawn stays out for good.
+    if (all.some((a) => a.open === open)) return "That key was used here before. Make a new one.";
+    if (others.length >= ACCOUNTS.most) return `There are already ${ACCOUNTS.most} accounts. Withdraw one first.`;
+  }
+  const sites = act === "newkey" ? its.sites : sitesFrom(form.get("sites"));
+  if (!sites) return `Fill in its sites, like example.com, ${ACCOUNTS.sites} at most.`;
+  const taken = sites.find((site) => others.some((a) => a.sites.includes(site)));
+  if (taken) return `${taken} already belongs to another account here.`;
+  if (act === "newkey") {
+    await run(env, "UPDATE accounts SET open = ?, gone = 0, turn = 0 WHERE id = ?", open, id);
+    return "";
+  }
+  const name = cleanName(form.get("name"));
+  const daily = dailyFrom(form.get("daily"));
+  if (!name) return "Give the account a name.";
+  if (!daily) return `The limit has to be a number between 100 and ${ACCOUNTS.daily}.`;
+  if (act === "accountsave") {
+    await run(env, "UPDATE accounts SET name = ?, sites = ?, daily = ? WHERE id = ?", name, JSON.stringify(sites), daily, id);
+    return "";
+  }
+  if (act !== "connect") return "There is no such setting.";
+  // A number is never given twice: the records of an account that left keep theirs.
+  const next = all.reduce((most, a) => Math.max(most, a.id), 0) + 1;
+  if (next > ACCOUNTS.ever) return "No more accounts can be connected here.";
+  await run(env, "INSERT INTO accounts (id, name, open, gone, sites, daily, added, heard, turn, version, day, taken, dropped, probes, misses) VALUES (?, ?, ?, 0, ?, ?, ?, 0, 0, '', '', 0, 0, 0, 0)", next, name, open, JSON.stringify(sites), daily, seconds);
+  return "";
+}
+
+// ---- the two doors ---------------------------------------------------------------
+
+const answer = (status, body) => Response.json(body, { status, headers: { "cache-control": "no-store", "x-robots-tag": "noindex" } });
+
+// Null when nobody is at a door, and the address is then one like any other.
+export async function atDoor(request, env, url, now = Date.now()) {
+  if (!isDashboardRole(env) || !env.LABYRINTH_DB || request.method !== "POST" || !onDashboardHost(env, url.hostname)) return null;
+  const door = DOORS.find((name) => url.pathname === `${dashboardBase(env)}/node/${name}`);
+  const head = door && readHeader(request.headers.get(HEADER));
+  if (!head) return null;
+  if (!isRecent(head.at, now)) return answer(403, { error: "clock" });
+  if (!(Number(request.headers.get("content-length")) <= LINK.bytes)) return answer(413, { error: "size" });
+  let row = null;
+  try {
+    row = await env.LABYRINTH_DB.prepare("SELECT * FROM accounts WHERE open = ? AND gone = 0").bind(head.open).first();
+  } catch (err) {
+    if (!isNew(err)) return answer(503, { error: "later" });
+  }
+  if (!row) return answer(403, { error: "withdrawn" });
+  const account = readRow(row);
+  if (head.turn <= account.turn) return answer(403, { error: "again" });
+  const seconds = Math.floor(now / 1000);
+  if (seconds - account.heard < LINK.apart) return answer(429, { error: "often" });
+  const body = await request.text();
+  if (body.length > LINK.bytes) return answer(413, { error: "size" });
+  if (!(await isSigned({ door, ...head, body }))) return answer(403, { error: "signature" });
+  let asked = null;
+  try {
+    asked = JSON.parse(body);
+  } catch {}
+  if (!asked || typeof asked !== "object") return answer(400, { error: "form" });
+  try {
+    return door === "push" ? await push(env, account, asked, head.turn, now) : await config(env, account, asked, head.turn, now);
+  } catch (err) {
+    console.log("labyrinth", `account ${account.id}, ${door}:`, String(err && err.message));
+    return answer(503, { error: "later" });
+  }
+}
+
+// { kind, from, to, rows }: everything the account saved from one second up to another.
+// The place it has got to is kept here and moves on before anything is saved, in one
+// step. So one that breaks off in the middle costs its records but never doubles them.
+async function push(env, account, { kind, from, to, rows }, turn, now) {
+  if (!Object.hasOwn(KINDS, String(kind)) || !Array.isArray(rows) || rows.length > LINK.rows) return answer(400, { error: "form" });
+  const seconds = Math.floor(now / 1000);
+  if (!Number.isInteger(from) || !Number.isInteger(to) || to <= from || to > seconds) return answer(400, { error: "form" });
+  const store = kind === "probes" ? env.LABYRINTH_AE : env.LABYRINTH_MISS_AE;
+  if (!store) return answer(503, { error: "later" });
+  const good = rows.map((row) => (row && row.t >= from && row.t < to ? takeRecord(kind, row, { account: account.id, sites: account.sites, now }) : null)).filter(Boolean);
+  const today = dayOf(now);
+  const all = await readAccounts(env, now);
+  const { taken, dropped } = all.find((a) => a.id === account.id) || { taken: 0, dropped: 0 };
+  const together = all.reduce((sum, a) => sum + a.taken, 0);
+  const room = Math.max(0, Math.min(good.length, account.daily - taken, ACCOUNTS.all - together));
+  const column = kind === "probes" ? "probes" : "misses";
+  const { meta } = await run(
+    env,
+    `UPDATE accounts SET ${column} = ?1, heard = ?2, turn = ?3, day = ?4, taken = ?5, dropped = ?6 WHERE id = ?7 AND ${column} = ?8 AND turn < ?3 AND open = ?9 AND gone = 0`,
+    to, seconds, turn, today, taken + room, dropped + rows.length - room, account.id, from, account.open
+  );
+  if (!meta || meta.changes !== 1) return answer(409, { error: "place", at: account[column] });
+  for (const record of good.slice(0, room)) store.writeDataPoint(record);
+  return answer(200, { at: to, taken: room });
+}
+
+// What the other account needs to know, and nothing about anybody else (handed.js).
+async function config(env, account, { version }, turn, now) {
+  const seconds = Math.floor(now / 1000);
+  const { meta } = await run(env, "UPDATE accounts SET heard = ?1, turn = ?2, version = ?3 WHERE id = ?4 AND turn < ?2 AND open = ?5 AND gone = 0", seconds, turn, /^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(String(version)) ? String(version) : "", account.id, account.open);
+  if (!meta || meta.changes !== 1) return answer(403, { error: "again" });
+  const [{ withFresh }, { cutFor }] = await Promise.all([import("./fresh.js"), import("./handed.js")]);
+  const from = withFresh(env);
+  const { sites } = normalizeSites(await readDoc(from, KEYS.sites));
+  return answer(200, { probes: account.probes, misses: account.misses, docs: await cutFor(from, account.sites.filter((host) => sites.some((s) => s.host === host))) });
+}
