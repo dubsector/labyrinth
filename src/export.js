@@ -156,7 +156,7 @@ const ABOUT = {
     network: "The /24 it is in, or the /48 for IPv6.",
     gang_id: "Number of the campaign it was put in (called a gang before 0.12.0), null for none. A number is never used twice.",
     gang: "Name of that campaign: a nickname, or what the owner called it.",
-    gang_why: "What ties the campaign together: marker (one used what another was shown, close to proof), spread (one list shared out between them), list (nearly the same paths), order (the same first paths in the same order), rare (paths hardly anybody else asks for), wave (the same minutes), tool (the same program), together (the same things in the same minutes), provider (the same provider), network (neighbors on one network who began together), test (the same test for a trap). Before 0.12.0: paths, hours.",
+    gang_why: "What ties the campaign together: marker (one used what another was shown, close to proof), spread (one list shared out between them, also by a crew that comes back with new addresses), list (nearly the same paths), order (the same first paths in the same order), rare (paths hardly anybody else asks for), wave (the same minutes), tool (the same program), together (the same things in the same minutes), provider (the same provider), network (neighbors on one network who began together), test (the same test for a trap). Before 0.12.0: paths, hours.",
     known_bot: "Search engine, AI crawler or scanning service it says it is.",
     known_kind: "What that one is.",
     known_verdict: "Checked against its owner's own records: real, fake, open (cannot be checked), or empty while it waits.",

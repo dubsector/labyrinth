@@ -488,3 +488,64 @@ test("many neighbors do not make it slow", () => {
   findGangs({ nets, paths });
   assert.ok(performance.now() - start < 1500, `${Math.round(performance.now() - start)} ms`);
 });
+
+// Machines that each have a share of one list, and come back in waves with new addresses.
+const crew = ({ waves = 4, shares = 4, asn = "64500", block = "192.0.2", names = "share", from = 10, start = NOW - 86000, gap = 14400, ua = "crew/1" } = {}) => {
+  const nets = [];
+  const paths = [];
+  for (let w = 0; w < waves; w++) for (let s = 0; s < shares; s++) {
+    const ip = `${block}.${from + w * 10 + s}`;
+    const first = start + w * gap + s * 5;
+    nets.push(net(ip, { asn, ua, first, last: first + 150 }));
+    paths.push(...Array.from({ length: 14 }, (_, i) => ({ ip, path: `/${names}-${s}-${i}`, kind: "env", n: 1, first: first + i })));
+  }
+  return { nets, paths, ips: nets.map((r) => r.ip).sort() };
+};
+const all = (...of) => findGangs({ nets: of.flatMap((c) => c.nets), paths: of.flatMap((c) => c.paths) });
+
+test("a crew that shares its list out and comes back with new addresses is one campaign", () => {
+  const world = crowd([]);
+  for (const [waves, shares] of [[2, 4], [3, 3], [4, 4], [5, 4], [3, 6]]) {
+    const one = crew({ waves, shares });
+    const found = all(world, one);
+    assert.deepEqual(found.map((g) => g.ips.slice().sort()), [one.ips], `${waves} waves of ${shares}`);
+  }
+  const [g] = all(world, crew());
+  assert.deepEqual([g.level, g.same, g.why.includes("network"), g.why.includes("spread"), g.why.includes("list")], ["likely", 56, true, true, false]);
+  assert.match(reasonFor(g), /one list of 56 paths shared out between them/);
+});
+
+test("a crew that moved to another network of its provider is still that crew", () => {
+  const world = crowd([]);
+  const [first, second] = [crew({ waves: 3 }), crew({ waves: 1, block: "198.51.100", start: NOW - 20000 })];
+  assert.deepEqual(all(world, first, second).map((g) => g.ips.length), [16]);
+});
+
+test("two crews at one provider with lists of their own stay two", () => {
+  const world = crowd([]);
+  const found = all(world, crew(), crew({ names: "other", block: "198.51.100" }));
+  assert.deepEqual(found.map((g) => g.ips.length), [16, 16]);
+  // On one network too, when they do not come at the same time.
+  const beside = all(world, crew(), crew({ names: "other", from: 110, start: NOW - 86000 + 7200 }));
+  assert.deepEqual(beside.map((g) => g.ips.length), [16, 16]);
+});
+
+test("one address that two crews have in common does not make them one", () => {
+  const world = crowd([]);
+  const [one, two] = [crew({ waves: 3 }), crew({ waves: 3, names: "other", block: "198.51.100" })];
+  one.paths.push(...two.paths.filter((r) => r.ip === two.nets[0].ip).map((r) => ({ ...r, ip: one.nets[0].ip })));
+  assert.ok(all(world, one, two).every((g) => !(one.ips.slice(1).some((ip) => g.ips.includes(ip)) && two.ips.slice(1).some((ip) => g.ips.includes(ip)))));
+});
+
+test("one request without a user agent does not make it another program", () => {
+  const paths = [...asked(C, Array.from({ length: 12 }, (_, i) => `/c-${i}`)), ...asked(D, Array.from({ length: 12 }, (_, i) => `/d-${i}`))];
+  const blank = net(D, { ua: "", names: "", first: NOW - 5000, last: NOW - 4990 });
+  for (const nets of [[net(C), net(D, { first: NOW - 5000 }), blank], [blank, net(C), net(D, { first: NOW - 5000 })]]) assert.deepEqual(short(findGangs({ nets, paths })).map(([ips, why]) => [ips, why]), [[[C, D], ["network", "tool"]]]);
+});
+
+test("many crews do not make it slow", () => {
+  const crews = Array.from({ length: 24 }, (_, i) => crew({ block: `10.200.${i}`, names: `list-${i % 6}`, start: NOW - 86000 + i * 60 }));
+  const start = performance.now();
+  all(...crews);
+  assert.ok(performance.now() - start < 1500, `${Math.round(performance.now() - start)} ms`);
+});
