@@ -11,6 +11,17 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
+## Dashboard 0.96.0 (dashboard-v0.96.0)
+
+- Live: on top of the globe there is now a round, flat maze that turns slowly, once in half a minute. The mark hovers over the middle of it. The lines from the globe end at the opening of the maze, and the dot of a bot goes in there and finds the way to the middle.
+- Live: when a bot takes something, such as passwords, a backup or source code, three dots run down to it. They begin in the middle of the maze, come out and follow the line to the bot. A bot that only asks or tries to get in still has one dot that runs up.
+- Live: no more than six dots go through the maze at the same time, so that it stays clear when many bots come at once. The lines take turns. The dots of the others begin or end at the opening.
+- Live: the names of the lines no longer jump. One that loses its place fades and comes up elsewhere. Each has its dot on the side of its line, and more cities have their names when there are many bots.
+- Live: the dots no longer jump when an answer comes quicker than the one before. On a page that has stopped by itself, the lines stay when the window changes its size.
+- With reduced motion the maze and the mark stand still, and small arrows say which way something goes.
+
+Sites need to do nothing.
+
 ## Dashboard 0.95.0 (dashboard-v0.95.0)
 
 - It carries Maze 0.49.0.
