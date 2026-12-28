@@ -23,7 +23,7 @@ let sent = [], rows = [], refuse = false, queries = 0;
 beforeEach(() => void ([sent, rows, refuse, queries] = [[], [], false, 0]));
 const phone = (t) =>
   t.mock.method(globalThis, "fetch", async (url, init) => {
-    if (!String(url).startsWith("https://ntfy.test")) return queries++, assert.match(init.body, /floor\(double10 \/ 2\) IN \(\d/), Response.json({ data: rows.filter((r) => r.last > Number(/toUnixTimestamp\(timestamp\) > (\d+)/.exec(init.body)[1])) });
+    if (new URL(url).host !== "ntfy.test") return queries++, assert.match(init.body, /floor\(double10 \/ 2\) IN \(\d/), Response.json({ data: rows.filter((r) => r.last > Number(/toUnixTimestamp\(timestamp\) > (\d+)/.exec(init.body)[1])) });
     if (refuse) return new Response("", { status: 500 });
     sent.push(JSON.parse(init.body));
     return Response.json({ event: "message" });
