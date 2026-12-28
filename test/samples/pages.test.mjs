@@ -288,7 +288,7 @@ test("daedalus: what a press is for is taken from the address only without one i
     assert.equal(difference(settled(even.body), settled(odd.body), met), "", which);
   }
   // To remove a company somebody has to sign in again, so there it shows which one counted.
-  const asksAgain = ({ status, body }) => status === 403 && body.includes("Sign in again to do this");
+  const asksAgain = ({ status, body }) => status === 403 && body.includes(">Sign in again</a>");
   const text = plainly(TEXTS.tag);
   assert.equal(asksAgain(await press("remove", {}, text)), true, "the one in the address");
   assert.equal(asksAgain(await press("remove", { do: "kind" }, text)), false, "the one in the form");
