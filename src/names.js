@@ -69,7 +69,10 @@ const open = (entry, now) => !entry || (entry.state === "unsure" && !entry.what 
 // crawlers: neither is ever in here.
 const seenBy = (env) => `FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${NAME_LIMITS.days}' DAY AND blob3 = '' AND blob4 != ''${withoutIgnored(env)}`;
 async function newNames(env, doc, rules, now) {
-  const rows = await sql(env, `SELECT blob4 AS ua, blob12 AS sig, blob13 AS stack, blob14 AS headers, blob15 AS transport, sum(_sample_interval) AS n, count(DISTINCT index1) AS ips, min(toUnixTimestamp(timestamp)) AS first, max(toUnixTimestamp(timestamp)) AS last ${seenBy(env)} GROUP BY ua, sig, stack, headers, transport ORDER BY last DESC LIMIT 300`);
+  const seenAs = (which, most) => sql(env, `SELECT blob4 AS ua, blob12 AS sig, blob13 AS stack, blob14 AS headers, blob15 AS transport, sum(_sample_interval) AS n, count(DISTINCT index1) AS ips, min(toUnixTimestamp(timestamp)) AS first, max(toUnixTimestamp(timestamp)) AS last ${seenBy(env)}${which} GROUP BY ua, sig, stack, headers, transport ORDER BY last DESC LIMIT ${most}`);
+  // Those that are asked about once more may have come long before the latest.
+  const again = Object.keys(doc.names).filter((key) => doc.names[key].state === "unsure" && open(doc.names[key], now) && /^[a-z0-9.-]+$/.test(key)).slice(0, 40);
+  const rows = (await Promise.all([seenAs("", 300), again.length ? seenAs(` AND (${again.map((key) => `lower(blob4) LIKE '%${key}%'`).join(" OR ")})`, 200).catch(() => []) : []])).flat();
   const found = new Map();
   // One address that came by once is most often never seen again, and nobody has written about it.
   const seen = new Map();
@@ -82,7 +85,7 @@ async function newNames(env, doc, rules, now) {
   const once = ({ ips, first, last }) => ips < 2 && last - first < NAME_LIMITS.apart;
   for (const r of rows) {
     const named = nameIn(r.ua);
-    if (!named || once(seen.get(named.key)) || found.has(named.key) || !open(doc.names[named.key], now) || knownBot(r.ua)) continue;
+    if (!named || (once(seen.get(named.key)) && !doc.names[named.key]) || found.has(named.key) || !open(doc.names[named.key], now) || knownBot(r.ua)) continue;
     const family = clientFor(null, r.ua, rules, r.sig, r.stack);
     if (!(VAGUE.has(family) || SAID.test(family)) || family === "Generic script") continue;
     found.set(named.key, { ...named, id: named.key, kind: "name", ua: r.ua, sig: /^[0-9a-f]{8,32}$/.test(r.sig) ? r.sig : "", headers: r.headers, transport: r.transport, probes: count(r.n), ips: count(r.ips), paths: [] });
