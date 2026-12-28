@@ -76,7 +76,7 @@ let reached = true;
 const ntfyOn = (env, on = true) => env.LABYRINTH_KV.kv.set(KEYS.settings, JSON.stringify({ v: 1, ntfy: { on, server: "https://ntfy.test", topic: "bots" } }));
 // The database of numbers answers with one row that carries text a bot sent.
 globalThis.fetch = async (url, init) => {
-  if (String(url).startsWith("https://ntfy.test")) return reached ? (phone.push(JSON.parse(init.body)), Response.json({ event: "message" })) : new Response("", { status: 503 });
+  if (new URL(url).host === "ntfy.test") return reached ? (phone.push(JSON.parse(init.body)), Response.json({ event: "message" })) : new Response("", { status: 503 });
   if (String(url).endsWith("/openid-configuration")) return Response.json({ issuer: "https://id.test", authorization_endpoint: "https://id.test/authorize", token_endpoint: "https://id.test/token", jwks_uri: "https://id.test/jwks" });
   if (String(url).endsWith("/jwks")) return Response.json({ keys: [jwk] });
   if (String(url).endsWith("/token")) return Response.json({ id_token: idToken });
