@@ -148,11 +148,28 @@ async function pageOf(names, { form = null, key = "SECRET", rules = null } = {})
     globalThis.fetch = real;
   }
 }
+test("what was found short of certain is kept, and one from before that is asked about once more", async () => {
+  const old = { v: 1, names: { frobnik: { at: NOW - 86400000, state: "unsure", tries: 1, label: "", what: "", url: "" } } };
+  const w = world({ docs: { [KEYS.names]: old }, answer: () => ({ ...good, confidence: "none", label: "", repo: "", evidence: "Looks for open doors." }) });
+  assert.equal((await w.go()).asked, 1);
+  const { state, label, what } = w.doc(KEYS.names).names.frobnik;
+  assert.deepEqual([state, label, what, w.doc(KEYS.decisions)], ["unsure", "", "Looks for open doors.", null]);
+  assert.equal((await w.go()).note, "no new names");
+  // One that tried to steer the answer leaves nothing behind, and is not asked about again.
+  const bad = world({ answer: () => ({ ...good, confidence: "none" }), result: { suspect: true } });
+  await bad.go();
+  assert.equal(bad.doc(KEYS.names).names.frobnik.what, "");
+  assert.equal((await bad.go()).note, "no new names");
+});
+
 test("a bot's page says what was found, as text, and nothing until then", async () => {
   const entry = { at: NOW, state: "clear", tries: 1, label: "Frobnik", what: EVIL, url: "https://github.com/a/frobnik" };
   const { html } = await pageOf({ frobnik: entry });
   assert.ok(html.includes("What it is") && html.includes("<b>Frobnik</b>") && html.includes('href="https://github.com/a/frobnik"') && !html.includes("<img src=x"));
-  for (const names of [null, { frobnik: { ...entry, state: "unsure" } }, { frobnik: { ...entry, state: "asking" } }, { frobnik: { ...entry, state: "failed" } }]) assert.ok(!(await pageOf(names)).html.includes("What it is"));
+  for (const names of [null, { frobnik: { ...entry, state: "unsure", what: "" } }, { frobnik: { ...entry, state: "asking" } }, { frobnik: { ...entry, state: "failed" } }]) assert.ok(!(await pageOf(names)).html.includes("What it is"));
+  // What is not certain is said, but gives no name.
+  const maybe = (await pageOf({ frobnik: { ...entry, state: "unsure", url: "" } })).html;
+  assert.ok(maybe.includes("Not certain. ") && !maybe.includes("<b>Frobnik</b>") && !maybe.includes(">Source</a>") && !maybe.includes("<img src=x"));
   assert.ok(!(await pageOf({ frobnik: entry }, { rules: { v: 1, dismissed: [saysId("frobnik/")] } })).html.includes("<b>Frobnik</b>"));
 });
 

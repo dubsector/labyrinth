@@ -105,7 +105,7 @@ test("a lookup that breaks off after its first round is booked with the most the
   const paused = answer("", { stop_reason: "pause_turn", usage: { input_tokens: 1000, cache_creation_input_tokens: 2000, cache_read_input_tokens: 4000, output_tokens: 3000, server_tool_use: { web_search_requests: 2 } } });
   const first = 0.0948; // 1,000 and 2,000 to keep at $4 a million and a quarter more, 4,000 kept ones, 3,000 written at $20, two searches
   // All 10,000 tokens once more, 16,000 new ones and five searches: $0.41 on top.
-  const both = 0.5048;
+  const both = 0.5548;
   const ask = async (next, body) => {
     const { sent, send } = sending(paused, next);
     const { status, usd } = await research("k", "claude-opus-5-6", [{ id: "a", ua: "x" }], { fetch: send, body });

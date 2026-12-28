@@ -382,12 +382,13 @@ export async function factsNow(env, ip, { host, hosts = [] }) {
   });
 }
 
-// What Claude found for the name a bot goes by: { label, what, url }, or null.
+// What Claude found for the name a bot goes by: { label, what, url }, or null. Without a
+// label nobody is sure of it.
 const foundOf = (namesDoc, rulesDoc) => (key) => {
   const looked = normalizeNames(namesDoc).names;
   const found = key && Object.hasOwn(looked, key) ? looked[key] : null;
-  if (!found || found.state !== "clear" || [key, `${key}/`].some((match) => normalizeRules(rulesDoc).dismissed.includes(saysId(match)))) return null;
-  return { label: found.label, what: found.what, url: found.url };
+  if (!found || !(found.state === "clear" || (found.state === "unsure" && found.what)) || [key, `${key}/`].some((match) => normalizeRules(rulesDoc).dismissed.includes(saysId(match)))) return null;
+  return { label: found.state === "clear" ? found.label : "", what: found.what, url: found.url };
 };
 
 // The score of one address, from what was seen here and what others say.
@@ -480,7 +481,7 @@ export function drawModel(m, { gang = null, look = () => "", share = "", names =
     ["Distance", m.distance ? `${m.distance[0] ? `<b>${esc(m.distance[0])}</b>. ` : ""}${esc(m.distance[1])}` : ""],
     ["Used keys from", (m.uses || []).slice(0, 3).map(([strong, rest]) => `${strong ? `<b>${esc(strong)}</b>: ` : ""}${esc(rest)}`).join("<br>") + ((m.uses || []).length > 3 ? `<br><span class="faint">and ${fmt(m.uses.length - 3)} more</span>` : "")],
     ["How it reads", [m.reads && m.reads.is ? `<b>${m.reads.is}</b>` : "", ...((m.reads && m.reads.lines) || []), m.pace].filter(Boolean).join("<br>")],
-    ["What it is", what ? `<b>${esc(what.label)}</b>. ${esc(what.what)} <a href="${esc(what.url)}" rel="noopener noreferrer" target="_blank">Source</a>` : ""],
+    ["What it is", what ? `${what.label ? `<b>${esc(what.label)}</b>.` : "Not certain."} ${esc(what.what)}${what.url ? ` <a href="${esc(what.url)}" rel="noopener noreferrer" target="_blank">Source</a>` : ""}` : ""],
     ["Kit", m.kit ? `<b>${esc(m.kit[0])}</b>: ${esc(m.kit[1])}` : ""],
     ["Same tool", !gang && !m.kit && others ? `${others === 1 ? "1 other address seems" : `${fmt(others)} other addresses seem`} to run the same program${shared ? "." : `: ${twins.slice(0, 3).map((other) => addressCell(other, bot, marks).html).join(", ")}${others > 3 ? ` and ${fmt(others - 3)} more` : ""}`}` : ""],
     ["Used what was shown to", handed.length ? handed.slice(0, 3).map((from) => addressCell(from, bot, marks).html).join(", ") : ""],

@@ -11,6 +11,18 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
+## Dashboard 0.99.0 (dashboard-v0.99.0)
+
+- **Claude searches better.** This is about the lookups of unknown names, tools, paths and attacks:
+  - It follows a clear order: first the most unusual string in quotes, then the places where tools show their code, then known holes and scanners, then the product.
+  - It opens the best pages it finds and checks that they show the very thing before it calls something certain. It only opens pages that a search led to, never an address that a bot sent, and it downloads and runs nothing.
+  - It is told more: up to 15 paths of an unknown bot, in the order in which it asked, and for an unknown path what the same bots asked for around it. Addresses and the names of your sites are left out as before.
+  - A version such as `Chrome/124.0.0.0` is no longer taken for an address and cut out.
+- What Claude finds out about a name without being certain is no longer thrown away. The bot's page says it under "What it is", and begins with "Not certain". It names no bot and traps nothing. Names that got no answer before are looked up once more.
+- In a test on 19 names, paths and attacks with a known answer all were right, 16 before. Of 7 names that nobody seems to have written about, none was given a made-up answer. A lookup costs about 7 cents, a cent or two more than before.
+
+Sites need to do nothing.
+
 ## Dashboard 0.98.0 (dashboard-v0.98.0)
 
 - Live: the maze and the mark float higher above the globe, and the lines rise to them in wide arches.

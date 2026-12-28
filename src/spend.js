@@ -21,7 +21,7 @@ export const SPEND = { month: 20, day: 2, most: 1000, sure: 3, keep: { month: 2,
 // What one usually costs, until a few have shown it. own: the limit a month that only these have, until the owner sets another.
 // worst: the most one can cost, with every token used that its questions allow (text-ask.js).
 export const PAID = {
-  names: { name: "Unknown names", each: 0.13 }, tools: { name: "Tools without a name", each: 0.06 }, attacks: { name: "Unknown attacks", each: 0.06 }, paths: { name: "Unknown paths", each: 0.06 },
+  names: { name: "Unknown names", each: 0.13 }, tools: { name: "Tools without a name", each: 0.08 }, attacks: { name: "Unknown attacks", each: 0.08 }, paths: { name: "Unknown paths", each: 0.08 },
   // The one who writes and the one who checks, together.
   texts: { name: "New versions for the maze", each: 0.2, own: 8, worst: 0.5 },
   note: { name: "The weekly note", each: 0.2, own: 2, worst: 0.45 },

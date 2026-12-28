@@ -253,7 +253,7 @@ export function drawSettings(env, { show = SECTIONS[0], email = "", mine = { on:
     "Claude",
     asks("Unknown names", "names", "When a bot goes by a name Labyrinth does not know, Claude looks up what it is, within the hour.") +
       asks("Unknown attacks", "unknown", "When nothing here explains an attack, Claude looks up what it does and what it is aimed at, within the hour. It gets a copy without passwords, prompts or addresses.") +
-      asks("Unknown paths", "paths", "When a path on the Learning page is left to you, Claude looks up what it belongs to, within the hour. Only the path is sent. If it is highly certain that only scanners ask for it, the path is trapped, and you can undo that on Learning.") +
+      asks("Unknown paths", "paths", "When a path on the Learning page is left to you, Claude looks up what it belongs to, within the hour. It gets the path and what the same bots asked for around it, without addresses or the names of your sites. If it is highly certain that only scanners ask for it, the path is trapped, and you can undo that on Learning.") +
       asks("New versions for the maze", "texts", `Once a day, Claude Fable may write one new line for one place of your fake company. A program and Claude Opus check it, and nobody reads it before bots get it. Only numbers and earlier lines are sent. Off takes all of its lines out within ten minutes.${on.texts ? ` <a href="${pages.trials}">See the lines</a>.` : ""}`) +
       asks("The weekly note", "note", `On Mondays, Claude sums up in words what the experiments showed. Only numbers are sent.${on.note ? ` <a href="${pages.trials}">Read it on the Experiments page</a>.` : ""}`) +
       (claude
