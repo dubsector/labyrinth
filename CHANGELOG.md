@@ -11,6 +11,13 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
+## Dashboard 0.102.0 (dashboard-v0.102.0)
+
+- New under Settings, Users: **View as another role**. An owner sees every page the way a Viewer or an Analyst has it, and every button works as it does for them, until they go back. The server decides it, so it is a real test of what a role may do. Only an owner can start it, it can only take rights away, and it ends when you sign out. What you press meanwhile still counts, and the change log says when it began and ended.
+- Buttons that are not for an Analyst are dimmed on the Sites page and in the fake company's builder. They looked as if they worked.
+
+Sites need to do nothing.
+
 ## Dashboard 0.101.0 (dashboard-v0.101.0)
 
 - Fixed: the names that got no answer before 0.99.0 were only looked up once more when they came again. Now all of them are, once, whenever they came.

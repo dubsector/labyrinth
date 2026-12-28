@@ -319,6 +319,11 @@ export function drawSettings(env, { show = SECTIONS[0], email = "", mine = { on:
                 )
               ).join("") +
               row(
+                "View as another role",
+                "Shows you every page the way a Viewer or an Analyst has it, until you go back.",
+                `<form method="post" action="${here}">${hidden({ do: "as" })}${["viewer", "analyst"].map((value) => `<button type="submit" name="role" value="${value}">${ROLES[value][0]}</button>`).join(" ")}</form>`
+              ) +
+              row(
                 "Add somebody",
                 `Your login has to let them in too. Nothing is sent to them, so tell them the address. ${PEOPLE.most} at most.`,
                 "",

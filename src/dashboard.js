@@ -52,7 +52,7 @@ import { withDecisions } from "./decide.js";
 import { newerVersion } from "./update.js";
 import { b64urlToBytes, b64urlJson, signedBy } from "./jwt.js";
 import { accessOf, accessEmail, accessLogout, cameFromAccess } from "./access.js";
-import { ownersOf, loginName, whoIs, letIn, endSession, noteSignIn, mayBe, mayOpen, mayPress, forRole, saidOf, noteChange } from "./people.js";
+import { ROLES, asA, ownersOf, loginName, whoIs, letIn, endSession, noteSignIn, mayBe, mayOpen, mayPress, seenAs, forRole, saidOf, noteChange } from "./people.js";
 
 
 const SESSION_TTL = 8 * 3600; // seconds
@@ -236,6 +236,7 @@ export async function dashboard(request, env) {
     const there = access ? ` To be asked who you are next time, <a href="${accessLogout(access)}" rel="noopener noreferrer">sign out of Cloudflare Access</a> too.` : "";
     return htmlResponse(plain("Signed out. ", `<a href="${HOME}">Sign in again</a>.${there}`), 200, [
       ["set-cookie", setCookie("labyrinth_session", "", 0, BASE)],
+      ["set-cookie", setCookie("labyrinth_as", "", 0, BASE)],
     ]);
   }
 
@@ -372,15 +373,19 @@ export async function dashboard(request, env) {
     }
   }
 
+  // An owner may look through a lower role, to see what it opens. From here on they
+  // are that role, on every page and for every button, until they go back. The cookie
+  // counts for this one session, and can only take rights away.
+  const as = seenAs(who.role, await unseal(cfg.cookieSecret, readCookie(request, "labyrinth_as")), nameOf(cookie));
+  const role = as || who.role;
   // Not for this role: nothing of the page is made, whatever was typed or sent.
-  const { role } = who;
-  const refused = (what) => htmlResponse(plain(`${what} `, `<a href="${HOME}">Back to Activity</a>.`), 403);
+  const refused = (what) => htmlResponse(plain(`${what} ${as ? `You are viewing this as ${asA(as)}. ` : ""}`, `<a href="${HOME}">Back to Activity</a>.`), 403);
   if (!mayOpen(role, name)) return refused("That page is not for your role.");
 
   // An owner's own address is left out (mine.js). Not anybody else's: whoever is only
   // invited could hide an address that way, and everything that came from it.
   try {
-    if (mayBe(role, "owner")) await noteOwner(env, request.headers.get("cf-connecting-ip") || "", { email: session.email });
+    if (mayBe(who.role, "owner")) await noteOwner(env, request.headers.get("cf-connecting-ip") || "", { email: session.email });
   } catch {
     console.log("labyrinth", "the owner's address could not be noted");
   }
@@ -400,6 +405,22 @@ export async function dashboard(request, env) {
     if (body.length > 8192) return htmlResponse(plain("That form is too large."), 413);
     form = new URLSearchParams(body);
     if (!timingSafeEqual(String(form.get("token") || ""), token)) return htmlResponse(plain("That form has expired. ", `<a href="${path}">Reload the page</a> and try again.`), 403);
+    // The one press that asks for the real role: into another one, and back.
+    if (name === "settings" && form.get("do") === "as" && mayBe(who.role, "owner")) {
+      const to = String(form.get("role") || "");
+      if (!Object.hasOwn(ROLES, to)) return htmlResponse(plain("There is no such role."), 400);
+      await noteChange(env, session.email, saidOf(name, form));
+      const back = to === "owner";
+      return new Response(null, {
+        status: 303,
+        headers: new Headers([
+          ["location", back ? `${path}?show=users` : HOME],
+          ["set-cookie", setCookie("labyrinth_as", back ? "" : await seal(cfg.cookieSecret, { role: to, of: nameOf(cookie) }), back ? 0 : SESSION_TTL, BASE)],
+          ["cache-control", "no-store"],
+          ["x-robots-tag", "noindex"],
+        ]),
+      });
+    }
     if (!mayPress(role, name, String(form.get("do") || ""))) return refused("That is not for your role.");
   }
   // The one line about a newer version is on every page, so it travels with
@@ -420,7 +441,7 @@ export async function dashboard(request, env) {
     // Nothing to show yet, so the way to get there instead.
     if (name === "home" && own.bare) return new Response(null, { status: 302, headers: { location: pages.setup, "cache-control": "no-store", "x-robots-tag": "noindex" } });
   }
-  const answer = await entry.show(request, env, { url, session: { ...session, role, name: who.name, newer, danger, low, wrong, ...own }, token, base: BASE, home: HOME, pages, form });
+  const answer = await entry.show(request, env, { url, session: { ...session, role, as: as && { role: as, token }, name: who.name, newer, danger, low, wrong, ...own }, token, base: BASE, home: HOME, pages, form });
   // The app's description and its icons, and no other file: Chrome loads them as the page would.
   const policy = answer.headers.get("content-security-policy") || "";
   if (policy.includes("img-src data:")) answer.headers.set("content-security-policy", policy.replace("img-src data:", `manifest-src ${url.origin}${pages.app}; img-src data: ${ICONS.map((name) => url.origin + pages[name]).join(" ")}`));

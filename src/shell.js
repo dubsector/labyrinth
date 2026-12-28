@@ -4,7 +4,7 @@
 import { DASHBOARD_VERSION } from "./version.js";
 import { dashboardPages } from "./store.js";
 import { HOW } from "./update.js";
-import { mayOpen } from "./people.js";
+import { asA, mayOpen } from "./people.js";
 
 // Most values need no escaping, and this runs for every cell on a page, so
 // look before replacing.
@@ -121,7 +121,7 @@ const BASE_CSS =
   `button,input,select,textarea{font:inherit;color:inherit}` +
   `.btn,form button{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 .9rem;background:var(--raised);color:var(--text);` +
   `border:1px solid var(--edge);border-radius:4px;cursor:pointer;text-decoration:none;white-space:nowrap}` +
-  `.btn:hover,form button:hover{border-color:var(--green);color:var(--green)}.btn[disabled]{opacity:.6;cursor:progress}` +
+  `.btn:hover,form button:hover{border-color:var(--green);color:var(--green)}.btn[disabled]{opacity:.6;cursor:progress}form button[disabled]{opacity:.6;pointer-events:none}` +
   `textarea{display:block;width:100%;padding:.5rem .6rem;resize:vertical}input:not([type=radio],[type=hidden]),select{min-height:40px;padding:0 .6rem}` +
   `input:not([type=radio],[type=hidden]),select,textarea{background:var(--field,var(--bg));border:1px solid var(--edge);border-radius:4px;max-width:100%}` +
   // A table scrolls sideways inside its own frame, never the page with it.
@@ -280,6 +280,9 @@ export function heading(session, base, current, counts = {}) {
       return `<a href="${pages[name]}"${name === current ? ` aria-current="page"` : ""}>${label}${count}</a>`;
     }).join("") +
     `</nav><p class="who"><span class="me"${session.name ? ` title="${esc(session.email)}"` : ""}><span class="pre">Signed in as </span>${esc(session.name || session.email)}</span>${session.bare ? "" : `<a href="${pages.settings}" class="gear" aria-label="Settings" title="Settings"${current === "settings" ? ` aria-current="page"` : ""}>${GEAR}</a>`}<a href="${pages.logout}">Sign out</a></p></header>` +
+    (session.as
+      ? `<form method="post" action="${pages.settings}" class="newer"><b>You are viewing this as ${asA(session.as.role)}.</b> Pages and buttons work as they do for them. What you press still counts. <input type="hidden" name="token" value="${esc(session.as.token)}"><input type="hidden" name="do" value="as"><button type="submit" name="role" value="owner" class="quiet">Back to Owner</button></form>`
+      : "") +
     (session.refused && current !== "setup" ? `<p class="newer"><b>The key stopped working.</b> Cloudflare refuses it, so there are no new numbers. Bots are still being trapped and recorded. <a href="${pages.setup}">Open the setup check</a></p>` : "") +
     (session.danger && session.danger.length ? `<p class="newer danger"><b>${session.danger.map(esc).join(", ")} ${session.danger.length === 1 ? "is" : "are"} on a list of dangerous sites.</b> Visitors may be warned away. <a href="${pages.sites}">See the Sites page</a></p>` : "") +
     (session.low
