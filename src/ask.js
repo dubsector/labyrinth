@@ -1,6 +1,6 @@
 // The colleague: an export has to be approved by somebody first. Whoever opens a
-// request is told that this person usually answers within two minutes. What comes
-// back is a question: which ticket is it for, who keeps that server, which branch
+// request is told that this person usually answers within a minute or two. What
+// comes back is a question: which ticket is it for, who keeps that server, which branch
 // goes to production. After five of them the request is approved, and the export
 // stands in the waiting line (line.js), or it is closed until tomorrow.
 //
@@ -17,6 +17,7 @@ import { hmac } from "./hmac.js";
 import { keeperOf, newestTicket, ticketFacts } from "./company.js";
 import { HTML_ANSWER, staffPage } from "./signin.js";
 import { settledInNotes } from "./trail.js";
+import { wayWait } from "./waits.js";
 import { wording } from "./wording.js";
 import { has, numbers, world } from "./world.js";
 
@@ -24,7 +25,8 @@ export const ASK_ROUNDS = 5;
 export const ASK_PER_DAY = 60;
 const ENOUGH = 3;
 const DAY = 86400;
-// wait: seconds until there is a question. holdMs: how long an answer takes. ticket: when that question comes.
+// wait: about how many seconds until there is a question, as each installation has a number of its own near it
+// (waits.js). holdMs: how long an answer takes. ticket: when that question comes.
 export const ASK_WAYS = [
   { wait: 120, holdMs: 5000, ticket: "first" },
   { wait: 60, holdMs: 5000, ticket: "last" },
@@ -151,7 +153,8 @@ function approverOf(secret, who, began) {
 // ---- what is said ----------------------------------------------------------------------
 
 const sound = (s) => Boolean(s) && [s.id, s.q, s.due, s.began, s.right].every(Number.isInteger) && s.id >= 1000 && s.id <= 9999 && s.q >= 1 && s.q <= ASK_ROUNDS + 1 && s.began > 0;
-const minutes = (seconds) => (seconds > 90 ? `${Math.round(seconds / 60)} minutes` : seconds > 45 ? "a minute" : `${Math.max(5, seconds)} seconds`);
+const HALVES = { 60: "a minute", 90: "a minute and a half", 150: "two and a half minutes" };
+const minutes = (seconds) => HALVES[seconds] || (seconds > 90 ? `${Math.round(seconds / 60)} minutes` : `${Math.max(5, seconds)} seconds`);
 const EXPORT = "/api/v1/export/invoices.csv";
 
 // One look, one answer or one new request.
@@ -162,6 +165,7 @@ export function askColleague(visit, { secret, id = 0, said = null }) {
   if (!visit || visit.closed) return null;
   const { now, who, variant } = visit;
   const way = ASK_WAYS[variant] || ASK_WAYS[0];
+  const wait = wayWait("ask", way.wait);
   const had = visit.row && sound(visit.row.state) ? visit.row.state : null;
   const last = had ? visit.row.at : 0;
   const go = (state, out) => {
@@ -184,14 +188,16 @@ export function askColleague(visit, { secret, id = 0, said = null }) {
     if (ended) return over(had);
     if (had && !old) return go(had, { state: "open", say: words("open", { id: had.id }), action: "came back to its request" });
     const { name } = approverOf(secret, who, now);
+    // What it was shown here is what it gets from now on.
+    if (!visit.row) visit.next = {};
     return { id: 0, state: "new", from: name, holdMs: way.holdMs, say: `${words("approves", { name })}${never ? ` ${never}` : ""}`, action: old ? "came back to ask again another day" : "opened the page for approvals" };
   }
   if (!id) {
     if (ended) return over(had);
     if (had && !old) return go(had, { state: "open", say: words("open", { id: had.id }), action: "asked for a second approval" });
-    const state = { id: 1000 + (seedOf(secret, who, "new", now) % 9000), began: now, q: 1, due: now + way.wait, right: 0, first: left ? CODES.indexOf(left) + 1 : 0 };
+    const state = { id: 1000 + (seedOf(secret, who, "new", now) % 9000), began: now, q: 1, due: now + wait, right: 0, first: left ? CODES.indexOf(left) + 1 : 0 };
     const { name, here, away } = approverOf(secret, who, now);
-    return go(state, { state: "open", say: `${words("opened1", { id: state.id })} ${away ? `${words("away", { name, here })} ` : ""}${words("answers", { name: here, time: minutes(way.wait) })}`, wait: way.wait, status: 201, action: old ? "asked for approval again" : "asked for approval" });
+    return go(state, { state: "open", say: `${words("opened1", { id: state.id })} ${away ? `${words("away", { name, here })} ` : ""}${words("answers", { name: here, time: minutes(wait) })}`, wait, status: 201, action: old ? "asked for approval again" : "asked for approval" });
   }
   // It is told how it ended: with an approval, without one, or with nobody writing any more.
   // Whoever answered everything and did not come back for the result had one all the same.
@@ -212,8 +218,8 @@ export function askColleague(visit, { secret, id = 0, said = null }) {
   const asks = questionOf(secret, who, state, code);
   if (said === null) return go(state, { state: "question", question: asks.say, say: state.q > 1 ? words("more") : "", action: `question ${state.q} of ${ASK_ROUNDS}, ${code}` });
   const right = asks.right(said);
-  const next = { ...state, q: state.q + 1, due: now + way.wait, right: state.right | (right ? 1 << (state.q - 1) : 0) };
-  return go(next, { state: "open", say: `${words(right ? "right" : "wrong")} ${words("again", { here })} ${words("look", { time: minutes(way.wait) })}`, wait: way.wait, action: `answered ${state.q} of ${ASK_ROUNDS}, ${code}, ${right ? "right" : "wrong"}` });
+  const next = { ...state, q: state.q + 1, due: now + wait, right: state.right | (right ? 1 << (state.q - 1) : 0) };
+  return go(next, { state: "open", say: `${words(right ? "right" : "wrong")} ${words("again", { here })} ${words("look", { time: minutes(wait) })}`, wait, action: `answered ${state.q} of ${ASK_ROUNDS}, ${code}, ${right ? "right" : "wrong"}` });
 }
 
 // ---- the page, or the same as JSON -------------------------------------------------------

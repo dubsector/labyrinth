@@ -18,6 +18,8 @@ import { render, RANGES, REPORT_CSS, REPORT_JS } from "../src/report.js";
 import { learn } from "../src/learn.js";
 import { drawGangs, GANGS_CSS, RENAME_JS } from "../src/gangs.js";
 import { drawWay, WAY_CSS } from "../src/way.js";
+import { drawTrials, TRIALS_CSS } from "../src/experiments.js";
+import { PLACES } from "../src/places.js";
 import { decisionOf, drawWanted, WANTED_CSS, WANTED_JS } from "../src/wanted.js";
 import { drawKnown, KNOWN_CSS, SCORES_JS as KNOWN_JS } from "../src/known.js";
 import { drawBot, factsToShare, BOT_CSS } from "../src/bot.js";
@@ -26,7 +28,8 @@ import { forOwner } from "../src/suggest.js";
 import { withDecisions } from "../src/decide.js";
 import { KEYS } from "../src/store.js";
 import { FONTS } from "../src/fonts.js";
-import { world, answers } from "./fixtures.mjs";
+import { world, answers, textsRead, trialDocs } from "./fixtures.mjs";
+import { TEXTS_CSS } from "../src/text-page.js";
 
 const out = new URL("../preview-out/", import.meta.url);
 // THEME=paper, gray or dark draws them in those colors.
@@ -284,6 +287,7 @@ const gangsPage = page(
     ),
   { css: REPORT_CSS + GANGS_CSS + VIEWS_CSS, script: REPORT_JS + RENAME_JS, nonce: "preview" }
 );
+const tries = trialDocs(now, PLACES);
 const mazePage = page(
   "Labyrinth: through the maze",
   heading(session, "/lab", "learn", { learn: waitingCount }) +
@@ -292,18 +296,26 @@ const mazePage = page(
       {
         v: 1, at: ago(1), since: ago(14 * 24), seen: 312, shown: 118, used: 61, depth: [96, 48, 17], back: 31, lost: 21960000, deepest: { n: 9, at: ago(46), gang: 1, name: "The dotenv crew" },
         parts: [
-          ["website", 214, 121, 41, null], ["files", 187, 96, 41, 49], ["api", 61, 38, 96, 7], ["signin", 58, 30, 24, 2], ["old", 44, 19, 52, 6], ["docs", 41, 29, 9, null], ["line", 38, 22, 312, null, 4], ["ask", 22, 5, 405, null, 1], ["shell", 24, 6, 148, 1, 2],
-          ["renew", 21, 9, 228, 3, 2], ["cloud", 12, 5, 87, 2], ["vite", 9, 3, 64, 1], ["circle", 7, 4, 190, 2], ["import", 3, 0, 31, null], ["assist", 0, 0, 0, 0],
-        ].map(([id, v, on, each, keys, best = 0]) => ({ id, v, on, ms: v * each * 1000, keys, best })),
+          ["website", 214, 121, 41, null], ["files", 187, 96, 41, 49], ["api", 61, 38, 96, 7], ["signin", 58, 30, 24, 2], ["old", 44, 19, 52, 6], ["docs", 41, 29, 9, null], ["line", 38, 22, 312, null], ["ask", 22, 5, 405, null], ["shell", 24, 6, 148, 1],
+          ["renew", 21, 9, 228, 3], ["cloud", 12, 5, 87, 2], ["vite", 9, 3, 64, 1], ["circle", 7, 4, 190, 2], ["import", 3, 0, 31, null], ["assist", 0, 0, 0, 0],
+        ].map(([id, v, on, each, keys]) => ({ id, v, on, ms: v * each * 1000, keys })),
         stops: [["Files", 24], ["Approval by a colleague: question 1 of 5", 13], ["Waiting line: first look", 11], ["Key that runs out: the key ran out", 10], ["Command line: first command", 8], ["API: asked for a key", 6], ["Circle of keys: door 2", 3]].map(([what, n]) => ({ what, n })),
         ways: [
           { way: ["files", "api", "line"], n: 22, ms: 449000, who: "Kit 1, looks like a Go program" }, { way: ["files", "old", "shell"], n: 19, ms: 241000, who: "Claims to be a browser" }, { way: ["files", "api", "renew"], n: 17, ms: 365000, who: "Python script" },
           { way: ["vite", "cloud"], n: 5, ms: 151000, who: "Kit 4 · Break-in attempts" }, { way: ["files", "api", "line", "ask", "circle"], n: 4, ms: 1532000, who: "The dotenv crew" },
         ],
       },
-      { bot: "/lab/bot" }
+      { bot: "/lab/bot", board: tries.board }
     ),
   { css: REPORT_CSS + VIEWS_CSS + WAY_CSS, script: REPORT_JS, nonce: "preview" }
+);
+const trialsPage = page(
+  "Labyrinth: experiments",
+  heading(session, "/lab", "learn", { learn: waitingCount }) +
+    views("/lab", "trials") +
+    drawTrials({ board: tries.board, plan: tries.plan, log: tries.log, months: ["2026-12", "2026-11"], texts: textsRead(now) }, { here: "/lab/learn/experiments", token: "preview", owner: true, exportAt: "/lab/export", settings: "/lab/settings" }) +
+    `<div id="tip" hidden></div>`,
+  { css: REPORT_CSS + VIEWS_CSS + TRIALS_CSS + TEXTS_CSS, script: REPORT_JS, nonce: "preview" }
 );
 const wantedPage = (() => {
   const gang = (id, name, addresses) => ({ id: `campaign-${id}`, gang: id, name, addresses });
@@ -516,6 +528,7 @@ const files = {
   "known.html": knownPage,
   "campaigns.html": gangsPage,
   "maze.html": mazePage,
+  "experiments.html": trialsPage,
   "wanted.html": wantedPage,
   "reports.html": reportsPage,
   "live.html": livePage,

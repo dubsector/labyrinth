@@ -134,7 +134,16 @@ test("Settings shows what Claude cost, and takes a limit in dollars", async () =
   assert.equal((await press({ month: "5", day: "0.50" })).status, 303);
   assert.ok((await show()).includes("This month $1.93 of $5.00. Today $0.33 of $0.50."));
   for (const form of [{}, { month: "5" }, { month: "-5", day: "1" }, { month: EVIL, day: "1" }]) assert.equal((await press(form)).status, 400, JSON.stringify(form));
-  assert.deepEqual(saved(env, KEYS.settings).claude, { month: 5, day: 0.5 });
+  assert.deepEqual(saved(env, KEYS.settings).claude, { month: 5, day: 0.5, texts: null, note: null });
+  // The lines for the maze and the weekly note have limits of their own, which stay as they are where the form does not say them.
+  assert.ok(html.includes('name="texts" value="8.00"') && html.includes('name="note" value="2.00"'));
+  assert.equal((await press({ month: "5", day: "0.50", texts: "3", note: "0" })).status, 303);
+  assert.equal((await press({ month: "6", day: "0.50" })).status, 303);
+  assert.deepEqual(saved(env, KEYS.settings).claude, { month: 6, day: 0.5, texts: 3, note: 0 });
+  const after = await show();
+  for (const part of ['name="texts" value="3.00"', 'name="note" value="0.00"', "New versions for the maze: none so far. This month $0.00 of $3.00.", "they leave $2.00 a month and $0.50 a day to the lookups", "only begun while $0.50 is left, and a note while $0.45 is"]) assert.ok(after.includes(part), part);
+  for (const form of [{ texts: "" }, { texts: "-1" }, { note: "1001" }, { note: EVIL }]) assert.equal((await press({ month: "5", day: "1", ...form })).status, 400, JSON.stringify(form));
+  assert.deepEqual(saved(env, KEYS.settings).claude, { month: 6, day: 0.5, texts: 3, note: 0 });
   const without = await withFetch(one, nothing, async () => (await open(settings, envOf({}), "/settings", null, "?show=claude")).text());
   assert.ok(!without.includes('name="month"') && without.includes("LABYRINTH_CLAUDE_KEY"));
 });

@@ -1,6 +1,6 @@
 // The waiting line: an export of all invoices that never gets ready. Whoever asks
-// for it is told its place in a line, and to look again in half a minute. The
-// place gets better with every look. Then the worker is restarted and it is
+// for it is told its place in a line, and to look again in about half a minute.
+// The place gets better with every look. Then the worker is restarted and it is
 // far back again, then the file is nearly there and the storage is full. After
 // 20 looks the exports are down until tomorrow, and that holds for a day.
 //
@@ -10,12 +10,14 @@
 // the API (api.js) say it. There is no line and no file, and nothing a visitor
 // sends is in any answer.
 import { hmac } from "./hmac.js";
+import { waitOf } from "./waits.js";
 import { oneFor, wording } from "./wording.js";
 import { numbers } from "./world.js";
 
 export const LINE_CHECKS = 20;
-export const LOOK_AGAIN = 30;
-const EARLY = 25;
+const KIND = 5; // Seconds somebody may be early.
+// What everybody was told to wait until 0.47.0, when that was not remembered.
+const TOLD = 30;
 const DAY = 86400;
 // start: the first place. back: the look at which it is far back again. hold: how long an answer takes.
 export const LINE_WAYS = [
@@ -81,9 +83,10 @@ export function inLine(visit, { secret, id = 0, again = false }) {
   const way = LINE_WAYS[variant] || LINE_WAYS[0];
   const had = visit.row && sound(visit.row.state) ? visit.row.state : null;
   const last = had ? visit.row.at : 0;
+  const wait = waitOf("look");
   const go = (state, out) => {
-    visit.next = state;
-    return { id: state.id, wait: LOOK_AGAIN, holdMs: way.holdMs, progress: 0, ...out };
+    visit.next = state.end ? state : { ...state, wait };
+    return { id: state.id, wait, holdMs: way.holdMs, progress: 0, ...out };
   };
   const down = (state) => go(state, { state: "down", place: 0, say: says("down"), wait: Math.max(60, (state.end || now) + DAY - now), holdMs: 0, action: "the exports are down until tomorrow" });
   if (visit.over) return down(had ? { ...had, end: had.end || now } : { id: id || newId(secret, who, now), step: 0, began: now, end: now });
@@ -111,7 +114,7 @@ export function inLine(visit, { secret, id = 0, again = false }) {
   if (state.step >= LINE_CHECKS) return down({ ...state, end: now });
   const step = state.step + 1;
   const place = places[step];
-  const early = had && now - last < EARLY ? ", early" : "";
+  const early = had && now - last < (had.wait || TOLD) - KIND ? ", early" : "";
   const next = { ...state, step };
   const action = `look ${step} of ${LINE_CHECKS}`;
   if (step === way.back) return go(next, { state: "queued", place, say: says("restarted", { n: place }), action: `${action}, far back again${early}` });

@@ -7,8 +7,8 @@
 // holds here too.
 //
 // A clear answer with a source the search really returned becomes a label
-// (decide.js), which can be undone and never changes what is trapped. Anything
-// else stays unknown.
+// (decide.js), which can be undone and never changes what is trapped. What was
+// found out short of that is kept as words for the bot's page, and labels nothing.
 //
 // A name that turns up on three networks is shown as what the bot says it is
 // ("Says: Example"), without asking anybody, until Claude finds out more.
@@ -26,8 +26,10 @@ import { cleanName, normalizeRules, saysId } from "./rules.js";
 import { withDecisions, normalizeDecisions } from "./decide.js";
 import { normalizeInbox } from "./suggest.js";
 import { charge, roomFor } from "./spend.js";
+import { tellable } from "./around.js";
 
-export const NAME_LIMITS = { perRun: 4, tries: 2, kept: 400, days: 14, networks: 3, saysPerRun: 3, says: 40 };
+// apart: seconds between two visits that make one address worth a question.
+export const NAME_LIMITS = { apart: 43200, perRun: 4, tries: 2, kept: 400, days: 14, networks: 3, saysPerRun: 3, says: 40, paths: 15 };
 const count = (value) => Math.max(0, Math.round(Number(value) || 0));
 const money = (value) => (Number(value) > 0 ? Math.round(Number(value) * 10000) / 10000 : 0);
 const text = (value, max) => String(value === undefined || value === null ? "" : value).replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, max);
@@ -57,7 +59,8 @@ export function normalizeNames(doc, now = Date.now()) {
 }
 
 // A run that was cut short leaves "asking" behind, which is a failure after a while.
-const open = (entry, now) => !entry || ((entry.state === "failed" || (entry.state === "asking" && now - entry.at > 900000)) && entry.tries < NAME_LIMITS.tries);
+// One from before what was found out short of certain was kept is asked about once more.
+const open = (entry, now) => !entry || (entry.state === "unsure" && !entry.what && entry.tries < NAME_LIMITS.tries) || ((entry.state === "failed" || (entry.state === "asking" && now - entry.at > 900000)) && entry.tries < NAME_LIMITS.tries);
 
 // ---- asking -----------------------------------------------------------------------
 
@@ -66,11 +69,20 @@ const open = (entry, now) => !entry || ((entry.state === "failed" || (entry.stat
 // crawlers: neither is ever in here.
 const seenBy = (env) => `FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${NAME_LIMITS.days}' DAY AND blob3 = '' AND blob4 != ''${withoutIgnored(env)}`;
 async function newNames(env, doc, rules, now) {
-  const rows = await sql(env, `SELECT blob4 AS ua, blob12 AS sig, blob13 AS stack, blob14 AS headers, blob15 AS transport, sum(_sample_interval) AS n, count(DISTINCT index1) AS ips, max(toUnixTimestamp(timestamp)) AS last ${seenBy(env)} GROUP BY ua, sig, stack, headers, transport ORDER BY last DESC LIMIT 300`);
+  const rows = await sql(env, `SELECT blob4 AS ua, blob12 AS sig, blob13 AS stack, blob14 AS headers, blob15 AS transport, sum(_sample_interval) AS n, count(DISTINCT index1) AS ips, min(toUnixTimestamp(timestamp)) AS first, max(toUnixTimestamp(timestamp)) AS last ${seenBy(env)} GROUP BY ua, sig, stack, headers, transport ORDER BY last DESC LIMIT 300`);
   const found = new Map();
+  // One address that came by once is most often never seen again, and nobody has written about it.
+  const seen = new Map();
+  for (const r of rows) {
+    const { key } = nameIn(r.ua) || {};
+    if (!key) continue;
+    const s = seen.get(key) || { ips: 0, first: Infinity, last: 0 };
+    seen.set(key, { ips: Math.max(s.ips, count(r.ips)), first: Math.min(s.first, count(r.first) || count(r.last)), last: Math.max(s.last, count(r.last)) });
+  }
+  const once = ({ ips, first, last }) => ips < 2 && last - first < NAME_LIMITS.apart;
   for (const r of rows) {
     const named = nameIn(r.ua);
-    if (!named || found.has(named.key) || !open(doc.names[named.key], now) || knownBot(r.ua)) continue;
+    if (!named || once(seen.get(named.key)) || found.has(named.key) || !open(doc.names[named.key], now) || knownBot(r.ua)) continue;
     const family = clientFor(null, r.ua, rules, r.sig, r.stack);
     if (!(VAGUE.has(family) || SAID.test(family)) || family === "Generic script") continue;
     found.set(named.key, { ...named, id: named.key, kind: "name", ua: r.ua, sig: /^[0-9a-f]{8,32}$/.test(r.sig) ? r.sig : "", headers: r.headers, transport: r.transport, probes: count(r.n), ips: count(r.ips), paths: [] });
@@ -110,8 +122,11 @@ export async function lookUpNames(env, { now = Date.now(), ask = null } = {}) {
 
   const sigs = asked.map((a) => a.sig).filter(Boolean);
   if (sigs.length) {
-    const paths = await sql(env, `SELECT blob12 AS sig, blob1 AS path, sum(_sample_interval) AS n ${seenBy(env)} AND blob12 IN (${sigs.map((s) => `'${s}'`).join(", ")}) GROUP BY sig, path ORDER BY n DESC LIMIT 60`).catch(() => []);
-    for (const a of asked) a.paths = paths.filter((p) => p.sig === a.sig).slice(0, 4).map((p) => p.path);
+    const paths = await sql(env, `SELECT blob12 AS sig, blob1 AS path, blob4 AS ua, sum(_sample_interval) AS n, min(toUnixTimestamp(timestamp)) AS first ${seenBy(env)} AND blob12 IN (${sigs.map((s) => `'${s}'`).join(", ")}) GROUP BY sig, path, ua ORDER BY n DESC LIMIT 600`).catch(() => []);
+    const may = await tellable(env);
+    // The most asked for, in the order in which it asked: that too tells tools apart.
+    const of = (a) => paths.filter((p) => p.sig === a.sig && (nameIn(p.ua) || {}).key === a.key);
+    for (const a of asked) a.paths = [...new Set(of(a).map((p) => ({ ...p, path: may(p.path) })).filter((p) => p.path).slice(0, NAME_LIMITS.paths).sort((x, y) => count(x.first) - count(y.first)).map((p) => p.path))];
   }
 
   // Written down before the call: whatever happens next, nobody pays twice.
@@ -131,12 +146,12 @@ export async function lookUpNames(env, { now = Date.now(), ask = null } = {}) {
     const entry = doc.names[a.key];
     const found = result.findings && result.findings[a.id];
     if (result.status === "failed" || result.status === "blocked") entry.state = "failed";
-    else entry.state = "unsure";
+    else Object.assign(entry, { state: "unsure", tries: NAME_LIMITS.tries });
     if (!found) continue;
     const url = https(found.repo) || https((found.sources || [])[0]);
     // A name that passes for a crawler that can be checked is not given out.
     const sure = found.confidence === "high" && !result.suspect && found.label && url && !knownBot(found.label);
-    Object.assign(entry, sure ? { state: "clear", label: found.label, what: text(found.evidence, 400), url } : { state: "unsure" });
+    Object.assign(entry, sure ? { state: "clear", label: found.label, what: text(found.evidence, 400), url } : { what: result.suspect || knownBot(found.label) ? "" : text(found.evidence, 400), url });
     if (sure) clear.push({ a, entry });
   }
   await writeDoc(env, KEYS.names, doc);

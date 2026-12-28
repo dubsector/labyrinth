@@ -61,6 +61,8 @@
 //             decoys that say where more decoys are, and the addresses those
 //             lines lead to. This file does not load lures.js; without the
 //             option the trap answers exactly as it does without lures.
+//   trials    what trialsOf() in maze.js returns: which of the choices in
+//             places.js this visitor gets. Left out, everything is as it was.
 //   onHit     function called once per trapped GET with a plain record:
 //             { path, kind, tool, ip, userAgent, at, site, steps, delayMs,
 //             pace, unknown, lures } - wire it to your logs, analytics, or a metrics
@@ -82,7 +84,7 @@
 //             2026-11-17 or the enable_request_signal flag.
 import { exploitOf, exploitDecoy } from "./exploits.js";
 import { graphqlAsked, graphqlReply, GRAPHQL_PATHS } from "./graphql.js";
-import { presented } from "./sent.js";
+import { besideOf, presented } from "./sent.js";
 import { bigPart } from "./download.js";
 import { HTML, turnWorld, shutFolder, fileDecoy, gitDecoy, wordpressDecoy, serverDecoy, isServerPath, isAssistantFile, listing } from "./decoys.js";
 import { apiDecoy, isSettings } from "./api.js";
@@ -102,7 +104,10 @@ import { isFolder, isLeftover, isNamed, isOn, leftoverDecoy } from "./leftovers.
 import { isRepository, repositoryDecoy } from "./repository.js";
 import { featureOf, isOff, nameIsOff } from "./features.js";
 import { placeNumber, tagOf } from "./planted.js";
+import { PARTS, valueOf } from "./places.js";
+import { codeOf } from "./trials.js";
 import { isPart, noteDecoy, partDecoy, withTests } from "./reading.js";
+import { waitOf } from "./waits.js";
 import { has, world } from "./world.js";
 import { frontPage, linked, LOOSE } from "./parts.js";
 import { NOT_ON_MAIL, mayBeExchange, exchangeDecoy, VERSION_FILE } from "./exchange.js";
@@ -548,6 +553,36 @@ function fileAt(path, planting) {
   return fileDecoy(path.toLowerCase(), dresser(planting, via));
 }
 
+// ---- what the maze tries (places.js) ----------------------------------------
+
+// What this visitor gets at a place, and the first choice where nothing is tried.
+const triedAt = ({ trials }, part, id) => valueOf(part, id, ((trials && trials(part)) || { choice: {} }).choice[id]);
+// The line that Claude wrote for a place of a name, or "". Whoever shows it escapes it.
+const lineAt = ({ trials }, part, id) => ((trials && trials(part)) || { texts: {} }).texts[id] || "";
+// What an answer has of it: { part, shows, given }, or null. `given` is what choose() in
+// trials.js gave, `shows` the places that can be seen in this answer. A decoy says both in
+// `trial`. For a module with a single way it is in the tag, and it shows where there is a wait.
+// A wait that this installation cuts short (LABYRINTH_MAX_DELAY_MS) shows no difference, so it is left out.
+const isTooSlow = (part, id, maxMs) => id === "wait" && maxMs > 0 && PARTS[part].places.some((place) => place.id === id && place.choices.some(({ value }) => value > maxMs));
+function trialIn(decoy, trials, maxMs = 0) {
+  const { part, shows } = decoy.trial || { part: (/^maze:([a-z]+):/.exec(decoy.tag || "") || [])[1], shows: decoy.holdMs ? ["way"] : [] };
+  const given = part && trials ? trials(part) : null;
+  // A part with nothing but a line is no part of the experiments before that is in the plan.
+  if (given && PARTS[part].places.every(({ id, slot }) => slot && !given.on[id])) return null;
+  return given && { part, shows: shows.filter((id) => !isTooSlow(part, id, maxMs)), given };
+}
+// How many bytes of a text there are up to the last of `values` in it, and on to the end of
+// its line where that is near. 0 where none of them is in it.
+const NEAR = 200;
+// Where fewer bytes than these would be left to hold it with, it all goes out as it always did: a file that is
+// there but for its last few bytes, and then takes many seconds for those, looks like no server at all.
+const LEFT = 100;
+function leadOf(text, values) {
+  const end = Math.max(0, ...values.filter(Boolean).map((value) => (text.includes(value) ? text.lastIndexOf(value) + value.length : 0)));
+  const line = end ? text.indexOf("\n", end) : -1;
+  return ENCODER.encode(text.slice(0, line >= 0 && line - end <= NEAR ? line + 1 : end)).length;
+}
+
 export function labyrinth(request, options = {}) {
   const method = request.method;
   if (options.disabled || (method !== "GET" && method !== "HEAD")) return null;
@@ -564,7 +599,7 @@ export function labyrinth(request, options = {}) {
   // bait list would have made of it: such a path is somebody guessing, or a
   // word lifted from a note, and the site's own 404 is the answer to both.
   const lures = options.lures && typeof options.lures.read === "function" ? options.lures : null;
-  const planting = lures && { lures, who: { host: options.home || url.hostname, ip: request.headers.get("cf-connecting-ip") || "", now: Date.now() } };
+  const planting = lures && { lures, who: { host: options.home || url.hostname, ip: request.headers.get("cf-connecting-ip") || "", now: Date.now(), ...besideOf(options.trials) } };
   const via = planting ? lures.read(pathname, planting.who) : null;
   if (via && via.miss) return null;
   // The made-up company's mail server, on its own name and pointed to from the others.
@@ -623,9 +658,9 @@ export function labyrinth(request, options = {}) {
       if (made) return serve(request, url, made.decoy, options, { via: made.via, planting });
     }
     // A name that sends on to the door of a module (onward.js).
-    const onward = onwardDecoy(pathname, { secret, host: (options.home || url.hostname).toLowerCase().replace(/^www\./, ""), part: options.part });
+    const onward = onwardDecoy(pathname, { secret, host: (options.home || url.hostname).toLowerCase().replace(/^www\./, ""), part: options.part, to: triedAt(options, "onward", "door") });
     if (onward) return serve(request, url, onward, options, { planting });
-    const gone = world.story && options.part !== "old" ? sentToOld(pathname, options.names || {}) : null;
+    const gone = world.story && options.part !== "old" ? sentToOld(pathname, options.names || {}, triedAt(options, "sent", "wait")) : null;
     if (gone) return serve(request, url, gone, options, { planting });
     const made = apiDecoy(request, url, { secret, now: options.now || Date.now(), planting, host: options.home, tag, visit });
     if (made) return serve(request, url, made.decoy, options, { via: made.via, planting });
@@ -634,7 +669,7 @@ export function labyrinth(request, options = {}) {
       const part = partDecoy(request, pathname, its);
       return part && serve(request, url, part, options, { planting });
     }
-    const front = pathname === "/" ? frontPage(options.part, options.now || Date.now()) : null;
+    const front = pathname === "/" ? frontPage(options.part, options.now || Date.now(), lineAt(options, "api", "notice")) : null;
     const told = trailDecoy(pathname, url.hostname) || noteDecoy(pathname, planting) || withTests(front, { ...its, path: options.part, leads: options.part !== "status" });
     if (told) return serve(request, url, told, options, { planting });
     if (pathname.toLowerCase() === "/.env" && Object.hasOwn(LOOSE, options.part || "")) return serve(request, url, fileDecoy(LOOSE[options.part], planting && dresser(planting, null)), options, { planting });
@@ -653,7 +688,7 @@ export function labyrinth(request, options = {}) {
       return made && serve(request, url, withTests(made, its), options, { planting });
     }
     if (world.story && (pathname === "/" || isStore(pathname))) {
-      const made = storeDecoy(request, pathname, { part: options.part, names: options.names || {}, secret, host: home, now: options.now || Date.now(), tag, ip: request.headers.get("cf-connecting-ip") || "" });
+      const made = storeDecoy(request, pathname, { part: options.part, names: options.names || {}, line: lineAt(options, options.part, "line"), secret, host: home, now: options.now || Date.now(), tag, ip: request.headers.get("cf-connecting-ip") || "" });
       if (made) return serve(request, url, made, options, { planting });
     }
     if (isOn(pathname) && isNamed(pathname, secret, home)) {
@@ -672,7 +707,7 @@ export function labyrinth(request, options = {}) {
       const copy = fileDecoy(pathname.toLowerCase(), planting && dresser(planting, null, "copy"));
       if (copy && typeof copy.body === "string") return serve(request, url, { ...copy, body: copy.body + envLines(secret, home, tag), plants: "copy" }, options, { planting });
     }
-    const more = moreDecoy(url, { host: home, planting, dress: planting && dresser(planting, null) });
+    const more = moreDecoy(url, { host: home, planting, dress: planting && dresser(planting, null), notice: lineAt(options, "api", "notice") });
     if (more) return serve(request, url, more, options, { planting });
     if (isSettings(pathname)) {
       const made = fileDecoy(`${pathname.replace(/\.json$/, "")}.json`, planting && dresser(planting, null));
@@ -717,9 +752,10 @@ export function labyrinth(request, options = {}) {
 // takes, report it, and trickle it. What a request that sent something gets
 // (sent.js) comes through here too. Such a decoy can have headers of its own,
 // an `action` for the record, and `slow` for an answer that is expected to
-// take its time.
+// take its time. `upto` holds what is planted in it, for the visitors that get all
+// of that at once.
 // Past what one network may see of a made-up company in a day (budget.js).
-const FULL = { status: 429, type: "text/plain; charset=utf-8", body: "Too many requests\n", quick: true, action: "past its limit for the day", headers: { "retry-after": "3600" } };
+const pastLimit = () => ({ status: 429, type: "text/plain; charset=utf-8", body: "Too many requests\n", quick: true, action: "past its limit for the day", headers: { "retry-after": String(waitOf("full")) } });
 const isDeep = (decoy) => decoy.kind === "rest" || decoy.kind === "trail" || decoy.family === "signin" || decoy.family === "portal" || decoy.family === "exchange" || decoy.family === "inside" || decoy.family === "registry" || decoy.family === "builds" || decoy.family === "line" || decoy.family === "old" || decoy.family === "shell" || decoy.family === "map" || decoy.family === "ask" || decoy.family === "cloud" || decoy.family === "vite" || decoy.family === "circle" || decoy.family === "renew" || decoy.family === "import" || decoy.family === "assist";
 export function serve(request, url, made, options = {}, { steps = 0, via = null, planting = null, unknown = false } = {}) {
   const { onHit, pace, allow, manner } = options;
@@ -738,10 +774,10 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
     } catch {
       // A broken hook must not stop the trap.
     }
-    if (!allowed) return asked.full ? new Response("Service Unavailable\n", { status: 503, headers: { "content-type": "text/plain; charset=utf-8", "retry-after": "600", "cache-control": "no-store" } }) : null;
+    if (!allowed) return asked.full ? new Response("Service Unavailable\n", { status: 503, headers: { "content-type": "text/plain; charset=utf-8", "retry-after": String(waitOf("busy")), "cache-control": "no-store" } }) : null;
   }
   // The repository has a limit of its own: a whole copy is a hundred requests.
-  const allowed = options.deep && (asked.family === "repo" ? !options.deep("repo") : isDeep(asked) && !options.deep()) ? { ...FULL, ...(asked.full ? { status: 503 } : {}), kind, family: asked.family } : asked;
+  const allowed = options.deep && (asked.family === "repo" ? !options.deep("repo") : isDeep(asked) && !options.deep()) ? { ...pastLimit(), ...(asked.full ? { status: 503 } : {}), kind, family: asked.family } : asked;
   // What is known of this bot may have to be fetched first (patience.js).
   const waiting = method !== "HEAD" && options.ready ? options.ready() : null;
   if (waiting) return waiting.then(() => serve(request, url, allowed, { ...options, allow: null, deep: null, ready: null }, { steps, via, planting, unknown }));
@@ -771,7 +807,8 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
   // The two parts that such a page names (reading.js), and nothing else.
   if (decoy.parts && headers["content-security-policy"]) headers["content-security-policy"] = `${headers["content-security-policy"].replace(/style-src 'unsafe-inline'; /, "").replace("default-src 'none'; ", `default-src 'none'; style-src 'unsafe-inline' 'self'; img-src 'self'; `)}`;
   const isJson = !big && typeof decoy.body === "string" && /^application\/json/.test(decoy.type || "");
-  let bytes = big ? big.bytes : typeof decoy.body === "string" ? ENCODER.encode(manner && isJson ? manner.layout(decoy.body) : manner && decoy.styled ? manner.page(decoy.body) : decoy.body) : decoy.body;
+  const text = big || typeof decoy.body !== "string" ? null : manner && isJson ? manner.layout(decoy.body) : manner && decoy.styled ? manner.page(decoy.body) : decoy.body;
+  let bytes = big ? big.bytes : text === null ? decoy.body : ENCODER.encode(text);
   // And all of it in the way of this one installation (manner.js).
   if (manner && !decoy.plain) manner.dress(headers, { is: kind === "trail" || (decoy.type && /html/.test(decoy.type)) ? "page" : decoy.family === "api" || (isJson && (decoy.family === "ask" || decoy.family === "assist")) || ["rest", "stream", "call", "graphql", "model", "api", "queue"].includes(kind) || options.part === "api" || pathname.startsWith("/api/") ? "api" : "file", own: decoy.headers, php: options.part === "old" ? world.php : "", path: pathname, body: big || status !== 200 ? null : bytes, when: decoy.when, now: options.now || Date.now(), relayed: Boolean(options.relayed) });
   // Whoever names the mark of what it has already is told that nothing changed, as by any
@@ -833,7 +870,13 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
     delayMs = manner.time(meantMs, pathname, { ...bounds, most: Math.min(bounds.most || Infinity, decoy.late ? LATE_MS : Infinity, Number(options.maxMs) || Infinity) });
   }
 
-  const plan = decoy.late ? { waits: [], ends: [], totalMs: Math.min(delayMs, LATE_MS) } : big ? big.plan : schedule(bytes, delayMs, kind === "git" ? GIT_GAP_MS : 0, Math.random, decoy.first || 0);
+  // Only what this answer can show is written down, and by the same rule for all choices.
+  const trial = status === 304 ? null : trialIn(decoy, options.trials, Number(options.maxMs));
+  const upTo = trial && trial.shows.includes("lead") && text !== null ? leadOf(text, decoy.upto || []) : 0;
+  const lead = bytes.length - upTo >= LEFT ? upTo : 0;
+  const first = decoy.first || (lead && valueOf(trial.part, "lead", trial.given.choice.lead) ? lead : 0);
+
+  const plan = decoy.late ? { waits: [], ends: [], totalMs: Math.min(delayMs, LATE_MS) } : big ? big.plan : schedule(bytes, delayMs, kind === "git" ? GIT_GAP_MS : 0, Math.random, first);
   // A decoy that has to finish early reports the time it really planned to
   // take, so that whoever learns from these records is not told a scanner sat
   // through a delay it was never given.
@@ -867,6 +910,8 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
           unknown,
           ...(action ? { sent: { method, family: big ? "download" : decoy.family || "", action } } : {}),
           tests: decoy.tests || 0,
+          // One that cannot count is written down as group 0: it did see that, and is to keep it.
+          trial: trial ? codeOf(trial.part, trial.given.counts ? trial.given : { ...trial.given, group: 0 }, lead ? trial.shows : trial.shows.filter((id) => id !== "lead")) : 0,
           ways,
           keys: keysOf(request, decoy, via, planting, typeof options.api === "string" ? options.api : ""),
           lures: planting ? { shown: decoy.lure ? decoy.lure.shown : [], note: decoy.lure ? decoy.lure.note : "", via } : null,

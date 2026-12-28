@@ -13,6 +13,8 @@ import { frontPage } from "./parts.js";
 import { has, mailOf, world } from "./world.js";
 
 const API = /^\/api\/?$/;
+// Where the API begins, as many files here have it. A plain visit gets what the API says of itself.
+const BASE = /^\/api\/v1\/?$/;
 const GQL = /^\/api\/gql\/?$/;
 const SCRIPT = /^\/(?:api\/)?config\.js$/;
 const ACCOUNT = /^\/(?:firebase-adminsdk|serviceaccountkey|(?:(?:google|gcp)[-_])?service[-_]account(?:[-_]key)?|gcloud-service-key|vertex)\.json$/;
@@ -58,14 +60,16 @@ const account = (host, key) =>
   )}\n`;
 
 // The answer to a GET, or null for any other name. `dress` plants in a file, as
-// fileDecoy() in decoys.js takes it.
-export function moreDecoy(url, { host, planting, dress }) {
+// fileDecoy() in decoys.js takes it. `notice` is the line in what the API says of itself (parts.js).
+export function moreDecoy(url, { host, planting, dress, notice = "" }) {
+  const front = () => ({ ...frontPage("api", undefined, notice), kind: "rest", family: "api" });
   const { pathname } = url;
   if (!world.story) return null;
   const lower = pathname.toLowerCase();
   if (has("api")) {
     const json = graphqlAsked(url);
-    if (API.test(lower)) return json && isQuery(json.query) ? { ...graphqlReply({ json }), family: "graphql" } : { ...frontPage("api"), kind: "rest", family: "api" };
+    if (API.test(lower)) return json && isQuery(json.query) ? { ...graphqlReply({ json }), family: "graphql" } : front();
+    if (BASE.test(lower)) return front();
     if (GQL.test(lower) || (GRAPHQL_PATHS.test(lower) && !isServerPath(lower))) return { ...(json ? graphqlReply({ json }) : serverDecoy("/graphql")), family: "graphql" };
   }
   if (!has("files")) return null;

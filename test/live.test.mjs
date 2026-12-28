@@ -229,15 +229,15 @@ const PAGE = await (await live(null, {}, { session: { email: "o@site.test" }, ba
 const SENT = JSON.parse(/const HAS = (\{.*?\});/.exec(PAGE)[1]);
 const IDS = [...drawLive().matchAll(/<(\w+)([^>]* id="([a-z-]+)"[^>]*)>/g)].map(([, tag, all, id]) => ({ tag, id, hidden: / hidden/.test(all) }));
 
-function browser({ still = false, answer }) {
+function browser({ still = false, wide = 640, answer }) {
   let now = 1798300000000;
   const timers = new Map();
   let id = 0, frame = null;
-  const asks = [], heard = {}, canvasCalls = { text: [], lands: [], all: [], strokes: [], bright: [] };
-  let broken = "", rect = false, inner = false;
+  const asks = [], heard = {}, media = {}, canvasCalls = { text: [], lands: [], all: [], strokes: [], bright: [], filled: [] };
+  let broken = "", rect = false, inner = false, round = null;
   const listen = (list) => (name, fn) => (list[name] = [...(list[name] || []), fn]);
   class El {
-    constructor(tag) { Object.assign(this, { tagName: tag.toUpperCase(), children: [], own: "", className: "", style: {}, said: {}, dataset: {}, title: "", hidden: false, heard: {}, parent: null, clientWidth: 640, width: 1280, height: 1280 }); this.classList = { add: (c) => (this.className += ` ${c}`) }; this.addEventListener = listen(this.heard); }
+    constructor(tag) { Object.assign(this, { tagName: tag.toUpperCase(), children: [], own: "", className: "", style: {}, said: {}, dataset: {}, title: "", hidden: false, heard: {}, parent: null, clientWidth: wide, width: 1280, height: 1280 }); this.classList = { add: (c) => (this.className += ` ${c}`) }; this.addEventListener = listen(this.heard); }
     get textContent() { return this.own + this.children.map((c) => (typeof c === "string" ? c : c.textContent)).join(""); }
     set textContent(v) { this.children = []; this.own = String(v); }
     set innerHTML(v) { throw new Error("the page writes no HTML"); }
@@ -260,7 +260,11 @@ function browser({ still = false, answer }) {
       // The names of the countries are the thin ones.
       if (k === "fillText" && /^400/.test(t.font)) canvasCalls.lands.push(a);
       else if (k === "fillText") { canvasCalls.text.push(a); canvasCalls.bright.push(t.globalAlpha); }
-      if (k === "stroke") canvasCalls.strokes.push([t.strokeStyle, t.lineWidth]);
+      // Circles that are filled, each with how bright it is.
+      if (k === "beginPath") round = null;
+      if (k === "arc" || k === "ellipse") round = [a[0], a[1], a[2]];
+      if (k === "fill" && round) canvasCalls.filled.push([...round, t.globalAlpha]);
+      if (k === "stroke") canvasCalls.strokes.push([t.strokeStyle, t.lineWidth, t.globalAlpha]);
       if (k === "arc" && !(a[2] >= 0)) broken = `a circle of ${a[2]}`;
       canvasCalls.all.push([k, ...a]);
     }), set: (t, k, v) => ((t[k] = v), true) }); }
@@ -277,18 +281,19 @@ function browser({ still = false, answer }) {
   const has = { ...SENT, mark: [[0, 0, 1]] };
   const window = { devicePixelRatio: 1 };
   const set = (fn, ms) => (timers.set(++id, { at: now + ms, fn }), id);
-  new Function("HAS", "document", "window", "matchMedia", "getComputedStyle", "requestAnimationFrame", "fetch", "setTimeout", "clearTimeout", "Date", "addEventListener", "location", LIVE_JS)(
-    has, document, window, (q) => ({ matches: still && /motion/.test(q), addEventListener() {} }), (el) => ({ color: el.style.color || "", fontFamily: "x" }), (fn) => (frame = fn), async (url) => (asks.push({ at: now, url }), answer(now)), set, (n) => timers.delete(n), Clock, listen(heard), location,
+  const script = new Function("HAS", "document", "window", "matchMedia", "getComputedStyle", "requestAnimationFrame", "fetch", "setTimeout", "clearTimeout", "Date", "addEventListener", "location", `${LIVE_JS}
+return { arcs, clock, RINGS, OUTER, FULL, DOOR, STEPS, MAZE, WIDE, GATE, R, CX, CY, MARK, HOVER, walls, above, wayFrom, comesOut, reachOf, RUN, LAP, ROUND, turned: () => whirl, zoomed: () => zoom, cityOf: (a) => gates.get(a.gate).name, big: () => big, lie: () => onGlobe().map((a) => ({ a, at: turn(gates.get(a.gate).p) })) };`)(
+    has, document, window, (q) => ({ matches: still && /motion/.test(q), addEventListener: listen(media) }), (el) => ({ color: el.style.color || "", fontFamily: "x" }), (fn) => (frame = fn), async (url) => (asks.push({ at: now, url }), answer(now)), set, (n) => timers.delete(n), Clock, listen(heard), location,
   );
   const settle = async () => { for (let i = 0; i < 12; i++) await null; };
   return {
-    named, document, asks, canvasCalls, settle, location, broken: () => broken, list: () => named.come.children,
+    script, named, document, asks, media, canvasCalls, settle, location, broken: () => broken, list: () => named.come.children,
     async pass(seconds, step = 1) {
       for (let s = 0; s < seconds; s += step) {
         now += step * 1000;
         for (const [n, t] of [...timers]) if (t.at <= now) { timers.delete(n); t.fn(); }
         await settle();
-        if (!document.hidden) { const f = frame; canvasCalls.text = []; canvasCalls.lands = []; canvasCalls.bright = []; canvasCalls.all = []; canvasCalls.strokes = []; f(now); }
+        if (!document.hidden) { const f = frame; canvasCalls.text = []; canvasCalls.lands = []; canvasCalls.bright = []; canvasCalls.all = []; canvasCalls.strokes = []; canvasCalls.filled = []; f(now); }
       }
     },
     fire(what, on = heard, e = { target: null }) { for (const fn of on[what] || []) fn(e); },
@@ -296,7 +301,21 @@ function browser({ still = false, answer }) {
     now: () => now, set: (to) => (now = to),
   };
 }
+// The dots that run along the lines in a picture: each is a circle with a light one on it.
+const runners = (page) => page.canvasCalls.filled.flatMap(([x, y, size, bright], i, all) => { const core = all[i + 1]; return core && core[0] === x && core[1] === y && bright > 0 && size > 3.5 && core[2] < size * 0.51 ? [{ x, y, size, bright }] : []; });
 const answers = (rows, hour = { n: 1234567, ms: 7260000 }) => (now) => ({ ok: true, status: 200, json: async () => ({ now, bots: drawnFrom(rows(now)), hour }) });
+// From where on a line is to be seen: one from behind the globe first is hidden by it, up to where it
+// comes over the edge for the first time. The door is in front, so all after that is in front too.
+const seenFrom = (at, point, R) => {
+  for (let t = 0; t <= 1; t += 0.0025) { const [x, y] = point(t); if (at[2] > -0.1 || Math.hypot(x - 640, y - 1280 * 0.58) >= R) return t; }
+  return 1;
+};
+// Turns the globe by hand, three degrees at a time, and gives every position a moment.
+const around = async (page, steps, work) => {
+  const on = hand(page);
+  on("pointerdown", finger(3000, 300));
+  for (let i = 1; i <= steps; i++) { on("pointermove", finger(3000 - i * 12, 300)); for (let n = 0; n < 6; n++) await page.pass(0.1, 0.1); work(i); }
+};
 // Bots that began while the page is open, each a second after the other.
 const flood = (from, count, more = () => ({})) => answers((now) => Array.from({ length: count }, (_, i) => row({ ip: `192.0.2.${i}`, t: from + i + 50, ms: 50000, ...more(i) })).filter((r) => r.t <= now / 1000).reverse().slice(0, LIVE.rows));
 
@@ -414,7 +433,10 @@ test("with reduced motion only the globe turns, and it begins with the side they
     const names = page.canvasCalls.text.map(([said]) => said), at = JSON.stringify(page.canvasCalls.lands);
     // The dot on an arc and the ring around a bot.
     let lively = 0;
-    for (let i = 0; i < 7; i++) { await page.pass(1); lively += page.canvasCalls.all.filter(([k, , , size]) => k === "arc" && (size === 10 || (size > 9 && size < 45))).length; }
+    for (let i = 0; i < 35; i++) {
+      await page.pass(0.2, 0.2);
+      lively += page.canvasCalls.all.filter(([k, , , size]) => k === "arc" && (size === 10 || (size > 9 && size < 45))).length;
+    }
     return { turns: at !== JSON.stringify(page.canvasCalls.lands), lively: lively > 0, names, fresh: /fresh/.test(page.list()[0].firstChild.className) };
   };
   const quiet = await pictures(true);
@@ -453,6 +475,24 @@ test("the clock never runs back, whatever an answer takes", async () => {
   }
   assert.ok(before > 10);
   assert.equal(page.broken(), "");
+});
+
+test("where a later answer comes quicker than the first one, the dots make up for it little by little", async () => {
+  let asked = 0;
+  // The first answer takes a second and a half, so the page is that far behind.
+  const page = browser({ answer: (now) => { const got = answers(() => [row({ kind: "login", path: "/admin", t: 1798300060, ms: 159000 })])(now), late = asked++ ? 0 : 1500; return { ...got, json: async () => ({ ...(await got.json()), now: now - late }) }; } });
+  await page.settle();
+  let had = [], most = 0, moved = 0;
+  for (let i = 0; i < 900; i++) {
+    await page.pass(0.04, 0.04);
+    const now = runners(page);
+    if (now.length === 1 && had.length === 1) { most = Math.max(most, Math.hypot(now[0].x - had[0].x, now[0].y - had[0].y)); moved++; }
+    had = now;
+  }
+  assert.ok(moved > 300, String(moved));
+  assert.ok(most < 34, String(most));
+  // And after a while it is right.
+  assert.equal(page.script.clock(), page.now() - LIVE.behind * 1000);
 });
 
 test("those that came and went while nobody looked are lines, and do not fly in", async () => {
@@ -576,7 +616,7 @@ test("a bot that asks one thing after the other is one arc that is drawn once, i
   const page = browser({ answer: answers((now) => visits.filter((v) => v.seen <= now / 1000).map((v) => v.row).sort((a, b) => b.t - a.t)) });
   await page.settle();
   let runs = 0, ran = false, there = 0, gone = 0, drawn = 0, length = 0;
-  const names = [];
+  const names = [], depths = [];
   for (let i = 0; i < 1100; i++) {
     await page.pass(0.1, 0.1);
     const flies = page.canvasCalls.all.some(([k, , , r]) => k === "arc" && r === 10);
@@ -585,23 +625,87 @@ test("a bot that asks one thing after the other is one arc that is drawn once, i
     const arcs = page.canvasCalls.strokes.filter(([, width]) => width === 6.5);
     assert.ok(arcs.length <= 1);
     // The arc grows from one picture to the next until it is there, and that happens once.
-    const whole = arcs.length ? page.canvasCalls.all.filter(([k, , y]) => k === "lineTo" && Math.abs(y - 146) < 0.01).length : 0;
+    const whole = arcs.length ? page.canvasCalls.all.filter(([k, , y]) => k === "lineTo" && Math.abs(y - page.script.DOOR[1]) < 0.01).length : 0;
     if (whole && !length) drawn++;
     length = whole;
     const at = page.canvasCalls.text.findIndex(([said]) => said === "Passwords and keys");
-    if (arcs.length) { there++; names.push(at < 0 ? 0 : page.canvasCalls.bright[at]); } else if (there) gone++;
+    if (arcs.length) { there++; names.push(at < 0 ? 0 : page.canvasCalls.bright[at]); depths.push(page.script.lie()[0].at[2]); } else if (there) gone++;
     assert.ok(!page.canvasCalls.text.some(([said]) => said === "Source code"), "a single other request does not change its name");
   }
   assert.equal(drawn, 1);
-  assert.ok(runs >= 25, String(runs));
+  // One after the other for as long as the arc is there: each runs up and through the maze first.
+  assert.ok(runs >= Math.floor(there / 50) && runs >= 13, runs + " in " + there);
   assert.ok(there > 600 && gone > 0, there + " " + gone);
   // It comes, stays, and goes, each once.
   const full = names.indexOf(1), end = names.lastIndexOf(1);
   assert.ok(full >= 0 && full < 10, String(full));
-  assert.ok(names.slice(full, end + 1).every((b) => b === 1));
+  // The globe turns once in this time. A new visit never touches the name. It only fades and comes up on
+  // the other side of its line where that comes round the edge, or goes below the maze: once for each time.
+  const fades = names.flatMap((b, i) => (i > full && i <= end && b < 1 && names[i - 1] === 1 ? [i] : []));
+  assert.ok(fades.length <= 4 && fades.every((i, n) => (!n || i - fades[n - 1] > 20) && names.indexOf(1, i) - i < 15 && depths[i] < 0.25), fades.map((i) => [i, names.indexOf(1, i) - i, depths[i]].join()).join(" "));
   assert.ok(names.slice(end).every((b, i, all) => !i || b <= all[i - 1]));
   assert.equal(page.named["n-now"].textContent, "0");
 });
+
+test("the dots run down to a bot that takes something, once it has asked, and up from one that does not", async () => {
+  const start = 1798300000;
+  assert.deepEqual([["env", true], ["sql", true], ["rest", true], ["login", false], ["exploit", false], ["html", false], ["zzz", false]].map(([kind, takes]) => drawnFrom([row({ kind })])[0].takes === takes), Array(7).fill(true));
+  // Height of the first dot in each picture, for half a minute, and how many run at once. In the maze they are smaller.
+  const watch = async (kind, path) => {
+    const page = browser({ answer: answers(() => [row({ kind, path, t: start + 60, ms: 60000 })]) });
+    await page.settle();
+    await page.pass(89);
+    const laps = [];
+    let had = false, most = 0;
+    for (let i = 0; i < 300; i++) {
+      await page.pass(0.1, 0.1);
+      const dots = page.canvasCalls.all.filter(([k, , , size]) => k === "arc" && [10, 8, 6].some((s) => Math.abs(size - s) < 0.01)), lead = dots.find(([, , , size]) => size === 10);
+      if (lead) { if (!had) laps.push([]); laps[laps.length - 1].push(lead[2]); most = Math.max(most, dots.length); }
+      had = Boolean(lead);
+    }
+    return { most, ways: laps.slice(0, -1).filter((lap) => lap.length > 5).map((lap) => (lap[lap.length - 1] > lap[0] ? "down" : "up")) };
+  };
+  const taker = await watch("env", "/.env"), asker = await watch("login", "/admin");
+  assert.ok(taker.ways.length >= 4 && asker.ways.length >= 4, JSON.stringify([taker, asker]));
+  assert.deepEqual([taker.ways[0], ...new Set(taker.ways.slice(1))], ["up", "down"]);
+  assert.deepEqual([...new Set(asker.ways)], ["up"]);
+  assert.deepEqual([taker.most, asker.most], [3, 1]);
+  // Where nothing may run, an arrow on the line says it.
+  const arrow = async (kind, path) => {
+    const page = browser({ still: true, answer: answers(() => [row({ kind, path, t: start + 30, ms: 60000 })]) });
+    await page.settle();
+    await page.pass(100);
+    const all = page.canvasCalls.all, at = all.findIndex(([k], i) => k === "moveTo" && all.slice(i + 1, i + 4).map(([k]) => k).join() === "lineTo,lineTo,closePath");
+    assert.ok(at >= 0, kind);
+    return all[at][2] > (all[at + 1][2] + all[at + 2][2]) / 2 ? "down" : "up";
+  };
+  assert.deepEqual([await arrow("env", "/.env"), await arrow("login", "/admin")], ["down", "up"]);
+});
+
+test("on a page that asks for nothing any more, a new size or theme changes no bot", async () => {
+  const start = 1798300000, long = LIVE.idle - 60, page = browser({ answer: answers(() => [row({ t: start + long, ms: (long + 90) * 1000 })]) });
+  await page.settle();
+  await page.pass(LIVE.idle + 20, 5);
+  assert.match(page.named.state.textContent, /30 minutes without a click/);
+  await page.pass(300, 5);
+  const strength = () => page.canvasCalls.strokes.filter(([, width]) => width === 6.5).map(([, , alpha]) => alpha > 0.2);
+  assert.deepEqual(strength(), [true]);
+  for (const [what, on] of [["resize"], ["change", page.media]]) {
+    for (let i = 0; i < 12; i++) { page.fire(what, on); await page.pass(1); }
+    assert.deepEqual(strength(), [true], what);
+  }
+});
+
+// Bots that come and go, each after so many things at once, or one to six of them. The same seed gives
+// the same bots. As the page asks again it hears of those that have come since.
+const comeAndGo = (count, every, stay, things, seed) => {
+  const next = (n) => (seed = (seed * 48271) % 2147483647) % n, kinds = [["env", "/.env"], ["login", "/admin"], ["sql", "/dump.sql"], ["exploit", "/x"], ["git", "/.git/config"], ["json", "/config.json"]];
+  const all = Array.from({ length: count }, (_, i) => {
+    const from = 1798300000 - 100 + Math.floor(i * every), spot = spotOf({ latitude: next(100) - 40, longitude: next(360) - 180, colo: "" }), first = next(6);
+    return Array.from({ length: things || 1 + next(6) }, (_, n) => { const [kind, path] = kinds[(first + n) % 6], ms = (5 + next(stay)) * 1000; return row({ ip: "192.0.2." + i, kind, path, spot, t: from + ms / 1000, ms }); });
+  }).flat();
+  return answers((now) => all.filter((r) => r.t - r.ms / 1000 <= now / 1000 - 60).sort((a, b) => b.t - a.t).slice(0, LIVE.rows));
+};
 
 // The arcs in the last picture, each with the width of its middle line, and where they are half way.
 const arcsOf = (page) => {
@@ -618,16 +722,21 @@ test("a bot that is after several things at once has an arc for each kind, thick
   const page = browser({ answer: atOnce(start, [["env", "/.env.", 6, 40000], ["git", "/.git/", 3, 40000], ["sql", "/dump.sql", 1, 40000]]) });
   await page.settle();
   let before = null, most = 0;
+  const begins = new Map();
   for (let i = 0; i < 300; i++) {
     await page.pass(0.1, 0.1);
     const { wide } = arcsOf(page), by = new Map(wide);
     assert.equal(by.size, wide.length, "no two of one kind");
+    for (const color of by.keys()) if (!begins.has(color)) begins.set(color, i);
     // It grows little by little.
     if (before) for (const [color, width] of by) if (before.has(color)) assert.ok(Math.abs(width - before.get(color)) < 1.4, width + " after " + before.get(color));
     before = by;
     most = Math.max(most, wide.length);
   }
   assert.equal(most, 3);
+  // They set off one after the other, so that their dots do not go through the maze as one.
+  const at = [...begins.values()];
+  assert.ok(at[1] - at[0] >= 6 && at[2] - at[1] >= 6 && at[2] - at[0] <= 16, at.join());
   const { wide } = arcsOf(page), [env, git, sql] = [...before.values()].sort((a, b) => b - a);
   assert.equal(wide.length, 3);
   assert.ok(env > git && git > sql && sql === 6.5, [env, git, sql].join());
@@ -677,6 +786,179 @@ test("names on the globe never cover each other, and no more than forty arcs are
   assert.ok(most <= LIVE.arcs && most >= LIVE.arcs - 1, String(most));
   assert.ok(page.list().length <= LIVE.lines + 5);
   assert.equal(page.broken(), "");
+});
+
+const four = [["env", "/.env", 39, -77, "IAD"], ["login", "/admin", -23, -46, "GRU"], ["sql", "/backup.sql", 51, 0, "LHR"], ["exploit", "/x", -26, 28, "JNB"]];
+const fromFour = (places = four) => answers(() => places.map(([kind, path, latitude, longitude, colo], i) => row({ ip: "192.0.2." + i, kind, path, t: 1798300600, ms: (720 - i) * 1000, spot: spotOf({ latitude, longitude, colo }) })));
+
+test("a name on the globe is next to its own line, also on a phone", async () => {
+  const page = browser({ wide: 390, answer: fromFour() });
+  await page.settle();
+  await page.pass(12, 0.1);
+  let names = 0;
+  await around(page, 90, (i) => {
+    const { lie, wayFrom, R, big } = page.script, size = big();
+    for (const { a, at } of lie()) {
+      const said = page.canvasCalls.text.find(([what], n) => what === a.what && page.canvasCalls.bright[n] > 0.5);
+      if (!said) continue;
+      // Its dot is before it or after it, on the side of the line.
+      const end = said[1] + a.what.length * 14, dots = [said[1] - size / 2, end + size / 2].filter((x) => page.canvasCalls.filled.some((one) => Math.hypot(one[0] - x, one[1] - said[2] + size * 0.34) < 0.01));
+      assert.equal(dots.length, 1);
+      const point = wayFrom(at, a.beside, R), from = seenFrom(at, point, R), box = [Math.min(said[1], dots[0] - size / 2), said[2] - size * 0.8, Math.max(end, dots[0] + size / 2), said[2] + size * 0.2];
+      let near = 1e9;
+      for (let t = from; t <= 1; t += 0.01) { const [x, y] = point(t); near = Math.min(near, Math.hypot(Math.max(box[0] - x, 0, x - box[2]), Math.max(box[1] - y, 0, y - box[3]))); }
+      names++;
+      assert.ok(near < size * 1.5, [i, a.what, near].join());
+    }
+  });
+  assert.ok(names > 250, String(names));
+});
+
+// Where the names are in a picture: what they say, where they begin, how bright they are.
+const namesIn = (page) => page.canvasCalls.text.map(([said, x, y], i) => ({ said, x, y, bright: page.canvasCalls.bright[i] })).filter(({ bright }) => bright > 0);
+const onEachOther = (names, size) => names.some((a, i) => names.slice(i + 1).some((b) => a.x < b.x + b.said.length * 14 && b.x < a.x + a.said.length * 14 && Math.abs(a.y - b.y) < size * 0.8));
+
+test("a name on the globe never leaps: it fades, comes up elsewhere, and stays there for a while", async () => {
+  for (const wide of [680, 332]) {
+    const page = browser({ wide, answer: fromFour() });
+    await page.settle();
+    await page.pass(4, 0.1);
+    const size = page.script.big(), had = new Map(), top = new Map(), last = new Map(), quick = [], leaps = [], sudden = [];
+    let there = 0, pictures = 0;
+    // A name that leaps or goes does so for good reason, but not twice within 0.6 seconds.
+    const change = (said, i, list) => { list.push(i + " " + said); if (i - (last.get(said) ?? -99) <= 15) quick.push(i + " " + said); last.set(said, i); };
+    for (let i = 0; i < 2700; i++) {
+      await page.pass(0.04, 0.04);
+      const names = namesIn(page), now = new Map(names.map((one) => [one.said, one]));
+      assert.ok(!onEachOther(names, size), i + ": " + JSON.stringify(names));
+      for (const [said, one] of now) {
+        const before = had.get(said);
+        if (before && Math.hypot(one.x - before.x, one.y - before.y) > 30) change(said, i, leaps);
+        top.set(said, Math.max(top.get(said) || 0, one.bright));
+      }
+      for (const [said, { bright }] of had) if (!now.has(said)) { if (bright > 0.5) change(said, i, sudden); else if (top.get(said) > 0.5) change(said, i, []); top.set(said, 0); }
+      had.clear();
+      for (const [said, one] of now) had.set(said, one);
+      pictures++;
+      there += names.filter(({ said, bright }) => said.length > 11 && bright > 0.3).length;
+    }
+    assert.deepEqual([leaps, quick], [[], []], "on a page of " + wide);
+    // Only where a line swings round fast may another name come upon one before it has faded.
+    assert.ok(sudden.length <= 2, sudden.join());
+    assert.ok(there / pictures > (wide > 600 ? 3.6 : 3), there / pictures + " of 4 names on a page of " + wide);
+  }
+});
+
+test("the mark hovers over the middle of the maze, goes up and down a little, and stands still with reduced motion", async () => {
+  for (const still of [false, true]) {
+    const page = browser({ still, answer: quiet }), { MARK, MAZE, HOVER, WIDE, ROUND, DOOR } = page.script, heights = [];
+    // In here the mark is only its first square, on the left at the top of sixteen by sixteen.
+    const k = page.named.globe.width / 1280, cell = Math.round(k * 7), mark = () => page.canvasCalls.all.filter(([k, , , w, h]) => k === "rect" && w === cell && h === cell);
+    await page.settle();
+    for (let i = 0; i < ROUND / 100; i++) {
+      await page.pass(0.1, 0.1);
+      const [[, x, y], ...more] = mark();
+      assert.deepEqual([more.length, x], [0, MARK[0] * k - cell * 8]);
+      heights.push(y / k + (cell * 8) / k);
+    }
+    const [top, low] = [Math.min(...heights), Math.max(...heights)];
+    if (still) assert.ok(top === low && Math.abs(top - MARK[1]) <= HOVER, top + " to " + low);
+    else {
+      assert.ok(Math.abs(MARK[1] - HOVER - top) < 0.1 && Math.abs(MARK[1] + HOVER - low) < 0.1, top + " to " + low);
+      // Softly, and six times while the maze turns once.
+      assert.ok(heights.every((y, i) => !i || Math.abs(y - heights[i - 1]) < 1));
+      assert.equal(heights.filter((y, i) => i && y >= MARK[1] && heights[i - 1] < MARK[1]).length, 6);
+    }
+    // It is over the middle of the maze, and its chin never reaches the door.
+    assert.ok(HOVER > 0 && MARK[0] === MAZE[0] && low + 64 < DOOR[1] && Math.abs(MARK[1] - MAZE[1]) < WIDE / 2, [top, low, DOOR[1]].join());
+  }
+});
+
+test("names that somebody pushes onto each other by turning the globe do not lie on each other", async () => {
+  const page = browser({ wide: 390, answer: fromFour() });
+  await page.settle();
+  await page.pass(12, 0.1);
+  const on = hand(page);
+  on("pointerdown", finger(3000, 300));
+  for (let i = 1; i <= 400; i++) {
+    on("pointermove", finger(3000 - i * 4, 300));
+    await page.pass(0.04, 0.04);
+    const names = namesIn(page);
+    assert.ok(!onEachOther(names, page.script.big()), i + ": " + JSON.stringify(names));
+  }
+});
+
+test("where many bots are after the same, their names leave room for those of the cities", async () => {
+  const cities = [[51, 0, "LHR"], [49, 2, "CDG"], [50, 8, "FRA"], [52, 5, "AMS"], [59, 18, "ARN"], [40, -4, "MAD"], [42, 12, "FCO"], [56, 38, "DME"], [48, 16, "VIE"], [38, 24, "ATH"]], page = browser({ wide: 390, answer: fromFour(cities.map((city, i) => [...four[i % 2], ...city].filter((_, n) => n < 2 || n > 4))) });
+  await page.settle();
+  await page.pass(12, 0.1);
+  let written = 0, could = 0;
+  await around(page, 90, () => {
+    for (const { a, at } of page.script.lie()) if (at[2] > 0.25) { could++; if (page.canvasCalls.text.some(([what]) => what === page.script.cityOf(a))) written++; }
+  });
+  // The names of the lines have to be between the door and these cities. That is little room on a phone,
+  // so not all get one. Where the lines take no care of the cities it is less than half of them.
+  assert.ok(could > 100 && written / could > 0.54, written + " of " + could);
+});
+
+test("the maze, the mark and the lines stay on top of the globe at every step of the zoom", async () => {
+  const page = browser({ answer: fromFour() }), on = hand(page), { DOOR, MAZE, WIDE, MARK, R, CX, CY, above, wayFrom, lie, zoomed } = page.script;
+  await page.settle();
+  await page.pass(5, 0.1);
+  const had = lie().map(({ at, a }) => [at, a.beside]), steps = new Set();
+  for (let i = 0; i < 12; i++) {
+    const zoom = zoomed();
+    steps.add(zoom);
+    // Seen from the middle of the globe, all of it is as far out as before, in parts of the globe.
+    for (const p of [DOOR, MAZE, MARK]) { const [x, y] = above(p); assert.ok(Math.abs((x - CX) / zoom - (p[0] - CX)) < 1e-6 && Math.abs((y - CY) / zoom - (p[1] - CY)) < 1e-6); }
+    for (const [at, beside] of had) {
+      const [x, y] = wayFrom(at, beside, R * zoom)(1), [dx, dy] = above(DOOR);
+      assert.ok(Math.hypot(x - dx, y - dy) < 1e-6, zoom + ": " + [x, y, dx, dy].join());
+    }
+    // The mark is drawn there and as large, or not at all where the maze is out of the picture.
+    await page.pass(0.1, 0.1);
+    const k = page.named.globe.width / 1280, cell = Math.max(1, Math.round(k * 7 * zoom));
+    const mark = page.canvasCalls.all.filter(([what, , , w, h]) => what === "rect" && w === cell && h === cell);
+    assert.equal(mark.length, above(MAZE)[1] + WIDE * zoom > 0 ? 1 : 0, String(zoom));
+    if (mark.length) assert.ok(Math.abs(mark[0][1] - (above(MARK)[0] * k - cell * 8)) <= 1, zoom + ": " + mark[0]);
+    on("keydown", { key: "+" });
+    await page.pass(1, 0.1);
+  }
+  assert.ok(steps.size > 5 && Math.min(...steps) === 1 && Math.max(...steps) === 12, [...steps].join());
+});
+
+test("every line is an arch that comes up to the entrance from below, and no dot goes into the maze", async () => {
+  const page = browser({ answer: fromFour() }), { DOOR, MAZE, WIDE, R, wayFrom, lie } = page.script;
+  await page.settle();
+  assert.ok(DOOR[0] === MAZE[0] && DOOR[1] > MAZE[1] && DOOR[1] < 1280 * 0.58 - R);
+  let dots = 0;
+  await around(page, 60, (i) => {
+    for (const { at, a } of lie()) for (let t = 0; t <= 1; t += 0.02) assert.ok(wayFrom(at, a.beside, R)(t)[1] >= DOOR[1] - 1e-6, [i, at, t].join());
+    for (const { x, y } of runners(page)) { dots++; assert.ok(y >= DOOR[1] - 1e-6, [i, x, y].join()); }
+  });
+  assert.ok(dots > 100, String(dots));
+});
+
+test("the arrow that says which way stands on the part of the line that is to be seen", async () => {
+  const page = browser({ still: true, answer: fromFour() });
+  await page.settle();
+  await page.pass(5, 0.1);
+  let arrows = 0;
+  await around(page, 90, (i) => {
+    const { lie, wayFrom, R } = page.script, all = page.canvasCalls.all, lines = lie().map(({ at, a }) => [at, wayFrom(at, a.beside, R)]);
+    all.forEach(([k, x, y], n) => {
+      if (k !== "moveTo" || all.slice(n + 1, n + 4).map(([k]) => k).join() !== "lineTo,lineTo,closePath") return;
+      const middle = [x, y].map((v, d) => v / 2 + (all[n + 1][d + 1] + all[n + 2][d + 1]) / 4);
+      // The line that it is on, and where.
+      let best = [1e9];
+      for (const [at, point] of lines) for (let t = 0.05; t < 0.97; t += 0.0025) { const far = Math.hypot(point(t)[0] - middle[0], point(t)[1] - middle[1]); if (far < best[0]) best = [far, at, point, t]; }
+      const [far, at, point, t] = best;
+      arrows++;
+      assert.ok(far < 1.5, i + ": " + far);
+      if (at[2] < -0.2) assert.ok(t > seenFrom(at, point, R), [i, at, t, seenFrom(at, point, R)].join());
+    });
+  });
+  assert.ok(arrows > 250, String(arrows));
 });
 
 // ---- turned by hand -------------------------------------------------------------------------------

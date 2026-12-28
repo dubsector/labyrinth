@@ -11,6 +11,7 @@
 // asks them before a page's own code runs.
 
 import { KEYS, readDocForChange, writeDoc } from "./store.js";
+import { PARTS, placeOf } from "./places.js";
 
 // The higher number may do all the lower one may.
 const RANK = { viewer: 1, analyst: 2, owner: 3 };
@@ -26,7 +27,7 @@ export const mayBe = (role, least) => (Object.hasOwn(RANK, role || "") ? RANK[ro
 // The least role that may open a page, by its name in dashboardPages(). A page
 // that is not here is an owner's.
 const OPENS = {
-  home: "viewer", live: "viewer", liveNew: "viewer", learn: "viewer", way: "viewer", gangs: "viewer", wanted: "viewer", known: "viewer", history: "viewer", bot: "viewer", settings: "viewer", inter: "viewer", mono: "viewer", app: "viewer", icon192: "viewer", icon512: "viewer", maskable: "viewer",
+  home: "viewer", live: "viewer", liveNew: "viewer", learn: "viewer", way: "viewer", trials: "viewer", gangs: "viewer", wanted: "viewer", known: "viewer", history: "viewer", bot: "viewer", settings: "viewer", inter: "viewer", mono: "viewer", app: "viewer", icon192: "viewer", icon512: "viewer", maskable: "viewer",
   payloads: "analyst", reports: "analyst", export: "analyst", feed: "analyst", sites: "analyst", daedalus: "analyst",
   setup: "owner",
 };
@@ -260,10 +261,15 @@ const tidy = (value, most = 80) =>
     .trim()
     .slice(0, most);
 const onOff = (form) => (form.get("on") === "1" ? "on" : "off");
-const NAMES = { shodan: "Shodan", abuse: "AbuseIPDB", ipsum: "IPsum", cisa: "CISA", drop: "Spamhaus", tor: "Tor", names: "Unknown names", unknown: "Unknown attacks", paths: "Unknown paths", share: "Sharing", learning: "Learning", deciding: "Learning's own decisions", pacing: "Pacing" };
+const NAMES = { shodan: "Shodan", abuse: "AbuseIPDB", ipsum: "IPsum", cisa: "CISA", drop: "Spamhaus", tor: "Tor", names: "Unknown names", unknown: "Unknown attacks", paths: "Unknown paths", texts: "New versions for the maze", note: "The weekly note", share: "Sharing", learning: "Learning", deciding: "Learning's own decisions", pacing: "Pacing" };
 const named = (what) => (Object.hasOwn(NAMES, what || "") ? NAMES[what] : tidy(what, 30));
 const roleOf = (form) => (Object.hasOwn(ROLES, form.get("role") || "") ? ROLES[form.get("role")][0] : "");
 const host = (form) => tidy(form.get("host"), 60);
+// "Old server, how long a file takes", for the key of a place in the maze (places.js).
+export const placeInWords = (key) => {
+  const place = placeOf(String(key || ""));
+  return place ? `${PARTS[place.part].name}, ${place.name[0].toLowerCase()}${place.name.slice(1)}` : "";
+};
 const SAYS = {
   settings: {
     theme: () => "", font: () => "", others: () => "", look: () => "",
@@ -273,7 +279,7 @@ const SAYS = {
     ntfy: (f) => `turned alerts ${onOff(f)}`,
     mine: (f) => `turned leaving out the team's own visits ${onOff(f)}`,
     server: () => "changed where alerts go",
-    claude: (f) => `set Claude's limits to $${tidy(f.get("month"), 8)} a month and $${tidy(f.get("day"), 8)} a day`,
+    claude: (f) => `set Claude's limits to $${tidy(f.get("month"), 8)} a month and $${tidy(f.get("day"), 8)} a day${f.get("texts") && f.get("note") ? `, of that $${tidy(f.get("texts"), 8)} a month for new versions and $${tidy(f.get("note"), 8)} for the weekly note` : ""}`,
     unshare: () => "turned off a shared link",
     add: (f) => `added ${emailOf(f.get("email"))} as ${roleOf(f)}`,
     role: (f) => `made ${emailOf(f.get("email"))} ${roleOf(f)}`,
@@ -291,6 +297,11 @@ const SAYS = {
   bot: { "": () => "", share: () => "shared a bot's page", unshare: () => "turned off a shared link" },
   gangs: { "": (f) => (f.get("name") ? `named a campaign ${tidy(f.get("name"), 40)}` : "took a campaign's name back") },
   wanted: { unwant: () => "took one off the Most wanted list" },
+  trials: {
+    switch: (f) => `turned the maze's experiments ${onOff(f)}`, putback: (f) => `put back: ${placeInWords(f.get("place"))}`,
+    research: (f) => `set the research group to ${tidy(f.get("size"), 2)} in 10`,
+    takeout: (f) => `took out a line that Claude wrote: ${placeInWords(f.get("place"))}, number ${tidy(f.get("choice"), 3)}`,
+  },
   reports: { sent: () => "reported a bot to its hosting company", unsent: () => "took back that a bot was reported" },
   payloads: { "": (f) => `marked a guess about an attack as ${f.get("word") === "right" ? "right" : "wrong"}` },
 };
@@ -302,11 +313,12 @@ export function saidOf(page, form) {
   if (page === "daedalus") return `changed the fake company ${host(form)}${act ? ` (${tidy(act, 20)})` : ""}`;
   return `changed something on ${tidy(page, 20)}${act ? ` (${tidy(act, 20)})` : ""}`;
 }
-export async function noteChange(env, who, what, now = Date.now()) {
+//   once   seconds in which the same from the same person is one line, or 0
+export async function noteChange(env, who, what, { now = Date.now(), once = 0 } = {}) {
   if (!env.LABYRINTH_DB || !what) return;
   try {
     await ask(env, [
-      ["INSERT INTO changes (at, who, what) VALUES (?, ?, ?)", Math.floor(now / 1000), String(who).toLowerCase().slice(0, 120), what],
+      ["INSERT INTO changes (at, who, what) SELECT ?1, ?2, ?3 WHERE NOT EXISTS (SELECT 1 FROM changes WHERE who = ?2 AND what = ?3 AND at > ?1 - ?4)", Math.floor(now / 1000), String(who).toLowerCase().slice(0, 120), what, once],
       ["DELETE FROM changes WHERE id <= (SELECT max(id) FROM changes) - ?", PEOPLE.log],
     ]);
   } catch (err) {

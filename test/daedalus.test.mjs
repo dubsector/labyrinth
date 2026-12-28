@@ -10,7 +10,8 @@ import { companyKey, readCompany, answerFor } from "../src/daedalus.js";
 import { KINDS, nameFault, makeStory, makePages, pageFaults, toldOf } from "../src/company-kit.js";
 import { wizard } from "../src/wizard.js";
 import { sites } from "../src/sites.js";
-import { readStory } from "../src/world.js";
+import { readStory, turnFor } from "../src/world.js";
+import { putRight } from "../src/waits.js";
 import { isBait } from "../src/trap.js";
 
 const HOST = "example.org";
@@ -166,12 +167,13 @@ test("six steps make a company, and only its own domain changes", async () => {
 
   const kept = readCompany(doc(kv, companyKey(HOST)), HOST);
   assert.ok(kept.pages.size >= 10 && kept.pages.size <= 12, "the full site, without the sign-in and the page for nothing found");
-  // The pages are written in this installation's own way (markup.js), and say the same.
+  // The pages are written in this installation's own way (markup.js), and say the same, but
+  // for the numbers of the maze, which are its own (waits.js).
   const words = (html) => html.replace(/<style>[\s\S]*?<\/style>|<[^>]*>/g, " ").split(/\s+/).filter(Boolean).sort().join(" ");
   for (const host of [HOST, `www.${HOST}`]) {
     for (const [path, html] of kept.pages) {
       const got = await visit(env, `https://${host}${path}`);
-      assert.deepEqual([got.status, words(got.text), got.headers.get("x-robots-tag")], [200, words(html), "noindex, nofollow"]);
+      assert.deepEqual([got.status, words(got.text), got.headers.get("x-robots-tag")], [200, words(putRight(html, turnFor(SEED, HOST))), "noindex, nofollow"]);
       assert.notEqual(got.text, html);
       assert.match(got.headers.get("content-security-policy"), /form-action 'none'/);
     }

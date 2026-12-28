@@ -193,7 +193,10 @@ test("an attack at one of them is still an attack, and a made-up origin is not w
   const ask = firm();
   const [name] = (await sending(ask, "")).keys();
   assert.equal((await ask("", `${name}?a=../../../../etc/passwd`)).kind, "exploit");
-  for (const word of ["next", "return_to", "continue"]) for (const from of ["/nowhere", "/queue", "<b>", "constructor", ""]) assert.doesNotMatch((await ask("", `/login?${word}=${encodeURIComponent(from)}`)).said, /redirect/);
+  for (const word of ["next", "return_to", "continue"]) for (const from of ["/nowhere", "<b>", "constructor", ""]) assert.doesNotMatch((await ask("", `/login?${word}=${encodeURIComponent(from)}`)).said, /redirect/);
+  // Any of the names may send on to the sign-in (places.js), but only there.
+  assert.ok((await Promise.all(["next", "return_to", "continue"].map((word) => ask("", `/login?${word}=/queue`)))).some((got) => /by a redirect from \/queue/.test(got.said)));
+  assert.doesNotMatch((await Promise.all(["next", "return_to", "continue"].map((word) => ask("", `/portal?${word}=/queue`)))).map((got) => got.said).join(), /redirect/);
 });
 
 test("where somebody stopped is said without the way it came", () => {

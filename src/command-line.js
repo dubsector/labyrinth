@@ -791,11 +791,11 @@ const madeIn = (kept, before, now) =>
     .slice(0, 10);
 
 // Everything the answers go by, for one command.
-export function stateOf(secret, host, now, { path = "cmd.php", made = [], to = {}, write } = {}) {
+export function stateOf(secret, host, now, { path = "cmd.php", made = [], to = {}, note, write } = {}) {
   const its = oldServer(secret, host);
   const s = { its, now, to, made, cwd: WEB, home: "/var/www", workers: workersAt(host, now), disk: null, folders: new Map(), barred: [], deep: false, left: MOST_COMMANDS, piped: null, quiet: false, mute: false, aside: null, here: "", failed: false, slow: false, known: "", unknown: "" };
   s.load = () => {
-    const { files, folders, barred } = diskOf(secret, host, now, { pages: [...new Set([path, pageAt(secret, host)])], programs: PROGRAMS, made: s.made, to, write });
+    const { files, folders, barred } = diskOf(secret, host, now, { pages: [...new Set([path, pageAt(secret, host)])], programs: PROGRAMS, made: s.made, to, note, write });
     Object.assign(s, { disk: files, folders, barred, kids: null });
   };
   s.load();
@@ -825,7 +825,7 @@ export function shellDecoy(url, visit, { text = "", secret, host, names, plantin
   }
   const keyIn = (place) => (has("api") && planting && planting.lures.password(null, planting.who, place)) || "";
   const [key, stored] = [keyIn("prompt"), keyIn("stored")];
-  const s = stateOf(secret, host, now, { path, made, write: manner ? manner.page : undefined, to: { key, keyFile, stored, ...waysOn({ host, names }) } });
+  const s = stateOf(secret, host, now, { path, made, note: visit.texts && visit.texts.note, write: manner ? manner.page : undefined, to: { key, keyFile, stored, ...waysOn({ host, names }) } });
   const out = run(typed, s);
   visit.next = { n: count + 1, made: kept(s.made) };
   if (s.unknown && sure) visit.word = s.unknown;

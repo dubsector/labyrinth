@@ -3,9 +3,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { ROOMS, WAY, addUp, bestOf, companiesIn, drawWay, hostsSql, lastWords, noteWay, normalizeWay, partsOf, roomFor, roomsOn, verdictOf, way } from "../src/way.js";
+import { ROOMS, WAY, addUp, aheadIn, companiesIn, drawWay, hostsSql, lastWords, noteWay, normalizeWay, partsOf, roomFor, roomsOn, verdictOf, way } from "../src/way.js";
 import { placeName } from "../src/planted.js";
 import { KEYS } from "../src/store.js";
+import { PLACES } from "../src/places.js";
+import { normalizeBoard } from "../src/trials.js";
 
 const NOW = 1798232000;
 const HOUR = 3600;
@@ -67,9 +69,18 @@ test("one that is still here has not given up", () => {
   assert.deepEqual(addUp({ rows, all: 1 }, NOW).stops, []);
 });
 
-test("the best variant needs two that were tried often enough", () => {
-  const sums = [{ part: "line", variant: 0, visitors: 12, ms: 1200 }, { part: "line", variant: 3, visitors: 10, ms: 9000 }, { part: "ask", variant: 1, visitors: 50, ms: 5 }, { part: "ask", variant: 2, visitors: 9, ms: 5000 }];
-  assert.deepEqual(bestOf(sums), { line: 4 });
+test("what is ahead comes from the experiments, and only what won or is likely to", () => {
+  const board = (entry) => normalizeBoard({ v: 1, places: { "old.wait": entry } });
+  const [first, , third] = PLACES["old.wait"].choices.map((c) => c.say);
+  assert.equal(aheadIn(board({ state: "won", lead: 2 }), "old"), third);
+  assert.equal(aheadIn(board({ state: "running", lead: 2, sure: 0.93 }), "old"), `${third} (likely)`);
+  assert.equal(aheadIn(board({ state: "won", lead: 0 }), "old"), first);
+  for (const entry of [{ state: "running", lead: 2, sure: 0.89 }, { state: "running", lead: 2 }, { state: "ended", lead: 2, sure: 1 }, { state: "won", lead: 99 }, { state: "running", lead: 2, sure: 0.99, uneven: true }, null]) assert.equal(aheadIn(board(entry), "old"), "");
+  for (const id of ["website", "constructor", ""]) assert.equal(aheadIn(board({ state: "won", lead: 2 }), id), "");
+  assert.equal(aheadIn(null, "old"), "");
+  const doc = { v: 1, at: NOW, since: NOW - 9, seen: 3, parts: [{ id: "old", v: 9, on: 2, ms: 5 }] };
+  const html = drawWay(doc, { board: { v: 1, places: { "old.wait": { state: "won", lead: 2 } } } });
+  assert.ok(html.includes("Ahead") && html.includes(third) && !/variant/i.test(html));
 });
 
 test("a module in a word", () => {

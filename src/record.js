@@ -35,7 +35,8 @@
 //     double13 a number for the client's network, with a key shown or used (0: neither)
 //     double14 where the key was taken that was used here
 //     double15 the number of the network that key was shown to (0 with a place: not known)
-//     double16 what the page tests (reading.js): 1 it names a style sheet and a picture, + 2 it names three documents in three ways
+//     double16 what the page tests (reading.js): 1 it names a style sheet and a picture, + 2 it names three documents in three ways,
+//              + 4 times what the maze tried with this visitor and what of it the answer showed, in one number (codeOf in trials.js)
 //     double17 how long it took to look up what is known of this bot, in ms and one more (0: it was at hand)
 //     double18 the parts of a made-up company this page named: the first, + 16 times the second, + 256 times the one this bot was told of before and now came to (unseen.js)
 //     double19 how far away: the round trip and the way to it, in one number (distance.js)
@@ -186,7 +187,7 @@ export function recordHit(env, hit, request, client) {
         hit.unknown === true ? 1 : 0,
         Number(c.values) || 0,
         ...[keys.place, keys.tag, used.place, used.tag].map((n) => small(n, 65535)),
-        small(hit.tests, 3),
+        small(hit.tests, 3) + 4 * small(hit.trial, 2 ** 39),
         small(hit.readMs, 1000),
         small(hit.ways, 65535),
         farOf(cf),

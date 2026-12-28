@@ -426,7 +426,7 @@ export async function dashboard(request, env) {
   if (policy.includes("img-src data:")) answer.headers.set("content-security-policy", policy.replace("img-src data:", `manifest-src ${url.origin}${pages.app}; img-src data: ${ICONS.map((name) => url.origin + pages[name]).join(" ")}`));
   // A press that worked ends in a way back to the page, and a download in a file.
   if (form && answer.status === 303) await noteChange(env, session.email, saidOf(name, form));
-  if (entry.logs && request.method === "GET" && answer.status === 200) await noteChange(env, session.email, entry.logs(url.searchParams));
+  if (entry.logs && request.method === "GET" && answer.status === 200) await noteChange(env, session.email, entry.logs(url.searchParams), { once: isFurther(url.searchParams) ? 3600 : 0 });
   // A new key is shown on the page that answers, so there is no way back from it.
   if (form && name === "sites" && form.get("do") === "key" && answer.status === 200) await noteChange(env, session.email, saidOf(name, form));
   if (owner || !(answer.headers.get("content-type") || "").startsWith("text/html")) return answer;
@@ -446,7 +446,8 @@ const ICONS = ["icon192", "icon512", "maskable"];
 //   refuse  true if a request without a session is refused outright instead
 //           of being sent to sign in.
 //   open    true for a file that holds no data and asks for no login.
-//   logs    what a download from it is called in the change log.
+//   logs    what a download from it is called in the change log, "" for one that is
+//           not worth a line: the research data comes in pages, and is one download.
 // Who may open it and press what is in people.js. A page not named there is an
 // owner's.
 // A page that should also be a tab is one more line in NAV, in shell.js.
@@ -465,6 +466,7 @@ const PAGES = {
   reports: { post: true, back: true, show: async (request, env, context) => (await import("./reports.js")).reports(request, env, context) },
   wanted: { post: true, back: true, show: async (request, env, context) => (await import("./wanted.js")).wanted(request, env, context) },
   way: { back: true, show: async (request, env, context) => (await import("./way.js")).way(request, env, context) },
+  trials: { post: true, back: true, show: async (request, env, context) => (await import("./experiments.js")).trials(request, env, context) },
   inter: { refuse: true, show: async (request) => (await import("./fonts.js")).font(request, "inter") },
   mono: { refuse: true, show: async (request) => (await import("./fonts.js")).font(request, "mono") },
   app: { refuse: true, show: async (request, env, { base }) => (await import("./app.js")).manifest(request, base) },
@@ -472,10 +474,15 @@ const PAGES = {
   feed: { refuse: true, logs: (asked) => (asked.get("what") === "block" ? "downloaded the block list" : "read the data feed"), show: async (request, env, context) => (await import("./feed.js")).feed(request, env, context) },
   settings: { post: true, back: true, show: async (request, env, context) => (await import("./settings.js")).settings(request, env, context) },
   setup: { back: true, show: async (request, env, context) => (await import("./settings.js")).setup(request, env, context) },
-  export: { refuse: true, logs: (asked) => `downloaded ${Object.hasOwn(FILES, asked.get("what") || "") ? FILES[asked.get("what")] : "raw data"}`, show: async (request, env, context) => (await import("./export.js")).exportPage(request, env, context) },
+  export: { refuse: true, logs: (asked) => `downloaded ${Object.hasOwn(FILES, asked.get("what") || "") ? FILES[asked.get("what")] : "raw data"}${asked.has("all") && asked.get("what") === "experiment-texts" ? ", with those in use" : ""}`, show: async (request, env, context) => (await import("./export.js")).exportPage(request, env, context) },
 };
 
-const FILES = { probes: "every probe", misses: "every miss", addresses: "the list of addresses", columns: "the list of columns" };
+const FILES = {
+  probes: "every probe", misses: "every miss", addresses: "the list of addresses", columns: "the list of columns",
+  "experiment-visitors": "research data: visitors", "experiment-days": "research data: sums of each day", "experiment-plans": "research data: who got what", "experiment-log": "research data: what was changed", "experiment-choices": "research data: all ways", "experiment-texts": "research data: lines that Claude wrote", "experiment-notes": "research data: the weekly notes", "experiment-note": "a weekly note", "experiment-columns": "the meanings of the research data",
+};
+// Its other pages. They belong to the line of the first one, but who begins with one of them gets a line too.
+const isFurther = (asked) => /^experiment-/.test(asked.get("what") || "") && Number(asked.get("page")) > 1;
 
 const VIEW_COOKIE = "labyrinth_view";
 async function activity(request, env, { url, session, base, home, pages }) {

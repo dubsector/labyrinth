@@ -9,18 +9,20 @@
 // than one place are looked at one by one.
 import { esc, page, htmlResponse, secure, heading, freshNonce, views, VIEWS_CSS } from "./shell.js";
 import { sql, canQuery, readDoc, writeDoc, withoutIgnored, datasetOf, KEYS } from "./store.js";
-import { bars, bigTile, card, note, table, cell, numCell, when, fmt, duration, REPORT_CSS, REPORT_JS } from "./report.js";
+import { bars, bigTile, card, note, table, cell, longCell, numCell, when, fmt, duration, REPORT_CSS, REPORT_JS } from "./report.js";
 import { normalizeSites } from "./sites-list.js";
 import { companyKey } from "./daedalus.js";
 import { gangName, normalizeGangs } from "./gangs.js";
 import { kitName, kitsIn } from "./kits.js";
 import { BY_REDIRECT } from "./onward.js";
+import { PARTS } from "./places.js";
+import { TRIALS, normalizeBoard } from "./trials.js";
 import { VITE_NAMES } from "./vite.js";
 import { isOffIn } from "./world.js";
 
 const HOUR = 3600;
 const DAY = 24 * HOUR;
-export const WAY = { days: 14, visitors: 500, rows: 3000, ways: 20, stops: 10, least: 20, tried: 10, stopped: 6 * HOUR, back: 20 * HOUR };
+export const WAY = { days: 14, visitors: 500, rows: 3000, ways: 20, stops: 10, least: 20, stopped: 6 * HOUR, back: 20 * HOUR };
 const ADDRESS = /^[0-9a-f:.]{3,45}$/;
 const count = (value) => Math.max(0, Math.round(Number(value) || 0));
 
@@ -113,9 +115,9 @@ export function lastWords(room, sent) {
 //   all, shown, back   how many addresses came, were shown a key, came back another day
 //   used    { ip, place }, who used which key, or 0 for a marked password
 //   rows    { ip, room, sent, bot, first, last, ms, shown } of those looked at one by one
-//   gangs   [{ id, name, ips }], kits [{ name, ips }], on { room: true }, best { room: variant }
+//   gangs   [{ id, name, ips }], kits [{ name, ips }], on { room: true }
 //   onward  { sent, came }: how many addresses a name sent on (onward.js), and how many came by that
-export function addUp({ parts = [], all = 0, shown = 0, back = null, used = [], rows = [], gangs = [], kits = [], on = {}, best = {}, onward = null, cut = false, since = 0 }, now) {
+export function addUp({ parts = [], all = 0, shown = 0, back = null, used = [], rows = [], gangs = [], kits = [], on = {}, onward = null, cut = false, since = 0 }, now) {
   const gangOf = new Map(gangs.flatMap((g) => g.ips.map((ip) => [ip, g])));
   const kitOf = new Map(kits.flatMap((k) => k.ips.map((ip) => [ip, k])));
   const idOf = (ip) => (gangOf.has(ip) ? `campaign ${gangOf.get(ip).id}` : ip);
@@ -158,7 +160,7 @@ export function addUp({ parts = [], all = 0, shown = 0, back = null, used = [], 
     .map((id) => {
       const r = byRoom.get(id) || {};
       const v = Math.max(went.get(id) || 0, count(r.v) - extra((ip) => ip.rooms.has(id)));
-      return { id, v, on: Math.min(v, went.get(id) || 0), ms: count(r.ms), keys: ROOMS[id].places ? [...users.values()].filter((from) => from.has(id)).length : null, best: count(best[id]) };
+      return { id, v, on: Math.min(v, went.get(id) || 0), ms: count(r.ms), keys: ROOMS[id].places ? [...users.values()].filter((from) => from.has(id)).length : null };
     });
 
   const mostly = (group) => {
@@ -199,31 +201,13 @@ export function addUp({ parts = [], all = 0, shown = 0, back = null, used = [], 
   };
 }
 
-// The variant of each module that held its visitors longest, counted from 1. Nothing for
-// one that was not tried often enough, twice at least.
-export function bestOf(sums) {
-  const by = {};
-  for (const r of sums) {
-    const one = ((by[r.part] ||= {})[r.variant] ||= { visitors: 0, ms: 0 });
-    one.visitors += count(r.visitors);
-    one.ms += count(r.ms);
-  }
-  const out = {};
-  for (const [part, variants] of Object.entries(by)) {
-    const tried = Object.entries(variants).filter(([, one]) => one.visitors >= WAY.tried).sort((a, b) => b[1].ms / b[1].visitors - a[1].ms / a[1].visitors);
-    if (tried.length > 1) out[part] = Number(tried[0][0]) + 1;
-  }
-  return out;
-}
-
 export async function noteWay(env, { now = Date.now() } = {}) {
   if (!env.LABYRINTH_KV || !canQuery(env)) return "skipped";
   const companies = companiesIn(await readDoc(env, KEYS.sites));
   if (!companies.length) return "no company";
-  const seconds = Math.floor(now / 1000);
   const from = `FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${WAY.days}' DAY${withoutIgnored(env)} AND ${hostsSql(companies.map((s) => s.host))}`;
   const [t, n] = ["toUnixTimestamp(timestamp)", "sum(_sample_interval) AS n"];
-  const [kinds, many, busy, all, shown, back, used, gangsDoc, stories, sums] = await Promise.all([
+  const [kinds, many, busy, all, shown, back, used, gangsDoc, stories] = await Promise.all([
     sql(env, `SELECT blob2 AS kind, ${PORTAL_SQL} AS portal, count(DISTINCT index1) AS v, sum(double2 * _sample_interval) AS ms, ${n} ${from} GROUP BY kind, portal LIMIT 200`),
     Promise.all(MANY.map(async ([id, is]) => [id, ((await sql(env, `SELECT count(DISTINCT index1) AS v ${from} AND ${is}`))[0] || {}).v])),
     // Who came to more than one place is worth a closer look, the furthest first.
@@ -235,7 +219,6 @@ export async function noteWay(env, { now = Date.now() } = {}) {
     sql(env, `SELECT index1 AS ip, double14 AS place, ${n} ${from} AND (double14 > 0 OR double6 = 20) GROUP BY ip, place LIMIT 500`),
     readDoc(env, KEYS.gangs),
     Promise.all(companies.map(async (s) => [s.host, ((await env.LABYRINTH_KV.get(companyKey(s.host), "json")) || {}).story || {}])),
-    env.LABYRINTH_DB ? import("./memory.js").then(({ sumsOf }) => sumsOf(env, seconds)).catch(() => []) : [],
   ]);
   const doc = normalizeGangs(gangsDoc);
   const gangs = doc.gangs.map((g) => ({ id: g.id, name: gangName(g), ips: Object.keys(g.members) }));
@@ -255,9 +238,9 @@ export async function noteWay(env, { now = Date.now() } = {}) {
     {
       parts: partsOf(kinds, Object.fromEntries(many)), all: total.v, since: total.first, shown: (shown[0] || {}).v, back: back ? (back[0] || {}).v || 0 : null, used, gangs,
       rows: rows.map((r) => ({ ...r, room: roomFor(r.kind, String(r.sent).includes("|portal|")) })), kits,
-      on: roomsOn(companies, Object.fromEntries(stories)), best: bestOf(sums), onward: led && { sent: ledOn(1), came: ledOn(0) }, cut: far.length >= WAY.visitors || rows.length >= WAY.rows,
+      on: roomsOn(companies, Object.fromEntries(stories)), onward: led && { sent: ledOn(1), came: ledOn(0) }, cut: far.length >= WAY.visitors || rows.length >= WAY.rows,
     },
-    seconds
+    Math.floor(now / 1000)
   );
   await writeDoc(env, KEYS.way, made);
   return `${made.seen} visitors, ${made.depth[0]} went on to a second module, from ${rows.length} rows`;
@@ -275,7 +258,7 @@ export function normalizeWay(doc) {
     depth: [0, 1, 2].map((i) => count(Array.isArray(d.depth) ? d.depth[i] : 0)), back: d.back === null || d.back === undefined ? null : count(d.back), lost: count(d.lost),
     deepest: gone && count(gone.n) ? { n: count(gone.n), at: count(gone.at), gang: count(gone.gang), name: text(gone.name), ip: ADDRESS.test(gone.ip || "") ? gone.ip : "" } : null,
     onward: d.onward && typeof d.onward === "object" ? { sent: count(d.onward.sent), came: count(d.onward.came) } : null,
-    parts: list(d.parts, 40).filter((r) => nameOf(r.id)).map((r) => ({ id: r.id, v: count(r.v), on: count(r.on), ms: count(r.ms), keys: r.keys === null || r.keys === undefined ? null : count(r.keys), best: count(r.best) })),
+    parts: list(d.parts, 40).filter((r) => nameOf(r.id)).map((r) => ({ id: r.id, v: count(r.v), on: count(r.on), ms: count(r.ms), keys: r.keys === null || r.keys === undefined ? null : count(r.keys) })),
     stops: list(d.stops, WAY.stops).map((r) => ({ what: text(r.what), n: count(r.n) })),
     ways: list(d.ways, WAY.ways).map((r) => ({ way: (Array.isArray(r.way) ? r.way : []).filter(nameOf), n: count(r.n), ms: count(r.ms), who: text(r.who) })).filter((r) => r.way.length),
   };
@@ -294,8 +277,21 @@ export function verdictOf(part, all, { settled = false } = {}) {
   return part.on * 2 >= part.v ? "Leads on" : "Works";
 }
 
-export function drawWay(doc, { bot = "" } = {}) {
+// What the experiments (experiments.js) found to hold bots longest in a module: only what won or is
+// likely to, in the words of places.js. "" for none.
+export function aheadIn(board, id) {
+  const ahead = ({ id: place, choices }) => {
+    const entry = board && board.places[`${id}.${place}`];
+    const good = entry && entry.lead !== null && !entry.uneven && (["won", "taken"].includes(entry.state) || (entry.state === "running" && entry.sure >= TRIALS.leaning));
+    return good ? `${choices[entry.lead].say}${entry.state === "running" ? " (likely)" : ""}` : "";
+  };
+  return Object.hasOwn(PARTS, id) ? PARTS[id].places.map(ahead).filter(Boolean).join("; ") : "";
+}
+
+// board: KEYS.trials as it is stored.
+export function drawWay(doc, { bot = "", board = null } = {}) {
   const d = normalizeWay(doc);
+  const trials = normalizeBoard(board);
   const days = d.at && d.since ? Math.min(WAY.days, Math.max(1, Math.ceil((d.at - d.since) / DAY))) : WAY.days;
   const lead = `<p class="lead">How far visitors get in your fake company, and what each module of the maze is worth. From the last ${days === 1 ? "day" : `${days} days`}.</p>`;
   if (!d.seen) return `${lead}<div class="grid">${card("Nothing yet", `<p>Nobody has come to your fake company so far, or it has not been added up yet. That is done every three hours.</p>`, "full")}</div>`;
@@ -331,18 +327,18 @@ export function drawWay(doc, { bot = "" } = {}) {
       "maze-modules",
       [
         { name: "Module" }, { name: "Visitors", num: true, sorted: true }, { name: "Went on", num: true }, { name: "Left here", num: true }, { name: "Used its key", num: true, spare: 2 },
-        { name: "Time lost each", key: "Time lost each (ms)", num: true }, { name: "Best variant", spare: 1 }, { name: "In a word" },
+        { name: "Time lost each", key: "Time lost each (ms)", num: true }, { name: "Ahead", wide: "clip", spare: 1 }, { name: "In a word" },
       ],
       d.parts.map((p) => {
         const each = p.v ? Math.round(p.ms / p.v) : 0;
         return [
           cell(nameOf(p.id)), numCell(p.v), numCell(p.on), numCell(Math.max(0, p.v - p.on)), p.keys === null ? { html: "–", sort: "" } : numCell(p.keys),
-          { html: duration(each), sort: each }, cell(p.best ? `Variant ${String.fromCharCode(64 + Math.min(26, p.best))}` : "–"), cell(verdictOf(p, d.parts, { settled })),
+          { html: duration(each), sort: each }, longCell(aheadIn(trials, p.id) || "–"), cell(verdictOf(p, d.parts, { settled })),
         ];
       })
     ) +
       note(
-        `Went on means it was seen at another module later. Left here means this was the last one. A module that few reach is not broken: something before it may not point to it clearly enough. ` +
+        `Went on means it was seen at another module later. Left here means this was the last one. A module that few reach is not broken: something before it may not point to it clearly enough. Ahead is what the experiments found to hold bots longest there. ` +
           `Under ${WAY.least} visitors it is too early for a verdict.${d.cut ? " There were too many visitors to look at each of them, so the ones who went on are the furthest." : ""}${looked}`
       ),
     "full"
@@ -365,8 +361,8 @@ export function drawWay(doc, { bot = "" } = {}) {
 export const WAY_CSS = `.whole{margin:0 0 1.25rem}.whole .row{padding:.15rem 0}.whole .row .lbl{white-space:normal}`;
 
 export async function way(request, env, ctx) {
-  const doc = await readDoc(env, KEYS.way);
+  const [doc, board] = await Promise.all([KEYS.way, KEYS.trials].map((key) => readDoc(env, key)));
   const nonce = freshNonce();
-  const body = heading(ctx.session, ctx.base, "learn") + views(ctx.base, "way") + drawWay(doc, { bot: `${ctx.base}/bot` }) + `<div id="tip" hidden></div>`;
+  const body = heading(ctx.session, ctx.base, "learn") + views(ctx.base, "way") + drawWay(doc, { bot: `${ctx.base}/bot`, board }) + `<div id="tip" hidden></div>`;
   return htmlResponse(page("Labyrinth: through the maze", body, { app: ctx.base, css: REPORT_CSS + VIEWS_CSS + WAY_CSS, script: REPORT_JS, nonce }), 200, [secure(nonce)]);
 }

@@ -10,8 +10,8 @@
 //
 // It holds the folder that the staff shared on the old server (sharedFiles in files.js):
 // five small files, and a list of customers that is always about to come back from the
-// archive. Three looks a minute apart, then that has failed for a day. After 30 answers in
-// a day the key is disabled, for a day as well. No large file is there or ever sent, and
+// archive. Three looks about a minute apart, then that has failed for a day. After 30
+// answers in a day the key is disabled, for a day as well. No large file is there or ever sent, and
 // nothing that a visitor sends is in any answer.
 import { dayOf } from "./decoys.js";
 import { SHARED_BIG, oldServer, sharedFiles, waysOn } from "./files.js";
@@ -19,6 +19,7 @@ import { hmac, utf8 } from "./hmac.js";
 import { cloudAt, isSigned } from "./maze.js";
 import { hashUnit } from "./pacing.js";
 import { presented } from "./sent.js";
+import { waitOf } from "./waits.js";
 import { has, world } from "./world.js";
 
 const DAY = 86400;
@@ -27,7 +28,8 @@ const DISABLED = "the key is disabled until tomorrow";
 const TEXT = "text/plain; charset=utf-8";
 // Which file looks most worth having: the key says it was made for it, and it is put there anew every night.
 export const CLOUD_WAYS = [SHARED_BIG, "import.ini", "staff.csv"];
-export const RESTORE = { looks: 3, wait: 60, early: 10 };
+// told: how many seconds everybody was told to wait until 0.47.0, when that was not remembered.
+export const RESTORE = { looks: 3, told: 60, early: 10 };
 
 const hex = (bytes, count) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("").slice(0, count);
 const answered = (visit, body, action, more = {}) => ({ kind: "cloud", family: "cloud", type: TEXT, body, action, tag: `maze:cloud:${visit.variant + 1}`, holdMs: HOLD_MS, ...more });
@@ -73,14 +75,17 @@ function partOfFile(request, body) {
   return { status: 206, body: body.slice(first, last + 1), headers: { "content-range": `bytes ${first}-${last}/${body.length}` } };
 }
 
-// How the restoring of the large file goes on: what is kept of it, and what to say.
+// How the restoring of the large file goes on: what is kept of it, and what to say. Who is
+// early goes by the wait that this visitor was told.
 function restoring(had, now) {
   const at = Number.isInteger(had.at) && had.at > now - DAY && had.at <= now ? had.at : 0;
   const looks = at && Number.isInteger(had.looks) ? Math.min(RESTORE.looks + 1, Math.max(0, had.looks)) : 0;
-  if (looks > RESTORE.looks) return { looks, at, left: 0 };
-  const left = at + RESTORE.wait - now;
-  if (looks && left > RESTORE.early) return { looks, at, left, early: true };
-  return { looks: looks + 1, at: now, left: looks < RESTORE.looks ? RESTORE.wait : 0 };
+  const told = Number.isInteger(had.wait) && had.wait > 0 ? had.wait : RESTORE.told;
+  if (looks > RESTORE.looks) return { looks, at, wait: told, left: 0 };
+  const left = at + told - now;
+  if (looks && left > RESTORE.early) return { looks, at, wait: told, left, early: true };
+  const wait = waitOf("restore");
+  return { looks: looks + 1, at: now, wait, left: looks < RESTORE.looks ? wait : 0 };
 }
 
 function storage(request, url, visit, had, ended, { secret, host, names, planting }) {
@@ -138,8 +143,8 @@ function storage(request, url, visit, had, ended, { secret, host, names, plantin
   if (given !== null) return say(answered(visit, given, `took ${part ? "a part of " : ""}${name} from the storage, ${by}`, { headers: { ...headers, ...(part && part.headers) }, ...(part && { status: 206 }), ...(stored && given.includes(stored) ? { lure: { shown: ["P1"], note: "", place: "stored" } } : {}) }));
   // How large it is can be asked. A program does so before it takes a file.
   if (request.method === "HEAD") return say(answered(visit, { length: file.size }, "", { headers }));
-  const { looks, at: since, left, early } = restoring(had, now);
-  visit.next = { looks, at: since };
+  const { looks, at: since, wait, left, early } = restoring(had, now);
+  visit.next = { looks, at: since, wait };
   visit.same = false;
   if (!left) return say(refused(visit, 403, "InvalidObjectState", "The operation is not valid for the object's storage class. The restore from the archive failed.", `was told that the restore failed, ${by}`));
   return say(refused(visit, 403, "InvalidObjectState", `The operation is not valid for the object's storage class. It is being restored from the archive, try again in ${left} seconds.`, `${early ? "did not wait" : `look ${looks} of ${RESTORE.looks}`} for the large file, ${by}`, { headers: { "retry-after": String(left) } }));

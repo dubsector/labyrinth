@@ -11,6 +11,7 @@
 import { KINDS, actionKind, isLook, kindIn } from "./attacks.js";
 import { coreOf, wholeOf } from "./cut.js";
 import { explain, WOULD } from "./explain.js";
+import { LEVELS, gather, levelOf, mcpIn, rankOf, sentence } from "./plain.js";
 import { cisaDates } from "./cisa.js";
 import { esc, page, htmlResponse, secure, heading, freshNonce } from "./shell.js";
 import { sql, canQuery, readDoc, withoutIgnored, datasetOf, dashboardPages, KEYS } from "./store.js";
@@ -22,7 +23,7 @@ import { switchesOf } from "./outside.js";
 const DAY = 86400;
 // bytes: the most that all of them may take, half of what a free database holds.
 // perDay, perMinute: for attacks, and for those of which there is no end.
-export const PAYLOADS = { perDay: [2000, 500], perMinute: [300, 30], days: 90, bytes: 250e6, again: DAY / 4, remember: 2000, shown: 200, senders: 5000 };
+export const PAYLOADS = { perDay: [2000, 500], perMinute: [300, 30], days: 90, bytes: 250e6, again: DAY / 4, remember: 2000, shown: 200, senders: 5000, back: 400 };
 // How much of what was inside a list shows (cut.js).
 const BEGIN = 4000;
 // Those of which there is no end. They have a day's most of their own, and a share of
@@ -125,12 +126,25 @@ function readRow(row) {
   const head = String(row.head);
   // A server action says so in a header, which is short and was not among the odd ones.
   const action = /\nnext-action: [^\n]*/i.exec(head);
-  const kind = action && row.kind === "object" && !kindIn(start) ? actionKind(start) : row.kind === "other" && isLook(`${head.split("\n")[0]}\n${start}`) ? "look" : row.kind;
+  const talk = mcpIn(start, pathOf(head));
+  // A greeting with an attack in it is that attack.
+  const said = talk && (!talk.looks || row.kind === "other") ? talk : null;
+  const kind =
+    action && row.kind === "object" && !kindIn(start) ? actionKind(start)
+    : said && said.looks ? "look"
+    : said && row.kind === "other" && ["tools/call", "resources/read", "prompts/get"].includes(said.method) ? "tool"
+    : row.kind === "other" && isLook(`${head.split("\n")[0]}\n${start}`) ? "look"
+    // Sent to a page that runs it at once: a file would have a name, or be put in a place.
+    : row.kind === "upload" && /^post /i.test(head) && !/filename=/i.test(start) && !file ? "code"
+    : row.kind;
   return {
     id: num(row.id), skeleton: num(row.skeleton), first: num(row.first), last: num(row.last), kind: Object.hasOwn(KINDS, kind) ? kind : "other",
     text: head + (file ? `\n\n[${file.is}, ${length.toLocaleString("en-US")} bytes]` : plain ? `\n\n${plain}${more}` : ""),
     core: coreOf({ line: head.split("\n")[0], odd: [...(action ? [action[0].slice(1, 200)] : []), ...(Array.isArray(meta.odd) ? meta.odd : []).map(String)], body: start }),
-    inner, fetches, pair, file, bytes, got, length,
+    inner, fetches, pair, file, bytes, got, length, said,
+    // Whether what is shown here is all of it.
+    whole: !file && length <= BEGIN && got >= length,
+    host: (/\nhost: ([^\n]{1,253})/i.exec(head) || ["", ""])[1], agent: (/\nuser-agent: ([^\n]{1,200})/i.exec(head) || ["", ""])[1],
   };
 }
 
@@ -177,7 +191,7 @@ export async function mostSince(env, after) {
 
 // Who sent which, how often and at what cost.
 export const sendersQuery = (env, limit = PAYLOADS.senders) =>
-  `SELECT double20 AS id, index1 AS ip, sum(_sample_interval) AS n, sum(double2 * _sample_interval) AS ms, max(toUnixTimestamp(timestamp)) AS last ` +
+  `SELECT double20 AS id, index1 AS ip, sum(_sample_interval) AS n, sum(double2 * _sample_interval) AS ms, min(toUnixTimestamp(timestamp)) AS first, max(toUnixTimestamp(timestamp)) AS last ` +
   `FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${PAYLOADS.days}' DAY AND double20 > 0${withoutIgnored(env)} GROUP BY id, ip ORDER BY last DESC LIMIT ${limit}`;
 
 // Those with the same skeleton as one, the newest of them standing for all.
@@ -190,7 +204,7 @@ export function groupPayloads(rows, senders) {
   }
   const groups = new Map();
   for (const row of [...rows].sort((a, b) => b.last - a.last)) {
-    const g = groups.get(row.skeleton) || { ...row, variants: 0, n: 0, ms: 0, ips: new Map(), fetches: [], pairs: new Map() };
+    const g = groups.get(row.skeleton) || { ...row, variants: 0, n: 0, ms: 0, ips: new Map(), sentAt: new Map(), fetches: [], pairs: new Map() };
     groups.set(row.skeleton, g);
     g.variants++;
     g.first = Math.min(g.first, row.first);
@@ -201,6 +215,8 @@ export function groupPayloads(rows, senders) {
       g.ms += num(s.ms);
       g.last = Math.max(g.last, num(s.last));
       g.ips.set(String(s.ip), (g.ips.get(String(s.ip)) || 0) + num(s.n));
+      const at = num(s.first) || num(s.last);
+      g.sentAt.set(String(s.ip), Math.min(g.sentAt.get(String(s.ip)) || at, at));
     }
   }
   return [...groups.values()].sort((a, b) => b.last - a.last);
@@ -213,7 +229,7 @@ export function groupPayloads(rows, senders) {
 export function shownSafely(text) {
   return String(text)
     .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, (c) => `\\x${c.charCodeAt(0).toString(16).padStart(2, "0")}`)
-    .replace(/[\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff0-\ufffb]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`)
+    .replace(/[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2028-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb]|\udb40[\udc00-\udfff]/g, (c) => [...c].map((one) => `\\u${one.codePointAt(0).toString(16).padStart(4, "0")}`).join(""))
     .replace(/\bhttp(s?)(:\/\/|%3a%2f%2f)/gi, "hxxp$1$2")
     .replace(/\b(\d{1,3}\.\d{1,3}\.\d{1,3})\.(\d{1,3})\b/g, "$1[.]$2")
     .replace(/((?::\/\/|%3a%2f%2f)(?:[a-z0-9-]{1,63}\.){0,6}[a-z0-9-]{1,63})\.([a-z][a-z0-9-]{1,23})(?=[:/\s"'<>)}?&%;]|$)/gi, "$1[.]$2");
@@ -249,66 +265,98 @@ function guessLines(one, { here, token, id, why }) {
   return [[one.state === "right" ? "Looked up by Claude" : "A guess by Claude", `${said}${from ? ` Found at ${from}.` : " No source was found for it."}${one.sure ? ` How sure: ${one.sure}.` : ""}${one.state === "guess" ? `<div class="line">${press("right", "Mark as right")}${press("wrong", "Mark as wrong")}</div>` : ""}`]];
 }
 
-export function drawPayloads(groups, { here = "", token = "", unknown = {}, bot = "", marks = null, gangs = [], asking = false, whyOpen = () => "", dates = null } = {}) {
-  const lead = `<p class="lead">What bots sent, each different thing once, with what it means. It is kept as it came, with the passwords they tried. Press a row to read it.</p>`;
+// Whether whoever sent something was at a trap again later. A visit goes on for a while,
+// so only what comes half an hour after it counts.
+const LATER = 1800;
+export const againQuery = (env, ips) =>
+  `SELECT index1 AS ip, max(toUnixTimestamp(timestamp)) AS last FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${PAYLOADS.days}' DAY AND index1 IN (${ips.map((ip) => `'${ip}'`).join(", ")})${withoutIgnored(env)} GROUP BY ip LIMIT ${ips.length}`;
+const WORDS = { Attack: "Would have done harm where it works.", "Not clear": "No rule here knows it.", Password: "A password was tried.", Test: "Harmless by itself: it finds out where an attack would work.", Message: "Written to the support chat.", Looking: "Asks what there is. No attack by itself." };
+
+// groups: of groupPayloads. seen: when each address was last at a trap, or null when that
+// could not be read.
+export function drawPayloads(groups, { here = "", token = "", unknown = {}, bot = "", marks = null, gangs = [], asking = false, whyOpen = () => "", dates = null, seen = null, now = Date.now() } = {}) {
+  const intro = `<p class="lead">What bots sent, the worst first. The same thing sent to many addresses is one row. It is kept as it came, with the passwords they tried, and nothing was run. Press a row to read it.</p>`;
   const where = new Map(gangs.flatMap((g) => Object.keys(g.members).map((ip) => [ip, g])));
+  const known = groups.map((g) => {
+    const it = explain({ kind: g.kind, text: g.core, inner: g.inner ? g.inner.text : "", fetches: g.fetches, said: g.said, whole: g.whole !== false }, dates);
+    // A greeting sent to a hole is that attack, and no greeting.
+    return { ...g, it, said: g.said && g.said.looks && (it.goes || it.outcome !== "look") ? null : g.said };
+  });
+  const place = (g) => `<code>${esc(shownSafely(`${g.host || ""}${pathOf(g.text)}`))}</code>`;
   const row = (g) => {
     const kind = KINDS[g.kind];
-    const it = explain({ kind: g.kind, text: g.core, inner: g.inner ? g.inner.text : "", fetches: g.fetches }, dates);
+    const { it } = g;
+    const level = levelOf({ kind: g.kind, outcome: it.outcome });
+    const what = shownSafely(sentence({ kind: g.kind, outcome: it.outcome, goes: it.goes, title: it.title, text: g.core, said: g.said, pairs: g.pairs.size }));
     const ips = [...g.ips].sort((a, b) => b[1] - a[1]).map(([ip]) => ip);
     const from = [...new Set(ips.map((ip) => where.get(ip)).filter(Boolean))];
+    // Those nobody could say anything about are not counted as gone.
+    const looked = seen ? ips.filter((ip) => seen.has(ip)) : [];
+    const again = seen ? ips.filter((ip) => (seen.get(ip) || 0) - (g.sentAt.get(ip) || g.last) > LATER) : [];
+    const waiting = now / 1000 - g.last < LATER;
+    const back = !looked.length && !(seen && waiting && ips.length) ? "–" : again.length ? (ips.length > 1 ? `${fmt(again.length)} of ${fmt(looked.length)}` : "Yes") : waiting ? "Not yet" : "No";
+    const guess = g.all.find((one) => unknown[one.skeleton]) || g.all[0];
+    const inOrder = [...g.all].sort((a, b) => a.first - b.first);
+    const clients = [...new Set(g.all.map((one) => one.said && one.said.client).filter(Boolean))];
     const lines = [
+      ["What it is", esc(it.is)],
+      ...(it.goes || (g.said && g.said.looks) ? [] : guessLines(unknown[guess.skeleton], { here, token, id: guess.skeleton, why: whyOpen(guess, unknown[guess.skeleton], asking) })),
+      ["Would have done", esc(it.did)],
+      ["Calls itself", clients.slice(0, 5).map((name) => `<code>${esc(shownSafely(name))}</code>`).join(" ")],
+      ["What it said, in order", g.said ? inOrder.slice(0, 20).map((one) => `${when(one.first)} ${esc(shownSafely(`${one.said.did}${one.said.name ? ` ${one.said.name}` : ""}`))}, at ${place(one)}`).join("<br>") + (inOrder.length > 20 ? `<br><span class="faint">and ${fmt(inOrder.length - 20)} more</span>` : "") : ""],
+      ["Came back", !looked.length && !(seen && waiting && ips.length) ? "" : again.length ? `${ips.length > 1 ? `${fmt(again.length)} of ${fmt(looked.length)}${looked.length < ips.length ? " that were looked up" : ""} were` : "Yes, it was"} at a trap again more than half an hour later, last ${when(Math.max(...again.map((ip) => seen.get(ip))))}` : waiting ? "Not yet. It was here in the last half hour" : `No, ${looked.length < ips.length ? `none of the ${fmt(looked.length)} that were looked up was` : ips.length > 1 ? "none of them was" : "it was not"} seen again`],
+      ["Goes after", it.goes ? esc(it.goes) : g.said ? "Servers that lend their tools to AI programs, by a standard called MCP" : "Nothing in particular. The kind of attack fits many products."],
+      ["CVE", it.cves.length ? `${it.cves.length > 1 ? "One of " : ""}${it.cves.map((id) => `<code>${id}</code>`).join(" ")}` : level === "Attack" ? "None matched. No number is shown without a match." : ""],
+      ["How serious", it.serious ? esc(it.serious) : level === "Attack" ? "Not rated" : ""],
+      ["Used in real attacks", it.since ? `Yes, on CISA's list since ${esc(it.since)}` : it.cves.length ? "Not on CISA's list" : ""],
       ["Sent", `<pre class="sent">${esc(shownSafely(g.text))}</pre>`],
+      ["Also sent to", !g.said && g.all.length > 1 ? g.all.slice(1, 13).map(place).join("<br>") + (g.all.length > 13 ? `<br><span class="faint">and ${fmt(g.all.length - 13)} more</span>` : "") : ""],
       ["Name and password", [...g.pairs.values()].slice(0, 40).map((pair) => `<code>${pair.map((p) => esc(shownSafely(p)) || "(empty)").join(" / ")}</code>`).join("<br>") + (g.pairs.size > 40 ? `<br><span class="faint">and ${fmt(g.pairs.size - 40)} more</span>` : "")],
       ["File", g.file ? `${esc(g.file.is)}, ${fmt(g.length)} bytes${g.got < g.length ? `, of which the first ${fmt(g.got)} are kept` : ""}. SHA-256 <code>${esc(g.file.print)}</code>` : ""],
       ["Hidden part, decoded", g.inner ? `<pre class="sent">${esc(shownSafely(g.inner.text))}</pre><p class="under">${esc(g.inner.how.join(", then "))}. Decoded for reading only, nothing was run.${g.inner.more ? " There are more layers, not opened." : ""}</p>` : ""],
-      ["What it is", esc(it.is)],
-      ...(it.goes ? [] : guessLines(unknown[g.skeleton], { here, token, id: g.skeleton, why: whyOpen(g, unknown[g.skeleton], asking) })),
-      ["Goes after", it.goes ? esc(it.goes) : `Nothing in particular. The kind of attack fits many products.`],
-      ["CVE", it.cves.length ? `${it.cves.length > 1 ? "One of " : ""}${it.cves.map((id) => `<code>${id}</code>`).join(" ")}` : "None matched. No number is shown without a match."],
-      ["Would have done", esc(it.did)],
-      ["How serious", it.serious ? esc(it.serious) : "Not rated"],
-      ["Used in real attacks", it.since ? `Yes, on CISA's list since ${esc(it.since)}` : it.cves.length ? "Not on CISA's list" : ""],
       ["Points to", g.fetches.slice(0, 8).map((f) => `<code>${esc(shownSafely(hostShown(f.host)))}${f.port ? `:${f.port}` : ""}${esc(shownSafely(f.path))}</code> ${DOES[f.role]}`).join("<br>") + (g.fetches.length > 8 ? `<br><span class="faint">and ${fmt(g.fetches.length - 8)} more</span>` : "")],
       ["Here", `Nothing was run.${g.ms ? ` It got a slow answer that says nothing, and lost ${duration(g.ms)}.` : ""}`],
-      ["Variants", g.variants > 1 ? `${fmt(g.variants)} that differ only in ${g.pairs.size > 1 ? "the name and password" : "addresses, numbers or random names"}` : ""],
-      ["Technique", `${esc(kind.attck)} in MITRE ATT&amp;CK`],
+      ["Variants", g.variants > g.all.length ? `${fmt(g.variants)} that differ only in ${g.pairs.size > 1 ? "the name and password" : "addresses, numbers or random names"}` : ""],
+      ["Technique", `${esc(kind.name)}, ${esc(kind.attck)} in MITRE ATT&amp;CK`],
       ["First seen", when(g.first)],
       ["Campaigns", from.slice(0, 5).map((c) => `<a href="${bot}?campaign=${c.id}">${esc(gangName(c))}</a>`).join(", ")],
       ["From", ips.length ? `<span class="ips">${ips.slice(0, 12).map((ip) => `<span>${addressCell(ip, bot, marks).html}</span>`).join("")}</span>${ips.length > 12 ? `<span class="faint">and ${fmt(ips.length - 12)} more</span>` : ""}` : ""],
     ];
-    const aim = it.goes || shownSafely(pathOf(g.text));
+    const paths = new Set(g.all.map((one) => pathOf(one.text)));
+    const aim = shownSafely(paths.size > 1 ? `${pathOf(g.text)} and ${fmt(paths.size - 1)} more` : pathOf(g.text));
     const cells = [
-      { html: `<details><summary>${esc(kind.name)}</summary></details>`, sort: kind.name },
-      cell(kind.to),
+      { html: `<details><summary>${esc(what)}</summary></details>`, sort: what },
+      { html: level === "Attack" ? `<span class="ip"><span class="badge">${level}</span></span>` : level, sort: rankOf({ kind: g.kind, outcome: it.outcome }), title: WORDS[level] },
       cell(it.cves.length > 1 ? "several" : it.cves[0] || "–"),
-      { html: esc(aim.slice(0, 60)), title: esc(aim) },
-      numCell(g.n || 1),
+      { html: esc(aim.length > 60 ? `${aim.slice(0, 60)}…` : aim), title: esc(aim) },
+      numCell(g.n || g.all.length),
       numCell(ips.length || 1),
+      { html: back, sort: back === "–" ? "" : again.length },
       { html: when(g.last), sort: g.last },
     ];
     cells.more = `<div><dl class="facts">${lines.filter(([, html]) => html).map(([name, html]) => `<dt>${name}</dt><dd>${html}</dd>`).join("")}</dl><p class="line">${COPY}${!g.file && g.got > BEGIN ? `<a class="btn" href="${here}?id=${g.id}">Show all of it</a>` : ""}${g.got ? `<a class="btn" href="${here}?id=${g.id}&amp;get=1" download>Download what was inside</a>` : ""}</p></div>`;
     return cells;
   };
   return (
-    lead +
+    intro +
     `<div class="grid">` +
-    (groups.length
+    (known.length
       ? card(
           "Payloads",
           table(
             "payloads",
             "payloads",
             [
-              { name: "What was sent" },
-              { name: "Trying to" },
-              { name: "CVE" },
-              { name: "Aimed at", wide: true },
+              { name: "What it tried" },
+              { name: "Kind", desc: true, sorted: true },
+              { name: "CVE", spare: 2 },
+              { name: "Sent to", wide: true, spare: 1 },
               { name: "Times", num: true },
-              { name: "Bots", num: true },
-              { name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true, sorted: true },
+              { name: "Bots", num: true, spare: 3 },
+              { name: "Came back", desc: true, spare: 4 },
+              { name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true },
             ],
-            groups.map(row)
+            gather(known).map(row)
           ) + note(`A CVE is the public number of a known hole. It is only shown when the payload matches the exploit for it. How serious a hole is comes from the U.S. National Vulnerability Database or from the maker's own notice, and which are used in real attacks from the U.S. agency CISA. Kept for ${PAYLOADS.days} days after it was last sent, the oldest for less once all of them take ${PAYLOADS.bytes / 1e6} MB. Of one request, the first 64 KB are kept. A file that a bot sent may be a real virus: it only leaves this page as a download that does not open by itself.`),
           "full"
         )
@@ -316,7 +364,6 @@ export function drawPayloads(groups, { here = "", token = "", unknown = {}, bot 
     `</div>`
   );
 }
-
 // Where the malware comes from, on a card of its own.
 export function drawSources(sources, senders) {
   if (!sources.length) return "";
@@ -382,11 +429,14 @@ export async function payloads(request, env, ctx) {
   const one = ctx.url && ctx.url.searchParams.has("campaign") ? gangs.find((g) => String(g.id) === ctx.url.searchParams.get("campaign")) || null : undefined;
   let groups = groupPayloads(rows, senders);
   if (one) groups = groups.filter((g) => [...g.ips.keys()].some((ip) => Object.hasOwn(one.members, ip)));
+  // Which of them came back. The page is there without it.
+  const ips = [...new Set(groups.flatMap((g) => [...g.ips.keys()]))].filter((ip) => /^[0-9a-f:.]{3,45}$/.test(ip)).slice(0, PAYLOADS.back);
+  const seen = ips.length ? await sql(env, againQuery(env, ips)).then((found) => new Map(found.map((r) => [String(r.ip), num(r.last)])), () => null) : null;
   const body =
     heading(ctx.session, ctx.base, "payloads") +
     (failure ? `<p class="flash">${failure}</p>` : "") +
     (one === undefined ? "" : `<p class="flash">${one ? `Only what ${esc(gangName(one))} sent, as far as it was kept.` : "That campaign is not on the list any more, so this is everything."} <a href="${ctx.base}/payloads">Show everything</a></p>`) +
-    (env.LABYRINTH_DB ? drawPayloads(groups, { here: `${ctx.base}/payloads`, token: ctx.token, unknown: normalizeUnknown(unknown, Date.now()).seen, bot: dashboardPages(ctx.base).bot, marks: badges && marksOf(badges), gangs, asking, whyOpen, dates }) + (one ? "" : drawSources(sources, senders)) : card("Not set up", `<p>Bind a D1 database as <code>LABYRINTH_DB</code>, and what bots send is kept there.</p>`, "full")) +
+    (env.LABYRINTH_DB ? drawPayloads(groups, { here: `${ctx.base}/payloads`, token: ctx.token, unknown: normalizeUnknown(unknown, Date.now()).seen, bot: dashboardPages(ctx.base).bot, marks: badges && marksOf(badges), gangs, asking, whyOpen, dates, seen }) + (one ? "" : drawSources(sources, senders)) : card("Not set up", `<p>Bind a D1 database as <code>LABYRINTH_DB</code>, and what bots send is kept there.</p>`, "full")) +
     `<div id="tip" hidden></div>`;
   const nonce = freshNonce();
   return htmlResponse(page("Labyrinth: payloads", body, { app: ctx.base, css: REPORT_CSS + GANGS_CSS + PAYLOADS_CSS, script: REPORT_JS + COPY_SENT_JS, nonce }), 200, [secure(nonce)]);

@@ -245,7 +245,7 @@ const NAV = [
 
 // Pages that share a tab: a switch on top of each says which one is open.
 const VIEWS = [
-  [["learn", "Learning"], ["way", "Maze"]],
+  [["learn", "Learning"], ["way", "Maze"], ["trials", "Experiments"]],
   [["gangs", "Campaigns"], ["wanted", "Most wanted"], ["reports", "Reports"]],
 ];
 export const SEG_CSS =

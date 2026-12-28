@@ -12,11 +12,15 @@ import { HTML, dayOf, escapeHtml } from "./decoys.js";
 import { shellAt } from "./command-line.js";
 import { HOLDERS, PAGES, errorLog, framed, frontPage, oldServer, pageAt, pointersIn, shellHistory, typedAt, workersAt } from "./files.js";
 import { hashUnit } from "./pacing.js";
+import { valueOf } from "./places.js";
 import { has, world } from "./world.js";
 
 const TEXT = "text/plain; charset=utf-8";
 const DAY = 86400;
-// The files differ in what they point to (pointersIn), and in how long they take.
+// For visitors from before 0.47.0: the files differ in what they point to (pointersIn), and in
+// how long they take. For all others places.js says how long, and only the settings page
+// differs in what it names. The other two carry one date for everybody, so they are the same
+// for everybody but for the key.
 export const OLD_WAYS = [{ holdMs: 8000 }, { holdMs: 12000 }, { holdMs: 16000 }];
 export const OLD_PER_DAY = 30;
 
@@ -49,12 +53,13 @@ function status(its, host, now) {
   return framed("Server Status", `<h1>Server Status for old.${host}</h1>\n<p>Server uptime: ${Math.floor(up / DAY)} days ${Math.floor((up % DAY) / 3600)} hours<br>Total accesses: ${Math.floor(up / 41)}<br>${rows.filter((r) => r[2] === "W").length + 1} requests currently being processed</p>\n${table(rows, ["Srv", "PID", "M", "SS", "Client", "VHost", "Request"])}`);
 }
 
-const left = (visit, body, action, more = {}) => ({ kind: "old", family: "old", type: TEXT, body, action, tag: `maze:old:${visit.variant + 1}`, ...more });
+// `shows` are the places that an answer shows, and `upto` what is planted in it (trap.js).
+const left = (visit, body, action, { shows = [], ...more } = {}) => ({ kind: "old", family: "old", type: TEXT, body, action, tag: `maze:old:${visit.variant + 1}`, trial: { part: "old", shows }, ...more });
 //   visit: from maze.js. planting as in trap.js, or null. names: { backup: "backup.example.com", ... }
 export function oldDecoy(pathname, visit, { secret, host, names, planting }) {
   const what = leftAt(pathname);
   if (!what || !visit || visit.closed) return null;
-  const { now, variant } = visit;
+  const { now, old = null, choice = {}, texts = {} } = visit;
   const had = visit.row ? visit.row.state : {};
   const ended = Number(had.end) > now - DAY ? Number(had.end) : visit.over ? now : 0;
   const read = typeof had.read === "string" && /^[iseh]{0,4}$/.test(had.read) ? had.read : "";
@@ -67,22 +72,30 @@ export function oldDecoy(pathname, visit, { secret, host, names, planting }) {
   const next = read.includes(letter) ? read : read + letter;
   visit.next = { read: next };
   const its = oldServer(secret, host);
-  if (what === "front") return left(visit, frontPage(its, host), "found the old server", { type: HTML, styled: true, holdMs: 5000 });
+  if (what === "front") return left(visit, frontPage(its, host, texts.note), "found the old server", { type: HTML, styled: true, holdMs: 5000, shows: ["note"] });
   const action = `read ${SAID[what]} of the old server, ${read.includes(letter) ? "again" : `number ${next.length} of 4`}`;
-  const more = { holdMs: OLD_WAYS[variant].holdMs };
+  const more = { holdMs: old === null ? valueOf("old", "wait", choice.wait) : OLD_WAYS[old].holdMs, shows: ["wait", "lead"] };
   if (what === "status") return left(visit, status(its, host, now), action, { ...more, type: HTML, styled: true });
-  const to = HOLDERS.includes(what) ? pointersIn(what, variant, { host, names, keyAt: (place) => (planting && planting.lures.password(null, planting.who, place)) || "" }) : {};
+  const keyAt = (place) => (planting && planting.lures.password(null, planting.who, place)) || "";
+  // Without a key to name there is nothing to compare the others with.
+  const named = what === "info" && keyAt(what) !== "";
+  const to = pointersIn(what, old ?? (named ? valueOf("old", "names", choice.names) : 0), { host, names, keyAt });
+  const page = what === "shell" && has("shell") ? pageAt(secret, host) : "";
+  more.upto = [...Object.values(to), page];
+  if (named) more.shows = ["wait", "names", "lead"];
   if (to.key) Object.assign(more, { lure: { shown: ["P1"], note: "", place: what } });
   if (what === "info") return left(visit, info(its, to), action, { ...more, type: HTML, styled: true });
-  if (what === "shell" && has("shell")) more.when = typedAt(secret, host, now);
-  return left(visit, what === "errors" ? errorLog(secret, host, now, to) : shellHistory(secret, host, { ...to, page: has("shell") ? pageAt(secret, host) : "" }), action, more);
+  if (page) more.when = typedAt(secret, host, now);
+  return left(visit, what === "errors" ? errorLog(secret, host, now, to) : shellHistory(secret, host, { ...to, page }), action, more);
 }
 
-const sentOn = (location) => ({ kind: "old", family: "old", type: TEXT, status: 302, body: "Moved\n", quick: true, action: "was sent on to the old server", headers: { location } });
+// With a `wait` nothing is sent for so long, and then all of it.
+const sentOn = (location, wait) => ({ kind: "old", family: "old", type: TEXT, status: 302, body: "Moved\n", ...(wait ? { late: true, holdMs: wait } : { quick: true }), action: "was sent on to the old server", headers: { location }, trial: { part: "sent", shows: ["wait"] } });
 // Asked for on the domain itself, it is on the old server.
-export function sentToOld(pathname, names) {
+//   wait: in thousandths of a second, or 0 for at once (places.js)
+export function sentToOld(pathname, names, wait = 0) {
   const page = names.old && has("shell") ? shellAt(pathname) : "";
-  if (page) return sentOn(`https://${names.old}/${page}`);
+  if (page) return sentOn(`https://${names.old}/${page}`, wait);
   const what = names.old ? leftAt(pathname) : "";
-  return what && what !== "front" ? sentOn(`https://${names.old}${PAGES[what]}`) : null;
+  return what && what !== "front" ? sentOn(`https://${names.old}${PAGES[what]}`, wait) : null;
 }

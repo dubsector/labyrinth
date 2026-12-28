@@ -6,7 +6,8 @@ import { withLabyrinth, forget } from "../src/index.js";
 import { KEYS } from "../src/store.js";
 import { progressAt } from "../src/jobs.js";
 import { faults } from "./lint.mjs";
-import { PLAIN, enter, worldOf } from "../src/world.js";
+import { PLAIN, enter, turnFor, worldOf } from "../src/world.js";
+import { inWords, waitOf } from "../src/waits.js";
 import { repositoryDecoy } from "../src/repository.js";
 
 const STORY = {
@@ -19,6 +20,7 @@ const site = (host, more) => ({ host, name: "", at: 1, minotaur: true, ...more }
 const LIST = { v: 1, sites: [site("firm.test", { api: true, names: [{ name: "api", at: 1 }] }), site("other.test", { api: true }), site("wild.test"), site("noapi.test")] };
 const TYPED = ["Zq7-my-real-password", "jane.doe-typed", "' OR 1=1 --", "93d1-typed"];
 const FORM = "application/x-www-form-urlencoded";
+const at = (id) => waitOf(id, turnFor("0123456789abcdef".repeat(4), "firm.test"));
 console.log = () => {};
 
 // The clock can be moved on.
@@ -58,44 +60,46 @@ const ticketIn = (text) => /name="ticket" value="([^"]+)"/.exec(text)[1];
 
 // ---- exports ---------------------------------------------------------------------
 
-test("an export takes nine to eleven minutes, and waiting is the only way to it", async () => {
+test("an export takes as many minutes as the documents say, one more or less, and waiting is the only way to it", async () => {
+  const [minutes, pause] = [at("ready"), at("job")];
+  assert.ok((await ask("/openapi.json")).text.includes(`about ${inWords(minutes)} minutes`));
   const headers = { "x-api-key": await markedKey() };
   assert.equal((await ask("/api/v1/export", { method: "POST", body: "" })).status, 401);
   assert.equal((await ask("/api/v1/export", { method: "POST", body: "", headers: { "x-api-key": TYPED[0] } })).status, 403);
   const first = await ask("/api/v1/export", { method: "POST", body: "", headers });
   assert.equal(first.status, 202);
   assert.equal(first.said, "started an export");
-  const at = first.json().status_url;
-  assert.equal(first.headers.get("location"), at);
+  const job = first.json().status_url;
+  assert.equal(first.headers.get("location"), job);
   // The same one again, asked for either way.
   ahead += 20;
-  assert.equal((await ask("/api/v1/export", { method: "POST", body: "{}", headers })).json().status_url, at);
-  assert.equal((await ask("/api/v1/export/customers.csv", { headers })).json().status_url, at);
-  assert.equal((await ask(at)).status, 401, "not without the key");
+  assert.equal((await ask("/api/v1/export", { method: "POST", body: "{}", headers })).json().status_url, job);
+  assert.equal((await ask("/api/v1/export/customers.csv", { headers })).json().status_url, job);
+  assert.equal((await ask(job)).status, 401, "not without the key");
   const seen = [];
   let done = null;
   let asked = 0;
   while (!done && asked < 60) {
-    const got = await ask(at, { headers });
+    const got = await ask(job, { headers });
     asked++;
     assert.equal(got.status, 200);
     if (got.json().state === "done") done = got;
     else {
-      assert.equal(got.headers.get("retry-after"), "30");
+      assert.equal(got.headers.get("retry-after"), String(pause));
       seen.push(got.json().progress);
       if (asked === 3) {
         // Too soon: no word on how far it is, and nothing gained.
         ahead += 5;
-        const early = await ask(at, { headers });
+        const early = await ask(job, { headers });
         assert.deepEqual([early.status, early.json().progress, early.said], [429, undefined, "did not wait for its export"]);
-        assert.equal((await ask(`${at}/customers.csv`, { headers })).status, 429);
-        ahead += 25;
-      } else ahead += 30;
+        assert.equal((await ask(`${job}/customers.csv`, { headers })).status, 429);
+        ahead += pause - 5;
+      } else ahead += pause;
     }
   }
   const took = ahead;
-  assert.ok(took >= 540 && took <= 700, `${took} s`);
-  assert.ok(asked >= 17 && asked <= 25, `${asked} requests`);
+  assert.ok(took >= 60 * (minutes - 1) && took <= 60 * (minutes + 1) + pause + 10, `${took} s`);
+  assert.ok(asked >= (60 * (minutes - 1)) / pause - 1 && asked <= (60 * (minutes + 1)) / pause + 3, `${asked} requests`);
   assert.deepEqual(seen, [...seen].sort((a, b) => a - b));
   assert.ok(seen.some((p, i) => i > 1 && p === seen[i - 1] && p === seen[i - 2]), "it stands still for a while");
   assert.equal(done.said, "waited for its export to the end");
@@ -105,8 +109,8 @@ test("an export takes nine to eleven minutes, and waiting is the only way to it"
   assert.ok(file.text.length < 100000);
   assert.equal(file.said, "took its export");
   ahead = 3700;
-  assert.equal((await ask(at, { headers })).status, 410);
-  assert.notEqual((await ask("/api/v1/export", { method: "POST", body: "", headers })).json().status_url, at);
+  assert.equal((await ask(job, { headers })).status, 410);
+  assert.notEqual((await ask("/api/v1/export", { method: "POST", body: "", headers })).json().status_url, job);
 });
 
 test("a job cannot be made up or moved, and is only there with the API", async () => {
@@ -149,7 +153,7 @@ test("the sign-in is only on a host that is all made up, and never before the si
   assert.ok((await post("/login", { username: "a" }, { headers: { "stripe-signature": "t=1" } })).none);
 });
 
-test("guessing fails the same way whatever is tried, and stops after ten", async () => {
+test("guessing fails the same way whatever is tried, and stops after so many", async () => {
   const tries = [
     [{ username: "admin", password: "admin" }, "a well-known pair"],
     [{ username: "root", password: "123456" }, "a well-known pair"],
@@ -161,24 +165,32 @@ test("guessing fails the same way whatever is tried, and stops after ten", async
     [{ username: "admin", password: await markedKey() }, "a marked password from elsewhere"],
   ];
   const texts = new Set();
+  const others = [
+    () => ask("/login", { method: "POST", body: JSON.stringify({ username: TYPED[1], password: TYPED[0] }), headers: { "content-type": "application/json" } }),
+    () => ask("/login", { method: "POST", body: "[1]" }),
+    ...Array.from({ length: 2 }, () => () => post("/login", { username: TYPED[1], password: TYPED[0] })),
+  ];
+  assert.ok(at("tries") >= tries.length && at("tries") <= tries.length + others.length);
   for (const [fields, sort] of tries) {
     const got = await post("/login", fields);
     assert.deepEqual([got.status, got.said, got.kind], [401, `sign-in failed: ${sort}`, "login"]);
     texts.add(got.text);
   }
-  assert.equal((await ask("/login", { method: "POST", body: JSON.stringify({ username: TYPED[1], password: TYPED[0] }), headers: { "content-type": "application/json" } })).status, 401);
-  assert.equal((await ask("/login", { method: "POST", body: "[1]" })).status, 401);
+  for (const send of others.slice(0, at("tries") - tries.length)) assert.equal((await send()).status, 401);
   assert.equal(texts.size, 1);
   assert.match([...texts][0], /Sign-in failed\./);
   const { name, password } = await fromApi();
   const late = await post("/login", { username: name, password });
-  assert.deepEqual([late.status, late.headers.get("retry-after"), late.said], [429, "900", "too many tries"]);
+  assert.deepEqual([late.status, late.headers.get("retry-after"), late.said], [429, String(at("locked")), "too many tries"]);
+  assert.ok(late.text.includes(`Too many attempts, try again in ${at("locked") / 60} minutes.`));
   assert.equal((await post("/login", { username: name, password }, { ip: "198.51.100.4" })).status, 200, "somebody else is not held up");
-  ahead += 901;
+  ahead += at("locked") - 5;
+  assert.equal((await post("/login", { username: name, password })).status, 429, "not a moment sooner than it said");
+  ahead += 6;
   assert.equal((await post("/login", { username: name, password })).status, 200);
 });
 
-test("the login from the API and a code from the backup open it, for an hour", async () => {
+test("the login from the API and a code from the backup open it, for about an hour", async () => {
   const { name, password, sign_in: door } = await fromApi();
   assert.match(password, /^staff-[0-9a-f]{16}$/);
   const list = await codes();
@@ -191,7 +203,8 @@ test("the login from the API and a code from the backup open it, for an hour", a
   const two = await post("/sso/verify", { ticket: ticketIn(one.text), code: list[7] }, own);
   assert.deepEqual([two.status, two.headers.get("location"), two.said], [303, "/sso/home", "both steps done with the login from the API"]);
   const set = two.headers.get("set-cookie");
-  assert.match(set, /^staff_session=[\w.]+; Path=\/; Max-Age=3600; HttpOnly; Secure; SameSite=Lax$/);
+  assert.match(set, /^staff_session=[\w.]+; Path=\/; Max-Age=\d+; HttpOnly; Secure; SameSite=Lax$/);
+  assert.ok(set.includes(` Max-Age=${at("staff")};`));
   const cookie = `a=b; ${set.split(";")[0]}`;
   const start = await ask("/sso/home", { headers: { cookie } });
   assert.equal(start.said, "inside with the login from the API");
@@ -201,7 +214,9 @@ test("the login from the API and a code from the backup open it, for an hour", a
   // Nothing else is a pass.
   for (const other of ["", "staff_session=1", cookie.replace(/.$/, (c) => (c === "0" ? "1" : "0")), `staff_session=${ticketIn(one.text)}`]) assert.deepEqual([(await ask("/sso/home", { headers: { cookie: other } })).status], [302], other);
   assert.equal((await ask("/sso/home", { host: "other.test", headers: { cookie } })).status, 302);
-  ahead += 3601;
+  ahead += at("staff") - 10;
+  assert.equal((await ask("/sso/home", { headers: { cookie } })).status, 200, "as long as it said");
+  ahead += 11;
   assert.equal((await ask("/sso/home", { headers: { cookie } })).status, 302);
 });
 
@@ -259,7 +274,7 @@ test("one network sees only so much of the company in a day, and other traps sta
   for (const path of ["/login", "/api/v1/users", "/docs/overview.md"]) assert.equal((await ask(path, { day })).status, 200, path);
   for (const path of ["/login", "/sso/", "/api/v1/users", "/docs/overview.md"]) {
     const got = await ask(path, { day });
-    assert.deepEqual([got.status, got.headers.get("retry-after"), got.said], [429, "3600", "past its limit for the day"], path);
+    assert.deepEqual([got.status, got.headers.get("retry-after"), got.said], [429, String(at("full")), "past its limit for the day"], path);
   }
   assert.equal((await post("/login", { username: "a", password: "b" }, { day })).status, 429);
   assert.equal((await ask("/.env", { day })).status, 200);
@@ -326,7 +341,7 @@ test("searching the mail fails twice, then works, and what was looked for is not
   const me = await signedIn();
   for (let i = 0; i < 2; i++) {
     const got = await ask(`/mail/search?q=${TYPED[1]}`, me);
-    assert.deepEqual([got.status, got.said, got.headers.get("retry-after")], [503, "searched the mail", "120"]);
+    assert.deepEqual([got.status, got.said, got.headers.get("retry-after")], [503, "searched the mail", String(at("index"))]);
   }
   assert.match((await ask(`/mail/search?q=${TYPED[1]}`, me)).text, /0 found/);
   const hit = await ask("/mail/search?q=source", me);
@@ -335,23 +350,25 @@ test("searching the mail fails twice, then works, and what was looked for is not
   assert.equal((await ask("/mail/search?q=source", { ...me, ip: "198.51.100.77" })).status, 503, "somebody else waits as well");
 });
 
-test("all files at once are ten minutes of waiting for a list", async () => {
+test("all files at once are about ten minutes of waiting for a list", async () => {
   const me = await signedIn();
   const start = await ask("/files/all", me);
   assert.equal(start.status, 302);
-  const at = start.headers.get("location");
-  assert.match(at, /^\/files\/all\/[0-9a-f]{20}$/);
-  assert.equal((await ask(at, me)).status, 202);
-  assert.equal((await ask(at, me)).status, 429);
+  const job = start.headers.get("location");
+  assert.match(job, /^\/files\/all\/[0-9a-f]{20}$/);
+  const page = await ask(job, me);
+  assert.equal(page.status, 202);
+  assert.ok(page.text.includes(`Look again in ${at("job")} seconds.`));
+  assert.equal((await ask(job, me)).status, 429);
   let asked = 0;
   let got;
   do {
     ahead += 40;
-    got = await ask(at, me);
+    got = await ask(job, me);
   } while (got.status !== 200 && ++asked < 30);
-  assert.ok(ahead >= 540 && ahead <= 720, String(ahead));
+  assert.ok(ahead >= 60 * (at("ready") - 1) && ahead <= 60 * (at("ready") + 1) + 60, String(ahead));
   assert.equal(got.text.trim().split("\n").length, 48);
-  assert.equal((await ask(at, { ip: "198.51.100.8" })).headers.get("location"), "/login");
+  assert.equal((await ask(job, { ip: "198.51.100.8" })).headers.get("location"), "/login");
 });
 
 test("the repository opens to the token from the files, and its history to the last door", async () => {

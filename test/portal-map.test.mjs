@@ -2,6 +2,7 @@
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { SourceMap } from "node:module";
+import { DatabaseSync } from "node:sqlite";
 import { withLabyrinth, forget } from "../src/index.js";
 import { MAP_PER_DAY, MAP_WAYS, mapAt } from "../src/portal-map.js";
 import { placeNumber } from "../src/planted.js";
@@ -21,13 +22,24 @@ console.log = () => {};
 mock.timers.enable({ apis: ["Date"], now: TUESDAY });
 test.beforeEach(() => (forget(), mock.timers.setTime(TUESDAY)));
 
-function firm({ names = ["backup", "ci", "old"], off = [], company = "firm.test" } = {}) {
+// A database, for visitors from before there were places (places.js): they keep their variant.
+function d1() {
+  const db = new DatabaseSync(":memory:");
+  const prepare = (text, args = []) => ({
+    bind: (...more) => prepare(text, more),
+    all: async () => ({ results: db.prepare(text).all(...args) }),
+    run: async () => ({ meta: { changes: Number(db.prepare(text).run(...args).changes) } }),
+  });
+  return { db, prepare, batch: async (list) => { for (const s of list) await s.run(); } };
+}
+
+function firm({ names = ["backup", "ci", "old"], off = [], company = "firm.test", db } = {}) {
   const rows = [];
   const sites = { v: 1, sites: [{ host: "firm.test", name: "", at: 1, minotaur: true, api: true, names: names.map((name) => ({ name, at: 1 })) }] };
   return async (path, { ip = "203.0.113.9", ua = "x/1", headers = {} } = {}) => {
     const waits = [];
     const env = {
-      LABYRINTH_SEED: SEED, LABYRINTH_KEY: "k".repeat(40), LABYRINTH_COMPANY_HOSTS: company,
+      LABYRINTH_SEED: SEED, LABYRINTH_KEY: "k".repeat(40), LABYRINTH_COMPANY_HOSTS: company, LABYRINTH_DB: db,
       LABYRINTH_DELAY_MS: "2", LABYRINTH_MIN_DELAY_MS: "1", LABYRINTH_MAX_DELAY_MS: "3", LABYRINTH_NET_BURST: "100000", LABYRINTH_NET_DAY: "100000", LABYRINTH_DEEP_DAY: "100000",
       LABYRINTH_AE: { writeDataPoint: (row) => rows.push(row) },
       LABYRINTH_KV: { get: async (key) => (key === KEYS.sites ? sites : null) },
@@ -92,10 +104,14 @@ test("only what is there is named, and a key in it says where it was taken", asy
 });
 
 test("the variants differ in what comes first and in how long they take", async () => {
-  const ask = firm();
+  const db = d1();
+  const ask = firm({ db });
   const seen = new Map();
-  for (let i = 1; i <= 40; i++) {
-    const got = await ask("/portal/app.js.map", { ip: `198.51.100.${i}` });
+  for (let i = 0; i < MAP_WAYS.length; i++) {
+    const ip = `198.51.100.${i}`;
+    await ask("/portal/app.js", { ip });
+    db.db.prepare("UPDATE maze_visits SET variant = ? WHERE variant > 100").run(i);
+    const got = await ask("/portal/app.js.map", { ip });
     const first = /routes = \{\n {2}(\w+)/.exec(JSON.parse(got.text).sourcesContent[1])[1];
     seen.set(got.tag, first);
   }

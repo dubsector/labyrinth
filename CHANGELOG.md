@@ -7,7 +7,134 @@ need to do anything.
 A dashboard reads what any older trap records: recorded columns are only ever
 added at the end, never moved or reused. The one exception is `double1` of a
 probe, which was always 1 before Maze 0.43.0. Count probes with
-`sum(_sample_interval)`.
+`sum(_sample_interval)`. `double16` holds two things since Maze 0.47.0: the page
+tests are `double16 % 4`, and what is left says which way of an experiment the
+answer showed.
+
+## Dashboard 0.99.0 (dashboard-v0.99.0)
+
+- **Claude searches better.** This is about the lookups of unknown names, tools, paths and attacks:
+  - It follows a clear order: first the most unusual string in quotes, then the places where tools show their code, then known holes and scanners, then the product.
+  - It opens the best pages it finds and checks that they show the very thing before it calls something certain. It only opens pages that a search led to, never an address that a bot sent, and it downloads and runs nothing.
+  - It is told more: up to 15 paths of an unknown bot, in the order in which it asked, and for an unknown path what the same bots asked for around it. Addresses and the names of your sites are left out as before.
+  - A version such as `Chrome/124.0.0.0` is no longer taken for an address and cut out.
+- What Claude finds out about a name without being certain is no longer thrown away. The bot's page says it under "What it is", and begins with "Not certain". It names no bot and traps nothing. Names that got no answer before are looked up once more.
+- In a test on 19 names, paths and attacks with a known answer all were right, 16 before. Of 7 names that nobody seems to have written about, none was given a made-up answer. A lookup costs about 7 cents, a cent or two more than before.
+
+Sites need to do nothing.
+
+## Dashboard 0.98.0 (dashboard-v0.98.0)
+
+- Live: the maze and the mark float higher above the globe, and the lines rise to them in wide arches.
+- Live: the inner ring of the maze turns the other way than the one around it. The outer wall stands still, and its opening is where all lines end.
+- Live: a dot runs up its line as far as the opening of the maze. When a bot takes something, three dots come out of there and run down to it. Nothing runs inside the maze any more, so the lines no longer take turns.
+- Live: whoever zooms in no longer takes the maze and the mark along. They stay on top of the globe, grow with it and move out of the picture.
+
+Sites need to do nothing.
+
+## Dashboard 0.97.0 (dashboard-v0.97.0)
+
+- Fixed: one crew could show up as several campaigns. Some share one list of paths out over a few machines and come back hours later with new addresses, so no address is like most of the others. Two groups are now one campaign when every address in the smaller one has a counterpart of its own in the other, at the same provider and with the same program.
+- An address that once came without a user agent no longer loses the sign "same program".
+- **About two thirds fewer paid lookups.** Claude is no longer asked where the answer is known or where there is none to find:
+  - A path of a kind that is always the same, such as a file in `node_modules`, a settings file ending in `.env` or a WordPress folder, is explained by its name.
+  - Once two paths in a folder were looked up and belong to one product, the other paths in it are explained by those two. This and the kinds above only explain a path. They never trap one.
+  - A new name that a single address used on one occasion waits until it shows up again. Parts of an ordinary browser's user agent, such as `en-US` and `Build`, are no longer taken for names.
+  - Clients that look like a plain browser, and bots that carry a link of their own, get their name at once and no longer wait two days for a lookup.
+- Fixed: Claude Haiku was counted at too high a price. Nothing uses it unless you chose it for the lookups.
+
+Sites need to do nothing.
+
+## Dashboard 0.96.0 (dashboard-v0.96.0)
+
+- Live: on top of the globe there is now a round, flat maze that turns slowly, once in half a minute. The mark hovers over the middle of it. The lines from the globe end at the opening of the maze, and the dot of a bot goes in there and finds the way to the middle.
+- Live: when a bot takes something, such as passwords, a backup or source code, three dots run down to it. They begin in the middle of the maze, come out and follow the line to the bot. A bot that only asks or tries to get in still has one dot that runs up.
+- Live: no more than six dots go through the maze at the same time, so that it stays clear when many bots come at once. The lines take turns. The dots of the others begin or end at the opening.
+- Live: the names of the lines no longer jump. One that loses its place fades and comes up elsewhere. Each has its dot on the side of its line, and more cities have their names when there are many bots.
+- Live: the dots no longer jump when an answer comes quicker than the one before. On a page that has stopped by itself, the lines stay when the window changes its size.
+- With reduced motion the maze and the mark stand still, and small arrows say which way something goes.
+
+Sites need to do nothing.
+
+## Dashboard 0.95.0 (dashboard-v0.95.0)
+
+- It carries Maze 0.49.0.
+- New: **Claude can write for the maze.** Once a day at the most, Claude Fable writes one new line for one of five places of your made-up company, such as a remark on the old server's front page. A program checks it against fixed rules, and Claude Opus checks it as well. One that passes goes to one visitor in ten who gets what was learned, and evenly to the research group. The numbers decide whether it stays.
+- This is off until you turn it on, under Settings, Claude. It needs your own Claude key. Nobody reads a line before bots get it. Claude is sent only numbers and the earlier lines, and nothing that a visitor sent.
+- The Experiments page shows each line with its visitors, how long they stayed and how sure that is, and whose turn is next. A line that leads is not called better until it is proved better than no line at all. Most never will be, as one sentence changes little.
+- "Take out" removes one line for good, and Off in the settings removes all of them. Both work within ten minutes.
+- New: **the week in words.** On Mondays Claude can sum up what the experiments showed, from numbers only. The page names the numbers in the note that Claude did not get. This has a switch of its own, and is off as well.
+- A line never holds a name of your sites or of whoever may sign in. Other names that must not be in one, such as that of your employer, can go into the new secret `LABYRINTH_NEVER`, separated by commas. They are only compared, and sent nowhere.
+- Both have a limit a month of their own, $8 and $2 until you change them. They also count toward the limits there were, of which the lookups have the first $2 a month and $0.50 a day. In return the lookups leave enough of the day to them until they had their turn.
+- The lines and the notes are in the research data. A line that is in use or still being checked is left out of the file, so that you can publish it without telling bots what to look for. While there is one, so are the drafts that did not pass and what was thought about each line, as these can repeat it. An owner can download those too.
+
+Sites with a made-up company need Maze 0.49.0 to show the lines. The others need to do nothing.
+
+## Maze 0.49.0 (trap-v0.49.0)
+
+- New for a made-up company: five places can show one more line, which Claude wrote and the dashboard hands out. They are the front page of the old server, the planted settings files, the front door of the API, and the pages of the backups and the builds. Until you turn that on in the dashboard, everything stays as it was.
+- Visitors of the group that gets the maze as it was never get a line. Neither does anybody on a domain that is listed as dangerous.
+
+Sites without a made-up company need to do nothing. The others: update them and the dashboard at about the same time. With an older dashboard everything stays as it was.
+
+## Dashboard 0.94.0 (dashboard-v0.94.0)
+
+- It carries Maze 0.48.0. The Experiments page says "about" where a number now differs between installations.
+
+Sites need to do nothing for this.
+
+## Maze 0.48.0 (trap-v0.48.0)
+
+- Every installation now has waits and limits of its own. The code is public, so a number that every maze answered with, such as "try again in 15 minutes" or a key that is good for 180 seconds, was a way to find them all. How long to wait, how long a sign-in or a key lasts, how many wrong passwords are too many and how long an export takes are now drawn from the installation's secret and the name. Texts, headers, the description of the API and the documents all say the same number, and the maze keeps to it.
+- No number is more than a third away from what it was, and on average they are what they were, so bots are held about as long as before. The experiments keep their records. A few of their descriptions now say "about".
+- Nobody who is in the middle of something is treated by the new numbers: a wait, a key or a job from before the update holds as it was told. The made-up code repository keeps all its old commits, so a clone that is under way goes on. Where an export now takes another number of minutes, one new commit says so. One exception: a bot that was told to wait by the pretended model server just before the update may be told so once more, for at most 80 seconds.
+- Numbers that well-known products and standards have are as they were, such as the day a token is good for.
+
+Sites need to do nothing but update.
+
+## Dashboard 0.93.0 (dashboard-v0.93.0)
+
+- The Payloads page says in one plain line what a bot tried, such as "Tried to read .env, where a site keeps its passwords".
+- The worst is on top. Attacks have a badge; tests, password guesses and bots that only look around come after them.
+- The same thing sent to many addresses is one row, with the list of where it went.
+- Messages from AI programs that look for tools (MCP) are explained, step by step and in order. Using a tool counts as an attack.
+- New column: whether the bots came back later.
+- Fixed: program code that only shows that it ran, such as `phpinfo()`, was called a back door. It is a test.
+
+Sites need to do nothing.
+
+## Dashboard 0.92.0 (dashboard-v0.92.0)
+
+- Campaigns: addresses beside each other on one network can be one campaign now. It takes ten different files from each of them, and a first visit within two minutes of each other, or within the hour with the same program. Before, a crew that rented all its addresses in one place was never one, and could take several places on the Most wanted list.
+- Fixed: with many visitors, the run left some of them out by the digits of their address. Now the newest are always looked at first.
+- One that was not looked at in a run stays in its campaign.
+
+Sites need to do nothing.
+
+## Dashboard 0.91.0 (dashboard-v0.91.0)
+
+- It carries Maze 0.47.0.
+- New: **Experiments**, next to Maze under Learning. The maze of a made-up company now tries small differences by itself, such as how long a file takes or what stands next to a planted key. It measures which way keeps bots in the maze longest, and gives that one to more and more of them.
+- The page shows each thing it tries, how many visitors saw which way, what is ahead and how sure that is. Nothing counts as won below 99.5% certainty. From four weeks on a winner is checked again once a week, only with visitors who came after it won and who are in the group that gets every way evenly. At 90% it is confirmed, and if another way is ahead by then, it is tried again.
+- One visitor in ten always gets the maze as it was, and two in ten get every way evenly. So the page can say how much longer bots stay because of the learning. You can set the second group to between none and three in ten. With none, nobody new counts for checking a winner again.
+- You stay in charge. One switch turns all of it off, and "Put back" undoes a single thing for 30 days. Both work within ten minutes. What the maze changed by itself is listed with the reason.
+- The data can be downloaded as CSV or JSON, month by month, for your own research. It holds no addresses, only a code for each visitor.
+- The Maze page says which way is ahead in each module. The Health page watches the experiments too.
+- It is on for every made-up company. It needs the `LABYRINTH_DB` database and a Worker that runs every three minutes, which is how the dashboard is set up by itself. The page says so where one of them is missing. It begins with the first day there are visits of, at most 31 days back, and writes down one day an hour. Until that is done, which takes up to two days, nothing changes, so that nobody who was there before sees another maze. A company that is new waits for its first whole day.
+- On a very busy site not everybody can be remembered: about 1,500 visitors of 30 days in each module without a memory of its own, which are the way to the old server, the files and the names that send on. The list of changes says so where it happens.
+
+Sites with a made-up company need Maze 0.47.0 to take part. The others need to do nothing.
+
+## Maze 0.47.0 (trap-v0.47.0)
+
+- New for a made-up company: the maze can answer in slightly different ways, and records which one a visitor saw. Which way somebody gets is decided by the dashboard's experiments. Until it has a plan, everybody gets the maze as it was.
+- Whoever comes back within 30 days gets the way it saw last again, from every address of its network and with every program, unless you turned it off or put it back in the meantime. On a very busy site this holds for the newest visitors only.
+- Until now the ways of a module were dealt in turn. That is gone, and what was learned from it is no longer used. Visitors who are in the middle of something keep the way they had.
+- The old server's limit of 30 answers a day, and the 10 a day for source maps, now count for an address. Until now a bot got as many again with each program it used.
+- The address where the made-up API begins, `/api/v1`, answers and says what is there. Until now it was the site's own 404, although planted files name it.
+- The maze remembers up to 20,000 visitors, and which way up to 20,000 networks saw. No address is stored for that, only a code.
+
+Sites without a made-up company need to do nothing. The others: update them and the dashboard at about the same time. With an older dashboard everything stays as it was.
 
 ## Dashboard 0.90.0 (dashboard-v0.90.0)
 

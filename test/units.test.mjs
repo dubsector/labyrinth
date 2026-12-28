@@ -189,10 +189,21 @@ test("the request to Claude carries scanner text as data only", () => {
   const text = body.messages[0].content[0].text;
   assert.equal(text.split("</scanner_observations>").length, 2, "the tag closes exactly once, at the end");
   assert.ok(!/1\.2\.3\.4|[\u0000-\u0008]/.test(text));
-  assert.equal(body.tools.length, 1);
-  assert.equal(body.tools[0].max_uses, 5);
-  assert.deepEqual(body.tools[0].allowed_callers, ["direct"]);
+  const [search, open] = body.tools;
+  assert.deepEqual([body.tools.length, search.name, search.max_uses, open.name, open.max_uses], [2, "web_search", 5, "web_fetch", 2]);
+  // Nothing that a scanner sent is ever opened: only what a search led to, and never its own site.
+  assert.deepEqual([open.url_sources.user_input, open.blocked_domains], [{ type: "none" }, undefined]);
+  const bot = (ua) => buildRequest("claude-opus-5-6", patternsFrom([{ ...nasty, ua }])).tools[1].blocked_domains;
+  assert.deepEqual(bot("Mozilla/5.0 (compatible; X/1.0; +https://Bad.example/bot; mailto:me@mail.example)"), ["bad.example", "mail.example"]);
+  assert.equal(bot("x (+https://github.com/a/b)"), undefined);
+  assert.ok(buildRequest("claude-opus-5-6", patternsFrom(Array(9).fill(nasty))).tools.every((t) => t.max_uses <= 10));
   assert.equal(body.output_config.format.type, "json_schema");
+});
+
+test("a version number is no address, and an address is never told", () => {
+  const said = (ua) => patternsFrom([{ kind: "sig", ua }])[0].user_agent;
+  assert.equal(said("Mozilla/5.0 Chrome/124.0.0.0 Safari/537.36"), "Mozilla/5.0 Chrome/124.0.0.0 Safari/537.36");
+  assert.equal(said("x 192.0.2.7 http://192.0.2.0.0 y/192.0.2.8 10.0.0.0"), "x [address] http://[address].0 y/[address] [address]");
 });
 
 test("Claude's answer is checked field by field", () => {
@@ -218,6 +229,8 @@ test("Claude's answer is checked field by field", () => {
   assert.equal(readAnswer("not json", suggestions, responses), null);
   assert.ok(Math.abs(costUsd("claude-opus-5-6", { input_tokens: 1e6, output_tokens: 1e5, server_tool_use: { web_search_requests: 5 } }) - 6.05) < 1e-9);
   assert.ok(costUsd("something-new", { input_tokens: 1e6 }) >= 8);
+  assert.ok(Math.abs(costUsd("claude-haiku-5-5", { input_tokens: 1e5 }) - 0.01) < 1e-9);
+  assert.ok(Math.abs(costUsd("claude-haiku-5-5", { input_tokens: 1e5, cache_read_input_tokens: 1e5, output_tokens: 1e4 }) - 0.08) < 1e-9, "a long prompt costs five times as much");
 });
 
 test("a research run handles a pause, a refusal and an error without retrying into cost", async () => {
@@ -283,7 +296,7 @@ test("the dashboard can live at /lab or at the root of a host of its own", async
   assert.equal(dashboardBase({ LABYRINTH_DASHBOARD_PATH: "/" }), "");
   assert.equal(dashboardBase({ LABYRINTH_DASHBOARD_PATH: "/stats/" }), "/stats");
   for (const bad of ["lab", "/a b", "//x", "/<x>", "/" + "a".repeat(80), "/x?y"]) assert.equal(dashboardBase({ LABYRINTH_DASHBOARD_PATH: bad }), "/lab", bad);
-  assert.deepEqual(dashboardPages(""), { home: "/", live: "/live", liveNew: "/live/new", callback: "/callback", logout: "/logout", learn: "/learn", way: "/learn/maze", wanted: "/campaigns/wanted", reports: "/campaigns/reports", export: "/export", history: "/history", sites: "/sites", daedalus: "/daedalus", gangs: "/campaigns", payloads: "/payloads", known: "/known", bot: "/bot", inter: "/inter.woff2", mono: "/mono.woff2", feed: "/feed", settings: "/settings", setup: "/setup", share: "/share", app: "/app.webmanifest", icon192: "/icon-192.png", icon512: "/icon-512.png", maskable: "/icon-maskable.png" });
+  assert.deepEqual(dashboardPages(""), { home: "/", live: "/live", liveNew: "/live/new", callback: "/callback", logout: "/logout", learn: "/learn", way: "/learn/maze", trials: "/learn/experiments", wanted: "/campaigns/wanted", reports: "/campaigns/reports", export: "/export", history: "/history", sites: "/sites", daedalus: "/daedalus", gangs: "/campaigns", payloads: "/payloads", known: "/known", bot: "/bot", inter: "/inter.woff2", mono: "/mono.woff2", feed: "/feed", settings: "/settings", setup: "/setup", share: "/share", app: "/app.webmanifest", icon192: "/icon-192.png", icon512: "/icon-512.png", maskable: "/icon-maskable.png" });
   assert.equal(dashboardPages("/lab").learn, "/lab/learn");
 });
 

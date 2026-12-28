@@ -47,22 +47,28 @@ const words = (list, shape) => (Array.isArray(list) ? list : []).map((w) => plai
 // off, because it already takes a key of the owner's. unknown is the same for attacks
 // that nothing here explains (unknown.js), and off until it is switched on. paths is for the
 // suggestions left on the Learning page (looked.js), and on like names. So are the lists of Tor,
-// Spamhaus and CISA.
+// Spamhaus and CISA. texts is whether Claude writes lines for the maze, and note the weekly note (text-day.js): both off until
+// they are switched on, as bots see what is written there, and both cost money.
 export const hasKey = (env) => Boolean(String(env.ABUSEIPDB_API_KEY || "").trim());
 export function switchesOf(doc, env = {}) {
   const is = (what) => Boolean(doc && typeof doc === "object" && doc[what] === true);
   const unless = (what) => !(doc && doc[what] === false);
   const lists = !env.LABYRINTH_LISTS_OFF;
-  return { shodan: is("shodan"), abuse: is("abuse"), ipsum: is("ipsum"), drop: lists && unless("drop"), tor: lists && unless("tor"), cisa: lists && unless("cisa"), names: unless("names"), unknown: is("unknown"), paths: unless("paths") };
+  return { shodan: is("shodan"), abuse: is("abuse"), ipsum: is("ipsum"), drop: lists && unless("drop"), tor: lists && unless("tor"), cisa: lists && unless("cisa"), names: unless("names"), unknown: is("unknown"), paths: unless("paths"), texts: is("texts"), note: is("note") };
 }
 // The services that are asked about an address, of those that are on.
 // `there`: the dashboard's Worker can be asked to ask, with its key.
 export const askingOf = (env, on, there = false) => Object.keys(OUTSIDE).filter((what) => on[what] && (what !== "abuse" || there || hasKey(env)));
-export async function setSwitch(env, what, on) {
+const ASKS_CLAUDE = ["names", "unknown", "paths", "texts", "note"];
+//   who   whoever pressed it, for the list of what was changed in the maze
+export async function setSwitch(env, what, on, who = "an owner") {
   if (!Object.hasOwn(switchesOf(null), what) && what !== "share") return "There is no such service.";
   if (on && what === "abuse" && !hasKey(env)) return "AbuseIPDB needs your own free key first, in the secret ABUSEIPDB_API_KEY.";
-  if (on && (what === "names" || what === "unknown" || what === "paths") && !env.LABYRINTH_CLAUDE_KEY) return "This needs your own Claude key first, in the secret LABYRINTH_CLAUDE_KEY.";
+  if (on && ASKS_CLAUDE.includes(what) && !env.LABYRINTH_CLAUDE_KEY) return "This needs your own Claude key first, in the secret LABYRINTH_CLAUDE_KEY.";
   const had = await readDocForChange(env, KEYS.outside);
+  // The lines leave the maze first. If the switch cannot be saved after that, the page still says "On" and the daily work
+  // puts them back in. The other way round they would stay with nobody knowing.
+  if (what === "texts" && !on) await (await import("./text-page.js")).allOut(env, { who });
   // share.js: until the owner chose, it says nothing.
   const share = had && typeof had.share === "boolean" ? { share: had.share } : {};
   await writeDoc(env, KEYS.outside, { v: 1, ...switchesOf(had), ...share, [what]: Boolean(on) });

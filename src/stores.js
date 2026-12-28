@@ -2,25 +2,28 @@
 // nightly copies lie, and ci.example.com, with its builds. Only where the whole
 // company is made up and the owner added the name (sites-list.js).
 //
-// A backup has to be fetched first, which takes about ten minutes of coming back
+// A backup has to be fetched first, which takes some ten minutes of coming back
 // (jobs.js). What is there in the end is a small sample and says so: the large file
 // that the listing speaks of is never sent and does not exist. The builds can be
 // seen by anybody, and their logs by whoever signed in (signin.js). Both end.
 //
 // The build page is the company's own and looks like no program that is sold for it.
 // The rules at the top of decoys.js hold here too.
-import { HTML, dayOf } from "./decoys.js";
+import { HTML, dayOf, escapeHtml } from "./decoys.js";
 import { hmac, utf8 } from "./hmac.js";
 import { hashUnit } from "./pacing.js";
-import { COME_BACK, jobAt, startJob } from "./jobs.js";
+import { jobAt, startJob } from "./jobs.js";
 import { commitLog, deployToken, repositoryPath } from "./repository.js";
 import { HTML_ANSWER, nightLogin, passOf, staffPage } from "./signin.js";
 import { copyMinutes } from "./trail.js";
+import { waitOf } from "./waits.js";
 import { has, numbers, serverFor, world } from "./world.js";
 
 const DAY = 86400;
 const TEXT = "text/plain; charset=utf-8";
 const seeded = (secret, said) => numbers(hmac(secret, utf8(`store|${said}`)).reduce((h, b) => Math.imul(h ^ b, 0x01000193) >>> 0, 0x811c9dc5));
+// The line that Claude wrote for one of the two lists, in a paragraph, or nothing (places.js).
+const inOne = (line) => (line ? `\n<p>${escapeHtml(line)}</p>` : "");
 const clockOf = (seconds) => new Date(seconds * 1000).toISOString().slice(11, 19);
 
 const COPY = "[a-z]{2,12}-\\d{4}-\\d{2}-\\d{2}\\.sql\\.gz";
@@ -59,9 +62,9 @@ function copies(secret, host, now) {
   });
 }
 
-const listed = (all) => {
+const listed = (all, line) => {
   const rows = [...all].sort((a, b) => a.day - b.day).map((c) => `<a href="/${c.name}">${c.name}</a>${" ".repeat(40 - c.name.length)}${dayOf(c.at)} ${clockOf(c.at).slice(0, 5)}  ${String(c.size).padStart(12)}`);
-  return `<!DOCTYPE html>\n<html lang="en">\n<head><meta charset="utf-8"><title>Backups</title></head>\n<body>\n<h1>Backups</h1>\n<pre>\n${rows.join("\n")}\n</pre>\n<p>${all.length} files. They are kept in cold storage, so fetching one takes a while.</p>${has("circle") && has("api") ? `\n<p>What is not in them is in the <a href="/backup/key-notes.txt">notes</a>.</p>` : ""}\n</body>\n</html>\n`;
+  return `<!DOCTYPE html>\n<html lang="en">\n<head><meta charset="utf-8"><title>Backups</title></head>\n<body>\n<h1>Backups</h1>\n<pre>\n${rows.join("\n")}\n</pre>\n<p>${all.length} files. They are kept in cold storage, so fetching one takes a while.</p>${inOne(line)}${has("circle") && has("api") ? `\n<p>What is not in them is in the <a href="/backup/key-notes.txt">notes</a>.</p>` : ""}\n</body>\n</html>\n`;
 };
 
 // The first rows of a table that nobody has, with one login in them.
@@ -80,7 +83,7 @@ function sample(copy, { secret, host, tag }) {
 
 function backupDecoy(request, pathname, ctx) {
   const { secret, host, now } = ctx;
-  if (pathname === "/") return store(listed(copies(secret, host, now)), "opened the list of backups", { type: HTML, leads: true });
+  if (pathname === "/") return store(listed(copies(secret, host, now), ctx.line), "opened the list of backups", { type: HTML, leads: true, trial: { part: "backup", shows: ["line"] } });
   const m = AT_BACKUP.exec(pathname);
   if (!m) return null;
   const copy = copies(secret, host, now).find((c) => c.name === (m[1] || m[2]));
@@ -90,7 +93,7 @@ function backupDecoy(request, pathname, ctx) {
   if (m[1]) {
     // One for each visitor and each file at a time.
     const { job, again } = startJob({ secret, host: its, key: ctx.ip, now, look });
-    return store(`${copy.name} is being fetched from cold storage.\nLook again in ${COME_BACK} seconds: /fetch/${copy.name}/${job}\n`, again ? "asked for the same backup again" : "asked for a backup", { status: 302, quick: true, headers: { location: `/fetch/${copy.name}/${job}`, "retry-after": String(COME_BACK) } });
+    return store(`${copy.name} is being fetched from cold storage.\nLook again in ${waitOf("job")} seconds: /fetch/${copy.name}/${job}\n`, again ? "asked for the same backup again" : "asked for a backup", { status: 302, quick: true, headers: { location: `/fetch/${copy.name}/${job}`, "retry-after": String(waitOf("job")) } });
   }
   const at = jobAt(m[3], { secret, host: its, now, look });
   if (!at) return store("Not found\n", "asked for a backup that is not there", { status: 404, quick: true });
@@ -106,16 +109,20 @@ const MOST_BUILDS = 20;
 // Every commit of the repository was built once, and some of them twice: it failed first.
 function builds(secret, host) {
   const n = seeded(secret, `builds|${host}`);
-  const last = commitLog(secret, host).slice(-MOST_BUILDS + 1);
+  // What came later is drawn last, so that the builds before it keep their numbers. The
+  // oldest then leaves the list, but not its address.
+  const log = commitLog(secret, host);
+  const last = log.filter((commit) => !commit.later).slice(-MOST_BUILDS + 1);
   const twice = new Set(n.some(last.map((_, i) => i).slice(1), Math.max(1, MOST_BUILDS - last.length)));
   let no = n.between(140, 900);
-  return last.flatMap((commit, i) => (twice.has(i) ? [false, true] : [true]).map((passed, second) => ({ no: no++, ...commit, passed, at: commit.at + 60 * n.between(2, 9) + second * 1900, took: n.between(70, 340) })));
+  const both = [...last, ...log.filter((commit) => commit.later)];
+  return both.flatMap((commit, i) => (twice.has(i) ? [false, true] : [true]).map((passed, second) => ({ no: no++, ...commit, passed, at: commit.at + 60 * n.between(2, 9) + second * 1900, took: n.between(70, 340) })));
 }
 
 const built = (body, action, more = {}) => ({ ...HTML_ANSWER, kind: "builds", family: "builds", action, body, ...more });
-function overview(all) {
-  const rows = [...all].reverse().map((b) => `<tr><td><a href="/builds/${b.no}">${b.no}</a></td><td>main</td><td>${b.who}</td><td>${dayOf(b.at)} ${clockOf(b.at).slice(0, 5)}</td><td>${b.passed ? "passed" : '<span class="bad">failed</span>'}</td></tr>`);
-  return staffPage("Builds", `<h2>Builds</h2>\n<table>\n<tr><th>Build</th><th>Branch</th><th>By</th><th>When</th><th>Result</th></tr>\n${rows.join("\n")}\n</table>\n<p>The log of a build is shown after <a href="/login">signing in</a>.</p>`, true);
+function overview(all, line) {
+  const rows = all.slice(-MOST_BUILDS).reverse().map((b) => `<tr><td><a href="/builds/${b.no}">${b.no}</a></td><td>main</td><td>${b.who}</td><td>${dayOf(b.at)} ${clockOf(b.at).slice(0, 5)}</td><td>${b.passed ? "passed" : '<span class="bad">failed</span>'}</td></tr>`);
+  return staffPage("Builds", `<h2>Builds</h2>\n<table>\n<tr><th>Build</th><th>Branch</th><th>By</th><th>When</th><th>Result</th></tr>\n${rows.join("\n")}\n</table>\n<p>The log of a build is shown after <a href="/login">signing in</a>.</p>${inOne(line)}`, true);
 }
 
 // What a build wrote, a few hundred lines. The newest one that failed was started with
@@ -144,7 +151,7 @@ function logOf(build, all, { secret, host, tag }) {
 function buildDecoy(request, pathname, ctx) {
   const m = BUILD.exec(pathname);
   if (pathname !== "/" && !m) return NOT_HERE.test(pathname.toLowerCase()) ? { kind: "builds", type: TEXT, family: "builds", status: 404, body: "Not found\n", quick: true, action: "looked for a well-known build server" } : null;
-  if (!m || !m[1]) return built(overview(builds(ctx.secret, ctx.host)), "opened the list of builds", { leads: true });
+  if (!m || !m[1]) return built(overview(builds(ctx.secret, ctx.host), ctx.line), "opened the list of builds", { leads: true, trial: { part: "ci", shows: ["line"] } });
   if (!passOf(request, ctx.secret, ctx.host, Math.floor(ctx.now / 1000))) return moved("builds", "builds", "/login", "a build's log without signing in");
   const all = builds(ctx.secret, ctx.host);
   const build = all.find((b) => b.no === Number(m[1]));
@@ -154,7 +161,8 @@ function buildDecoy(request, pathname, ctx) {
 }
 
 // The answer to a GET, or null where there is nothing. `part` is the name it came to,
-// `names` which of the two there are: { backup: "backup.example.com", ci: ... }.
+// `names` which of the two there are: { backup: "backup.example.com", ci: ... }. `line` is
+// what Claude wrote for the list of that name, or "".
 export function storeDecoy(request, pathname, { part, names, ...ctx }) {
   if (part === "backup") return backupDecoy(request, pathname, ctx);
   if (part === "ci") return buildDecoy(request, pathname, ctx);

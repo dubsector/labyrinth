@@ -15,7 +15,7 @@ import { dashboardPages, KEYS } from "../src/store.js";
 
 const NOW = Date.now();
 const EVIL = '"><img src=x>';
-const row = (ua, more = {}) => ({ ua, sig: "0011223344556677", stack: "8899aabb", headers: "host", transport: "HTTP/1.1", n: 3, ips: 1, last: NOW / 1000, ...more });
+const row = (ua, more = {}) => ({ ua, sig: "0011223344556677", stack: "8899aabb", headers: "host", transport: "HTTP/1.1", n: 3, ips: 2, last: NOW / 1000, ...more });
 const good = { label: "Frobnik (port scanner)", evidence: `A scanner. ${EVIL}`, repo: "https://github.com/a/frobnik", sources: [], confidence: "high" };
 
 function world({ uas = ["frobnik/1.2"], docs = {}, answer = () => good, result = {}, env = {} } = {}) {
@@ -148,11 +148,28 @@ async function pageOf(names, { form = null, key = "SECRET", rules = null } = {})
     globalThis.fetch = real;
   }
 }
+test("what was found short of certain is kept, and one from before that is asked about once more", async () => {
+  const old = { v: 1, names: { frobnik: { at: NOW - 86400000, state: "unsure", tries: 1, label: "", what: "", url: "" } } };
+  const w = world({ docs: { [KEYS.names]: old }, answer: () => ({ ...good, confidence: "none", label: "", repo: "", evidence: "Looks for open doors." }) });
+  assert.equal((await w.go()).asked, 1);
+  const { state, label, what } = w.doc(KEYS.names).names.frobnik;
+  assert.deepEqual([state, label, what, w.doc(KEYS.decisions)], ["unsure", "", "Looks for open doors.", null]);
+  assert.equal((await w.go()).note, "no new names");
+  // One that tried to steer the answer leaves nothing behind, and is not asked about again.
+  const bad = world({ answer: () => ({ ...good, confidence: "none" }), result: { suspect: true } });
+  await bad.go();
+  assert.equal(bad.doc(KEYS.names).names.frobnik.what, "");
+  assert.equal((await bad.go()).note, "no new names");
+});
+
 test("a bot's page says what was found, as text, and nothing until then", async () => {
   const entry = { at: NOW, state: "clear", tries: 1, label: "Frobnik", what: EVIL, url: "https://github.com/a/frobnik" };
   const { html } = await pageOf({ frobnik: entry });
   assert.ok(html.includes("What it is") && html.includes("<b>Frobnik</b>") && html.includes('href="https://github.com/a/frobnik"') && !html.includes("<img src=x"));
-  for (const names of [null, { frobnik: { ...entry, state: "unsure" } }, { frobnik: { ...entry, state: "asking" } }, { frobnik: { ...entry, state: "failed" } }]) assert.ok(!(await pageOf(names)).html.includes("What it is"));
+  for (const names of [null, { frobnik: { ...entry, state: "unsure", what: "" } }, { frobnik: { ...entry, state: "asking" } }, { frobnik: { ...entry, state: "failed" } }]) assert.ok(!(await pageOf(names)).html.includes("What it is"));
+  // What is not certain is said, but gives no name.
+  const maybe = (await pageOf({ frobnik: { ...entry, state: "unsure", url: "" } })).html;
+  assert.ok(maybe.includes("Not certain. ") && !maybe.includes("<b>Frobnik</b>") && !maybe.includes(">Source</a>") && !maybe.includes("<img src=x"));
   assert.ok(!(await pageOf({ frobnik: entry }, { rules: { v: 1, dismissed: [saysId("frobnik/")] } })).html.includes("<b>Frobnik</b>"));
 });
 
@@ -245,4 +262,15 @@ test("a system that was once taken for a bot's name is dropped again", async () 
     globalThis.fetch = real;
   }
   assert.deepEqual(w.doc(KEYS.decisions).labels.map((l) => l.name), ["Says: Silent", "Ubuntu scanner"]);
+});
+
+test("one address that came by once is no question, and words of an ordinary browser are no names", async () => {
+  const at = NOW / 1000;
+  const once = row("frobnik/1.2", { ips: 1, first: at - 3600 });
+  for (const [uas, asked] of [[[once], 0], [[{ ...once, first: at - 50000 }], 1], [[once, row("frobnik/1.3", { ips: 1, first: at - 90000, last: at - 90000 })], 1], [[{ ...once, ips: 2 }], 1]]) {
+    const w = world({ uas });
+    await w.go();
+    assert.equal(w.calls.length, asked);
+  }
+  for (const ua of ["Mozilla/5.0 (X11; U; Linux i686; en-US) Gecko/2008", "Mozilla/5.0 (Frob 5X Build/MMB29P)"]) assert.equal((nameIn(ua) || {}).key, ua.includes("Frob") ? "frob" : undefined, ua);
 });

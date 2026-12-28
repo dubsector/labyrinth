@@ -3,6 +3,10 @@
 // company, {a} its product as it has versions, {p} and {q} two of the things it
 // offers, {n} how many people it has and {y} the year it began.
 //
+// How many wrong tries there are and how long an export takes is each installation's own.
+// The three sentences that name it are put right when a page is handed out (waits.js), so
+// they have to stay as they are here.
+//
 // The rules of the kit hold: no real company, no price, no phone number, nothing
 // that asks a visitor to do anything, and customers only as "a wholesaler with one
 // building".
