@@ -131,7 +131,7 @@ function settings(text) {
 
 let drawings = 0;
 // One page, at one fixed time. Every query is answered with rows made of its own column names.
-async function drawn(address, text, numbers) {
+async function drawn(address, text, numbers, form = null) {
   // Nothing may be left of the drawing before: what is remembered for a minute goes by the
   // name of the dataset too, so each has its own.
   for (const forget of [forgetLive, forgetPayloads, forgetMakers]) forget();
@@ -139,13 +139,17 @@ async function drawn(address, text, numbers) {
   const [real, clock] = [globalThis.fetch, Date.now];
   Date.now = () => NOW * 1000;
   globalThis.fetch = async (url, init) => {
+    if (String(url).endsWith("/openid-configuration")) return Response.json({ issuer: "https://id.test", authorization_endpoint: "https://id.test/authorize", token_endpoint: "https://id.test/token", jwks_uri: "https://id.test/jwks" });
     if (!String(url).includes("analytics_engine/sql")) return new Response("{}", { status: 404 });
     const names = [...String(init.body).split(" FROM ")[0].matchAll(/\bAS (\w+)/g)].map((m) => m[1]);
     const row = Object.fromEntries(names.map((name) => [name, numbers && NUMBERS.test(name) ? NOW : numbers && name === "ip" ? ip : text]));
     return Response.json({ data: [row, { ...row }] });
   };
   try {
-    const res = await dashboard(new Request(`https://lab.test${address.replaceAll("TEXT", encodeURIComponent(text))}`, { headers: { cookie: cookieFor(text) } }), env);
+    const body = form && new URLSearchParams(form).toString();
+    const sent = body && { method: "POST", body, headers: { origin: "https://lab.test", "content-type": "application/x-www-form-urlencoded", "content-length": String(body.length) } };
+    const headers = { cookie: cookieFor(text), ...(sent && sent.headers) };
+    const res = await dashboard(new Request(`https://lab.test${address.replaceAll("TEXT", encodeURIComponent(text))}`, { ...sent, headers }), env);
     return { status: res.status, headers: res.headers, body: await res.text() };
   } finally {
     globalThis.fetch = real;
@@ -202,7 +206,7 @@ const ASKED = [
   ["reports", 52, ""],
   ["history", 550, ""],
   ["sites", 850, "", "?done=TEXT", "?add=TEXT", "?sure=a.test", "?sure=TEXT"],
-  ["daedalus", 220, "", "?host=a.test", "?host=company.test", "?host=TEXT"],
+  ["daedalus", 220, "", "?host=a.test", "?host=company.test", "?host=TEXT", "?host=company.test&do=TEXT"],
   ["gangs", 570, "", "?done=TEXT"],
   ["payloads", 1300, "", "?campaign=1", "?campaign=TEXT"],
   ["payloads", 310, "?id=5", "?id=7"],
@@ -268,6 +272,28 @@ for (const [name, least, ...all] of ASKED) {
     assert.ok(met.n >= least, `the text did reach the page: ${met.n} signs, not ${least}`);
   });
 }
+
+// What a press is for can stand in the address, for a form that does not say it itself.
+test("daedalus: what a press is for is taken from the address only without one in the form, and not shown", async () => {
+  const page = `${dashboardPages("/lab").daedalus}?host=company.test`;
+  const tokenFor = async (text) => /name="token" value="([\w.-]+)"/.exec((await drawn(page, text, true)).body)[1];
+  const press = async (act, form, text) => drawn(`${dashboardPages("/lab").daedalus}?do=${act}`, text, true, { token: await tokenFor(text), host: "company.test", ...form });
+  const met = { n: 0 };
+  for (const [which, text] of Object.entries(TEXTS)) {
+    assert.equal(settled((await drawn(`${page}&do=TEXT`, text, true)).body), settled((await drawn(page, text, true)).body), `${which}: an address alone changes nothing`);
+    const [even, odd] = [await press("TEXT", {}, plainly(text)), await press("TEXT", {}, text)];
+    // There is no such press, so the page comes back and says so.
+    assert.deepEqual([even.status, odd.status], [400, 400], which);
+    assert.deepEqual(faultsOf(odd), [], which);
+    assert.equal(difference(settled(even.body), settled(odd.body), met), "", which);
+  }
+  // To remove a company somebody has to sign in again, so there it shows which one counted.
+  const asksAgain = ({ status, body }) => status === 403 && body.includes("Sign in again to do this");
+  const text = plainly(TEXTS.tag);
+  assert.equal(asksAgain(await press("remove", {}, text)), true, "the one in the address");
+  assert.equal(asksAgain(await press("remove", { do: "kind" }, text)), false, "the one in the form");
+  assert.equal(asksAgain(await press("kind", { do: "remove" }, text)), true, "nobody gets around it with an address");
+});
 
 const LINES = /^(#.*|[0-9a-f:.]+(\/\d+)?|(add|flush) (table|set|element) inet labyrinth\b.*|)$/;
 for (const [name, type, ...all] of FILES) {
