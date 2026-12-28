@@ -21,6 +21,7 @@ answer showed.
 - An account is given its own sites with their switches, its own made-up companies and the plan of the experiments for them, and nothing else.
 - Each account has a daily limit, 15,000 records unless you change it. All of them together can send 40,000 a day.
 - Characters that nobody sees are left out where a page shows what a bot sent.
+- Whoever got in with only a one-time code is asked for the passkey before a change that asks to sign in again, also right after signing in. Signing in itself works as before.
 
 With one account everything stays as it was, and there is nothing to do. [Several accounts](https://github.com/dubsector/labyrinth/wiki/Several-accounts) says how to connect another one.
 
