@@ -25,6 +25,7 @@ export function stateOf(a, now = Math.floor(Date.now() / 1000), ago = (t) => Str
   return ["Reporting", "good", heard];
 }
 
+/** @param {any[] | null} accounts @param {any} tools */
 export function drawAccounts(accounts, { row, hidden, here, card, ago, ask = 0, typed = null, address = "lab.example.com", now = Math.floor(Date.now() / 1000) }) {
   if (!accounts) return card("Accounts", "<p>They could not be read just now. Try again in a moment.</p>");
   // What was typed is still there after it was refused, in the form it was typed into.

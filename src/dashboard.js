@@ -536,7 +536,7 @@ export async function dashboard(request, env, ctx = null) {
   let picked = "";
   if (env.LABYRINTH_ACCOUNT) {
     const { SHOWN, CHOICE, chosenAccount } = await import("./accounts.js");
-    if (SHOWN.includes(name)) {
+    if (name && SHOWN.includes(name)) {
       const asked = url.searchParams.get("account");
       // The page of a bot is reached from everywhere, so it shows all of them. What is
       // pressed there, like sharing it, is about the records of this account.

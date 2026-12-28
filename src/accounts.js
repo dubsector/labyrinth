@@ -41,6 +41,7 @@ const listOf = (text) => {
   }
 };
 const NUMBERS = ["id", "gone", "daily", "added", "heard", "turn", "taken", "dropped", "probes", "misses", "calls"];
+/** @type {(r: any) => any} */
 const readRow = (r) => ({ name: String(r.name), open: String(r.open), version: String(r.version), day: String(r.day), sites: listOf(r.sites), ...Object.fromEntries(NUMBERS.map((k) => [k, Number(r[k]) || 0])) });
 
 // All there ever were, with what each sent today. Throws when they cannot be read.
@@ -98,7 +99,7 @@ const cleanName = (value) => String(value || "").replace(/[\u0000-\u001f\u007f-\
 function sitesFrom(value) {
   const given = String(value || "").split(/[\s,]+/).filter(Boolean);
   const list = [...new Set(given.map((host) => cleanHost(host).replace(/^www\.(?=[^.]+\.)/, "")))];
-  if (list.includes("")) return given.find((host) => !cleanHost(host)).slice(0, 60);
+  if (list.includes("")) return String(given.find((host) => !cleanHost(host))).slice(0, 60);
   return !list.length || list.length > ACCOUNTS.sites ? null : list;
 }
 function dailyFrom(value) {

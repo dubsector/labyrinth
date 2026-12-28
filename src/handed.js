@@ -31,6 +31,7 @@ export async function cutFor(env, hosts) {
   const [sitesDoc, maze] = await Promise.all([KEYS.sites, KEYS.maze].map((key) => readDocForChange(env, key)));
   const companies = normalizeSites(sitesDoc).sites.filter((s) => s.daedalus).map((s) => s.host);
   const own = companies.filter((host) => hosts.includes(host));
+  /** @type {Record<string, any>} */
   const docs = { [KEYS.sites]: cutSites(sitesDoc, hosts) };
   if (own.length) docs[KEYS.maze] = cutMaze(maze, own, own.length === companies.length);
   for (const host of own) {
