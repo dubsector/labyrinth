@@ -64,7 +64,7 @@ database_name = "labyrinth-history"
 database_id = "your-d1-database-id"
 
 # The room behind the Live page: bots are shown there as they come and go, and not a
-# minute and a half later. Optional, and inside the free plan: at 80,000 messages a day it
+# minute and a half later. Optional, and inside the free plan: at 80,000 uses a day it
 # stops until midnight UTC, and the page goes on as without it. Once a version with these
 # lines was deployed, Cloudflare does not roll back to one from before it; the switch in
 # the Settings turns it off instead.

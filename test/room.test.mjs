@@ -50,7 +50,7 @@ function roomWith(env = {}) {
 const visit = (number, more = {}) => ({ ...visitOf({ indexes: ["192.0.2.1"], blobs: ["/old-page", "page", "", "", "64500", "", "DE", "Berlin"], doubles: [spotOf({ latitude: "52", longitude: "13", colo: "FRA" }), 0, 0, 0, 0, 0, 0, 0, 0, 0] }, { number, from: NOON, until: NOON + 60000 }), ...more });
 const post = (room, what, body) => room.fetch(new Request(`https://room.invalid/${what}`, { method: "POST", body: JSON.stringify(body) }));
 const join = async (it, headers = {}) => {
-  const res = await it.room.fetch(new Request("https://room.invalid/socket", { headers: { upgrade: "websocket", "x-room-who": "me", "x-room-session": "s1", ...headers } }));
+  const res = await it.room.fetch(new Request("https://room.invalid/socket", { headers: { upgrade: "websocket", "x-room-who": "me", "x-room-session": "s1", "x-room-until": String(Date.now() + 9e6), ...headers } }));
   return res.status === 101 ? res.webSocket : res.status;
 };
 beforeEach(() => (forget(), forgetBeside(), forgetSoon()));
@@ -81,26 +81,61 @@ test("a visit whose end was never told drops out by itself", async (t) => {
   assert.deepEqual((await join(it)).got[0].list, [], "nobody can claim to stay for ever");
 });
 
-test("the room stays inside what is free, and holds no more than it should", async (t) => {
+const from1 = (n, more = {}) => visit(n, { id: 2 ** 40 + n, account: 1, ...more });
+const stateOf = async (it) => (await it.room.fetch(new Request("https://room.invalid/state"))).json();
+
+test("the room stays inside what is free, however the visits come, and says so to the pages", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: NOON });
   const it = roomWith();
-  let last = 0, taken = 0;
-  for (let i = 1; i <= ROOM.day / 2 + 5; i++) {
-    for (const body of [{ enter: [visit(i)] }, { leave: [visit(i, { ms: 5 })] }]) {
+  let last = 200, sent = 0;
+  // In bursts, asleep after each: what it had not saved is forgotten then.
+  for (let i = 1; last === 200; i++) {
+    for (let k = 0; k < 45 && last === 200; k++) for (const body of [{ enter: [visit(i * 100 + k)] }, { leave: [visit(i * 100 + k, { ms: 5 })] }]) {
       last = (await post(it.room, "visits", body)).status;
-      if (last === 200) taken++;
+      if (last === 200) sent++;
     }
-    t.mock.timers.tick(500);
+    it.sleep();
+    assert.ok((await stateOf(it)).count >= sent, "never less than what was used");
   }
-  assert.deepEqual([last, taken], [429, ROOM.day]);
-  assert.ok(it.written() < 100000, `${it.written()} rows written, of 100,000`);
-  it.sleep();
-  assert.equal((await post(it.room, "visits", { enter: [visit(5)] })).status, 429, "also after it slept");
+  assert.equal(last, 429);
+  assert.ok(it.written() < 85000 && sent > 30000, `${it.written()} rows of 100,000 for ${sent} messages`);
+  assert.equal(await join(it), 429, "a page goes by the records then");
   t.mock.timers.tick(86400000);
-  assert.equal((await post(it.room, "visits", { enter: Array.from({ length: 600 }, (_, i) => visit(i, { id: 2 ** 40 + i, account: 1 })) })).status, 200);
-  assert.equal((await (await it.room.fetch(new Request("https://room.invalid/state"))).json()).inside, ROOM.each);
-  for (let i = 0; i < ROOM.pages; i++) assert.ok((await join(it)).got);
-  assert.equal(await join(it), 429);
+  const page = await join(it);
+  assert.equal((await post(it.room, "visits", { enter: [visit(5)] })).status, 200);
+  it.room.used[0] = ROOM.day;
+  assert.equal((await post(it.room, "visits", { enter: [visit(6)] })).status, 429);
+  assert.equal(page.readyState, 3, "and no page goes on saying that it is live");
+});
+
+test("other accounts can neither use up the day nor the places", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: NOON });
+  const it = roomWith();
+  await join(it);
+  // One whose key was stolen sends as many starts as it can, each over at once.
+  let n = 0;
+  for (let i = 0; i < 1000; i++) {
+    const now = Date.now();
+    assert.equal((await post(it.room, "visits", { enter: Array.from({ length: 100 }, () => from1(++n, { until: now + 1 })) })).status, 200);
+    t.mock.timers.tick(31000);
+  }
+  assert.ok(it.written() <= ROOM.one * 1.1, `${it.written()} rows`);
+  assert.deepEqual(await (await post(it.room, "visits", { enter: [from1(++n)] })).json(), { watching: false }, "it is told to be quiet");
+  await join(it);
+  assert.deepEqual(await (await post(it.room, "visits", { enter: [visit(1)] })).json(), { watching: true });
+  // Three of them, all full.
+  const other = roomWith();
+  for (const account of [1, 2, 3]) for (let i = 0; i < 6; i++) await post(other.room, "visits", { enter: Array.from({ length: 50 }, (_, k) => visit(1, { id: account * 2 ** 40 + i * 50 + k, account, until: Date.now() + 60000 })) });
+  assert.equal((await stateOf(other)).inside, ROOM.theirs);
+  await post(other.room, "visits", { enter: [visit(1, { until: Date.now() + 60000 })] });
+  assert.equal((await stateOf(other)).inside, ROOM.theirs + 1);
+  // One that is withdrawn takes its bots along.
+  const page = await join(other);
+  assert.deepEqual(await (await post(other.room, "forget", { account: 1 })).json(), { forgot: ROOM.each });
+  assert.equal(page.code, ENDS.again);
+  assert.deepEqual(await (await post(other.room, "forget", {})).json(), { forgot: 0 });
+  for (let i = 0; i < ROOM.pages; i++) assert.ok((await join(other)).got);
+  assert.equal(await join(other), 429);
 });
 
 test("whoever is removed or signs out is cut off at once, and nobody stays longer than ten minutes", async (t) => {
@@ -117,6 +152,10 @@ test("whoever is removed or signs out is cut off at once, and nobody stays longe
   await post(it.room, "visits", { enter: [visit(9)] });
   assert.deepEqual([c.code, c.got.length], [ENDS.again, had], "nothing is sent any more once its time is up");
   assert.equal((await post(it.room, "visits", { enter: ["x".repeat(ROOM.body)] })).status, 413);
+  const e = await join(it, { "x-room-until": String(Date.now() + 60000) });
+  t.mock.timers.tick(60001);
+  await post(it.room, "visits", { enter: [visit(10)] });
+  assert.equal(e.code, ENDS.again, "nor longer than its session");
   const d = await join(it);
   it.room.webSocketMessage(d);
   assert.equal(d.code, 1008, "a page has nothing to say");
@@ -137,11 +176,21 @@ test("switched off it takes nothing, lets nobody in and stays off", async (t) =>
 test("the owner's own visits are left out, and a page of one account shows only that one", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: NOON });
   const docs = { [KEYS.mine]: { v: 1, on: true, nets: { "198.51.100.9": sec(NOON) } } };
-  const it = roomWith({ LABYRINTH_KV: { get: async (key) => docs[key] || null } });
+  const it = roomWith({ LABYRINTH_KV: { get: async (key, how) => (!docs[key] ? null : how ? docs[key] : JSON.stringify(docs[key])) } });
   const pages = [await join(it, { "x-room-account": "home" }), await join(it, { "x-room-account": "1" }), await join(it, { "x-room-account": "all" })];
   await post(it.room, "visits", { enter: [visit(1), visit(2, { ip: "198.51.100.9" }), visit(3, { id: 2 ** 40 + 3, account: 1 })] });
   const ids = pages.map((p) => (p.got[1] ? p.got[1].enter.map((b) => b.id) : []));
   assert.deepEqual(ids, [["v1"], [`v${2 ** 40 + 3}`], ["v1", `v${2 ** 40 + 3}`]]);
+  // One they came from only now counts soon.
+  docs[KEYS.mine].nets["198.51.100.10"] = sec(NOON);
+  t.mock.timers.tick(ROOM.own + 1);
+  await post(it.room, "visits", { enter: [visit(4, { ip: "198.51.100.10" })] });
+  assert.equal(pages[2].got.length, 2);
+  // Where that can't be read, nobody is shown whom it might be, and the page is not live.
+  it.env.LABYRINTH_KV.get = async (key) => { if (key === KEYS.mine) throw new Error("limit exceeded"); return null; };
+  t.mock.timers.tick(ROOM.own + 1);
+  await post(it.room, "visits", { enter: [visit(5)] });
+  assert.deepEqual([pages[2].got.length, pages[2].code, await join(it)], [2, ENDS.again, 503]);
 });
 
 // ---- beside the answer -----------------------------------------------------------------------
@@ -193,6 +242,12 @@ test("after a failure the room is left alone for a while, and longer after each"
   status = 200;
   assert.equal(await tellRoom(env, {}), true);
   assert.equal(calls, 3);
+  // Many at once are one failure.
+  status = 500;
+  await Promise.all(Array.from({ length: 5 }, () => tellRoom(env, {})));
+  t.mock.timers.tick(BESIDE.rest);
+  status = 200;
+  assert.equal(await tellRoom(env, {}), true);
 });
 
 test("a long visit is told of twice and a short one once, with the numbers of its record", async () => {

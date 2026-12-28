@@ -39,7 +39,7 @@ export function drawHealth(env, health, { row, titled, phone = false, alerts = "
         row("Message to your phone", phone ? "When something stops working, and when it works again." : "Off, so you only see it here and at the top of every page.", phone ? "" : `<a class="btn" href="${alerts}">Set up alerts</a>`) +
         (room && onOff
           ? room.said
-            ? row("Bots as they come and go", room.said.on ? `The Live page shows each bot at once. ${fmt(room.said.count)} of ${fmt(room.said.most)} free messages used today. After that it is a minute and a half behind until midnight UTC.` : "Off. The Live page is a minute and a half behind.", onOff({ do: "room" }, room.said.on, "Bots as they come and go"))
+            ? row("Bots as they come and go", room.said.on ? `The Live page shows each bot at once. About ${fmt(room.said.count)} of ${fmt(room.said.most)} free uses today. After that it is a minute and a half behind until midnight UTC.` : "Off. The Live page is a minute and a half behind.", onOff({ do: "room" }, room.said.on, "Bots as they come and go"))
             : row("Bots as they come and go", "The room behind the Live page has no answer just now, so that page is a minute and a half behind.", "")
           : "") +
         (levels.length ? row("Counted now", `${levels.join(", ")}.`, "") : "") +

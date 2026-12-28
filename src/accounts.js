@@ -124,9 +124,12 @@ export async function changeAccount(env, act, form, now = Date.now()) {
   if (act !== "connect" && !its) return "There is no such account.";
   const others = all.filter((a) => !a.gone && a !== its);
   const seconds = Math.floor(now / 1000);
+  // Its bots on the Live page go too (room.js). Without an answer they go by themselves later.
+  const forget = async () => (await import("./beside.js")).askRoom(env, "forget", { account: id });
   if (act === "withdraw") {
     await run(env, "UPDATE accounts SET gone = ? WHERE id = ?", seconds, id);
     await (await import("./copies.js")).dropCopies(env);
+    await forget();
     return "";
   }
   const open = String(form.get("open") || "").trim().toLowerCase();
@@ -145,6 +148,7 @@ export async function changeAccount(env, act, form, now = Date.now()) {
   if (act === "newkey") {
     // One that was withdrawn has not called yet, as far as anybody is told.
     await run(env, "UPDATE accounts SET open = ?, heard = CASE WHEN gone > 0 THEN 0 ELSE heard END, gone = 0, turn = 0 WHERE id = ?", open, id);
+    await forget();
     return "";
   }
   const name = cleanName(form.get("name"));
@@ -153,6 +157,7 @@ export async function changeAccount(env, act, form, now = Date.now()) {
   if (!daily) return `The limit has to be a number between 100 and ${ACCOUNTS.daily}.`;
   if (act === "accountsave") {
     await run(env, "UPDATE accounts SET name = ?, sites = ?, daily = ? WHERE id = ?", name, JSON.stringify(sites), daily, id);
+    if (its.sites.some((site) => !sites.includes(site))) await forget();
     return "";
   }
   if (act !== "connect") return "There is no such setting.";

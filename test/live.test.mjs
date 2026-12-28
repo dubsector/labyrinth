@@ -1320,3 +1320,87 @@ test("before a connection ends the next one is there, and none is open while nob
   page.press();
   assert.ok(page.sockets[2].shut, "nor while it is paused");
 });
+
+// ---- what the review of the room found ---------------------------------------------------------
+
+const begun = 1798300000;
+const lines = (page) => page.list().map((li) => li.textContent);
+
+test("whoever left without a word gets their time from the record, on the same line", async () => {
+  let rows = [];
+  const page = browser({ room: "/live/room", answer: (now) => answers(() => rows)(now) });
+  await page.settle();
+  page.sockets[0].say({ list: [] });
+  // The end of the first gets lost on the way; it could have stayed for 25 seconds.
+  page.sockets[0].say({ enter: [here(page, 1, { until: page.now() + 25000 })] });
+  await page.pass(30);
+  assert.match(lines(page)[0], /left/);
+  // The second one leaves while the connection is down.
+  page.sockets[0].say({ enter: [here(page, 2, { ip: "192.0.2.2" })] });
+  await page.pass(3);
+  page.sockets[0].drop();
+  await page.pass(3);
+  page.sockets[1].say({ list: [] });
+  rows = [row({ t: begun + 34, ms: 4000, ip: "192.0.2.2", stayed: 0 }), row({ t: begun + 9, ms: 9000 })];
+  await page.pass(62);
+  assert.equal(page.list().length, 2, lines(page).join(" / "));
+  assert.match(lines(page)[0], /192\.0\.2\.2 .*4shung up/);
+  assert.match(lines(page)[1], /9sstayed to the end/);
+});
+
+test("a record of one account says nothing of a visit to another", async () => {
+  let rows = [];
+  const page = browser({ room: "/live/room", answer: (now) => answers(() => rows)(now) });
+  await page.settle();
+  page.sockets[0].say({ list: [] });
+  page.sockets[0].say({ enter: [here(page, 1)] });
+  rows = [row({ t: begun + 2, ms: 1000, tag: 2 })];
+  await page.pass(80);
+  assert.equal(page.list().length, 2);
+  assert.equal(page.named["n-now"].textContent, "1", "the one here is still stuck");
+  page.sockets[0].say({ leave: [{ ...here(page, 1), from: page.now() - 80000, ms: 80000, stayed: true }] });
+  assert.ok(lines(page).some((l) => /1m 20sstayed to the end/.test(l)));
+});
+
+test("a record that was held back is shown at its own time while the page is live", async () => {
+  let rows = [];
+  const page = browser({ room: "/live/room", answer: (now) => answers(() => rows)(now) });
+  await page.settle();
+  page.sockets[0].say({ list: [] });
+  page.sockets[0].say({ enter: [here(page, 1, { account: 1, until: page.now() + 20000 })] });
+  // As the minute round brings them: inStep has moved both by the same while.
+  rows = [row({ t: begun + 38 + LIVE.away, ms: 8000, ip: "192.0.2.3", tag: 2, away: LIVE.away }), row({ t: begun + 8 + LIVE.away, ms: 8000, tag: 2, away: LIVE.away })];
+  await page.pass(80);
+  assert.equal(page.list().length, 2);
+  assert.equal(page.named["n-now"].textContent, "0");
+  await page.pass(LIVE.away);
+  assert.ok(lines(page).every((l) => /8sstayed to the end/.test(l)), lines(page).join(" / "));
+  assert.equal(page.named["n-now"].textContent, "0", "nobody is stuck who was there minutes ago");
+});
+
+test("a line whose bots all went to other lines goes when they do", async () => {
+  const page = browser({ room: "/live/room", answer: answers(() => []) });
+  await page.settle();
+  page.sockets[0].say({ list: [] });
+  const [git, sql] = [drawnFrom([row({ path: "/.git/config", kind: "git" })])[0], drawnFrom([row({ path: "/backup/db.sql", kind: "sql" })])[0]];
+  const one = here(page, 1);
+  page.sockets[0].say({ enter: [one] });
+  await page.pass(3);
+  page.sockets[0].say({ leave: [{ ...one, ms: 3000, stayed: true }] });
+  await page.pass(5);
+  const two = [here(page, 2, { what: git.what, kind: git.kind }), here(page, 3, { what: git.what, kind: git.kind }), here(page, 4, { what: sql.what, kind: sql.kind })];
+  for (const b of two) { page.sockets[0].say({ enter: [b] }); await page.pass(2); }
+  for (const b of two) page.sockets[0].say({ leave: [{ ...b, ms: 3000, stayed: true }] });
+  await page.pass(14);
+  assert.equal(page.script.arcs.size, 0);
+});
+
+test("live without the numbers of the hour, the page still says who is there, and asks again soon", async () => {
+  const page = browser({ room: "/live/room", answer: () => ({ ok: false, status: 502 }) });
+  await page.settle();
+  page.sockets[0].say({ list: [here(page, 1)] });
+  await page.pass(35);
+  assert.equal(page.named["n-now"].textContent, "1");
+  assert.match(page.named.state.textContent, /^Live, as it happens\. The numbers/);
+  assert.ok(page.asks.length >= 3);
+});

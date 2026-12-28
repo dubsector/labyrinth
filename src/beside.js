@@ -50,8 +50,10 @@ export async function tellRoom(env, visits, wait = BESIDE.wait) {
     fails = 0;
     return Boolean(said && said.watching);
   }
-  // Off or full says so itself, and that lasts. Anything else may be over in a minute.
-  restUntil = Date.now() + (status === 403 || status === 429 ? BESIDE.most : Math.min(BESIDE.most, BESIDE.rest * 2 ** fails++));
+  // Full lasts until midnight. Off may be switched on again, and anything else may be over
+  // in a minute. Many visits can fail at once, and that counts as one failure.
+  if (status === 429) restUntil = Date.now() + BESIDE.most;
+  else if (Date.now() >= restUntil) restUntil = Date.now() + (status === 403 ? BESIDE.rest : Math.min(BESIDE.most, BESIDE.rest * 2 ** fails++));
   return null;
 }
 

@@ -290,6 +290,7 @@ export async function dashboard(request, env, ctx = null) {
     const now = { email: before.email, at: before.at, exp: before.exp, proved: Date.now() };
     const next = await seal(cfg.cookieSecret, now);
     await endSession(env, of, before.exp);
+    await import("./beside.js").then(async ({ askRoom }) => askRoom(env, "close", { session: await formToken(cfg.cookieSecret, before) }));
     await noteThere(now);
     const fields = new URLSearchParams(form);
     const page = Object.keys(pages).find((key) => pages[key] === to.split("?")[0]);
