@@ -500,3 +500,36 @@ test("the raw data on Activity is that of the account that is shown", async () =
   assert.match(drawn("2"), /what=probes&amp;range=7d&amp;account=2/);
   assert.doesNotMatch(drawn(""), /account/);
 });
+
+test("the round of the minute has a limit of its own, for one account and for all of them", async () => {
+  const env = home();
+  const [pair, other] = [await freshPair(), await freshPair()];
+  await connect(env, pair.open);
+  await connect(env, other.open, { name: "Third", sites: "third.test" });
+  const from = async (id) => (await readAccounts(env, now.at)).find((a) => a.id === id);
+  let turn = NOON;
+  const round = async (link, id) => ask(env, link, "push", { kind: "probes", from: (await from(id)).probes, to: (await from(id)).probes + 1, rows: [] }, { turn: (turn += 1) });
+  assert.equal((await round(pair, 1)).status, 200);
+  assert.deepEqual([(await from(1)).rounds, (await from(1)).calls], [1, 0]);
+  const set = (rounds, id) => env.LABYRINTH_DB.db.prepare("UPDATE accounts SET rounds = ? WHERE id = ?").run(rounds, id);
+  set(ACCOUNTS.rounds, 1);
+  const at = (await from(1)).probes;
+  assert.equal((await round(pair, 1)).status, 429);
+  assert.equal((await from(1)).probes, at);
+  // Another account goes on, until all of them together are at theirs.
+  assert.equal((await round(other, 2)).status, 200);
+  set(ACCOUNTS.allRounds, 1);
+  assert.equal((await round(other, 2)).status, 429);
+  // What is sent right after a visit is counted apart, and neither resets the other.
+  set(7, 1);
+  assert.equal((await ask(env, pair, "now", { rows: [probe(sec(NOON) - 2)] }, { turn: NOON + 5 })).status, 200);
+  assert.deepEqual([(await from(1)).rounds, (await from(1)).calls], [7, 1]);
+  // The next day starts at nothing, whichever comes first.
+  const next = NOON + 86400e3;
+  now.at = next;
+  assert.equal((await ask(env, pair, "now", { rows: [probe(sec(next) - 2)] }, { turn: next })).status, 200);
+  assert.deepEqual([(await from(1)).rounds, (await from(1)).calls], [0, 1]);
+  assert.equal((await ask(env, pair, "push", { kind: "probes", from: (await from(1)).probes, to: (await from(1)).probes + 1, rows: [] }, { turn: next + 1 })).status, 200);
+  assert.deepEqual([(await from(1)).rounds, (await from(1)).calls], [1, 1]);
+  now.at = NOON;
+});

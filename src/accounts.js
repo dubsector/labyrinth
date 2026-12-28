@@ -16,10 +16,11 @@ import { cleanHost, normalizeSites } from "./sites-list.js";
 
 // daily: records of one account in a day, and `all` those of all of them together.
 // calls: how often one may call in a day right after a visit, and all of them together.
+// rounds: the same for the round of every minute, as each call writes a row here.
 // Each call is a request and a written row, and the free plan has 100,000 of both.
-export const ACCOUNTS = { most: 10, ever: 200, sites: 20, name: 40, daily: 15000, all: 40000, calls: 10000, allCalls: 20000, atOnce: 60 };
+export const ACCOUNTS = { most: 10, ever: 200, sites: 20, name: 40, daily: 15000, all: 40000, calls: 10000, allCalls: 20000, atOnce: 60, rounds: 2500, allRounds: 20000 };
 const TABLE =
-  "CREATE TABLE IF NOT EXISTS accounts (id INTEGER PRIMARY KEY, name TEXT NOT NULL, open TEXT NOT NULL UNIQUE, gone INTEGER NOT NULL, sites TEXT NOT NULL, daily INTEGER NOT NULL, added INTEGER NOT NULL, heard INTEGER NOT NULL, turn INTEGER NOT NULL, version TEXT NOT NULL, day TEXT NOT NULL, taken INTEGER NOT NULL, dropped INTEGER NOT NULL, probes INTEGER NOT NULL, misses INTEGER NOT NULL, calls INTEGER NOT NULL, asked INTEGER NOT NULL, recent TEXT NOT NULL) STRICT";
+  "CREATE TABLE IF NOT EXISTS accounts (id INTEGER PRIMARY KEY, name TEXT NOT NULL, open TEXT NOT NULL UNIQUE, gone INTEGER NOT NULL, sites TEXT NOT NULL, daily INTEGER NOT NULL, added INTEGER NOT NULL, heard INTEGER NOT NULL, turn INTEGER NOT NULL, version TEXT NOT NULL, day TEXT NOT NULL, taken INTEGER NOT NULL, dropped INTEGER NOT NULL, probes INTEGER NOT NULL, misses INTEGER NOT NULL, calls INTEGER NOT NULL, rounds INTEGER NOT NULL, asked INTEGER NOT NULL, recent TEXT NOT NULL) STRICT";
 const isNew = (err) => /no such table/i.test(String(err && err.message));
 async function run(env, text, ...values) {
   const go = () => env.LABYRINTH_DB.prepare(text).bind(...values).run();
@@ -40,7 +41,7 @@ const listOf = (text) => {
     return [];
   }
 };
-const NUMBERS = ["id", "gone", "daily", "added", "heard", "turn", "taken", "dropped", "probes", "misses", "calls", "asked"];
+const NUMBERS = ["id", "gone", "daily", "added", "heard", "turn", "taken", "dropped", "probes", "misses", "calls", "rounds", "asked"];
 /** @type {(r: any) => any} */
 const readRow = (r) => ({ name: String(r.name), open: String(r.open), version: String(r.version), day: String(r.day), sites: listOf(r.sites), ...Object.fromEntries(NUMBERS.map((k) => [k, Number(r[k]) || 0])) });
 
@@ -49,7 +50,7 @@ export async function readAccounts(env, now = Date.now()) {
   if (!env.LABYRINTH_DB) return [];
   try {
     const { results } = await env.LABYRINTH_DB.prepare("SELECT * FROM accounts ORDER BY id").all();
-    return (results || []).map(readRow).map((a) => (a.day === dayOf(now) ? a : { ...a, taken: 0, dropped: 0, calls: 0 }));
+    return (results || []).map(readRow).map((a) => (a.day === dayOf(now) ? a : { ...a, taken: 0, dropped: 0, calls: 0, rounds: 0 }));
   } catch (err) {
     // Nothing was ever connected.
     if (isNew(err)) return [];
@@ -153,7 +154,7 @@ export async function changeAccount(env, act, form, now = Date.now()) {
   // A number is never given twice: the records of an account that left keep theirs.
   const next = all.reduce((most, a) => Math.max(most, a.id), 0) + 1;
   if (next > ACCOUNTS.ever) return "No more accounts can be connected here.";
-  await run(env, "INSERT INTO accounts (id, name, open, gone, sites, daily, added, heard, turn, version, day, taken, dropped, probes, misses, calls, asked, recent) VALUES (?, ?, ?, 0, ?, ?, ?, 0, 0, '', '', 0, 0, 0, 0, 0, 0, '[]')", next, name, open, JSON.stringify(sites), daily, seconds);
+  await run(env, "INSERT INTO accounts (id, name, open, gone, sites, daily, added, heard, turn, version, day, taken, dropped, probes, misses, calls, rounds, asked, recent) VALUES (?, ?, ?, 0, ?, ?, ?, 0, 0, '', '', 0, 0, 0, 0, 0, 0, 0, '[]')", next, name, open, JSON.stringify(sites), daily, seconds);
   return "";
 }
 
@@ -181,7 +182,7 @@ export async function atDoor(request, env, url, now = Date.now()) {
   if (!row) return answer(403, { error: "withdrawn" });
   const account = readRow(row);
   if (door === "now" ? Math.abs(now - head.turn) > SECONDS * 1000 : head.turn <= account.turn) return answer(403, { error: "again" });
-  if (door !== "now" && account.day === dayOf(now) && account.calls >= ACCOUNTS.calls * 1.5) return answer(429, { error: "often" });
+  if (door === "push" && account.day === dayOf(now) && account.rounds >= ACCOUNTS.rounds) return answer(429, { error: "often" });
   const began = Date.now();
   const body = await request.text();
   // A body may take its time, over midnight as well, and all that follows goes by the clock.
@@ -219,7 +220,7 @@ async function atOnce(env, account, { rows }, turn, now) {
   const { meta } = await run(
     env,
     `UPDATE accounts SET recent = (SELECT json_group_array(value) FROM (SELECT value FROM json_each(accounts.recent) WHERE value > ?1 UNION ALL SELECT ?2)), heard = ?3, ` +
-      `taken = ${TODAY("taken", "?4")} + ?5, dropped = ${TODAY("dropped", "?4")} + ?6, calls = ${TODAY("calls", "?4")} + 1, day = ?4 ` +
+      `taken = ${TODAY("taken", "?4")} + ?5, dropped = ${TODAY("dropped", "?4")} + ?6, calls = ${TODAY("calls", "?4")} + 1, rounds = ${TODAY("rounds", "?4")}, day = ?4 ` +
       `WHERE id = ?7 AND open = ?8 AND gone = 0 AND day <= ?4 AND ${TODAY("taken", "?4")} + ?5 <= daily AND ${TODAY("calls", "?4")} < ?9 ` +
       `AND (SELECT count(*) FROM json_each(accounts.recent) WHERE value > ?1) < ?10 AND NOT EXISTS (SELECT 1 FROM json_each(accounts.recent) WHERE value = ?2) ` +
       `AND (SELECT sum(${TODAY("taken", "?4")}) FROM accounts) + ?5 <= ?11 AND (SELECT sum(${TODAY("calls", "?4")}) FROM accounts) < ?12`,
@@ -252,9 +253,10 @@ async function push(env, account, { kind, from, to, rows }, turn, now) {
   const column = kind === "probes" ? "probes" : "misses";
   const { meta } = await run(
     env,
-    `UPDATE accounts SET ${column} = ?1, heard = ?2, turn = ?3, day = ?4, taken = ${TODAY("taken", "?4")} + ?5, dropped = ${TODAY("dropped", "?4")} + ?6, calls = ${TODAY("calls", "?4")} + 1 WHERE id = ?7 AND ${column} = ?8 AND turn < ?3 AND open = ?9 AND gone = 0 AND day <= ?4 ` +
-      `AND (?5 = 0 OR (${TODAY("taken", "?4")} + ?5 <= daily AND (SELECT sum(${TODAY("taken", "?4")}) FROM accounts) + ?5 <= ?10))`,
-    to, seconds, turn, today, room, rows.length - room, account.id, from, account.open, ACCOUNTS.all
+    `UPDATE accounts SET ${column} = ?1, heard = ?2, turn = ?3, day = ?4, taken = ${TODAY("taken", "?4")} + ?5, dropped = ${TODAY("dropped", "?4")} + ?6, calls = ${TODAY("calls", "?4")}, rounds = ${TODAY("rounds", "?4")} + 1 WHERE id = ?7 AND ${column} = ?8 AND turn < ?3 AND open = ?9 AND gone = 0 AND day <= ?4 ` +
+      `AND (?5 = 0 OR (${TODAY("taken", "?4")} + ?5 <= daily AND (SELECT sum(${TODAY("taken", "?4")}) FROM accounts) + ?5 <= ?10)) ` +
+      `AND ${TODAY("rounds", "?4")} < ?11 AND (SELECT sum(${TODAY("rounds", "?4")}) FROM accounts) < ?12`,
+    to, seconds, turn, today, room, rows.length - room, account.id, from, account.open, ACCOUNTS.all, ACCOUNTS.rounds, ACCOUNTS.allRounds
   );
   if (!meta || meta.changes !== 1) return account[column] === from ? answer(429, { error: "often" }) : answer(409, { error: "place", at: account[column] });
   for (const record of good.slice(0, room)) store.writeDataPoint(record);
