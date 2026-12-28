@@ -26,7 +26,7 @@ export function stateOf(a, now = Math.floor(Date.now() / 1000), ago = (t) => Str
 }
 
 /** @param {any[] | null} accounts @param {any} tools */
-export function drawAccounts(accounts, { row, hidden, here, card, ago, ask = 0, typed = null, address = "lab.example.com", now = Math.floor(Date.now() / 1000) }) {
+export function drawAccounts(accounts, { learned = new Map(), row, hidden, here, card, ago, ask = 0, typed = null, address = "lab.example.com", now = Math.floor(Date.now() / 1000) }) {
   if (!accounts) return card("Accounts", "<p>They could not be read just now. Try again in a moment.</p>");
   // What was typed is still there after it was refused, in the form it was typed into.
   const isIn = (act, id) => Boolean(typed && typed.get("do") === act && (id === undefined || Number(typed.get("id")) === id));
@@ -42,7 +42,9 @@ export function drawAccounts(accounts, { row, hidden, here, card, ago, ask = 0, 
     const [word, tone, line] = stateOf(a, now, ago);
     const version = !a.version ? "" : older(a.version, TRAP_VERSION) ? ` Maze ${esc(a.version)}, <span class="wait">${TRAP_VERSION} is out</span>.` : ` Maze ${esc(a.version)}, up to date.`;
     const today = a.gone ? "" : ` Today ${fmt(a.taken)} of ${fmt(a.daily)} records${a.dropped ? `, <span class="wait">${fmt(a.dropped)} dropped</span>` : ""}.`;
-    const about = `${line}${version}${today}`;
+    const has = learned.get(a.id);
+    const itself = a.gone || !has || !(has.traps || has.names || has.networks) ? "" : ` It has learned ${fmt(has.traps)} traps, ${fmt(has.names)} names and ${fmt(has.networks)} networks that come back${has.at ? `, the last ${ago(has.at)}` : ""}.`;
+    const about = `${line}${version}${today}${itself}`;
     if (ask === a.id && !a.gone)
       return row(
         esc(a.name),

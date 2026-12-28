@@ -10,7 +10,7 @@
 // and not a report.
 import { isDashboardRole, onDashboardHost, dashboardBase, KEYS, isTogether, ofAccount, readDoc, readDocForChange } from "./store.js";
 import { esc } from "./shell.js";
-import { DOORS, HEADER, KINDS, LINK, PUBLIC, belongsTo, isRecent, isSigned, readHeader, takeRecord } from "./link.js";
+import { DOORS, HEADER, KINDS, LEARNED, LINK, PUBLIC, belongsTo, isRecent, isSigned, readHeader, takeRecord } from "./link.js";
 import { sealOf } from "./check.js";
 import { cleanHost, normalizeSites } from "./sites-list.js";
 
@@ -201,6 +201,7 @@ export async function atDoor(request, env, url, now = Date.now()) {
   if (!asked || typeof asked !== "object") return answer(400, { error: "form" });
   try {
     if (door === "now") return await atOnce(env, account, asked, head.turn, now);
+    if (door === "learned") return await learned(env, account, asked, head.turn, now);
     return door === "push" ? await push(env, account, asked, head.turn, now) : await config(env, account, asked, head.turn, now);
   } catch (err) {
     console.log("labyrinth", `account ${account.id}, ${door}:`, String(err && err.message));
@@ -269,10 +270,11 @@ async function push(env, account, { kind, from, to, rows }, turn, now) {
 
 // What the other account needs to know, and nothing about anybody else (handed.js). Once a
 // minute at most, as each answer reads several documents out of the day's allowance.
-async function config(env, account, { version }, turn, now) {
+async function config(env, account, { version, learned: said }, turn, now) {
   const seconds = Math.floor(now / 1000);
   const { meta } = await run(env, "UPDATE accounts SET heard = ?1, asked = ?1, turn = ?2, version = ?3 WHERE id = ?4 AND turn < ?2 AND asked <= ?1 - 60 AND open = ?5 AND gone = 0", seconds, turn, /^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(String(version)) ? String(version) : "", account.id, account.open);
   if (!meta || meta.changes !== 1) return answer(403, { error: "again" });
+  if (said) await import("./learned.js").then(({ noteLearned }) => noteLearned(env, account.id, said, now)).catch((err) => console.log("labyrinth", `account ${account.id}, what it learned:`, String(err && err.message)));
   const [{ withFresh }, { cutFor }] = await Promise.all([import("./fresh.js"), import("./handed.js")]);
   const from = withFresh(env);
   // A list that can't be read must not look like an empty one: the other account would
@@ -281,6 +283,17 @@ async function config(env, account, { version }, turn, now) {
   if (doc && doc.v !== 1) throw new Error("the list of sites is damaged");
   const { sites } = normalizeSites(doc);
   return answer(200, { probes: account.probes, misses: account.misses, docs: await cutFor(from, account.sites.filter((host) => sites.some((s) => s.host === host))) });
+}
+
+// { what }: what was learned here on its sites before they moved, a few times a day at most.
+async function learned(env, account, { what }, turn, now) {
+  const { HANDED, learnedFor, mayAsk } = await import("./learned.js");
+  if (!LEARNED.includes(what)) return answer(400, { error: "form" });
+  const { meta } = await run(env, "UPDATE accounts SET heard = ?1, turn = ?2 WHERE id = ?3 AND turn < ?2 AND open = ?4 AND gone = 0", Math.floor(now / 1000), turn, account.id, account.open);
+  if (!meta || meta.changes !== 1) return answer(403, { error: "again" });
+  if (!(await mayAsk(env, account.id, now))) return answer(429, { error: "often", most: HANDED.perDay });
+  const [{ withFresh }, { loadMine }] = await Promise.all([import("./fresh.js"), import("./mine.js")]);
+  return answer(200, await learnedFor(await withAccounts(await loadMine(withFresh(env))), account.sites, what, now));
 }
 
 // The account that traps for a site, or null when this one does.

@@ -159,7 +159,10 @@ export async function settings(request, env, ctx) {
     on(["signin", "signins"], () => readSignIns(env, show === "signin" ? ctx.session.email : "").catch(() => null)),
     on(["changes", "signins"], () => readNames(env).catch(() => new Map())),
     on(["health"], () => healthNow(env).catch(() => null)),
-    on(["accounts"], () => readAccounts(env).catch(() => null)),
+    on(["accounts"], async () => {
+      const all = await readAccounts(env).catch(() => null);
+      return all && { all, learned: all.length ? await (await import("./learned.js")).readLearned(env) : new Map() };
+    }),
   ]);
   const state = active && setupState(env, { email: ctx.session.name || ctx.session.email, host: ctx.url.host, active, switches });
   const view = { show, typed: failure && show === "accounts" ? ctx.form : null, where: ctx.url.host + ctx.base, accounts, ask: Number(ctx.url.searchParams.get("ask")) || 0, email: ctx.session.email, spend, limits: limitsOf(optionsDoc, env), mine: { on: !env.LABYRINTH_MINE || env.LABYRINTH_MINE.on, count: mineCount(env, { email: ctx.session.email, all }) }, options: { ...normalizeOptions(optionsDoc), ...(ctx.session.theme ? { theme: ctx.session.theme } : {}), ...(ctx.session.font ? { font: ctx.session.font } : {}) }, role, people, changes, signins, called, health, name: ctx.session.name, on: switchesOf(switches, env), alerts: normalizeAlerts(alertsDoc), read: Number(feedDoc && feedDoc.at) || 0, asked, state, bots, names, shares: normalizeShares(sharesDoc), sharing: sharingOn(switches, normalizeShares(sharesDoc)), origin: ctx.url.origin };
@@ -344,7 +347,7 @@ export function drawSettings(env, { show = SECTIONS[0], email = "", mine = { on:
               )) +
         row("The team's own visits", "Leaves out the addresses the owners sign in from, for 30 days after their last visit.", onOff({ do: "mine" }, mine.on, "The team's own visits"))
     ),
-    accounts: () => drawAccounts(accounts, { row, hidden, here, card, ago, ask, typed, address: where }),
+    accounts: () => drawAccounts(accounts && accounts.all, { learned: accounts ? accounts.learned : new Map(), row, hidden, here, card, ago, ask, typed, address: where }),
     changes: () => card(
       "Change log",
       !env.LABYRINTH_DB
