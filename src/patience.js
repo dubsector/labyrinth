@@ -20,6 +20,7 @@
 // nothing is known of the bot itself, it goes by its network, then by the
 // campaign it is part of (returning.js). No key-value writes.
 import { networkOf } from "./budget.js";
+import { SPREAD } from "./manner.js";
 import { hashUnit } from "./pacing.js";
 
 export const PATIENCE = {
@@ -41,6 +42,8 @@ export const PATIENCE = {
   cacheS: 24 * 3600,
   // The next page that leads on, against the last one.
   climb1: 1.33,
+  // The longest the first page of a name takes where the experiments make it longer.
+  firstMs: 3000,
   // How many such pages at the limit before one goes past it: later when the
   // limit was seen twice, since a bot with a fixed one loses a page each time.
   rest: [2, 2, 8],
@@ -114,6 +117,18 @@ export function roomFor(state, ms, { door = false, longest = Infinity } = {}) {
   const limit = state && state.limit;
   if (limit && ms > limit) return { least: Math.min(longest, Math.round(limit * 1.12)), most: longest };
   return { most: Math.min(longest, limit ? Math.max(ms, Math.round(underLimit(limit))) : longest, door ? Math.round(ms * 1.1) : Infinity) };
+}
+
+// How long the first page of a name takes where the experiments want it to take `about` (front in places.js): { delayMs, most },
+// what is meant and the longest that manner.js may make of it, or null where it stays as it is. `ms` is what it would take without them.
+// It only ever makes a wait longer. A bot that has read many pages is held for longer than that already, and to give that up
+// would mix two questions in one. One that left early gets what it always got, and so does one whose limit has no room for more.
+export function firstFor(state, about, ms) {
+  // With what manner.js adds to it, `ms` can be past the longest here.
+  if (state.quick || state.low || ms * (1 + SPREAD) >= PATIENCE.firstMs) return null;
+  const { limit } = state;
+  const delayMs = limit ? Math.min(about, Math.round(Math.min(PATIENCE.under * limit, limit - PATIENCE.marginMs))) : about;
+  return delayMs > ms ? { delayMs, most: Math.min(PATIENCE.firstMs, roomFor(state, ms).most) } : null;
 }
 
 // One answer is over: planned for `plannedMs`, where `meantMs` was meant (manner.js), held for `heldMs`, read to the

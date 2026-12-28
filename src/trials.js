@@ -29,7 +29,7 @@
 //       was: { research: 2, now: {...} } or null,
 //       pins: { "old.wait": 1800942000 },   unix seconds, never for a slot. Put back: choice 0 for as long as the entry
 //                                      is there. The time is for the plan step, which takes it out
-//       kept: { files: { "a1b2c3d4e5f6": 0 }, onward: {}, sent: {} },   visitor: choice. Holds with `was` too
+//       kept: { files: { "a1b2c3d4e5f6": 0 }, onward: {}, sent: {}, front: {} },   visitor: choice. Holds with `was` too
 //       want: { on: true, research: 2 },   asked for on the page, taken over by the next plan step
 //       pressed: { at, why, key } or null }   the last press that held at once: unix seconds, "switch", "back" or "text", and which
 //                                      place. If the database did not take it down, the daily work does it (mendPlan). "text" is
@@ -42,7 +42,7 @@
 //       tiles: { mix: { n, from, to } | null, was: { n, from, to } | null, running, won, dropped, visitors } }
 //     entry: {
 //       state: "quiet" | "taken" | "waiting" | "running" | "won" | "ended",
-//       ending: "" | "same" | "unclear",   only with "ended"
+//       ending: "" | "same" | "unclear" | "fewer",   only with "ended"
 //       since: day,            the first day that counts for the verdict, "" while it does not run
 //       held: 0,               how many days since then everybody got it as it was, by an "Off" or "Put back". They do not count
 //       looks: 3,              weekly looks so far
@@ -74,6 +74,7 @@ export const TRIALS = {
   capMs: 600000, quiet: 5, backDays: 31, //               ms; visitors a day; days written down before the start
   lookDays: 7, won: 0.995, wonLeast: 50, drop: 0.002, dropLooks: 2, dropLeast: 60, keepChoices: 2,
   confirmDays: 28, confirm: 0.9, lostLooks: 2, endDays: 90, same: 0.25, leaning: 0.9,
+  doorLeast: 200, doorDoubt: 0.7, doorSure: 0.975, //     at a door: visitors for each choice, how likely fewer go on
   uneven: { 2: 10.83, 3: 13.82, 4: 16.27 }, //            chi-square, less likely than 1 in 1,000
   cv: 2.5, need: { 2: { third: 1600, twice: 320 }, 3: { third: 2100, twice: 420 } }, // visitors for each choice
   crowdFrom: 0.1, crowdTo: 0.3, crowdLeast: 20, gainLeast: 300,
@@ -266,19 +267,31 @@ export function unpack(number) {
 // and 4 times this. Under 2 ** 39, and 0 for a part there is none of.
 //   given   what choose() returned, or as much of it: { group, choice, on }
 //   shows   the places that this answer showed, by their ids: decoy.trial.shows. One whose `on` is false is left out
-export function codeOf(part, { group, choice = {}, on = {} }, shows = []) {
+//   first   what choose() returned for the part "front", where this is also the first page of a name whose wait is tried, or null
+//
+// A row has room for one part. But the first pages of three names (api., backup. and ci.) can show a line, and how long they take
+// is tried as well. Those parts have nothing but the line, so there the wait of the first page stands in the fourth
+// place, which they never get themselves. The two are dealt apart from each other, so neither disturbs the other.
+const FIRST = "front";
+const hasRoom = (part) => PARTS[part].places.every(({ slot }, i) => slot && i < 3);
+export function codeOf(part, { group, choice = {}, on = {} }, shows = [], first = null) {
   if (!Object.hasOwn(PARTS, part)) return 0;
   const { no, places } = PARTS[part];
   const shown = places.reduce((sum, { id }, i) => sum + (shows.includes(id) && on[id] !== false ? within(choice[id], 254) + 1 : 0) * 256 ** i, 0);
-  return within(group, 3) + 4 * (no + 32 * shown);
+  const more = first && hasRoom(part) ? (within(first.choice.wait, 254) + 1) * 256 ** 3 : 0;
+  return within(group, 3) + 4 * (no + 32 * (shown + more));
 }
 // Back again, from Math.floor(double16 / 4): { group, part, choices: [c1, c2, c3, c4] }, null for a place that
 // was not shown. null for 0 (a row from before, or an answer of no part) and for a part that is not known here.
+// Where it was the first page of a name as well, there is `first`: the same for the part "front".
 const BY_NO = new Map(Object.entries(PARTS).map(([part, { no }]) => [no, part]));
 export function readCode(code) {
   const part = Number.isSafeInteger(code) && code > 0 && code < 2 ** 39 ? BY_NO.get(Math.floor(code / 4) % 32) : "";
   if (!part) return null;
-  return { group: code % 4, part, choices: [0, 1, 2, 3].map((i) => Math.floor(code / (128 * 256 ** i)) % 256).map((s) => (s ? s - 1 : null)) };
+  const group = code % 4;
+  const choices = [0, 1, 2, 3].map((i) => Math.floor(code / (128 * 256 ** i)) % 256).map((s) => (s ? s - 1 : null));
+  if (choices[3] === null || !hasRoom(part)) return { group, part, choices };
+  return { group, part, choices: [...choices.slice(0, 3), null], first: { group, part: FIRST, choices: [choices[3], null, null, null] } };
 }
 
 // A fingerprint of one choice, 16 hex digits of the hash of what it is and what it is worth, or "" for
@@ -367,7 +380,7 @@ function safeEntry(key, value) {
   const count = place.choices.length;
   const all = (list) => (Array.isArray(list) ? list.slice(0, count) : []);
   return {
-    state: d.state, ending: ["same", "unclear"].includes(d.ending) ? d.ending : "", since: isDay(d.since) ? d.since : "", held: whole(d.held), looks: whole(d.looks),
+    state: d.state, ending: ["same", "unclear", "fewer"].includes(d.ending) ? d.ending : "", since: isDay(d.since) ? d.since : "", held: whole(d.held), looks: whole(d.looks),
     lead: whole(d.lead, count - 1, null), sure: number(d.sure, 0, 1, null), low: all(d.low).map((n) => whole(n)), lost: whole(d.lost), dropped: [...new Set(all(d.dropped).filter((c) => whole(c, count - 1, null) !== null))],
     wonDay: dayOr(d.wonDay), confirmed: dayOr(d.confirmed), from: placeOf(d.from) ? d.from : null, uneven: d.uneven === true,
     perDay: amount(d.perDay), cv: number(d.cv, 0, 1e6, null), visitors: whole(d.visitors), next: safeLists(key, d.next), gain: range(d.gain) ? { from: d.gain.from, to: d.gain.to } : null,
@@ -395,6 +408,7 @@ export function normalizeBoard(value) {
 // scores query for that choice:
 //   { n, f1, f2, fx, fxx }              all visitors, those of long ago for less: for the shares
 //   { gn, g1, g2, gx, gxx }             since the first day that counts, nothing forgotten: for the verdict
+//   { gz }                              of those with g the ones who went on from there, weighed like g1. Only a door needs it
 //   { rn, r1, r2, nets }                of those the research group: visitors, their time, its square, networks. They decide
 //                                       whether a winner is confirmed, and whether it is tried anew
 // A choice that nobody saw is there with zeros. Times are milliseconds in the whole maze, 600,000 at the most.
@@ -545,6 +559,20 @@ export function listsFor(place, entry, { count, chances = null, kinds = {}, crow
   return { "*": all, ...Object.fromEntries([...crowd, ...own.filter(([kind]) => !crowds.includes(kind))].slice(0, TRIALS.kinds)) };
 }
 
+// How many visitors of a door have to have seen each choice before one wins there. Few go on at all, and among a handful nobody
+// would see that they are fewer.
+export const leastAt = (place) => (place.door ? TRIALS.doorLeast : TRIALS.wonLeast);
+
+// How likely fewer visitors go on from a door with the choice `lead` than with choice 0: { chance, was, now }, the last two as parts of 1.
+// null where that is not asked, and without visitors.
+function fewerOf(place, sums, lead) {
+  if (!place.door || !lead || !(sums[0].g1 > 0 && sums[lead].g1 > 0)) return null;
+  const [was, now] = [sums[0], sums[lead]].map(({ g1, g2, gz = 0 }) => ({ part: gz / g1, size: (g1 * g1) / g2 }));
+  const both = (was.part * was.size + now.part * now.size) / (was.size + now.size);
+  const error = Math.sqrt(both * (1 - both) * (1 / was.size + 1 / now.size));
+  return { chance: error > 0 ? under((was.part - now.part) / error) : 0, was: four(was.part), now: four(now.part) };
+}
+
 // Whether research did not get every choice alike, which chance alone does less than once in 1,000 times. Then something
 // is wrong with the picking, or visitors of one choice are lost more often than others.
 function splitOf(place, sums) {
@@ -589,7 +617,9 @@ const MEASURE = "time in the whole maze on the visitor's first day with the part
 //            after TRIALS.endDays comes on its day. `since` is "" for a place that does not run and has no verdict
 //            A winner is confirmed at the first weekly look, from TRIALS.confirmDays after its verdict on, at which it is sure
 //            enough again, and tried anew at the first one at which another choice is ahead. Both go by research visitors only,
-//            TRIALS.least for each living choice. Without a research group nothing is decided, and it stays as it is
+//            TRIALS.least for each living choice. At a door a choice only wins while no fewer visitors seem to go on from it than
+//            from choice 0, and once that is sure the place ends as "fewer", as its own seconds would win every time.
+//            Without a research group nothing is decided, and it stays as it is
 //   events   [{ place, what, choice, numbers }], for the log. what: "started", "won", "confirmed", "unconfirmed", "open", "dropped",
 //            "ended", "taken" or "uneven". choice: a number or null. numbers: an object of plain numbers and texts.
 //            All other lines of the log ("share", "crowd", "new", "back", "switch", "research", "gap") are not from here
@@ -673,10 +703,17 @@ export function judge(before, { place: key, day, next, count, sums, perDay, pass
     return { entry: start(), events };
   }
 
+  const end = (ending, numbers) => {
+    say("ended", entry.lead, { ending, visitors, ...numbers });
+    return { entry: { ...entry, state: "ended", ending }, events };
+  };
   if (judged) {
     const alive = livingOf(place, count, before.dropped);
-    if (sure >= TRIALS.won && strict.every(({ n }, c) => !alive[c] || n >= TRIALS.wonLeast)) {
-      say("won", entry.lead, { sure: four(sure), visitors, running: 1 + WAYS.filter(runs).length });
+    const seen = (least) => strict.every(({ n }, c) => !alive[c] || n >= least);
+    const fewer = fewerOf(place, sums, entry.lead);
+    if (fewer && fewer.chance >= TRIALS.doorSure && seen(TRIALS.wonLeast)) return end("fewer", { sure: four(fewer.chance), was: fewer.was, now: fewer.now });
+    if (sure >= TRIALS.won && seen(leastAt(place)) && !(fewer && fewer.chance >= TRIALS.doorDoubt)) {
+      say("won", entry.lead, { sure: four(sure), visitors, running: 1 + WAYS.filter(runs).length, ...(fewer && { was: fewer.was, now: fewer.now }) });
       return { entry: { ...entry, state: "won", wonDay: day }, events };
     }
     chances.forEach((chance, c) => (entry.low[c] = alive[c] && chance < TRIALS.drop && strict[c].n >= TRIALS.dropLeast ? entry.low[c] + 1 : 0));
@@ -689,9 +726,7 @@ export function judge(before, { place: key, day, next, count, sums, perDay, pass
   }
   if (age < TRIALS.endDays) return { entry, events };
   const { same, ...range } = likenessOf(place, entry.dropped, strict);
-  const ending = same && living(entry.dropped) > 1 ? "same" : "unclear";
-  say("ended", entry.lead, { ending, visitors, ...range });
-  return { entry: { ...entry, state: "ended", ending }, events };
+  return end(same && living(entry.dropped) > 1 ? "same" : "unclear", range);
 }
 
 // The kinds of bot that came in a new crowd.
@@ -733,7 +768,7 @@ export function crowdOf(yesterday, before) {
 //   visitors   [{ part, visitor, group, choice, research }], the newest first and each once for a part: its group, the choice that it
 //              saw last, and the size of the research group in the plan that was in force then
 //   most       how many of each part at the most. Whoever comes after those is left out
-// Returns { files: { visitor: choice }, onward: {...}, sent: {...} }. In it is whoever would
+// Returns { files: { visitor: choice }, onward: {...}, sent: {...}, front: {...} }. In it is whoever would
 // get another choice than its last by `now` or by `was`. The tables hold no address, so where the group can have become another one
 // (it was 0, the size was another, or `research` was not handed in) both research and learned have to give the same. Leaving
 // `research` out is safe, but names far more than needed. Group 1 is never in it.
@@ -805,10 +840,11 @@ export function tileOf(groups) {
 //   perDay   new visitors a day at this place
 //   cv       entry.cv, or null: then TRIALS.cv
 //   count    how many choices are in use. More than 3 take as many visitors each as 3
-export function whenSure({ perDay, cv = null, count }) {
+//   least    how many visitors each choice needs at the least, however even their times are: leastAt()
+export function whenSure({ perDay, cv = null, count, least = 0 }) {
   const weeks = (visitors) => {
     // Those that are left with everything as it was do not count.
-    const days = (visitors * ((cv ?? TRIALS.cv) / TRIALS.cv) ** 2 * count) / (perDay * (1 - TRIALS.asItWas));
+    const days = (Math.max(least, visitors * ((cv ?? TRIALS.cv) / TRIALS.cv) ** 2) * count) / (perDay * (1 - TRIALS.asItWas));
     return days <= TRIALS.endDays ? Math.max(2, Math.ceil(days / 7)) : null;
   };
   const { third, twice } = TRIALS.need[count < 3 ? 2 : 3];

@@ -13,7 +13,7 @@
 import { hmac, utf8 } from "./hmac.js";
 import { writerOf } from "./markup.js";
 
-const SPREAD = 0.3;
+export const SPREAD = 0.3;
 // Where there is no room above, as at the longest wait allowed.
 const BELOW = 0.18;
 const HEAD_MS = [90, 640];

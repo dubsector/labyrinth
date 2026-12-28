@@ -561,7 +561,7 @@ test("the sums are those of a plain calculation, with campaigns that were only f
       const last = seen.has(n) ? seen.get(n) : -99;
       seen.set(n, d);
       const [c1, c2] = [Math.floor(random() * 3), random() < 0.3 ? null : Math.floor(random() * 3)];
-      list.push({ day: dayOf(first + d * DAY), part: "old", visitor: `v${n}`, grp: 1 + Math.floor(random() * 3), c1, p1: [0.2, 0.3, 0.5][c1], c2, p2: c2 === null ? null : 1 / 3, fresh: d - last > 30 ? 1 : 0, all_capped: Math.floor(random() * 600000), campaign: 0, n, d });
+      list.push({ day: dayOf(first + d * DAY), part: "old", visitor: `v${n}`, grp: 1 + Math.floor(random() * 3), c1, p1: [0.2, 0.3, 0.5][c1], c2, p2: c2 === null ? null : 1 / 3, fresh: d - last > 30 ? 1 : 0, all_capped: Math.floor(random() * 600000), onward: n % 3 ? 0 : 1, campaign: 0, n, d });
     }
   }
   // Every tenth of them turns out to belong together, with some of the others.
@@ -586,7 +586,7 @@ test("the sums are those of a plain calculation, with campaigns that were only f
       }
     }
     const mean = (l) => l.reduce((a, b) => a + b, 0) / l.length;
-    const want = [0, 1, 2].map(() => ({ n: 0, f1: 0, f2: 0, fx: 0, fxx: 0, gn: 0, g1: 0, g2: 0, gx: 0, gxx: 0, rn: 0, r1: 0, r2: 0, nets: 0 }));
+    const want = [0, 1, 2].map(() => ({ n: 0, f1: 0, f2: 0, fx: 0, fxx: 0, gn: 0, g1: 0, g2: 0, gx: 0, gxx: 0, gz: 0, rn: 0, r1: 0, r2: 0, nets: 0 }));
     for (const g of groups.values()) {
       const one = mean(g.list.map((r) => r[`p${pos}`]));
       const p = g.campaign ? 1 - (1 - one) ** g.size : one;
@@ -596,7 +596,7 @@ test("the sums are those of a plain calculation, with campaigns that were only f
       const w = want[g.choice];
       w.n++, (w.f1 += f), (w.f2 += f * f), (w.fx += f * x), (w.fxx += f * x * x);
       if (!counts[pos] || g.day < counts[pos]) continue;
-      w.gn++, (w.g1 += 1 / p), (w.g2 += 1 / p ** 2), (w.gx += x / p), (w.gxx += (x * x) / p), (w.nets += research.length);
+      w.gn++, (w.g1 += 1 / p), (w.g2 += 1 / p ** 2), (w.gx += x / p), (w.gxx += (x * x) / p), (w.gz += mean(g.list.map((r) => r.onward)) / p), (w.nets += research.length);
       if (research.length) w.rn++, (w.r1 += mean(research.map((r) => r.all_capped))), (w.r2 += mean(research.map((r) => r.all_capped)) ** 2);
     }
     const its3 = got.filter((r) => r.pos === pos);
@@ -851,6 +851,185 @@ test("a visitor of the API's front page has not gone on into the maze by that, a
   assert.equal(onwardOf([row("old", old, 100), row("env", codeOf("files", { group: 2, choice: { beside: 0 } }, ["beside"]), 200)], "old"), 1);
 });
 
+test("a first page counts for its own part and for the line on it, as one answer, and only what comes after it is going on", () => {
+  const day = "2027-01-10";
+  const at0 = at("2027-01-10T08:00:00Z");
+  const row = (decoy, code, after, more = {}) => ({ ip: "10.1.1.7", decoy, portal: 0, code: 4 * code, kind: "Nmap", stack: "s1", version: "0.50.0", asn: 64500, country: "US", n: 1, ms: 2500, planned: 2500, hangups: 0, least: 1e9, firstQuit: 9e15, stayed: 2500, shown: 0, net: 0, used: 0, flags: 0, first: at0 + after, last: at0 + after + 3, ...more });
+  const front = (c) => ({ group: 2, choice: { wait: c } });
+  const [docs, both] = [codeOf("front", front(1), ["wait"]), codeOf("backup", { group: 2, choice: { line: 0 } }, ["line"], front(1))];
+  const names = COLUMNS.experiment_visitors.map(([name]) => name).filter((name) => name !== "fresh");
+  const linesFor = (rows) => Object.fromEntries(linesOf(rows, { day, name: namer(SALT), plans: [{ at: at("2027-01-09T12:00:00Z"), on: true, research: 2, now: { "front.wait": { "*": [0.5, 0.5] }, "backup.line": { 0: 1 } } }], campaigns: new Map(), kits: new Map() }).map((one) => [one[names.indexOf("part")], Object.fromEntries(names.map((name, i) => [name, one[i]]))]));
+  const pick = (one, list) => list.split(" ").map((name) => one[name]);
+
+  const alone = linesFor([row("store", both, 0)]);
+  assert.deepEqual(Object.keys(alone).sort(), ["backup", "front", "maze"]);
+  assert.deepEqual(pick(alone.front, "grp c1 c2 c3 c4 requests answers ms onward all_ms"), [2, 1, null, null, null, 1, 1, 2500, 0, 2500]);
+  assert.deepEqual(pick(alone.backup, "grp c1 c4 requests answers ms onward"), [2, 0, null, 1, 1, 2500, 0]);
+  assert.deepEqual(pick(alone.maze, "requests answers ms rooms"), [1, 1, 2500, 1]);
+
+  // The first page of one name after the other is no going on. A page behind one is, and a hang-up is less time.
+  const more = linesFor([row("trail", docs, 0), row("store", both, 10)]);
+  assert.deepEqual(pick(more.front, "requests answers ms onward"), [2, 2, 5000, 0]);
+  const on = linesFor([row("trail", docs, 0, { ms: 900, hangups: 1, stayed: 0 }), row("trail", 0, 10, { ms: 4000 })]);
+  assert.deepEqual(pick(on.front, "requests hangups ms onward all_ms"), [1, 1, 900, 1, 4900]);
+  assert.equal(on.maze.rooms, 1, "the first page of the documents and a page behind it are one module");
+});
+
+// What 0.49.0 left behind: nothing of the new part, neither in the documents nor in the tables.
+async function fromOlder() {
+  const its = world(UPDATE);
+  before(its);
+  await its.until((said) => said.startsWith("new plan"));
+  const older = (doc) => JSON.parse(JSON.stringify(doc, (key, value) => (key === "front" || key === "front.wait" ? undefined : value)));
+  for (const key of [KEYS.maze, KEYS.trials]) its.store.set(key, JSON.stringify(older(its.doc(key))));
+  its.db.raw.exec("DELETE FROM experiment_choices WHERE part = 'front'; DELETE FROM experiment_log WHERE part = 'front'; UPDATE experiment_steps SET day = 'older' WHERE step = 'register'");
+  return its;
+}
+// A visitor of the first page of a name, some of them with a line on it.
+function opens(its, ip, t, name = "docs") {
+  const got = choose(its.plan(), "front", { ip, now: its.now * 1000 });
+  const code = name === "docs" ? codeOf("front", got, ["wait"]) : codeOf(name, { group: got.group, choice: { line: 0 } }, ["line"], got);
+  its.ae.hit({ ip, t, kind: name === "docs" ? "trail" : "store", host: `${name}.firm.test`, version: "0.50.0", code });
+  return got;
+}
+
+test("a plan and a board from before there were first pages take them in, and nothing that was is lost", async () => {
+  const its = await fromOlder();
+  const [plan, board] = [its.plan(), its.board()];
+  assert.ok(!plan.now["front.wait"] && !board.places["front.wait"] && plan.now["sent.wait"]);
+  const log = its.table("experiment_log");
+
+  let n = 0;
+  const seen = new Map();
+  const from = its.now;
+  for (let hour = 0; hour < 24 * 8 && !its.plan().now["front.wait"]; hour++) {
+    await its.run();
+    for (let k = 0; k < 3; k++) {
+      const ip = netIp(8000 + n++);
+      const got = opens(its, ip, its.now - 600 + k, k ? "docs" : "backup");
+      if (!its.plan().now["front.wait"]) assert.deepEqual([got.group, got.choice.wait], [0, 0], "as it was until it is tried");
+      seen.set(ip, got.choice.wait);
+    }
+  }
+  const now = its.plan();
+  assert.deepEqual(now.now["front.wait"], { "*": [0.5, 0.5] }, `after ${(its.now - from) / DAY} days`);
+  assert.equal(its.board().places["front.wait"].state, "running");
+  const [started] = its.rows("SELECT * FROM experiment_log WHERE part = 'front' AND what = 'started'");
+  assert.ok(started && started.place === "wait", "its start is written down");
+  // Three every hour. So few days are counted as three, and the line does not say that this is all there were.
+  const [, said] = /^At least (\d+) new visitors a day come here/.exec(started.note) || [];
+  assert.ok(Number(said) >= 5 && Number(said) <= 72, started.note);
+  assert.equal(its.rows("SELECT * FROM experiment_choices WHERE part = 'front'").length, 2);
+  // All that was there is still there and goes on.
+  assert.equal(now.salt, plan.salt);
+  for (const key of Object.keys(plan.now)) assert.ok(now.now[key], key);
+  for (const [key, entry] of Object.entries(board.places)) assert.equal(its.board().places[key].since || entry.since, entry.since || its.board().places[key].since, key);
+  assert.deepEqual(its.table("experiment_log").slice(0, log.length), log);
+  // Whoever saw one keeps it.
+  const later = (now.from || 0) + 1000;
+  for (const [ip, choice] of seen) assert.equal(choose(now, "front", { ip, now: Math.max(later, its.now * 1000) }).choice.wait, choice, ip);
+});
+
+test("a handful of visitors on the first day of first pages does not start them", async () => {
+  const its = await fromOlder();
+  // A whole day of them, and then the scores of that day. Twelve on one day are four a day over three.
+  const day = dayOf(its.now + DAY);
+  for (let i = 0; i < 12; i++) its.ae.hit({ ip: netIp(8000 + i), t: at(`${day}T09:00:00Z`) + i, kind: "trail", host: "docs.firm.test", version: "0.50.0", code: codeOf("front", { group: 0, choice: { wait: 0 } }, ["wait"]) });
+  await its.until((said) => said.startsWith(`added up to ${day}`));
+  assert.equal(its.rows("SELECT count(*) AS n FROM experiment_visitors WHERE part = 'front'")[0].n, 12);
+  const { state, perDay } = its.board().places["front.wait"];
+  assert.deepEqual([state, perDay], ["quiet", 4]);
+});
+
+test("whoever saw a first page with a line on it keeps its wait when the shares move that morning", async () => {
+  const its = world(UPDATE);
+  before(its);
+  await its.until((said) => said.startsWith("new plan"));
+  const share = (doc, list) => void (doc.trials.now["front.wait"] = { "*": list });
+  await changeMaze(its.env, (doc) => share(doc, [1, 0]));
+  const seen = new Map();
+  await its.until((said) => {
+    const morning = its.now % DAY < 3 * HOUR;
+    for (let i = 0; morning && i < 60; i++) seen.set(netIp(8000 + i), opens(its, netIp(8000 + i), its.now - 600 + i, "backup").choice.wait);
+    if (!said.startsWith("added up") || !seen.size) return false;
+    // What the scores of that day would have done.
+    const board = its.doc(KEYS.trials);
+    board.places["front.wait"] = { ...board.places["front.wait"], next: { "*": [0, 1] } };
+    its.store.set(KEYS.trials, JSON.stringify(board));
+    return true;
+  });
+  await its.until((said) => said.startsWith("new plan"));
+  const plan = its.plan();
+  assert.deepEqual(plan.now["front.wait"], { "*": [0, 1] });
+  assert.equal(seen.size, 60);
+  for (const [ip, wait] of seen) assert.equal(choose(plan, "front", { ip, now: plan.from + 1000 }).choice.wait, wait, ip);
+  assert.ok([...seen.keys()].some((ip) => groupOf(ip, 2) === 3), "some of them would have got the other one");
+});
+
+test("many bots on first pages take no room from those who saw something else that morning", async () => {
+  const its = world(UPDATE);
+  before(its);
+  await its.until((said) => said.startsWith("new plan"));
+  await its.until(() => its.now % DAY < HOUR);
+  const midnight = Math.floor(its.now / DAY) * DAY;
+  const seen = new Map();
+  for (let i = 0; i < 40; i++) seen.set(netIp(9000 + i), visit(its, { ip: netIp(9000 + i), part: "files", t: midnight + 60 + i }).choice.beside);
+  assert.ok([...seen.values()].includes(1) && [...seen.values()].includes(0));
+  for (let i = 0; i < WORK.today + 40; i++) opens(its, netIp(10000 + i), midnight + 200 + i);
+  its.now = midnight + HOUR + 600;
+  await its.until((said) => {
+    if (!said.startsWith("added up")) return false;
+    const board = its.doc(KEYS.trials);
+    board.places["files.beside"] = { ...board.places["files.beside"], next: { "*": [0, 1] } };
+    its.store.set(KEYS.trials, JSON.stringify(board));
+    return true;
+  });
+  await its.until((said) => said.startsWith("new plan"));
+  const plan = its.plan();
+  assert.deepEqual(plan.now["files.beside"], { "*": [0, 1] });
+  for (const [ip, beside] of seen) assert.equal(choose(plan, "files", { ip, now: plan.from + 1000 }).choice.beside, beside, ip);
+  // Both questions together ask for no more than there was room for before.
+  const limits = its.queries.filter((text) => /double16 AS code, max\(/.test(text)).slice(-2).map((text) => Number(/LIMIT (\d+)/.exec(text)[1]));
+  assert.deepEqual(limits, [WORK.today, WORK.today - seen.size]);
+  // Only the first pages were too many.
+  assert.deepEqual(its.rows("SELECT part FROM experiment_log WHERE what = 'cut'").map((r) => r.part), ["front"]);
+});
+
+test("the visitors of first pages make the plan of the day no later, and cost no more writes", async () => {
+  const { page } = WORK;
+  try {
+    WORK.page = 100;
+    const planned = async (many) => {
+      const its = world(UPDATE, { [KEYS.trials]: { v: 1, salt: SALT } });
+      before(its);
+      const midnight = Math.floor(UPDATE / DAY) * DAY;
+      for (let d = 30; d >= 1; d--) for (let i = 0; i < many; i++) its.ae.hit({ ip: netIp(8000 + many * d + i), t: midnight - d * DAY + 60 + i, kind: "trail", host: "docs.firm.test", version: "0.50.0", code: codeOf("front", { group: 0, choice: { wait: 0 } }, ["wait"]) });
+      const pieces = [];
+      await its.until((said) => {
+        if (said.startsWith("getting ready")) pieces.push(said);
+        if (said.startsWith("added up") && its.doc(KEYS.trials).places["front.wait"]) {
+          const board = its.doc(KEYS.trials);
+          board.places["front.wait"].next = { "*": [0, 1] };
+          its.store.set(KEYS.trials, JSON.stringify(board));
+        }
+        return said.startsWith("new plan");
+      });
+      return { its, pieces, at: its.now, writes: its.writes.filter((what) => what === KEYS.maze).length };
+    };
+    const [none, many] = [await planned(0), await planned(40)];
+    assert.ok(none.pieces.length > 1);
+    assert.deepEqual([many.pieces, many.at, many.writes], [none.pieces, none.at, none.writes]);
+    // Those of the other parts keep what they had, and the first pages got the room that was left.
+    const [had, has] = [none, many].map(({ its }) => its.plan());
+    for (const part of ["files", "onward", "sent"]) assert.deepEqual(has.kept[part], had.kept[part], part);
+    assert.ok(Object.keys(had.kept.files).length > 0);
+    assert.deepEqual(has.now["front.wait"], { "*": [0, 1] });
+    assert.ok(Object.keys(has.kept.front).length > 0);
+  } finally {
+    WORK.page = page;
+  }
+});
+
 test("who only saw a line takes no room from those who have something to keep", async () => {
   const its = world(UPDATE);
   before(its, { each: 24 });
@@ -861,11 +1040,15 @@ test("who only saw a line takes no room from those who have something to keep", 
   const [part, t] = ["files", its.now + 30 * DAY];
   its.ae.hit({ ip: "10.3.1.7", t, kind: "env", code: codeOf(part, { group: 2, choice: { beside: 1 } }, ["beside"]) });
   for (const [kind, where, id] of [["front", "api", "notice"], ["rest", "api", "notice"], ["store", "backup", "line"], ["builds", "ci", "line"]]) its.ae.hit({ ip: "10.3.2.7", t, kind, host: `${where}.firm.test`, code: codeOf(where, { group: 2, choice: { [id]: 1 } }, [id]) });
+  // The first page of a name is kept, also where it is written down with its line.
+  its.ae.hit({ ip: "10.3.5.7", t, kind: "trail", code: codeOf("front", { group: 2, choice: { wait: 1 } }, ["wait"]) });
+  its.ae.hit({ ip: "10.3.6.7", t, kind: "store", host: "backup.firm.test", tests: 1, code: codeOf("backup", { group: 2, choice: { line: 1 } }, ["line"], { group: 2, choice: { wait: 0 } }) });
   // The same decoy shows a line, and with the API off nothing that is kept.
   its.ae.hit({ ip: "10.3.3.7", t, kind: "env", code: codeOf(part, { group: 2, choice: { note: 1 } }, ["note"]) });
   its.ae.hit({ ip: "10.3.4.7", t, kind: "env", tests: 3, code: codeOf(part, { group: 3, choice: { beside: 0, note: 200 } }, ["beside", "note"]) });
-  assert.deepEqual(its.ae.ask(asks.at(-1)).map(({ ip }) => ip).sort(), ["10.3.1.7", "10.3.4.7"]);
-  assert.doesNotMatch(asks.at(-1), /[\w)] % /, "a remainder is asked for nowhere else, so it may not be known there");
+  // The first pages are asked for by themselves.
+  assert.deepEqual(asks.slice(-2).map((ask) => its.ae.ask(ask).map(({ ip }) => ip).sort()), [["10.3.1.7", "10.3.4.7"], ["10.3.5.7", "10.3.6.7"]]);
+  for (const ask of asks.slice(-2)) assert.doesNotMatch(ask, /[\w)] % /, "a remainder is asked for nowhere else, so it may not be known there");
 });
 
 // ---- who keeps what ------------------------------------------------------------------------------------------

@@ -11,6 +11,25 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
+## Dashboard 0.100.0 (dashboard-v0.100.0)
+
+- It carries Maze 0.50.0.
+- New under Experiments: **First pages**. It tries how long the first page of a name of your made-up company takes, such as that of `api.` or `docs.`. Most bots that open one get it in about a second and leave. Nearly all bots wait up to three seconds, and above that many do not. So the new choice is at least about 2.5 seconds.
+- The new choice only ever makes a page longer. A bot that has read many pages waits longer than that already, and keeps its own wait.
+- It starts by itself after the update, once there was a full day with enough visitors on these pages. The log says when. The small research group gets both ways from the first new plan on, everybody else only once it has started. All other experiments go on as they were, and nothing that was learned is lost.
+- The first pages of the API, the backups and the builds can show a line that Claude wrote as well. One visit there now counts for both experiments, and still as one answer.
+- What decides is how long a visitor stays in the whole maze on that day. A longer first page always adds a little to that by itself. So it does not win while fewer bots seem to go on into the maze with it. If that is sure, the experiment ends, everything stays as it was, and the page says why. It may also end without a winner. Then it stays as it was too.
+
+Sites with a made-up company need Maze 0.50.0 for this. The others need to do nothing.
+
+## Maze 0.50.0 (trap-v0.50.0)
+
+- New for a made-up company: the first page of the names `api.`, `docs.`, `status.`, `intranet.`, `backup.` and `ci.` can take at least about 2.5 seconds. What is shorter is made longer, up to 3 seconds. What takes longer already stays as it is. The dashboard tries that against how it is now.
+- A bot that is known to leave early is not held for longer than before, and the pages after the first one are paced as before.
+- Your domain itself and `www` are never part of it, and neither is a site without a made-up company. The names that send on at once (`portal.` and mail), the old server, and the names that show the company's own pages (`staging.` and `dev.`) stay as they are too.
+
+Sites without a made-up company need to do nothing. The others: update the dashboard first, and then the sites soon after. With an older dashboard everything stays as it was.
+
 ## Dashboard 0.99.0 (dashboard-v0.99.0)
 
 - **Claude searches better.** This is about the lookups of unknown names, tools, paths and attacks:

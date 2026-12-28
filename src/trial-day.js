@@ -35,8 +35,10 @@ const DAY = 86400;
 // the answer for cut off. rows, texts: how many lines one statement writes, and how many of those a run.
 // members: how many networks of campaigns and kits are looked up in a run. today: how many answers of today
 // the plan looks at. page, pages: how many visitors of the last 30 days a run looks through for the next plan, and
-// how many such runs a day. All of it so that a run stays near 5 ms of computing (Cloudflare's free plan has 10).
-export const WORK = { settle: 3 * HOUR, oldest: 89, aim: 400, most: 600, rows: 50, texts: 20, members: 500, today: 500, page: 1000, pages: 12, week: 7 };
+// how many such runs a day. front: how many days back it looks for those of the first pages. They are many and only get
+// the room that is left in a run. Who comes back after that can get the other wait, which nobody notices and which does not count.
+// All of it so that a run stays near 5 ms of computing (Cloudflare's free plan has 10).
+export const WORK = { settle: 3 * HOUR, oldest: 89, aim: 400, most: 600, rows: 50, texts: 20, members: 500, today: 500, page: 1000, pages: 12, front: 7, week: 7 };
 
 const num = (value) => Math.max(0, Math.round(Number(value) || 0));
 const sum = (list) => list.reduce((a, b) => a + b, 0);
@@ -346,12 +348,14 @@ export function linesOf(got, { day, name, plans, campaigns, kits }) {
   const people = new Map();
   for (const r of all) {
     const seen = r.code < 4 ? fromBefore(r) : readCode(Math.floor(r.code / 4));
+    // The first page of a name, in a row of its own or next to the line that it showed as well.
+    const first = seen && (seen.part === "front" ? seen : seen.first);
     const room = roomFor(r.decoy, r.portal);
     // A redirect is no module, and the company's own pages are no step into the maze. The front page of the API is one of those, although
-    // a line is tried on it.
-    const module = seen && seen.part !== "api" ? (seen.part === "sent" || seen.part === "onward" ? "" : seen.part) : room === "website" ? "" : room;
+    // a line is tried on it. The first page of a name belongs to the module that the name is for.
+    const module = seen && seen.part !== "api" && seen.part !== "front" ? (seen.part === "sent" || seen.part === "onward" ? "" : seen.part) : room === "website" ? "" : room;
     let v = people.get(r.visitor);
-    if (!v) people.set(r.visitor, (v = { whole: tally(0, r), parts: new Map(), modules: new Map(), net: 0, used: 0, person: 0, campaign: 0, kit: 0 }));
+    if (!v) people.set(r.visitor, (v = { whole: tally(0, r), parts: new Map(), modules: new Map(), further: new Map(), both: 0, net: 0, used: 0, person: 0, campaign: 0, kit: 0 }));
     add(v.whole, r, NOTHING);
     v.net = Math.max(v.net, num(r.net));
     v.used = Math.max(v.used, num(r.used) ? 1 : 0);
@@ -359,11 +363,16 @@ export function linesOf(got, { day, name, plans, campaigns, kits }) {
     v.campaign ||= campaigns.get(r.ip) || 0;
     v.kit ||= kits.get(r.ip) || 0;
     if (module) v.modules.set(module, Math.max(v.modules.get(module) || 0, r.last));
+    // Without the first pages, as whoever only opens one twice did not go on from it.
+    if (module && !first) v.further.set(module, Math.max(v.further.get(module) || 0, r.last));
     if (!seen) continue;
     v.whole.group ||= seen.group;
-    let t = v.parts.get(seen.part);
-    if (!t) v.parts.set(seen.part, (t = tally(seen.group, r)));
-    add(t, r, seen.choices);
+    if (seen.first) v.both += r.n;
+    for (const one of seen.first ? [seen, seen.first] : [seen]) {
+      let t = v.parts.get(one.part);
+      if (!t) v.parts.set(one.part, (t = tally(one.group, r)));
+      add(t, r, one.choices);
+    }
   }
   const lines = [];
   for (const [visitor, v] of [...people].sort(byName)) {
@@ -376,6 +385,8 @@ export function linesOf(got, { day, name, plans, campaigns, kits }) {
       whole.answers += t.answers;
       whole.mixed ||= t.mixed;
     }
+    // One answer that belongs to two parts is one answer.
+    whole.answers -= v.both;
     for (const [part, t] of [["maze", whole], ...[...v.parts].sort(byName)]) {
       const { first } = t;
       const under = inForce(plans, first.first);
@@ -385,7 +396,7 @@ export function linesOf(got, { day, name, plans, campaigns, kits }) {
         const force = place && place.slot ? inForce(plans, t.since[i]) : under;
         return c === null || !t.group ? null : t.group === 1 ? 1 : force && place ? chanceOf(force, place.key, first.kind, c, t.group) : null;
       });
-      const onward = part === "maze" ? v.modules.size > 1 : [...v.modules].some(([module, until]) => module !== part && until > first.first);
+      const onward = part === "maze" ? v.modules.size > 1 : [...(part === "front" ? v.further : v.modules)].some(([module, until]) => module !== part && until > first.first);
       lines.push([
         day, part, visitor, versionOf(String(first.version)), t.group, first.first, ...t.choices, ...t.last, ...chances, t.mixed, first.bot, most(t.kinds), v.kit, v.campaign, v.net, num(first.asn), /^[A-Z0-9]{2}$/.test(first.country) ? first.country : "", t.ips.size, t.stacks.size,
         t.n, t.answers, t.ms, capped(t.ms), t.planned, t.hangups, t.quit < 9e15 ? t.quit % 1e6 : null, t.least < 1e9 ? t.least : null, t.stayed || null, whole.n, whole.ms, capped(whole.ms), v.modules.size, onward ? 1 : 0, v.used, v.person,
@@ -410,15 +421,15 @@ const DAYS =
 // newest day, ?2 the oldest, ?3 { "old.1": the first day that counts for the verdict }. f forgets: half after 14 days. g does not.
 // The slots are left out, as nothing of theirs is decided here.
 const WEIGHED =
-  `WITH seen AS (SELECT v.part, n.n AS pos, v.day, v.grp, v.kind_first AS kind, v.visitor, v.campaign, v.all_capped AS x, ${nth("c")} AS choice, ${nth("p")} AS p FROM experiment_visitors v JOIN ${FOUR} WHERE v.day BETWEEN ?2 AND ?1 AND v.part != 'maze' AND v.fresh = 1 AND v.grp IN (2, 3) AND v.part || n.n NOT IN (${SLOTS.map((slot) => `'${slot.part}${slot.at + 1}'`).join(", ")})), ` +
+  `WITH seen AS (SELECT v.part, n.n AS pos, v.day, v.grp, v.kind_first AS kind, v.visitor, v.campaign, v.all_capped AS x, v.onward AS z, ${nth("c")} AS choice, ${nth("p")} AS p FROM experiment_visitors v JOIN ${FOUR} WHERE v.day BETWEEN ?2 AND ?1 AND v.part != 'maze' AND v.fresh = 1 AND v.grp IN (2, 3) AND v.part || n.n NOT IN (${SLOTS.map((slot) => `'${slot.part}${slot.at + 1}'`).join(", ")})), ` +
   "whole AS (SELECT *, min(day) OVER (PARTITION BY part, pos, campaign) AS began FROM seen WHERE choice IS NOT NULL AND p > 0), " +
   // Of a campaign only its first day, and there it has the chance that at least one of its members got the choice.
   "sized AS (SELECT *, count(*) OVER (PARTITION BY part, pos, campaign) AS members FROM whole WHERE campaign = 0 OR day = began), " +
-  "one AS (SELECT part, pos, choice, day, min(kind) AS kind, avg(x) AS x, avg(CASE WHEN grp = 2 THEN x END) AS rx, CASE WHEN campaign = 0 THEN avg(p) ELSE 1 - pow(1 - min(avg(p), 0.999999), max(members)) END AS p, sum(grp = 2) AS nets FROM sized GROUP BY part, pos, choice, day, campaign, CASE WHEN campaign = 0 THEN visitor END), " +
+  "one AS (SELECT part, pos, choice, day, min(kind) AS kind, avg(x) AS x, avg(CASE WHEN grp = 2 THEN x END) AS rx, avg(z) AS z, CASE WHEN campaign = 0 THEN avg(p) ELSE 1 - pow(1 - min(avg(p), 0.999999), max(members)) END AS p, sum(grp = 2) AS nets FROM sized GROUP BY part, pos, choice, day, campaign, CASE WHEN campaign = 0 THEN visitor END), " +
   `w AS (SELECT o.*, pow(0.5, (julianday(?1) - julianday(day)) / ${TRIALS.half}) / p AS f, CASE WHEN day >= coalesce(json_extract(?3, '$."' || part || '.' || pos || '"'), '9999') THEN 1 / p ELSE 0 END AS g FROM one o) `;
 const FORGETTING = "count(*) AS n, sum(f) AS f1, sum(f * f) AS f2, sum(f * x) AS fx, sum(f * x * x) AS fxx";
 export const SCORES =
-  `${WEIGHED}SELECT part, pos, choice, ${FORGETTING}, sum(g > 0) AS gn, sum(g) AS g1, sum(g * g) AS g2, sum(g * x) AS gx, sum(g * x * x) AS gxx, ` +
+  `${WEIGHED}SELECT part, pos, choice, ${FORGETTING}, sum(g > 0) AS gn, sum(g) AS g1, sum(g * g) AS g2, sum(g * x) AS gx, sum(g * x * x) AS gxx, sum(g * z) AS gz, ` +
   "sum(g > 0 AND rx IS NOT NULL) AS rn, coalesce(sum(CASE WHEN g > 0 THEN rx END), 0) AS r1, coalesce(sum(CASE WHEN g > 0 THEN rx * rx END), 0) AS r2, sum(CASE WHEN g > 0 THEN nets ELSE 0 END) AS nets FROM w GROUP BY part, pos, choice";
 const KINDS = `${WEIGHED}SELECT part, pos, kind, choice, ${FORGETTING} FROM w GROUP BY part, pos, kind, choice HAVING count(*) >= ${TRIALS.least} ORDER BY n DESC LIMIT 600`;
 // Who was new at each part, on the day ?1 and in the 14 days before it.
@@ -433,7 +444,7 @@ const TOLD = "SELECT part, place, what, numbers FROM experiment_log WHERE id IN 
 const RECENT = 14;
 // A place goes by its own visitors once it has so many days of them. Before that the part's tell more.
 const OWN_DAYS = 7;
-const ZERO = { n: 0, f1: 0, f2: 0, fx: 0, fxx: 0, gn: 0, g1: 0, g2: 0, gx: 0, gxx: 0, rn: 0, r1: 0, r2: 0, nets: 0 };
+const ZERO = { n: 0, f1: 0, f2: 0, fx: 0, fxx: 0, gn: 0, g1: 0, g2: 0, gx: 0, gxx: 0, gz: 0, rn: 0, r1: 0, r2: 0, nets: 0 };
 const posOf = (place) => `${place.part}.${place.at + 1}`;
 const isHeld = (plan, key) => !plan.on || Object.hasOwn(plan.pins, key);
 const percent = (share) => Math.round(share * 100);
@@ -476,7 +487,8 @@ async function scores({ env, now, at, last, plan, board }, { start, cut }) {
     const byChoice = (list) => Array.from({ length: count }, (_, c) => list.find((r) => r.choice === c) || ZERO);
     const sums = byChoice(all.filter(mine));
     const did = byChoice(each.filter((r) => r.part === part && r.place === id));
-    const { entry, events } = judge(before, { place: key, day: last, next, count, sums, perDay: perDayOf(place, { before, crowd, did, last, start }), passed, others: places, pinned: held });
+    const { perDay, least } = perDayOf(place, { before, crowd, did, last, start });
+    const { entry, events } = judge(before, { place: key, day: last, next, count, sums, perDay, passed, others: places, pinned: held });
     const running = entry.state === "running";
     // The kinds with the most visitors first, as there is only room for so many.
     const kindsOf = running && place.row ? [...new Set(kinds.filter(mine).map((r) => r.kind))] : [];
@@ -497,7 +509,7 @@ async function scores({ env, now, at, last, plan, board }, { start, cut }) {
     }));
     places[key] = entry;
 
-    for (const event of events) tell({ part, id, what: event.what, choice: event.choice, note: whyOf(event, entry), numbers: event.numbers });
+    for (const event of events) tell({ part, id, what: event.what, choice: event.choice, note: whyOf(event, entry, least), numbers: event.numbers });
     if (running && !held && !events.length) {
       const line = told.find((r) => r.part === part && r.place === id);
       const shares = entry.next["*"];
@@ -534,16 +546,21 @@ function countOf(place, before, versions) {
   const fresh = place.choices.findIndex(({ since }, c) => c >= before.low.length && versions.some((version) => isBefore(version, since)));
   return fresh < 0 ? all : fresh;
 }
-// New visitors a day over the last 14 days.
+// New visitors a day over the last 14 days: { perDay, least }. `least` says that there were more, as they were counted over more days
+// than there have been.
 function perDayOf(place, { before, crowd, did, last, start }) {
   const days = (first, most) => Math.min(most, Math.round((startOf(last) - startOf(first)) / DAY) + 1);
-  const each = (list, over) => Math.round((10 * sum(list)) / over) / 10;
+  const each = (list, over, least = false) => ({ perDay: Math.round((10 * sum(list)) / over) / 10, least });
   const own = did.map((r) => r.first).filter(Boolean).sort()[0];
   if (own && days(own, RECENT) >= OWN_DAYS) return each(did.map((r) => r.new || 0), days(own, RECENT));
   // One that has run for as long and that nobody saw: the module has visitors, but they do not come to this.
-  if (!own && before && before.state === "running" && before.since <= last && days(before.since, RECENT) >= OWN_DAYS) return 0;
-  // Those were asked for with one day more.
-  return each(crowd.filter((r) => r.part === place.part).map((r) => r.n), days(start, RECENT + 1));
+  if (!own && before && before.state === "running" && before.since <= last && days(before.since, RECENT) >= OWN_DAYS) return { perDay: 0, least: false };
+  // Those were asked for with one day more. A part without a row that came with a later version is not held to the days before it was
+  // there, though to three at least, as one busy day says little.
+  const all = days(start, RECENT + 1);
+  const there = !place.row && own && own > start ? days(own, RECENT + 1) : all;
+  const over = Math.min(all, Math.max(3, there));
+  return each(crowd.filter((r) => r.part === place.part).map((r) => r.n), over, over > there);
 }
 // How uneven the times are: their spread, as a part of the mean.
 function cvOf(sums) {
@@ -551,18 +568,19 @@ function cvOf(sums) {
   return n >= 100 && x > 0 ? Math.round(100 * Math.sqrt(Math.max(0, (xx * one) / (x * x) - 1))) / 100 : null;
 }
 
-// Why something happened, for the owner.
-export function whyOf({ what, numbers = {} }, entry) {
+const goneOn = ({ was, now }) => `${percent(now)} of 100 went on into the maze with the new way, and ${percent(was)} of 100 without it`;
+// Why something happened, for the owner. least: the visitors a day are at least that many
+export function whyOf({ what, numbers = {} }, entry, least = false) {
   const sure = `${Math.floor(1000 * (numbers.sure || 0)) / 10}%`;
   const visitors = `${grouped(num(numbers.visitors))} visitors`;
   return {
-    started: `About ${Math.round(entry.perDay)} new visitors a day come here, which is enough to learn from.`,
-    won: `It holds bots longest with ${sure} certainty, after ${visitors}.`,
+    started: `${least ? "At least" : "About"} ${least ? Math.floor(entry.perDay) : Math.round(entry.perDay)} new visitors a day come here, which is enough to learn from.`,
+    won: `It holds bots longest with ${sure} certainty, after ${visitors}.${numbers.was === undefined ? "" : ` ${goneOn(numbers)}, so it does not seem to drive them off.`}`,
     confirmed: `Still the best with ${sure} certainty, among ${visitors} of the research group who came after it won.`,
     unconfirmed: `Another way was ahead among ${visitors} of the research group who came after it won. So it is tried again.`,
     open: "Another way was ahead at two looks in a row. So it is tried again.",
     dropped: "Almost surely not the best, at two looks in a row. Only the research group still gets it.",
-    ended: numbers.ending === "same" ? `After ${TRIALS.endDays} days all ways hold bots about equally long. So it stays as it was.` : `After ${TRIALS.endDays} days nobody can tell which way is better. So it stays as it was.`,
+    ended: numbers.ending === "fewer" ? `${goneOn(numbers)}. That is fewer with ${sure} certainty, after ${visitors}. So it stays as it was.` : numbers.ending === "same" ? `After ${TRIALS.endDays} days all ways hold bots about equally long. So it stays as it was.` : `After ${TRIALS.endDays} days nobody can tell which way is better. So it stays as it was.`,
     taken: `Too few visitors come here to learn from. It won at another place: ${placeOf(numbers.from) ? placeInWords(numbers.from) : "one like it"}.`,
     uneven: "The research group did not get the ways evenly. That points to a fault, so nothing is decided here for now.",
   }[what] || "";
@@ -574,8 +592,12 @@ export function whyOf({ what, numbers = {} }, entry) {
 const placeIn = (part) => `${part}.${PARTS[part].places[0].id}`;
 const listed = (names) => names.map((one) => `'${one}'`).join(", ");
 const HERE = `FROM experiment_visitors WHERE day >= ?1 AND part IN (${listed(ROWLESS)}) AND l1 IS NOT NULL`;
-// Everybody of those days with a name from ?2 to ?3, and what it saw last. By the days, as only those can be left out quickly.
-const KEPT = `SELECT * FROM (SELECT part, visitor, grp, l1 AS choice, at, max(day) AS last ${HERE} AND +visitor >= ?2 AND +visitor < ?3 GROUP BY part, visitor) WHERE grp != 1 ORDER BY last DESC, at DESC LIMIT ?4`;
+// How many there are to look through. Those of the first pages do not count here: each run more makes the plan an hour later for
+// everybody, and is one more write.
+const MANY = `SELECT count(*) AS n FROM (SELECT DISTINCT part, visitor ${HERE} AND part != 'front')`;
+// Everybody of those days with a name from ?3 to ?4, and what it saw last. By the days, as only those can be left out quickly. The first
+// pages come last, so that the many visitors there take no room from the others.
+const KEPT = `SELECT * FROM (SELECT part, visitor, grp, l1 AS choice, at, max(day) AS last ${HERE} AND (part != 'front' OR day >= ?2) AND +visitor >= ?3 AND +visitor < ?4 GROUP BY part, visitor) WHERE grp != 1 ORDER BY part = 'front', last DESC, at DESC LIMIT ?5`;
 const SIZES_OF = "SELECT at, live, research, '{}' AS lists FROM experiment_plans WHERE at >= coalesce((SELECT max(at) FROM experiment_plans WHERE at <= ?1), 0) ORDER BY at";
 const pageEdge = (page, pages) => (page === pages ? "g" : Math.ceil((4096 * page) / pages).toString(16).padStart(3, "0"));
 
@@ -596,10 +618,10 @@ async function makePlan(its) {
     // What is pressed in between can make it another plan, and then it begins anew.
     const print = hex(sha256(utf8(JSON.stringify([research, was.research, ROWLESS.map((part) => [lists[placeIn(part)] || null, was.now[placeIn(part)] || null])]))).subarray(0, 4));
     const mine = marks.filter((m) => m.step === `keep ${print}` && m.day === board.day);
-    const oldest = later(today, -TRIALS.keepDays);
-    const pages = mine.length ? mine[0].slices : Math.min(WORK.pages, Math.max(1, Math.ceil((await askTables(env, `SELECT count(*) AS n FROM (SELECT DISTINCT part, visitor ${HERE})`, oldest))[0].n / WORK.page)));
+    const [oldest, front] = [TRIALS.keepDays, WORK.front].map((days) => later(today, -days));
+    const pages = mine.length ? mine[0].slices : Math.min(WORK.pages, Math.max(1, Math.ceil((await askTables(env, MANY, oldest))[0].n / WORK.page)));
     const page = Array.from({ length: pages }, (_, i) => i).find((i) => !mine.some((m) => m.slice === i));
-    if (page !== undefined) return trying(its, "keep", board.day, page, (cut) => keep(its, next, { step: `keep ${print}`, oldest, page, pages, cut }));
+    if (page !== undefined) return trying(its, "keep", board.day, page, (cut) => keep(its, next, { step: `keep ${print}`, oldest, front, page, pages, cut }));
   }
   return trying(its, "plan", board.day, 0, (cut) => take(its, next, { over, cut }));
 }
@@ -611,17 +633,18 @@ const NO_LINES = Object.fromEntries(SLOTS.map((slot) => [slot.key, entryOf(slot,
 
 const GONE = "nothing new, as the plan is not there any more";
 // More than the plan has room for. Once a month is enough to know.
-const cutLine = ({ at, today }, part) => logLine({ key: `cut|${today.slice(0, 7)}|${part}`, at, part, what: "cut", note: `More visitors came here in 30 days than can be remembered. Some who come back may see another way.` });
+const cutLine = ({ at, today }, part) => logLine({ key: `cut|${today.slice(0, 7)}|${part}`, at, part, what: "cut", note: `More visitors came here in ${part === "front" ? WORK.front : TRIALS.keepDays} days than can be remembered. Some who come back may see another way.` });
 
-async function keep(its, next, { step, oldest, page, pages, cut }) {
+async function keep(its, next, { step, oldest, front, page, pages, cut }) {
   const { env, at, plan, board } = its;
   const [low, high] = [page, page + 1].map((i) => pageEdge(i, pages));
   // Names are spread evenly, but not to the last one.
   const [most, room] = [fewer(WORK.page * 1.2, cut), pages > 1 ? Math.ceil((1.2 * TRIALS.kept) / pages) : TRIALS.kept];
-  const [here, plans] = await Promise.all([askTables(env, KEPT, oldest, low, high, most), askTables(env, SIZES_OF, startOf(oldest))]);
+  const [here, plans] = await Promise.all([askTables(env, KEPT, oldest, front, low, high, most), askTables(env, SIZES_OF, startOf(oldest))]);
   const sizes = plans.map(readPlan);
   const found = keptFor(next, here.map((r) => ({ part: r.part, visitor: r.visitor, group: r.grp, choice: r.choice, research: (inForce(sizes, r.at) || { research: null }).research })), room);
-  const full = ROWLESS.filter((part) => here.length >= most || Object.keys(found[part]).length >= room);
+  const last = here.length >= most ? here.at(-1).part : "";
+  const full = ROWLESS.filter((part) => (last && (part === "front" || last !== "front")) || Object.keys(found[part]).length >= room);
   if (await pressedLately(env, at)) return NOT_NOW;
   let taken = false;
   await changeMaze(env, ({ trials }) => {
@@ -639,12 +662,12 @@ async function take(its, next, { over, cut }) {
   const why = next.on !== plan.on || next.research !== plan.research ? "switch" : over.length ? "back" : "daily";
   const lines = [];
   if (next.on) {
-    const { recent, isFull } = await seenToday(its, fewer(WORK.today, cut));
+    const { recent, full } = await seenToday(its, fewer(WORK.today, cut));
     const found = keptFor(next, recent);
     const again = new Set(recent.map(({ part, visitor }) => `${part}|${visitor}`));
     for (const part of ROWLESS) {
       const all = [...Object.entries(found[part]), ...Object.entries(plan.kept[part]).filter(([visitor]) => !again.has(`${part}|${visitor}`))];
-      if (isFull || all.length > TRIALS.kept) lines.push(cutLine(its, part));
+      if (full.includes(part) || all.length > TRIALS.kept) lines.push(cutLine(its, part));
       next.kept[part] = Object.fromEntries(all.slice(0, TRIALS.kept));
     }
   }
@@ -672,23 +695,31 @@ async function take(its, next, { over, cut }) {
 
 // Who saw which choice last since the days that are written down, the newest first. Answers that belong to a part with a row
 // are not asked for, and neither are those that only show a line, which nobody keeps. Only the first place of a part is kept, so an answer that did not show it
-// is left out as well: floor(double16 / 512) % 256 is 0 then (codeOf in trials.js). It is written with a minus here, as nothing else asks
-// Analytics Engine for a remainder, and nobody knows whether it takes one.
+// is left out as well: floor(double16 / 512) % 256 is 0 then (codeOf in trials.js). A part with nothing but a line has the first page of a name in
+// its fourth place, and else nothing that is kept. The first pages are asked for by themselves and get what room is left, as many more
+// come to them than to all others, and those lose more when they get something else. All remainders are written with a minus here, as nothing else asks
+// Analytics Engine for one, and nobody knows whether it takes one.
+const PART_NO = "floor(double16 / 16) - floor(double16 / 512) * 32";
+const ONLY_LINES = Object.values(PARTS).filter(({ places }) => places.every(({ slot }) => slot)).map(({ no }) => `${PART_NO} = ${no}`).join(" OR ");
+const IS_FRONT = `${PART_NO} = ${PARTS.front.no}`;
+const KEEPS = `floor(double16 / 512) - floor(double16 / 131072) * 256 > 0 AND NOT (${ONLY_LINES} OR ${IS_FRONT})`;
+const FRONTS = `(${IS_FRONT} OR (${ONLY_LINES}) AND floor(double16 / ${512 * 256 ** 3}) > 0)`;
 async function seenToday({ env, companies, plan, board }, most) {
-  const others = listed([...[...byKind.keys()].filter((kind) => kind !== "old"), "front", "rest", "store", "builds"]);
+  const modules = listed([...byKind.keys()].filter((kind) => kind !== "old"));
   const since = startOf(later(board.day, 1));
-  const [got, plans] = await Promise.all([
-    sql(env, `SELECT index1 AS ip, double16 AS code, max(${TIME}) AS last FROM ${datasetOf(env)} WHERE ${TIME} >= ${since} AND double16 >= 4 AND floor(double16 / 512) - floor(double16 / 131072) * 256 > 0 AND ${hostsSql(companies)}${withoutIgnored(env)} AND NOT (blob2 IN (${others})) AND NOT (blob9 LIKE 'old.%') GROUP BY ip, code ORDER BY last DESC LIMIT ${most}`),
-    askTables(env, SIZES_OF, since),
-  ]);
+  const ask = (which, limit) => sql(env, `SELECT index1 AS ip, double16 AS code, max(${TIME}) AS last FROM ${datasetOf(env)} WHERE ${TIME} >= ${since} AND double16 >= 4 AND ${which} AND ${hostsSql(companies)}${withoutIgnored(env)} AND NOT (blob2 IN (${modules})) AND NOT (blob9 LIKE 'old.%') GROUP BY ip, code ORDER BY last DESC LIMIT ${limit}`);
+  const [others, plans] = await Promise.all([ask(KEEPS, most), askTables(env, SIZES_OF, since)]);
+  const room = most - others.length;
+  const fronts = room > 0 ? await ask(FRONTS, room) : [];
   const sizes = plans.map(readPlan);
   const name = namer(plan.salt);
   const recent = [];
-  for (const r of got) {
-    const code = readCode(Math.floor(num(r.code) / 4));
+  for (const r of [...others, ...fronts]) {
+    const read = readCode(Math.floor(num(r.code) / 4));
+    const code = read && (read.first || read);
     if (code && ROWLESS.includes(code.part) && code.choices[0] !== null && ADDRESS.test(String(r.ip))) recent.push({ part: code.part, visitor: name(String(r.ip)), group: code.group, choice: code.choices[0], research: (inForce(sizes, num(r.last)) || { research: null }).research });
   }
-  return { recent, isFull: got.length >= most };
+  return { recent, full: ROWLESS.filter((part) => (part === "front" ? fronts.length >= room : room <= 0)) };
 }
 
 // ---- week ------------------------------------------------------------------------------------

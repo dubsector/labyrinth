@@ -13,10 +13,12 @@
 //     busy    all of its places are tried at once; otherwise one after the other, in this order
 //     row     a visitor's choices are kept in its row in the database (memory.js). A part without
 //             one has a single place besides its slot, and its lists have no kinds of bots of their own
-//   a place: { id, name, needs, like?, slot?, choices }, four at the most in a part
+//   a place: { id, name, needs, like?, door?, slot?, choices }, four at the most in a part
 //     needs   what has to be there at a host, or the place is off there. Each is the name of a
 //             switch (features.js), or several in a list, of which one is enough
 //     like    places with the same word are alike: what won at one may be taken over at another
+//     door    the rest of the maze lies behind it. A longer wait there always adds a little time of its own, so a choice
+//             only wins while no fewer visitors seem to go on from it than from choice 0 (judge in trials.js)
 //     slot    only at a slot, a place whose choices are lines that Claude wrote: see SLOT below
 //   a choice: { since, say, value, first?, gone? }
 //     since   the version of the maze it came with
@@ -29,6 +31,7 @@
 
 const NEW = "0.47.0";
 const LINES = "0.49.0";
+const FIRST = "0.50.0";
 // [what it is, value], each with the version it came with, and the words it had at first.
 const since = (version, ...list) => list.map(([say, value, first]) => ({ since: version, say, value, ...(first && { first }) }));
 
@@ -184,13 +187,24 @@ export const PARTS = {
       }),
     ],
   },
+  // The front page of a name of the company, "/" on api., docs., status., intranet., backup. and ci. (trap.js). Most bots that open one
+  // get it in about a second and leave. Up to three seconds nearly all of them wait until the end, and above that many do not.
+  // 0: as the pacing has it (lead in pacing.js). Else at least about so long: what is shorter is made longer, up to three seconds and
+  // not for a bot that is known to leave earlier, and what is longer already stays as it is (firstFor in patience.js). The names
+  // with a module of their own there (old., mail.) and those that show the company's pages (staging., dev.) are not among them, and
+  // neither is the domain itself.
+  // Three of those pages can show a line as well. How both get into one row is in trials.js, at codeOf.
+  front: {
+    no: 18, name: "First pages", busy: true, row: false,
+    places: [{ id: "wait", name: "How long the first page of a name takes", needs: [], door: true, choices: since(FIRST, ["quick at first, longer with each page a bot has read", 0], ["at least about 2.5 seconds", 2500]) }],
+  },
 };
 
-// All places by their key, "old.wait": { key, part, id, at, row, busy, name, needs, like, slot, choices }. `slot` is null but at a slot.
+// All places by their key, "old.wait": { key, part, id, at, row, busy, name, needs, like, door, slot, choices }. `slot` is null but at a slot.
 // `at` is where the place stands in its part, from 0: it is c1 to c4 and p1 to p4 in the
 // tables, there from 1. In the order in which they are tried.
 export const PLACES = Object.fromEntries(
-  Object.entries(PARTS).flatMap(([part, { row, busy, places }]) => places.map((place, at) => [`${part}.${place.id}`, { like: "", slot: null, ...place, key: `${part}.${place.id}`, part, at, row, busy }]))
+  Object.entries(PARTS).flatMap(([part, { row, busy, places }]) => places.map((place, at) => [`${part}.${place.id}`, { like: "", door: false, slot: null, ...place, key: `${part}.${place.id}`, part, at, row, busy }]))
 );
 // The two kinds of places apart, each in the same order. What is written by hand goes through the verdicts of trials.js, and
 // whatever scores or lists those goes through WAYS. The slots have texts.js.

@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { hmac, utf8 } from "../src/hmac.js";
 import { isHeldOut, PATIENCE } from "../src/patience.js";
 import { PARTS, PLACES } from "../src/places.js";
-import { TRIALS, beliefsOf, chanceOf, chancesAt, chancesOf, choose, codeOf, crowdOf, gainOf, groupOf, judge, keptFor, kindOf, listsFor, namer, normalizeBoard, normalizePlan, pack, pickBy, printOf, readCode, sharesFrom, tileOf, unpack, whenSure } from "../src/trials.js";
+import { TRIALS, leastAt, beliefsOf, chanceOf, chancesAt, chancesOf, choose, codeOf, crowdOf, gainOf, groupOf, judge, keptFor, kindOf, listsFor, namer, normalizeBoard, normalizePlan, pack, pickBy, printOf, readCode, sharesFrom, tileOf, unpack, whenSure } from "../src/trials.js";
 
 const SALT = "0123456789abcdef0123456789abcdef";
 const NOW = 1798350000000;
@@ -278,6 +278,27 @@ test("the recorded number goes there and back, beside the page tests", () => {
   for (const bad of [0, -4, 1.5, NaN, 2 ** 40, 3, 4 * 31, "9", null]) assert.equal(readCode(bad), null, String(bad));
 });
 
+test("the first page of a name goes into one row with the line that it shows, and both come back", () => {
+  for (const [part, id] of [["api", "notice"], ["backup", "line"], ["ci", "line"]]) {
+    for (const group of [0, 1, 2, 3]) {
+      for (const [line, wait] of [[0, 0], [7, 1], [254, 254]]) {
+        const given = { group, choice: { [id]: line }, on: { [id]: true } };
+        const code = codeOf(part, given, [id], { group, choice: { wait } });
+        assert.ok(Number.isSafeInteger(3 + 4 * code) && code < 2 ** 39);
+        assert.deepEqual(readCode(code), { group, part, choices: [line, null, null, null], first: { group, part: "front", choices: [wait, null, null, null] } });
+        // Without it the number is what it always was.
+        assert.deepEqual(readCode(codeOf(part, given, [id])), { group, part, choices: [line, null, null, null] });
+        assert.equal(codeOf(part, given, [id], null), group + 4 * (PARTS[part].no + 32 * (line + 1)));
+      }
+    }
+  }
+  // A part with places of its own has no room for it.
+  const old = { group: 3, choice: { wait: 1, note: 4 }, on: {} };
+  assert.equal(codeOf("old", old, ["wait", "note"], { group: 3, choice: { wait: 1 } }), codeOf("old", old, ["wait", "note"]));
+  assert.deepEqual(readCode(codeOf("old", old, ["wait", "note"])).choices, [1, null, null, 4]);
+  assert.deepEqual(readCode(codeOf("front", { group: 2, choice: { wait: 1 } }, ["wait"])), { group: 2, part: "front", choices: [1, null, null, null] });
+});
+
 test("a fingerprint is of what a choice is", () => {
   for (const { part, id, choices } of Object.values(PLACES)) for (let c = 0; c < choices.length; c++) assert.match(printOf(part, id, c), /^[0-9a-f]{16}$/);
   for (const [part, id, c] of [["old", "wait", 9], ["old", "nothing", 0], ["constructor", "x", 0], ["old", "wait", "length"]]) assert.equal(printOf(part, id, c), "");
@@ -285,7 +306,7 @@ test("a fingerprint is of what a choice is", () => {
 
 test("a damaged plan becomes a safe one, or none", () => {
   for (const bad of [null, undefined, 7, "x", [], {}, { salt: "short" }, { salt: SALT.toUpperCase() }, { salt: 7 }]) assert.equal(normalizePlan(bad), null);
-  const empty = { v: 1, salt: SALT, on: false, texts: false, asOf: "", research: 2, now: {}, from: 0, was: null, pins: {}, kept: { sent: {}, files: {}, onward: {} }, want: { on: false, research: 2 }, pressed: null };
+  const empty = { v: 1, salt: SALT, on: false, texts: false, asOf: "", research: 2, now: {}, from: 0, was: null, pins: {}, kept: { sent: {}, files: {}, onward: {}, front: {} }, want: { on: false, research: 2 }, pressed: null };
   assert.deepEqual(normalizePlan({ salt: SALT }), empty);
   for (const asOf of ["2026-02-30", "2026-13-01", "9999-99-99", "2027-02-29", "2026-00-10", "2026-04-31"]) assert.equal(normalizePlan({ salt: SALT, asOf }).asOf, "", asOf);
   for (const asOf of ["2028-02-29", "2026-12-31", "2026-04-30"]) assert.equal(normalizePlan({ salt: SALT, asOf }).asOf, asOf);
@@ -303,15 +324,15 @@ test("a damaged plan becomes a safe one, or none", () => {
   assert.deepEqual(plan, {
     v: 1, salt: SALT, on: true, texts: false, asOf: "", research: 3, from: 5,
     now: { "old.wait": { "*": [third, third, third], Nmap: [0.2, 0.3, 0.5] }, "map.lead": { "*": [1, 0] }, "sent.wait": { "*": [0.5, 0.5] } },
-    was: { research: 2, now: { "sent.wait": { "*": [1, 0] } } }, pins: { "old.wait": 7 }, kept: { sent: {}, files: { a1b2c3d4e5f6: 1 }, onward: {} }, want: { on: true, research: 3 }, pressed: null,
+    was: { research: 2, now: { "sent.wait": { "*": [1, 0] } } }, pins: { "old.wait": 7 }, kept: { sent: {}, files: { a1b2c3d4e5f6: 1 }, onward: {}, front: {} }, want: { on: true, research: 3 }, pressed: null,
   });
   assert.deepEqual(normalizePlan(JSON.parse(JSON.stringify(plan))), plan, "and stays as it is");
   // No more than so many visitors and kinds of bots.
   const many = Object.fromEntries(Array.from({ length: TRIALS.kept + 9 }, (_, i) => [i.toString(16).padStart(12, "0"), i % 2]));
   const bots = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`bot ${i}`, [0.5, 0.5]]));
-  const large = normalizePlan({ salt: SALT, kept: { sent: many, files: many, onward: many }, now: { "old.lead": { "*": [1, 0], ...bots } } });
+  const large = normalizePlan({ salt: SALT, kept: { sent: many, files: many, onward: many, front: many }, now: { "old.lead": { "*": [1, 0], ...bots } } });
   // So many for each part: a busy one takes no room from the others.
-  assert.deepEqual(Object.values(large.kept).map((one) => Object.keys(one).length), [TRIALS.kept, TRIALS.kept, TRIALS.kept]);
+  assert.deepEqual(Object.values(large.kept).map((one) => Object.keys(one).length), [TRIALS.kept, TRIALS.kept, TRIALS.kept, TRIALS.kept]);
   assert.equal(Object.keys(large.now["old.lead"]).length, TRIALS.kinds + 1);
 });
 
@@ -569,6 +590,32 @@ test("won only on whole weeks, with enough visitors, and from 99.5 of 100", () =
   assert.ok(near99.state === "running" && near99.sure > 0.98 && near99.sure < 0.995, `${near99.sure}`);
   // Under 30 visitors nobody leads yet.
   assert.deepEqual([next(start, "old.lead", 7, [seen(29, 20), seen(400, 60)]).entry].map(({ lead, sure }) => [lead, sure]), [[null, null]]);
+});
+
+test("at a door a longer wait does not win by its own seconds while fewer go on from it", () => {
+  const start = running("front.wait");
+  // So many visitors of each choice, and how many of 100 of them went on.
+  const at = (n, was, now) => next(start, "front.wait", 7, [seen(n, 2, { gz: (n * was) / 100 }), seen(n, 5, { gz: (n * now) / 100 })]);
+  for (const [was, now] of [[0, 0], [8, 8], [8, 9]]) {
+    const { entry, events } = at(400, was, now);
+    assert.deepEqual([entry.state, entry.lead, whats(events)], ["won", 1, ["won"]], `${was} and ${now}`);
+    assert.deepEqual([events[0].numbers.was, events[0].numbers.now], [was / 100, now / 100]);
+  }
+  // A little fewer: nothing is decided yet. Surely fewer: it ends, and all get it as it was.
+  const less = at(400, 8, 6.5);
+  assert.deepEqual([less.entry.state, less.entry.lead, less.events], ["running", 1, []]);
+  const lost = at(400, 8, 3);
+  assert.deepEqual([lost.entry.state, lost.entry.ending, whats(lost.events), lost.events[0].numbers.ending], ["ended", "fewer", ["ended"], "fewer"]);
+  assert.ok(lost.events[0].numbers.sure >= TRIALS.doorSure);
+  assert.deepEqual(listsFor("front.wait", lost.entry, { count: 2 }), { "*": [1, 0] });
+  assert.equal(normalizeBoard({ places: { "front.wait": lost.entry } }).places["front.wait"].ending, "fewer");
+  // With so few visitors nobody can see whether fewer go on.
+  assert.equal(at(TRIALS.doorLeast - 1, 0, 0).entry.state, "running");
+  assert.equal(at(TRIALS.doorLeast, 0, 0).entry.state, "won");
+  // Where the way it was is ahead there is nothing to ask, and no other place asks for it.
+  assert.equal(next(start, "front.wait", 7, [seen(400, 5, { gz: 0 }), seen(400, 2, { gz: 40 })]).entry.state, "won");
+  const other = next(running("old.lead"), "old.lead", 7, [seen(400, 20, { gz: 40 }), seen(400, 60, { gz: 0 })]);
+  assert.deepEqual([other.entry.state, Object.hasOwn(other.events[0].numbers, "was")], ["won", false]);
 });
 
 test("a choice is dropped at the second look running, two always stay, and research goes on seeing it", () => {
@@ -940,7 +987,7 @@ test("only those are named in the plan whose choice would move, the newest first
   const learned = visitors.filter(({ group }) => group === 3);
   assert.ok(Object.hasOwn(all.files, learned[0].visitor) && !Object.hasOwn(all.files, learned.at(-1).visitor));
   // Parts with a row, and a second row of the same visitor, are left out.
-  assert.deepEqual(keptFor(planOf({ "old.wait": THIRDS }), [{ part: "old", visitor: "a1b2c3d4e5f6", group: 3, choice: 2 }]), { sent: {}, files: {}, onward: {} });
+  assert.deepEqual(keptFor(planOf({ "old.wait": THIRDS }), [{ part: "old", visitor: "a1b2c3d4e5f6", group: 3, choice: 2 }]), { sent: {}, files: {}, onward: {}, front: {} });
   const twice = [1, 0].map((choice) => ({ part: "files", visitor: learned[0].visitor, group: 3, choice, research: 2 }));
   assert.deepEqual(keptFor(planOf({ "files.beside": { "*": [0, 1] } }), twice).files, {});
   // Turned on again after an "Off": until then it is choice 0 for all.
@@ -980,6 +1027,10 @@ test("when to expect an answer", () => {
   // Steadier visitors are quicker.
   assert.deepEqual(whenSure({ perDay: 20, cv: 1.25, count: 2 }), { third: 7, twice: 2 });
   assert.deepEqual([3, 4].map((count) => whenSure({ perDay: 200, count }).third), [5, 7]);
+  // Where the times are very even, the least number of visitors decides.
+  assert.deepEqual(whenSure({ perDay: 20, cv: 0.4, count: 2 }).twice, 2);
+  assert.ok(whenSure({ perDay: 20, cv: 0.4, count: 2, least: leastAt({ door: true }) }).twice >= 3);
+  assert.equal(whenSure({ perDay: 5, cv: 0.4, count: 2, least: 200 }).twice, 13);
 });
 
 test("the same days give the same verdicts, and what is handed in is not changed", () => {
