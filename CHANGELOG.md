@@ -11,6 +11,15 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
+## Dashboard 0.98.0 (dashboard-v0.98.0)
+
+- Live: the maze and the mark float higher above the globe, and the lines rise to them in wide arches.
+- Live: the inner ring of the maze turns the other way than the one around it. The outer wall stands still, and its opening is where all lines end.
+- Live: a dot runs up its line as far as the opening of the maze. When a bot takes something, three dots come out of there and run down to it. Nothing runs inside the maze any more, so the lines no longer take turns.
+- Live: whoever zooms in no longer takes the maze and the mark along. They stay on top of the globe, grow with it and move out of the picture.
+
+Sites need to do nothing.
+
 ## Dashboard 0.97.0 (dashboard-v0.97.0)
 
 - Fixed: one crew could show up as several campaigns. Some share one list of paths out over a few machines and come back hours later with new addresses, so no address is like most of the others. Two groups are now one campaign when every address in the smaller one has a counterpart of its own in the other, at the same provider and with the same program.
