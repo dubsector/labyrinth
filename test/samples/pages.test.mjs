@@ -252,6 +252,8 @@ const UNREAD = ["archive", "ended", "ipsum", "lists", "makers", "mine", "seen"];
 const SIGNING = ["code", "state"];
 // The way in and out, and files that are the same for everybody.
 const FIXED = ["callback", "logout", "inter", "mono", "app", "icon192", "icon512", "maskable"];
+// Not a page: a connection for the Live page (room.test.mjs has what it does).
+const DOORS = ["liveRoom"];
 
 // Everything but the text that has to be so on every page.
 function faultsOf({ headers, body }) {
@@ -329,6 +331,25 @@ for (const [name, type, ...all] of FILES) {
   });
 }
 
+for (const name of DOORS) {
+  test(`${name}: is shut without a session, and says nothing of what it was asked`, async () => {
+    const at = dashboardPages("/lab")[name];
+    for (const text of Object.values(TEXTS)) {
+      const env = await withAccounts(settings(text));
+      const res = await dashboard(new Request(`https://lab.test${at}?account=${encodeURIComponent(text)}`, { headers: { upgrade: "websocket", origin: "https://lab.test" } }), env);
+      const body = await res.text();
+      assert.equal(res.status, 403);
+      assert.match(body, /Your session has ended/, "refused, and not sent off to sign in");
+      assert.deepEqual(faultsOf({ headers: res.headers, body }), []);
+      assert.doesNotMatch(body, /made-up/);
+      // Signed in, but not from the Live page.
+      const inside = await drawn(`${at}?account=TEXT`, text, true);
+      assert.ok([404, 426].includes(inside.status), String(inside.status));
+      assert.doesNotMatch(inside.body, /made-up/);
+    }
+  });
+}
+
 // These come last, as the first of them looks at what the pages above have asked for.
 test("no record that a page reads is missing here", () => {
   const there = Object.keys(records("a"));
@@ -337,7 +358,7 @@ test("no record that a page reads is missing here", () => {
 });
 
 test("no page, and nothing that a page can be asked for, is missing here", () => {
-  assert.deepEqual([...new Set([...ASKED, ...FILES].map(([name]) => name)), ...FIXED].sort(), Object.keys(dashboardPages("")).sort());
+  assert.deepEqual([...new Set([...ASKED, ...FILES].map(([name]) => name)), ...FIXED, ...DOORS].sort(), Object.keys(dashboardPages("")).sort());
   const code = (file) => readFileSync(new URL(`../../src/${file}`, import.meta.url), "utf8");
   const own = code("dashboard.js");
   const files = ["dashboard.js", ...new Set([...own.matchAll(/import\("\.\/([\w-]+\.js)"\)/g)].map(([, file]) => file))];
