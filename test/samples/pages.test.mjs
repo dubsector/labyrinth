@@ -12,7 +12,7 @@ import { dashboard } from "../../src/dashboard.js";
 import { forgetMakers } from "../../src/known.js";
 import { forgetLive } from "../../src/live.js";
 import { forgetPayloads } from "../../src/payloads.js";
-import { KEYS, dashboardPages } from "../../src/store.js";
+import { COPY_IDS, KEYS, dashboardPages } from "../../src/store.js";
 
 // A sign, and the letter that stands for it in the plain text.
 const SIGNS = { '"': "Q", "'": "J", "<": "Z", ">": "X", "&": "V", "`": "K", "\u202e": "U" };
@@ -50,7 +50,7 @@ const cookieFor = (email) => {
 // Every record the pages read, with the text wherever a scanner's or a person's words go.
 function records(text) {
   const at = NOW * 1000;
-  return {
+  const docs = {
     [KEYS.gangs]: { v: 1, at: NOW, gangs: [{ id: 1, name: text, first: NOW - 9, last: NOW, probes: 3, ms: 9, why: ["paths", text], tools: [text], providers: [text], paths: [text], members: { [ip]: NOW, [text]: NOW } }] },
     [KEYS.known]: { v: 1, at: NOW, bots: [{ name: text, kind: text, about: text, addresses: 1, probes: 1, ms: 1, last: NOW, ips: { "192.0.2.2": ["fake", NOW], [text]: ["real", NOW] } }] },
     [KEYS.badges]: { v: 1, at: NOW, ips: { [ip]: [3, NOW], [text]: [3, NOW] } },
@@ -94,6 +94,16 @@ function records(text) {
       bot: { ip, clients: [text], networks: [text], countries: [text], cities: [text], registered: [text], after: [text], campaign: text, known: { name: text, kind: text, role: text, given: text, verdict: "" }, what: { label: text, what: text, url: `https://made-up.test/${text}` }, totals: { n: 1, first: NOW, last: NOW }, steps: [{ t: NOW, path: text }], panel: { rated: { score: 5, level: text, reasons: [{ from: "Shodan", text, strength: "weak" }] }, hosts: [text] } },
     },
     [KEYS.decisions]: { v: 1, day: "", today: {}, labels: [{ name: text, ua: text, why: text, at }], bait: [{ path: `/${text}`, target: text, why: text, at }] },
+  };
+  // The same of all accounts together, each entry seen in this one and in the other
+  // (all-accounts.js). A campaign has a number of its own there.
+  const both = (list, more = (e) => (e.gang ? { gang: COPY_IDS + e.gang } : {})) => list.map((e) => ({ ...e, ...more(e), in: [0, 1] }));
+  const [gangs, known, wanted] = [docs[KEYS.gangs], docs[KEYS.known], docs[KEYS.wanted]];
+  return {
+    ...docs,
+    [`${KEYS.gangs}-all`]: { ...gangs, all: [0, 1], gangs: both(gangs.gangs, (g) => ({ id: COPY_IDS + g.id })) },
+    [`${KEYS.known}-all`]: { ...known, v: 2, all: [0, 1], bots: both(known.bots) },
+    [`${KEYS.wanted}-all`]: { ...wanted, all: [0, 1], list: both(wanted.list), gone: both(wanted.gone) },
   };
 }
 
@@ -206,17 +216,17 @@ const ASKED = [
   ["learn", 380, "", "?done=TEXT"],
   ["way", 150, ""],
   ["trials", 1200, "", "?done=TEXT"],
-  ["wanted", 800, ""],
+  ["wanted", 2200, "", "?account=home"],
   // Its words all come from lists, so only its top has the text.
   ["reports", 52, ""],
-  ["history", 550, ""],
+  ["history", 1600, "", "?account=home", "?account=1"],
   ["sites", 850, "", "?done=TEXT", "?add=TEXT", "?sure=a.test", "?sure=TEXT"],
   ["daedalus", 220, "", "?host=a.test", "?host=company.test", "?host=TEXT", "?host=company.test&do=TEXT"],
-  ["gangs", 570, "", "?done=TEXT"],
+  ["gangs", 1080, "", "?done=TEXT", "?account=home"],
   ["payloads", 1850, "", "?campaign=1", "?campaign=TEXT"],
-  ["known", 150, ""],
+  ["known", 430, "", "?account=home"],
   ["bot", 620, `?ip=${ip}`, `?ip=${ip}&done=TEXT`],
-  ["bot", 600, "?campaign=1", "?gang=1"],
+  ["bot", 1500, "?campaign=1", "?gang=1", `?campaign=${COPY_IDS + 1}`, `?gang=${COPY_IDS + 1}`],
   // What shows when the pointer rests on a bot.
   ["bot", 52, `?ip=${ip}&peek=1`],
   ["settings", 1080, ...SETTINGS.map((show) => `?show=${show}`), "?show=accounts&ask=1", "?show=TEXT&done=TEXT"],
