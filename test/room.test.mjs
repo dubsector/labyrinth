@@ -161,6 +161,30 @@ test("whoever is removed or signs out is cut off at once, and nobody stays longe
   assert.equal(d.code, 1008, "a page has nothing to say");
 });
 
+test("whatever happens while a page is just being let in counts for it too", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: NOON });
+  // Its lists take a while to come.
+  const begin = () => { let go; const wait = new Promise((done) => (go = done)); const it = roomWith({ LABYRINTH_KV: { get: async () => (await wait, null) } }); return { it, go }; };
+  for (const [what, body] of [["close", { session: "s1" }], ["switch", { on: false }], ["forget", { account: 1 }]]) {
+    const { it, go } = begin();
+    await post(it.room, "visits", { enter: [visit(1)] });
+    const joining = join(it);
+    await post(it.room, what, body);
+    go();
+    assert.equal(await joining, 503, what);
+    assert.equal(it.room.pages().length, 0);
+  }
+  const { it, go } = begin();
+  await post(it.room, "visits", { enter: [visit(1)] });
+  const all = Array.from({ length: ROOM.pages + 5 }, () => join(it));
+  await post(it.room, "visits", { enter: [visit(2)] });
+  await post(it.room, "visits", { leave: [visit(1, { ms: 5 })] });
+  go();
+  const got = await Promise.all(all);
+  assert.deepEqual(got[0].got[0].list.map((b) => b.id), ["v2"]);
+  assert.equal(got.filter((one) => one === 429).length, 5);
+});
+
 test("switched off it takes nothing, lets nobody in and stays off", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: NOON });
   const it = roomWith();

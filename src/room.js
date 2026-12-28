@@ -47,6 +47,8 @@ export class LiveRoom {
     this.words = null;
     /** @type {any} */
     this.own = null;
+    // How often connections were ended from outside, for one that is just being made.
+    this.ends = 0;
   }
 
   // Only the Workers that are bound to the room can call it. It has no address.
@@ -62,6 +64,7 @@ export class LiveRoom {
     try { asked = JSON.parse(said); } catch {}
     if (!asked || typeof asked !== "object") return json({ error: "form" }, 400);
     if (what === "/visits") return this.visits(asked, now);
+    this.ends++;
     if (what === "/close") return json({ closed: this.end((at) => (asked.who ? at.who === asked.who : Boolean(asked.session) && at.session === asked.session), ENDS.out) });
     // What an account said is not to be believed any more, or belongs to it no longer.
     if (what === "/forget") {
@@ -151,17 +154,20 @@ export class LiveRoom {
     if (this.off) return json({ off: true }, 403);
     if (this.day === dayOf(now) && this.total() >= ROOM.day) return json({ full: true }, 429);
     if ((request.headers.get("upgrade") || "").toLowerCase() !== "websocket") return json({ error: "form" }, 426);
+    const ends = this.ends;
+    const draw = await this.ready(now);
+    // Much can happen while that is read. Whoever was sent away meanwhile, or whatever was
+    // switched off, is looked at anew when the page asks again. From here on nothing waits.
+    if (!draw || ends !== this.ends) return json({ error: "later" }, 503);
     this.end((at) => at.until <= now, ENDS.again);
     if (this.pages().length >= ROOM.pages) return json({ full: true }, 429);
     this.sweep(now);
-    const list = await this.drawn([...this.inside.values()], now);
-    if (!list) return json({ error: "later" }, 503);
     // @ts-ignore
     const [mine, theirs] = Object.values(new WebSocketPair());
     const at = { who: request.headers.get("x-room-who") || "", session: request.headers.get("x-room-session") || "", account: request.headers.get("x-room-account") || "", until: Math.min(now + ROOM.open, Number(request.headers.get("x-room-until")) || 0) };
     this.ctx.acceptWebSocket(theirs);
     theirs.serializeAttachment(at);
-    this.send(theirs, { now: Date.now(), list: list.filter((b) => shows(at, b)) });
+    this.send(theirs, { now: Date.now(), list: draw([...this.inside.values()]).filter((b) => shows(at, b)) });
     // @ts-ignore
     return new Response(null, { status: 101, webSocket: mine });
   }
@@ -191,9 +197,10 @@ export class LiveRoom {
   async tell(enter, leave, now) {
     this.end((at) => !(at.until > now), ENDS.again);
     if (!(enter.length || leave.length) || !this.pages().length) return;
-    const [came, went] = await Promise.all([this.drawn(enter, now), this.drawn(leave, now)]);
+    const draw = await this.ready(now);
     // They go by the records until it can be read again.
-    if (!came || !went) return void this.end(() => true, ENDS.again);
+    if (!draw) return void this.end(() => true, ENDS.again);
+    const [came, went] = [draw(enter), draw(leave)];
     // Asked for again: drawing may have waited, and somebody may have been sent away.
     for (const ws of this.pages()) {
       const at = ws.deserializeAttachment() || {};
@@ -204,14 +211,13 @@ export class LiveRoom {
   // As the page draws them (drawnFrom in live.js), without the owner's own visits. What was
   // decided about names is read again after a while, and much sooner whose addresses are left
   // out. Null where that can't be read, as nobody knows then whom it would show.
-  async drawn(visits, now) {
-    if (!visits.length) return [];
+  async ready(now) {
     const words = import("./room-words.js");
     if (!this.words || now - this.words.at > ROOM.rules) this.words = { at: now, made: words.then(({ wordsFor }) => wordsFor(this.env)) };
     if (!this.own || now - this.own.at > ROOM.own) this.own = { at: now, made: words.then(({ ownOf }) => ownOf(this.env)) };
     try {
       const [draw, own] = await Promise.all([this.words.made, this.own.made]);
-      return draw(visits, own);
+      return (visits) => draw(visits, own);
     } catch (err) {
       this.words = this.own = null;
       console.log("labyrinth", "the room could not draw:", String(err && err.message));

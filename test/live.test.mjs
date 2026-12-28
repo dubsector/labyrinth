@@ -1404,3 +1404,29 @@ test("live without the numbers of the hour, the page still says who is there, an
   assert.match(page.named.state.textContent, /^Live, as it happens\. The numbers/);
   assert.ok(page.asks.length >= 3);
 });
+
+test("word that comes late still completes the line, and never sets the clock back", async () => {
+  const page = browser({ room: "/live/room", answer: answers(() => []) });
+  await page.settle();
+  page.sockets[0].say({ list: [] });
+  const one = here(page, 1, { until: page.now() + 25000 });
+  page.sockets[0].say({ enter: [one] });
+  await page.pass(28);
+  assert.match(lines(page)[0], /left/);
+  page.sockets[0].say({ leave: [{ ...one, ms: 20000, stayed: true }] });
+  assert.match(lines(page)[0], /20sstayed to the end/);
+  const two = here(page, 2, { ip: "192.0.2.2" });
+  page.sockets[0].say({ enter: [two] });
+  await page.pass(50);
+  page.sockets[0].onmessage({ data: JSON.stringify({ now: page.now() - 40000, enter: [here(page, 3, { ip: "192.0.2.3" })] }) });
+  assert.ok(lines(page).some((l) => /192\.0\.2\.2 .*0:50stuck/.test(l)), lines(page).join(" / "));
+});
+
+test("without a room the newest that is heard of is on top, as ever", async () => {
+  const page = browser({ answer: answers(() => [row({ t: begun + 100, ms: 600000, ip: "192.0.2.9" }), ...Array.from({ length: 8 }, (_, i) => row({ t: begun - 40 + i * 5, ms: 3000 }))]) });
+  await page.settle();
+  const late = browser({ answer: (now) => answers(() => [...(now > (begun + 60) * 1000 ? [row({ t: begun + 50, ms: 600000, ip: "192.0.2.9" })] : []), ...Array.from({ length: 8 }, (_, i) => row({ t: begun - 80 + i * 5, ms: 3000 }))])(now) });
+  await late.settle();
+  await late.pass(90);
+  assert.match(lines(late)[0], /192\.0\.2\.9/);
+});

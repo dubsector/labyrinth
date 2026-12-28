@@ -278,7 +278,7 @@ function begin(b, now, fresh) {
   fly(b, now, fresh);
   leave(b, now);
   // The newest is at the top. One that is heard of late goes where it belongs.
-  const li = lineOf(b), below = [...list.children].find((other) => other.at <= b.from);
+  const li = lineOf(b), below = HAS.room ? [...list.children].find((other) => other.at <= b.from) : list.children[0];
   li.at = b.from;
   const top = !list.children.length || below === list.children[0];
   if (top) list.prepend(li);
@@ -354,7 +354,7 @@ function fly(b, now, fresh) {
   if (n > (a.asked.get(a.what) || 0) + 2 && !mine.some((other) => other.kind === b.kind)) [a.what, a.kind] = [b.what, b.kind];
   for (const one of mine) {
     // All it had belongs to others now, so nobody is left to end it later.
-    if (!one.asks.length) { one.until = Math.min(one.until, now); one.held = Math.min(one.held, now); continue; }
+    if (!one.asks.length) { if (!HAS.room) continue; one.until = Math.min(one.until, now); one.held = Math.min(one.held, now); continue; }
     one.until = Math.max(...one.asks.map((r) => r.until));
     one.held = Math.max(...one.asks.map((r) => r.to));
     // The last one stays, as the arc fades by it.
@@ -1048,10 +1048,11 @@ async function ask() {
 // The quickest answer says best what time it is there, and the clock never runs backwards.
 // A larger step is a computer whose own clock was set.
 let timed = false;
-function timeIs(now) {
+// sure: not for word from the room, which can have been held up on the way for long.
+function timeIs(now, sure = true) {
   const by = Number(now) - Date.now();
   right = Math.max(right, by);
-  if (!timed || Math.abs(by - ahead) > 30000) ahead = right = by;
+  if (!timed || by - ahead > 30000 || (sure && ahead - by > 30000)) ahead = right = by;
   timed = true;
 }
 
@@ -1101,7 +1102,7 @@ function hush() {
   for (const ws of both) if (ws) ws.close();
 }
 function hear(got) {
-  timeIs(got.now);
+  timeIs(got.now, Boolean(got.list));
   const now = clock();
   step(now, true);
   if (got.list) {
@@ -1136,6 +1137,7 @@ function left(b, now) {
   for (const one of heard.keys()) { if (heard.size <= 2000) break; heard.delete(one); }
   const had = inside.get(b.id);
   if (had) end(had, b.ms, b.stayed, now);
+  else if (lost.has(b.id)) found(lost.get(b.id), b);
   else if (!known.has(b.id)) {
     remember(b);
     b.from = Math.min(b.from, now - b.ms);
@@ -1147,6 +1149,12 @@ function end(b, ms, stayed, now) {
   inside.delete(b.id);
   Object.assign(b, { ms, stayed, open: false, to: Math.min(now, b.from + ms) });
   landed(b, now);
+}
+// How long one was there that had left without a word.
+function found(b, { ms, stayed }) {
+  lost.delete(b.id);
+  Object.assign(b, { ms, stayed, lost: false, over: null, to: Math.min(clock(), b.from + ms) });
+  settle(b, clock());
 }
 // Whether a record is of a visit that the room has told of already.
 function wasHeard(b) {
@@ -1161,11 +1169,7 @@ function wasHeard(b) {
   const its = (one) => sameAs(one) === same && Math.abs(one.from - (at - b.ms)) < 4000;
   const open = [...inside.values()].find(its), gone = !open && [...lost.values()].find(its);
   if (open) end(open, b.ms, b.stayed, clock());
-  if (gone) {
-    lost.delete(gone.id);
-    Object.assign(gone, { ms: b.ms, stayed: b.stayed, lost: false, over: null, to: Math.min(clock(), gone.from + b.ms) });
-    settle(gone, clock());
-  }
+  if (gone) found(gone, b);
   return Boolean(open || gone);
 }
 // Where bots are shown as they come, one that was held back goes to when it was there.
