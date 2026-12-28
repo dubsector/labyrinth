@@ -11,6 +11,12 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
+## Dashboard 0.101.0 (dashboard-v0.101.0)
+
+- Fixed: the names that got no answer before 0.99.0 were only looked up once more when they came again. Now all of them are, once, whenever they came.
+
+Sites need to do nothing.
+
 ## Dashboard 0.100.0 (dashboard-v0.100.0)
 
 - It carries Maze 0.50.0.
