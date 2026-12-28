@@ -52,14 +52,14 @@ export async function collectBot(run, { ips, dataset, except = "", alone = false
   const recent = `FROM ${dataset} WHERE timestamp > NOW() - INTERVAL '${DAYS}' DAY`;
   const from = `${recent} AND index1 IN (${list.join(", ")})${except}`;
   const n = "sum(_sample_interval) AS n, sum(double2 * _sample_interval) AS ms";
-  const seen = "min(toUnixTimestamp(timestamp)) AS first, max(toUnixTimestamp(timestamp)) AS last";
+  const seen = "min(${time}) AS first, max(${time}) AS last";
   const [[totals = {}], who, did, steps] = await Promise.all([
     run(`SELECT ${n}, sum(double3 * _sample_interval) AS stayed, sumIf(_sample_interval, double2 > 0) AS timed, max(double2) AS longest, ${seen} ${from} LIMIT 1`),
     run(
       `SELECT index1 AS ip, blob3 AS tool, blob4 AS ua, blob12 AS sig, blob13 AS stack, blob14 AS headers, blob15 AS transport, blob5 AS asn, blob6 AS org, blob7 AS country, blob8 AS city, ${n}, ${seen} ` +
         `${from} GROUP BY ip, tool, ua, sig, stack, headers, transport, asn, org, country, city ORDER BY n DESC LIMIT ${BOT_LIMITS.groups}`
     ),
-    run(`SELECT blob1 AS path, blob2 AS kind, max(double6) AS lure, max(double3) AS stayed, max(double2) AS longest, ${n}, max(toUnixTimestamp(timestamp)) AS last ${from} GROUP BY path, kind ORDER BY ms DESC LIMIT ${BOT_LIMITS.groups}`),
+    run(`SELECT blob1 AS path, blob2 AS kind, max(double6) AS lure, max(double3) AS stayed, max(double2) AS longest, ${n}, max(${time}) AS last ${from} GROUP BY path, kind ORDER BY ms DESC LIMIT ${BOT_LIMITS.groups}`),
     run(
       `SELECT ${time} AS t, index1 AS ip, blob1 AS path, blob2 AS kind, double2 AS ms, double3 AS stayed, blob9 AS site, blob20 AS sent, ` +
         `double6 AS lure, double7 AS flags, blob19 AS token, double13 AS net, double14 AS used, double15 AS from_net, double16 AS tests, double19 AS far, double20 AS payload ${from} ORDER BY t DESC LIMIT ${BOT_LIMITS.steps}`
@@ -74,11 +74,11 @@ export async function collectBot(run, { ips, dataset, except = "", alone = false
   const [origins, twins, handed] = await Promise.all([
 
     tokens.length
-      ? run(`SELECT blob18 AS token, index1 AS ip, min(toUnixTimestamp(timestamp)) AS first ${recent} AND blob18 IN (${tokens.map((t) => `'${t}'`).join(", ")})${except} GROUP BY token, ip ORDER BY first LIMIT 200`).catch(() => [])
+      ? run(`SELECT blob18 AS token, index1 AS ip, min(${time}) AS first ${recent} AND blob18 IN (${tokens.map((t) => `'${t}'`).join(", ")})${except} GROUP BY token, ip ORDER BY first LIMIT 200`).catch(() => [])
       : [],
     HEX.test(sig) ? run(`SELECT index1 AS ip, sum(_sample_interval) AS n ${recent} AND blob12 = '${sig}' AND index1 NOT IN (${list.join(", ")})${except} GROUP BY ip ORDER BY n DESC LIMIT ${BOT_LIMITS.twins}`).catch(() => []) : [],
     // Who was shown the planted keys it used, and when.
-    keys ? run(`SELECT toUnixTimestamp(timestamp) AS t, double12 AS place, double13 AS net, blob9 AS site, blob5 AS asn, blob6 AS org ${recent} AND ${keys}${except} ORDER BY t DESC LIMIT ${BOT_LIMITS.steps}`).catch(() => []) : [],
+    keys ? run(`SELECT ${time} AS t, double12 AS place, double13 AS net, blob9 AS site, blob5 AS asn, blob6 AS org ${recent} AND ${keys}${except} ORDER BY t DESC LIMIT ${BOT_LIMITS.steps}`).catch(() => []) : [],
   ]);
   return { steps, who, did, totals, origins, handed, twins: twins.map((r) => text(r.ip)).filter((other) => ADDRESS.test(other)) };
 }
@@ -752,7 +752,7 @@ export async function bot(request, env, ctx) {
       const words = await wordsOf(env, { sites, steps: data.steps, host: url.hostname, email: ctx.session.email });
       unshared = await shareBot(env, factsToShare(data, { ip, known, inGang, rules, words, worn, outside, hosts, whatItIs: foundOf(namesDoc, rulesDoc) }), ctx.form.get("days"), { email: ctx.session.email }).catch(() => "The link could not be saved just now. Try again in a moment.");
       if (!unshared) return again("&done=shared");
-    }
+    } else if (act === "share" && env.LABYRINTH_ACCOUNT) unshared = "Only visits to sites of this account can be shared, and there are none from this address.";
     const link = normalizeShares(sharesDoc).find((l) => l.bot.ip === ip);
     const share = gang || !sharing || !mayPress(role, "bot", "share") || !env.LABYRINTH_KV || !num(data.totals.n) ? "" : shareMenu({ link, stop: mayBe(role, "owner") || Boolean(link && madeBy(link, ctx.session)), origin: url.origin, pages, ip, token: ctx.token, failure: unshared, made: url.searchParams.get("done") === "shared" });
     const done = text(url.searchParams.get("done"));

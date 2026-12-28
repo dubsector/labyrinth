@@ -46,7 +46,7 @@
 
 import { noteOwner } from "./mine.js";
 import { page, plain, htmlResponse, secure, heading } from "./shell.js";
-import { sql, canQuery, readDoc, withoutIgnored, datasetOf, dashboardBase, dashboardPages, trimSlash, KEYS, ofAccount } from "./store.js";
+import { sql, canQuery, readDoc, withoutIgnored, datasetOf, dashboardBase, dashboardPages, trimSlash, KEYS, ofAccount, oneOf } from "./store.js";
 import { normalizeRules } from "./rules.js";
 import { withDecisions } from "./decide.js";
 import { newerVersion } from "./update.js";
@@ -448,9 +448,11 @@ export async function dashboard(request, env) {
     const { SHOWN, CHOICE, chosenAccount } = await import("./accounts.js");
     if (SHOWN.includes(name)) {
       const asked = url.searchParams.get("account");
-      const which = chosenAccount(env, asked ?? (readCookie(request, CHOICE) || ""));
+      // The page of a bot is reached from everywhere, so it shows all of them. What is
+      // pressed there, like sharing it, is about the records of this account.
+      const which = form ? "home" : chosenAccount(env, asked ?? (name === "bot" ? "" : readCookie(request, CHOICE) || ""));
       shown = ofAccount(env, which);
-      if (asked !== null) picked = setCookie(CHOICE, which, 90 * 86400, BASE);
+      if (asked !== null && ["home", "live"].includes(name) && !url.searchParams.has("piece")) picked = setCookie(CHOICE, which, 90 * 86400, BASE);
     }
   }
   const answer = await entry.show(request, shown, { url, session: { ...session, role, as: as && { role: as, token }, name: who.name, newer, danger, low, wrong, ...own }, token, base: BASE, home: HOME, pages, form });
@@ -557,10 +559,11 @@ async function activity(request, env, { url, session, base, home, pages }) {
   const kits = top && !byTool ? null : new Map([...kitOf(gangsDoc && gangsDoc.kits, rules)].map(([ip, kit]) => [ip, kitName(kit, rules)]));
   const head = !top ? "" : heading(session, base, "home", { learn: mayBe(session.role, "owner") ? forOwner(inbox, rules, { research: Boolean(env.LABYRINTH_CLAUDE_KEY), paths: looked }).total : 0 });
 
+  // Not for the records of another account: the answers are kept for everybody.
   // Addresses recorded without a network are looked up at the public registry
   // as the page is drawn, and remembered, unless that has been switched off.
   const lookup =
-    env.LABYRINTH_LOOKUP_OFF || !env.LABYRINTH_KV
+    env.LABYRINTH_LOOKUP_OFF || !env.LABYRINTH_KV || (env.LABYRINTH_ACCOUNT && env.LABYRINTH_ACCOUNT !== "home")
       ? null
       : async (ips) => {
           const { lookupNetworks, rememberNetworks } = await import("./daily.js");
@@ -575,7 +578,7 @@ async function activity(request, env, { url, session, base, home, pages }) {
   const hiding = chosen.get("known") === "hide";
   // A site that was taken off the list since is no choice any more.
   const site = chosen !== url.searchParams && normalizeSites(sites).gone.includes(chosen.get("site")) ? "" : chosen.get("site");
-  const body = head + (top ? (await import("./accounts.js")).accountNav(env, home) : "") + (await report((text) => sql(env, text), { dataset: datasetOf(env), base: home, botPage: pages.bot, livePage: pages.live, marks: marksOf(badges), verdicts: verdictsOf(knownBots), exportBase: mayOpen(session.role, "export") ? pages.export : "", range: chosen.get("range"), site, rules, names: siteNames(sites), listed: normalizeSites(sites), except: withoutIgnored(env) + (hiding ? withoutKnown(knownBots) : ""), hiding, only: chosen.get("only") || "", networks, lookup, remember: true, piece, kits, news: piece === "who" ? normalizeNews(newsDoc) : null, testers: (rows) => nameTesters(rows, gangsDoc), signs: top && !byTool ? {} : normalizeGangs(gangsDoc).signs }));
+  const body = head + (top ? (await import("./accounts.js")).accountNav(env, home) : "") + (await report((text) => sql(env, text), { dataset: datasetOf(env), base: home, botPage: pages.bot, livePage: pages.live, marks: marksOf(badges), verdicts: verdictsOf(knownBots), exportBase: mayOpen(session.role, "export") ? pages.export : "", range: chosen.get("range"), site, rules, names: siteNames(sites), listed: normalizeSites(sites), own: oneOf(env), account: env.LABYRINTH_ACCOUNT || "", except: withoutIgnored(env) + (hiding ? withoutKnown(knownBots) : ""), hiding, only: chosen.get("only") || "", networks, lookup, remember: true, piece, kits, news: piece === "who" ? normalizeNews(newsDoc) : null, testers: (rows) => nameTesters(rows, gangsDoc), signs: top && !byTool ? {} : normalizeGangs(gangsDoc).signs }));
   // How long the page took to draw, nearly all of it waiting for answers.
   console.log("labyrinth", "activity drawn:", JSON.stringify({ piece, range: chosen.get("range") || "", ms: Date.now() - started }));
   if (!top) return htmlResponse(body, 200, [secure(randB64url(16))]);

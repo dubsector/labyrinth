@@ -544,7 +544,7 @@ const sourceTable = (rows, file, bot, marks, cut, called, stepAt, triedIn) =>
 // (see fillNetworks in daily.js) and that answer is used here.
 const ADDRESS = /^[0-9a-f:.]{3,45}$/;
 const LOOKUP_WAIT = 700;
-async function backfill(run, dataset, results, lookedUp, lookup) {
+async function backfill(run, dataset, results, lookedUp, lookup, own) {
   const blank = (r) => !text(r.asn) && ADDRESS.test(text(r.ip));
   const wanted = new Set();
   const listed = [results.recent, results.sources].filter(Boolean).map((r) => r.rows);
@@ -556,7 +556,7 @@ async function backfill(run, dataset, results, lookedUp, lookup) {
   try {
     known = await run(
       `SELECT index1 AS ip, blob5 AS asn, blob6 AS org, blob7 AS country, blob8 AS city, SUM(_sample_interval) AS n FROM ${dataset} ` +
-        `WHERE timestamp > NOW() - INTERVAL '90' DAY AND blob5 != '' AND index1 IN (${[...wanted].slice(0, 400).map((ip) => `'${ip}'`).join(", ")}) ` +
+        `WHERE timestamp > NOW() - INTERVAL '90' DAY AND blob5 != '' AND index1 IN (${[...wanted].slice(0, 400).map((ip) => `'${ip}'`).join(", ")})${own} ` +
         `GROUP BY ip, asn, org, country, city ORDER BY n DESC LIMIT 1000`
     );
   } catch {
@@ -633,7 +633,7 @@ function foundOnce(name, look) {
 // of one piece, and returns the answers: { key, range, site, results }, where
 // results holds { rows, error? } under each query's name. A question that
 // fails leaves its own card saying so; the rest of the page is still drawn.
-export async function collect(run, { dataset, range: wanted, site: wantedSite, except = "", networks, lookup, piece = "", only = "", rules = null, kits = null, verdicts = null, signs = {}, remember = false, now = Math.floor(Date.now() / 1000) }) {
+export async function collect(run, { dataset, range: wanted, site: wantedSite, except = "", own = "", networks, lookup, piece = "", only = "", rules = null, kits = null, verdicts = null, signs = {}, remember = false, now = Math.floor(Date.now() / 1000) }) {
   const key = Object.hasOwn(RANGES, wanted || "") ? wanted : DEFAULT_RANGE;
   const range = RANGES[key];
   const site = SITE.test(wantedSite || "") ? oneSite(wantedSite) : "";
@@ -668,7 +668,7 @@ export async function collect(run, { dataset, range: wanted, site: wantedSite, e
     if (ips.length) await Promise.all(answer(queries(dataset, range, site, except, ips, FOLD_LIMIT, now), part.then));
     else for (const name of part.then) results[name] = { rows: [] };
   }
-  if (part ? piece !== "who" : results.blank.rows.length) await backfill(run, dataset, results, networks, lookup);
+  if (part ? piece !== "who" : results.blank.rows.length) await backfill(run, dataset, results, networks, lookup, own);
   return { key, range, site, results, picked };
 }
 
@@ -761,7 +761,7 @@ function newsPart(news) {
 // page's own address, exportBase the export page's (leave it out and the raw
 // data card is left out), rules the owner's learned names (optional), and now
 // the time the page is drawn for, in unix seconds.
-export function render({ key, range, site, results, picked = null }, { base, botPage = "", livePage = "", marks = null, verdicts = null, exportBase, rules, names = new Map(), listed = null, hiding, kits = null, news = null, signs = {}, now = Math.floor(Date.now() / 1000), piece = "" }) {
+export function render({ key, range, site, results, picked = null }, { base, botPage = "", livePage = "", marks = null, verdicts = null, exportBase, rules, names = new Map(), listed = null, hiding, kits = null, news = null, signs = {}, account = "", now = Math.floor(Date.now() / 1000), piece = "" }) {
   const file = `${key}${site ? `-${site}` : ""}`;
   // Whether this answer draws what belongs to that piece.
   const draws = (name) => !piece || piece === name;
@@ -785,7 +785,7 @@ export function render({ key, range, site, results, picked = null }, { base, bot
   // The address of this page with something about it changed, and rows that lead to the
   // page for the bots behind their name.
   const link = (rangeKey, siteName, hide = hiding, only = picked && pickValue(picked.of, picked.name)) =>
-    `${base}?range=${rangeKey}${siteName ? `&amp;site=${encodeURIComponent(siteName)}` : ""}${hide ? "&amp;known=hide" : ""}${only ? `&amp;only=${encodeURIComponent(only)}` : ""}`;
+    `${base}?range=${rangeKey}${siteName ? `&amp;site=${encodeURIComponent(siteName)}` : ""}${hide ? "&amp;known=hide" : ""}${only ? `&amp;only=${encodeURIComponent(only)}` : ""}${account ? `&amp;account=${account}` : ""}`;
   const linked = (of, rows) => rows.map((r) => (pickValue(of, r.label) ? { ...r, href: link(key, site, hiding, pickValue(of, r.label)) } : r));
 
   const whatFor = () =>
@@ -1093,8 +1093,10 @@ const KEEP = 60000;
 // Each page's content as nodes, by address. Only copies are ever put on screen.
 const pages = new Map();
 const wrap = document.querySelector(".wrap");
-const picks = () => (wrap ? [...wrap.querySelectorAll(".filters nav a")] : []);
-const PICK = ".filters nav a, .rows .lbl a";
+const picks = () => (wrap ? [...wrap.querySelectorAll(PICKED)] : []);
+// Not the choice of an account: that is a page of its own.
+const PICKED = ".filters nav:not([aria-label=Account]) a";
+const PICK = PICKED + ", .rows .lbl a";
 const nodesOf = (text) => new DOMParser().parseFromString(text, "text/html");
 async function textAt(href) {
   const res = await fetch(href, { credentials: "same-origin" });
@@ -1144,6 +1146,8 @@ let asked = 0;
 const remember = (href) => {
   const at = new URL(href, location.href);
   at.searchParams.delete("only");
+  at.searchParams.delete("account");
+  if (!at.search) return;
   document.cookie = "labyrinth_view=" + encodeURIComponent(at.search.slice(1)) + "; Path=" + at.pathname + "; Max-Age=31536000; Secure; SameSite=Lax";
 };
 async function go(href, push, quietly, fromList) {
@@ -1178,7 +1182,7 @@ async function go(href, push, quietly, fromList) {
 }
 if (picks().length) {
   // The address says what is shown, also where the last choice was taken up.
-  if (!location.search) {
+  if (![...new URLSearchParams(location.search).keys()].some((name) => name !== "account")) {
     const shown = wrap.querySelector('.filters nav[aria-label="Time range"] a[aria-current]');
     if (shown) history.replaceState(null, "", shown.href);
   } else remember(location.href);
@@ -1196,7 +1200,7 @@ if (picks().length) {
   let resting = 0;
   wrap.addEventListener("pointerover", (e) => {
     clearTimeout(resting);
-    const link = e.target.closest(".filters nav a");
+    const link = e.target.closest(PICKED);
     if (link) resting = setTimeout(() => pageAt(link.href).catch(() => {}), 120);
   });
   addEventListener("popstate", () => go(location.href, false));

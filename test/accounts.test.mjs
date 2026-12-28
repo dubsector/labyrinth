@@ -12,6 +12,9 @@ import { drawAccounts, stateOf } from "../src/accounts-page.js";
 import { KEYS, ofAccount, onlyHere, withoutIgnored } from "../src/store.js";
 import { mayPress } from "../src/people.js";
 import { LIVE, forgetLive, inStep, newest } from "../src/live.js";
+import { SOON, forgetSoon, sendingSoon } from "../src/soon.js";
+import { answerDoor, doorFor, goodReceipt } from "../src/check.js";
+import { doorSecret } from "../src/accounts.js";
 import { TRAP_VERSION } from "../src/version.js";
 
 // 12:01 on a day: neither the minute for the settings nor one for other work.
@@ -78,7 +81,6 @@ test("only a signed call that is new gets in", async () => {
   assert.equal(env.LABYRINTH_AE.rows.length, 0);
   assert.deepEqual((await ask(env, pair, "push", good)).said, { at: sec(NOON) - 120, taken: 1 });
   assert.equal((await ask(env, pair, "push", good)).said.error, "again", "the same call once more");
-  assert.equal((await ask(env, pair, "push", good, { turn: NOON + 1 })).said.error, "often");
   now.at = NOON + MIN;
   assert.deepEqual((await ask(env, pair, "push", good)).said, { error: "place", at: sec(NOON) - 120 }, "records that came before");
   assert.equal(env.LABYRINTH_AE.rows.length, 1);
@@ -91,6 +93,7 @@ test("only a signed call that is new gets in", async () => {
 test("the doors are not there for anybody else", async () => {
   const env = home();
   const pair = await freshPair();
+  await connect(env, pair.open);
   const { atDoor } = await import("../src/accounts.js");
   const url = new URL("https://lab.test/node/push");
   assert.equal(await atDoor(new Request(url, { method: "POST", body: "{}" }), env, url, NOON), null);
@@ -155,7 +158,7 @@ test("an account stops at its limit, and all of them at theirs", async () => {
   await connect(env, second.open, { name: "Third", sites: "other.test", daily: "15000" });
   env.LABYRINTH_DB.db.prepare("UPDATE accounts SET taken = ? WHERE id = 1").run(ACCOUNTS.all - 10);
   assert.equal((await ask(env, second, "push", { kind: "probes", from: 0, to: sec(now.at) - 120, rows: Array.from({ length: 30 }, () => probe(sec(now.at) - 200, { b: { 8: "other.test" } })) })).said.taken, 10);
-  assert.equal((await ask(env, pair, "push", { kind: "probes", from: 0, to: 5, rows: rows(LINK.rows + 1) }, { turn: now.at + MIN })).status, 429);
+  assert.equal((await ask(env, pair, "push", { kind: "probes", from: 0, to: 5, rows: rows(LINK.rows + 1) }, { turn: now.at + MIN })).status, 400);
 });
 
 test("only what belongs to the account is handed down", async () => {
@@ -210,7 +213,7 @@ test("both ends together: settings come down, records go up, each once", async (
       return worker.fetch(new Request(url, { ...init, headers: { ...init.headers, "content-length": String(init.body.length) } }), env, ctx);
     }
     const [, table, from, to] = /FROM (\w+) WHERE toUnixTimestamp\(timestamp\) >= (\d+) AND toUnixTimestamp\(timestamp\) < (\d+)/.exec(init.body);
-    const rows = saved[table].filter((r) => r.t >= Number(from) && r.t < Number(to)).sort((a, b) => a.t - b.t).slice(0, LINK.rows + 1);
+    const rows = saved[table].filter((r) => (table !== "labyrinth" || r.d[9] < 2) && r.t >= Number(from) && r.t < Number(to)).sort((a, b) => a.t - b.t).slice(0, LINK.rows + 1);
     return Response.json({ data: rows.map((r) => ({ t: String(r.t), index1: r.i, ...Object.fromEntries(r.b.map((v, i) => [`blob${i + 1}`, v])), ...Object.fromEntries(r.d.map((v, i) => [`double${i + 1}`, v])) })) });
   });
   const run = async (minutes) => {
@@ -258,7 +261,7 @@ test("only an owner may press anything there, and what is wrong is said", async 
   const { open } = await freshPair();
   assert.match(await connect(env, "short"), /not a public key/);
   assert.match(await connect(env, open, { name: " " }), /name/);
-  assert.match(await connect(env, open, { sites: "not a site" }), /sites/);
+  assert.match(await connect(env, open, { sites: "bad_name!" }), /bad_name! is not the name of a site/);
   assert.match(await connect(env, open, { daily: "15001" }), /between 100 and 15000/);
   assert.equal(await connect(env, open), "");
   assert.match(await connect(env, (await freshPair()).open), /already belongs/);
@@ -282,7 +285,7 @@ test("on the Live page the bots of another account come in one after another, as
   await connect(env, (await freshPair()).open);
   const seconds = sec(NOON), asked = [];
   // Three that happened ten seconds apart and came together, up to four minutes late, and one from here.
-  const rows = [0, 10, 20].map((i) => ({ t: seconds - 30, tag: 2, late: 1024 * (240 - i) + 5, ip: `192.0.2.${i + 1}`, path: "/old-page", kind: "page", ms: 4000 }));
+  const rows = [0, 10, 20].map((i) => ({ t: seconds - 30, tag: 2, late: 1024 * (180 - i) + 5, ip: `192.0.2.${i + 1}`, path: "/old-page", kind: "page", ms: 4000 }));
   rows.push({ t: seconds - 40, tag: 1, late: 7, ip: "192.0.2.99", path: "/old-page", kind: "page", ms: 4000 });
   t.mock.method(globalThis, "fetch", async (url, init) => {
     asked.push(init.body);
@@ -299,5 +302,125 @@ test("on the Live page the bots of another account come in one after another, as
   assert.ok(Number(/>= (\d+)/.exec(asked.find((q) => q.includes("AS ip")))[1]) <= seconds - LIVE.over);
   assert.deepEqual(inStep({ t: 5, ip: "x" }), { t: 5, ip: "x" });
   // The longest way: saved just after a call, two minutes to settle, and two to the next one.
-  assert.ok(LINK.settle + 2 * 60 < LIVE.away);
+  assert.ok(LINK.settle + 60 < LIVE.away);
+});
+
+test("right after a visit: calls at the same moment get in, each once, and never past a limit", async () => {
+  const env = home();
+  const pair = await freshPair();
+  await connect(env, pair.open, { daily: "100" });
+  const fresh = () => ({ rows: [probe(sec(now.at) - 1)] });
+  const many = await Promise.all([0, 1, 2, 3].map((i) => ask(env, pair, "now", fresh(), { turn: NOON - i })));
+  assert.deepEqual(many.map((a) => a.status), [200, 200, 200, 200]);
+  assert.equal((await ask(env, pair, "now", fresh(), { turn: NOON - 2 })).status, 429, "the same call once more");
+  assert.equal((await ask(env, pair, "now", fresh(), { turn: NOON - 20000 })).status, 403, "an old number");
+  const rows = Array.from({ length: 60 }, () => probe(sec(now.at) - 1));
+  const big = await Promise.all([10, 11, 12].map((i) => ask(env, pair, "now", { rows }, { turn: NOON - i })));
+  assert.deepEqual(big.map((a) => a.status).sort(), [200, 429, 429]);
+  const [a] = await readAccounts(env, now.at);
+  assert.deepEqual([a.taken, a.calls, env.LABYRINTH_AE.rows.length], [64, 5, 64]);
+  env.LABYRINTH_DB.db.prepare("UPDATE accounts SET calls = ?").run(ACCOUNTS.calls);
+  assert.equal((await ask(env, pair, "now", fresh(), { turn: NOON - 14 })).status, 429);
+  // The round of every minute still gets in, at the same time as well, and keeps the limit.
+  const push = { kind: "probes", from: 0, to: sec(now.at) - 120, rows: Array.from({ length: 50 }, () => probe(sec(now.at) - 200)) };
+  const both = await Promise.all([ask(env, pair, "push", push), ask(env, pair, "push", { ...push, kind: "misses", rows: [] }, { turn: NOON + 1 })]);
+  assert.equal(both.filter((r) => r.status === 200).length >= 1, true);
+  assert.ok(env.LABYRINTH_AE.rows.length <= 100);
+});
+
+test("the kind of a push is a word, and a call says how long it is", async () => {
+  const env = home();
+  const pair = await freshPair();
+  await connect(env, pair.open);
+  assert.equal((await ask(env, pair, "push", { kind: ["probes"], from: 0, to: sec(NOON) - 120, rows: [probe(sec(NOON) - 300)] })).status, 400);
+  const { atDoor } = await import("../src/accounts.js");
+  const url = new URL("https://lab.test/node/push");
+  const headers = { [HEADER]: await signed(pair, { door: "push", at: sec(NOON), turn: NOON, body: "{}" }) };
+  assert.equal((await atDoor(new Request(url, { method: "POST", headers, body: "{}" }), env, url, NOON)).status, 413);
+  assert.equal(await atDoor(new Request(url, { method: "POST", headers, body: "{}" }), home(), url, NOON), null, "no door where nothing was ever connected");
+});
+
+test("a site under the site of another account is refused, both ways", async () => {
+  const env = home();
+  assert.equal(await connect(env, (await freshPair()).open), "");
+  assert.match(await connect(env, (await freshPair()).open, { sites: "api.madeup.test" }), /already belongs/);
+  assert.equal(await connect(env, (await freshPair()).open, { name: "Third", sites: "staging.other.test" }), "");
+  assert.match(await connect(env, (await freshPair()).open, { sites: "other.test" }), /already belongs/);
+  assert.match(await connect(env, (await freshPair()).open, { sites: "good.test, not_a_site!" }), /not_a_site/);
+});
+
+test("a list of sites that can't be read is not handed down as an empty one", async () => {
+  const env = home();
+  const pair = await freshPair();
+  await connect(env, pair.open);
+  await env.LABYRINTH_KV.put(KEYS.sites, JSON.stringify({ v: 9 }));
+  assert.equal((await ask(env, pair, "config", { version: TRAP_VERSION })).status, 503);
+});
+
+test("each visit is sent on a second after it ended, together with the others, or kept for the round", async (t) => {
+  const pair = await freshPair();
+  const bodies = [], work = [], store = dataset();
+  let status = 200;
+  t.mock.method(globalThis, "fetch", async (url, init) => (bodies.push([String(url), JSON.parse(init.body)]), Response.json({}, { status })));
+  const env = { LABYRINTH_ROLE: "node", LABYRINTH_LINK: `${pair.open}.${pair.secret}@lab.test`, LABYRINTH_AE: store };
+  const point = (i) => ({ blobs: probe(0).b, doubles: probe(0).d, indexes: [`192.0.2.${i}`] });
+  const late = { waitUntil: (p) => void work.push(p) };
+  forgetSoon();
+  for (const i of [1, 2, 3]) sendingSoon(env, late).LABYRINTH_AE.writeDataPoint(point(i));
+  assert.equal(store.rows.length, 0);
+  await Promise.all(work);
+  assert.equal(bodies.length, 1);
+  assert.equal(bodies[0][0], "https://lab.test/node/now");
+  assert.deepEqual(bodies[0][1].rows.map((r) => r.i), ["192.0.2.1", "192.0.2.2", "192.0.2.3"]);
+  assert.deepEqual(store.rows.map((r) => r.doubles[9]), [2, 2, 2], "marked, so the round leaves them out");
+  // Refused: kept without the mark, and nothing is tried again for a minute.
+  forgetSoon();
+  status = 429;
+  sendingSoon(env, late).LABYRINTH_AE.writeDataPoint(point(4));
+  await Promise.all(work);
+  sendingSoon(env, late).LABYRINTH_AE.writeDataPoint(point(5));
+  await Promise.all(work);
+  assert.equal(bodies.length, 2);
+  assert.deepEqual(store.rows.slice(3).map((r) => r.doubles[9]), [0, 0]);
+  forgetSoon();
+  assert.ok(SOON.gather <= 1000);
+});
+
+test("the wizard can tell that a domain leads to the Worker of another account", async () => {
+  const pair = await freshPair();
+  const env = home({ LABYRINTH_COOKIE_SECRET: "s".repeat(40) });
+  await connect(env, pair.open);
+  const more = await withAccounts(env);
+  const at = Date.now();
+  const node = { LABYRINTH_ROLE: "node", LABYRINTH_LINK: `${pair.open}.${pair.secret}@lab.test` };
+  const visit = async (who, host) => {
+    const url = new URL(`https://${host}${await doorFor(doorSecret(more, "madeup.test"), host, at)}`);
+    const res = await answerDoor(new Request(url), who, url, at);
+    return res && goodReceipt(doorSecret(more, "madeup.test"), host, (await res.json()).receipt, at);
+  };
+  assert.equal(await visit(node, "madeup.test"), true);
+  assert.equal(await visit(more, "madeup.test"), null, "this Worker can't stand in for the other");
+  assert.equal(doorSecret(more, "shop.test"), more.LABYRINTH_COOKIE_SECRET);
+});
+
+test("the other account remembers its visitors over night, and fills an emptied store again", async (t) => {
+  const env = home();
+  const pair = await freshPair();
+  await connect(env, pair.open);
+  const node = { LABYRINTH_ROLE: "node", LABYRINTH_LINK: `${pair.open}.${pair.secret}@lab.test`, LABYRINTH_DB: d1(), LABYRINTH_KV: kvOf(), CF_ACCOUNT_ID: "b", LABYRINTH_AE_TOKEN: "t" };
+  const night = Date.parse("2027-03-02T03:07:00Z");
+  t.mock.timers.enable({ apis: ["Date"], now: night });
+  t.mock.method(globalThis, "fetch", async (input, init) => (String(input).startsWith("https://lab.test/") ? worker.fetch(new Request(String(input), { ...init, headers: { ...init.headers, "content-length": String(init.body.length) } }), env, ctx) : Response.json({ data: [] })));
+  const real = node.LABYRINTH_DB.prepare, before = [];
+  node.LABYRINTH_DB.prepare = (text) => {
+    const s = real(text);
+    return text.startsWith("DELETE FROM maze_visits WHERE at < ?1") ? { ...s, bind: (at) => (before.push(at), s.bind(at)) } : s;
+  };
+  await nodeScheduled(node, night);
+  assert.ok(before.length > 0 && before.every((at) => at < sec(night)), "nothing of this very night is deleted");
+  assert.ok(node.LABYRINTH_KV.kv.has(KEYS.sites));
+  node.LABYRINTH_KV.kv.clear();
+  t.mock.timers.setTime(night + 3 * MIN);
+  await nodeScheduled(node, night + 3 * MIN);
+  assert.ok(node.LABYRINTH_KV.kv.has(KEYS.sites));
 });

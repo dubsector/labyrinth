@@ -23,7 +23,7 @@ import { readSpot } from "./distance.js";
 import { GATES, LAND } from "./gates.js";
 import { COASTS, BORDERS, OPEN, LANDS, middleOf } from "./lands.js";
 
-export const LIVE = { every: 15, kept: 10, rows: 300, back: 3600, over: 180, behind: 90, away: 300, idle: 1800, arcs: 40, lines: 30, trail: 600, trails: 80 };
+export const LIVE = { every: 15, kept: 10, rows: 300, back: 3600, over: 180, behind: 90, away: 210, idle: 1800, arcs: 40, lines: 30, trail: 600, trails: 80 };
 
 // What they were after, in the words of the Activity page, with the color for the dark and
 // the one for daylight. Whatever is not here has the last one. Green is Labyrinth's own.
@@ -98,9 +98,14 @@ async function again(name, seconds, make, now) {
   return answer;
 }
 
-// A probe of another account arrives some minutes after it happened, and many at once. Each
-// is shown the same while later, so that they come in one after another as they did there.
-export const inStep = (r) => (Number(r.tag) >= 2 ? { ...r, t: Number(r.t) - Math.floor(Number(r.late) / 1024) + LIVE.away } : r);
+// A probe of another account arrives a second or two after it happened (soon.js) and has its
+// own time. One that came with the round of every minute is too late for that, and those come
+// many at once: each is shown the same while later, one after another as they were there.
+export function inStep(r) {
+  if (!(Number(r.tag) >= 2)) return r;
+  const late = Math.floor(Number(r.late) / 1024);
+  return { ...r, t: Number(r.t) - late + (late > 20 ? LIVE.away : 0) };
+}
 
 //   after: the newest probe that the page knows, in seconds, or 0. Some turn up late, so an
 //          answer goes back a while before that. In steps, for pages that share a query.
@@ -161,7 +166,7 @@ const LIVE_CSS =
 const tile = (title, id, says, cls = "") => `<section class="card tile${cls}"><h2>${title}</h2><div class="big" id="${id}">-</div><p class="note">${says}</p></section>`;
 export function drawLive(many = false) {
   return (
-    `<p class="lead">Bots as they walk into the Labyrinth. A dot is where a bot's address is registered, which is often a data center and not where a person sits. A green diamond is a gate: the Cloudflare data center that caught it.${many ? " Bots on another account come in the same way, about six and a half minutes after it happened." : ""}</p>` +
+    `<p class="lead">Bots as they walk into the Labyrinth. A dot is where a bot's address is registered, which is often a data center and not where a person sits. A green diamond is a gate: the Cloudflare data center that caught it.${many ? " Bots on another account come in the same way. When there are too many at once, some come a few minutes later." : ""}</p>` +
     `<div class="tiles four">` +
     tile("Stuck", "n-now", "Addresses waiting for an answer, as it was a minute and a half ago. A long wait is only known near its end, so there can be more.", " hero") +
     tile("In the last hour", "n-hour", "Trapped requests.") +
@@ -178,7 +183,7 @@ export function drawLive(many = false) {
 }
 export async function live(request, env, { session, base, pages }) {
   const nonce = freshNonce();
-  const has = { ask: pages.liveNew, bot: pages.bot, home: pages.live, ...LIVE, gates: GATES, land: LAND, coasts: COASTS, borders: BORDERS, open: OPEN, lands: LANDS, names: KINDS.map(([name]) => name), mark: MINOTAUR.flatMap((row, y) => row.map(([a, b]) => [a, y, b - a + 1])) };
+  const has = { ask: pages.liveNew + (env.LABYRINTH_ACCOUNT ? `?account=${env.LABYRINTH_ACCOUNT}` : ""), bot: pages.bot, home: pages.live, ...LIVE, gates: GATES, land: LAND, coasts: COASTS, borders: BORDERS, open: OPEN, lands: LANDS, names: KINDS.map(([name]) => name), mark: MINOTAUR.flatMap((row, y) => row.map(([a, b]) => [a, y, b - a + 1])) };
   return htmlResponse(page("Labyrinth: live", heading(session, base, "live") + accountNav(env, pages.live) + drawLive(Boolean(env.LABYRINTH_ACCOUNT)), { app: base, css: REPORT_CSS + LIVE_CSS, script: `const HAS = ${JSON.stringify(has).replace(/</g, "\\u003c")};${LIVE_JS}`, nonce }), 200, [secure(nonce, true)]);
 }
 
@@ -971,7 +976,7 @@ async function ask() {
   busy = true;
   asked = Date.now();
   try {
-    const res = await fetch(HAS.ask + (newest ? "?after=" + newest : ""), { credentials: "same-origin", signal: AbortSignal.timeout(HAS.every * 1000), headers: { accept: "application/json" } });
+    const res = await fetch(HAS.ask + (newest ? (HAS.ask.includes("?") ? "&" : "?") + "after=" + newest : ""), { credentials: "same-origin", signal: AbortSignal.timeout(HAS.every * 1000), headers: { accept: "application/json" } });
     if (res.status === 401 || res.status === 403) over = "Your session has ended. Reload the page to sign in again.";
     else if (!res.ok) wrong = "The dashboard has no answer just now. Trying again.";
     else take(await res.json());

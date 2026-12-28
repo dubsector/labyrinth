@@ -188,6 +188,10 @@ export function addressRows({ gangs, known, badges, returning }, leaveOut = () =
 }
 
 // The guide itself, as rows like any other export.
+const ACCOUNT_ROWS = [
+  ...["probes", "misses"].map((file) => ({ file, column: "account", meaning: "The number of the Cloudflare account it is from. 0 is the one of the dashboard." })),
+  { file: "probes", column: "seconds_late", meaning: "How many seconds after it was recorded it arrived here. time is when it arrived, so take these off." },
+];
 export const columnRows = () =>
   Object.entries(ABOUT).flatMap(([file, about]) => (COLUMNS[file] ? COLUMNS[file].map(([, name]) => name) : ADDRESSES).map((column) => ({ file, column, meaning: about[column] })));
 
@@ -345,7 +349,7 @@ export async function exportPage(request, env, ctx) {
   const what = asked.get("what");
   if (/^experiment-/.test(what || "")) return researchPage(request, env, asked, (ctx.session && ctx.session.role) || "owner");
   if (what === "addresses" || what === "columns") {
-    let rows = columnRows();
+    let rows = [...columnRows(), ...(env.LABYRINTH_ACCOUNT ? ACCOUNT_ROWS : [])];
     if (what === "addresses") {
       const [gangs, known, badges, returning] = await Promise.all(["gangs", "known", "badges", "returning"].map((name) => (name === "badges" ? readBadges(env) : readDoc(env, KEYS[name]))));
       rows = addressRows({ gangs, known, badges, returning }, (ip) => isIgnored(env, ip));

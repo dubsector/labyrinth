@@ -4,7 +4,8 @@
 import { normalizeFlags, LISTS } from "./flags.js";
 import { allowance, usedToday, LOW } from "./usage.js";
 import { LOGO, QUILL, API_MARK, esc, page, htmlResponse, secure, heading, freshNonce, TIME_JS, MARK_CSS } from "./shell.js";
-import { sql, readDoc, readDocForChange, writeDoc, canQuery, withoutIgnored, datasetOf, missesOf, CHECK_IP, KEYS } from "./store.js";
+import { sql, readDoc, readDocForChange, writeDoc, canQuery, withoutIgnored, datasetOf, missesOf, CHECK_IP, KEYS, ofAccount } from "./store.js";
+import { accountOf } from "./accounts.js";
 import { table, card, note, numCell, cell, when, fmt, REPORT_CSS } from "./report.js";
 import { EXPORT_LIB, TABLE_JS } from "./tables.js";
 import { normalizeDrafts } from "./wizard.js";
@@ -14,6 +15,13 @@ import { LIMITS, cleanHost, normalizeSites, applySite, oneSite, addressOf, nextP
 
 // When each site last recorded anything, from both datasets.
 export async function activity(env) {
+  // And of the sites that another account traps for, only from its own records.
+  const others = env.LABYRINTH_ACCOUNT === "home" ? (env.LABYRINTH_ACCOUNTS || []).filter((a) => !a.gone) : [];
+  if (others.length) {
+    const [here, all] = await Promise.all([activity(ofAccount(env, "only")), activity(ofAccount(env, "all"))]);
+    const theirs = (host) => others.some((a) => a.sites.includes(host));
+    return { ...here, rows: [...here.rows.filter((r) => !theirs(r.host)), ...all.rows.filter((r) => theirs(r.host))], error: here.error || all.error };
+  }
   if (!canQuery(env)) return { rows: [], error: "the secrets for reading the recorded probes are not set" };
   normalizeSites(await readDoc(env, KEYS.sites));
   const mine = withoutIgnored(env);
@@ -118,6 +126,8 @@ export async function sites(request, env, ctx) {
   const list = added.map((s) => ({ ...s, hits: 0, hit: 0, seen: 0, ...(active.rows.find((a) => a.host === s.host) || {}) }));
   for (const a of active.rows) if (!gone.includes(a.host) && !list.some((s) => s.host === a.host)) list.push({ ...a, name: "" });
 
+  for (const a of env.LABYRINTH_ACCOUNTS || []) if (!a.gone) for (const host of a.sites) if (!list.some((s) => s.host === host)) list.push({ host, name: "", hits: 0, hit: 0, seen: 0 });
+
   const hidden = (fields) => Object.entries({ token: ctx.token, ...fields }).map(([k, v]) => `<input type="hidden" name="${k}" value="${esc(v)}">`).join("");
   const now = Math.floor(Date.now() / 1000);
   const companies = `${ctx.base}/daedalus`;
@@ -149,7 +159,7 @@ export async function sites(request, env, ctx) {
         },
         {
           html:
-            `<div class="line"><button type="button" class="btn" data-check="${esc(`https://${address}${check.path}`)}" data-id="${check.id}">Check connection</button>` +
+            `<div class="line">${accountOf(env, s.host) ? `<span class="quieter">In the account ${esc(accountOf(env, s.host).name)}</span>` : `<button type="button" class="btn" data-check="${esc(`https://${address}${check.path}`)}" data-id="${check.id}">Check connection</button>`}` +
             (s.daedalus ? "" : `<form method="post" action="${here}">${hidden({ do: "remove", host: s.host })}<button type="submit" class="quiet">Remove</button></form>`) +
             `</div><p class="result" role="status"></p>`,
           sort: "",

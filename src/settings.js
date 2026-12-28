@@ -160,7 +160,7 @@ export async function settings(request, env, ctx) {
     on(["accounts"], () => readAccounts(env).catch(() => null)),
   ]);
   const state = active && setupState(env, { email: ctx.session.name || ctx.session.email, host: ctx.url.host, active, switches });
-  const view = { show, accounts, ask: Number(ctx.url.searchParams.get("ask")) || 0, email: ctx.session.email, spend, limits: limitsOf(optionsDoc, env), mine: { on: !env.LABYRINTH_MINE || env.LABYRINTH_MINE.on, count: mineCount(env, { email: ctx.session.email, all }) }, options: { ...normalizeOptions(optionsDoc), ...(ctx.session.theme ? { theme: ctx.session.theme } : {}), ...(ctx.session.font ? { font: ctx.session.font } : {}) }, role, people, changes, signins, called, health, name: ctx.session.name, on: switchesOf(switches, env), alerts: normalizeAlerts(alertsDoc), read: Number(feedDoc && feedDoc.at) || 0, asked, state, bots, names, shares: normalizeShares(sharesDoc), sharing: sharingOn(switches, normalizeShares(sharesDoc)), origin: ctx.url.origin };
+  const view = { show, typed: failure && show === "accounts" ? ctx.form : null, where: ctx.url.host + ctx.base, accounts, ask: Number(ctx.url.searchParams.get("ask")) || 0, email: ctx.session.email, spend, limits: limitsOf(optionsDoc, env), mine: { on: !env.LABYRINTH_MINE || env.LABYRINTH_MINE.on, count: mineCount(env, { email: ctx.session.email, all }) }, options: { ...normalizeOptions(optionsDoc), ...(ctx.session.theme ? { theme: ctx.session.theme } : {}), ...(ctx.session.font ? { font: ctx.session.font } : {}) }, role, people, changes, signins, called, health, name: ctx.session.name, on: switchesOf(switches, env), alerts: normalizeAlerts(alertsDoc), read: Number(feedDoc && feedDoc.at) || 0, asked, state, bots, names, shares: normalizeShares(sharesDoc), sharing: sharingOn(switches, normalizeShares(sharesDoc)), origin: ctx.url.origin };
   const body = heading({ ...ctx.session, font: view.options.font, theme: view.options.theme }, ctx.base, "settings") + flashOf(failure, ctx.url.searchParams.get("done")) + drawSettings(env, view, { here, token: ctx.token, pages: ctx.pages, newer: ctx.session.newer });
   const nonce = freshNonce();
   return htmlResponse(page("Labyrinth: settings", body, { app: ctx.base, css: REPORT_CSS + SETTINGS_CSS, script: (["changes", "signins", "health"].includes(show) ? REPORT_JS : TIME_JS) + LOOK_JS + COPY_JS + COLUMNS_JS, nonce }), failure ? 400 : 200, [secure(nonce, true)]);
@@ -224,7 +224,7 @@ function ago(at, now = Math.floor(Date.now() / 1000)) {
   return minutes < 2880 ? `${Math.round(minutes / 60)} hours ago` : `${Math.round(minutes / 1440)} days ago`;
 }
 
-export function drawSettings(env, { show = SECTIONS[0], email = "", mine = { on: true, count: 1 }, options, on, alerts, read, asked, state, bots = 0, names = { waiting: 0 }, spend = null, limits = limitsOf(null, env), shares = [], sharing = false, origin = "", role = "owner", people = null, changes = [], signins = [], called = null, health = null, accounts = [], ask = 0, name = "" }, { here, token, pages, newer = "" }) {
+export function drawSettings(env, { show = SECTIONS[0], email = "", mine = { on: true, count: 1 }, options, on, alerts, read, asked, state, bots = 0, names = { waiting: 0 }, spend = null, limits = limitsOf(null, env), shares = [], sharing = false, origin = "", role = "owner", people = null, changes = [], signins = [], called = null, health = null, accounts = [], ask = 0, typed = null, where = "", name = "" }, { here, token, pages, newer = "" }) {
   const hidden = (fields) => Object.entries({ token, ...fields }).map(([k, v]) => `<input type="hidden" name="${k}" value="${esc(v)}">`).join("");
   // Two buttons, of which one is pressed.
   const pick = (fields, name, choices, now, label) =>
@@ -340,7 +340,7 @@ export function drawSettings(env, { show = SECTIONS[0], email = "", mine = { on:
               )) +
         row("The team's own visits", "Leaves out the addresses the owners sign in from, for 30 days after their last visit.", onOff({ do: "mine" }, mine.on, "The team's own visits"))
     ),
-    accounts: () => drawAccounts(accounts, { row, hidden, here, card, ago, ask }),
+    accounts: () => drawAccounts(accounts, { row, hidden, here, card, ago, ask, typed, address: where }),
     changes: () => card(
       "Change log",
       !env.LABYRINTH_DB

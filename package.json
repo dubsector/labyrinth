@@ -17,6 +17,9 @@
     "src",
     "worker.js",
     "tools/install.mjs",
+    "tools/account-key.mjs",
+    "examples/account-wrangler.toml",
+    "examples/front-worker.js",
     "labyrinth-dashboard"
   ],
   "scripts": {

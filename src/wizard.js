@@ -10,6 +10,7 @@ import { applySite, cleanHost, normalizeSites, oneSite, LIMITS } from "./sites-l
 import { ASKED, SWITCHED, isOffIn, companyHosts, usableSeed } from "./world.js";
 import { cleanContact, companyKey, readCompany, researchNote, keptNote } from "./daedalus.js";
 import { KINDS, NAME_MAX, nameFault, makeStory, makePages, givenOf, allFaults, textFault, TEXTS, lookOf, thingsOf, toldOf } from "./company-kit.js";
+import { doorSecret } from "./accounts.js";
 import { doorFor, goodReceipt } from "./check.js";
 
 export const WIZARD_LIMITS = { companies: 10 };
@@ -330,8 +331,8 @@ export async function press(env, form, { now = Date.now(), dashboard = "", chose
   if (act === "records") {
     const [found, one, two] = await Promise.all([
       lookForRecords(host, d.mail),
-      goodReceipt(env.LABYRINTH_COOKIE_SECRET, host, form.get("apex"), now),
-      goodReceipt(env.LABYRINTH_COOKIE_SECRET, `www.${host}`, form.get("www"), now),
+      goodReceipt(doorSecret(env, host), host, form.get("apex"), now),
+      goodReceipt(doorSecret(env, host), `www.${host}`, form.get("www"), now),
     ]);
     // An answer that came through the domain proves its record as well.
     const records = new Set([...found, ...(one ? ["apex"] : []), ...(two ? ["www"] : []), ...(one && two ? ["route"] : [])]);
@@ -392,7 +393,7 @@ export async function wizard(request, env, ctx) {
   // What was typed is still there after it was refused.
   const typed = (name) => (ctx.form && failure ? plainText(ctx.form.get(name), 120) : "");
   const nonce = freshNonce();
-  const doors = d && !site && stepsOf(d, false)[3] && !inPlace(d) ? await Promise.all([host, `www.${host}`].map(async (name) => [name, `https://${name}${await doorFor(env.LABYRINTH_COOKIE_SECRET, name)}`])) : [];
+  const doors = d && !site && stepsOf(d, false)[3] && !inPlace(d) ? await Promise.all([host, `www.${host}`].map(async (name) => [name, `https://${name}${await doorFor(doorSecret(env, host), name)}`])) : [];
   const body =
     heading(ctx.session, ctx.base, "sites") +
     (failure ? `<p class="flash bad">${esc(failure)}</p>` : Object.hasOwn(DONE, query.get("done") || "") ? `<p class="flash">${esc(DONE[query.get("done")])}</p>` : "") +

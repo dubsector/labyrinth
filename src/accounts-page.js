@@ -6,7 +6,7 @@ import { ACCOUNTS } from "./accounts.js";
 import { fmt } from "./report.js";
 import { TRAP_VERSION } from "./version.js";
 
-// It calls once a minute, so after this long something is wrong.
+// It calls every five minutes at least, so after this long something is wrong.
 const QUIET = 15 * 60;
 const older = (a, b) => {
   const [x, y] = [a, b].map((v) => v.split(".").map(Number));
@@ -19,18 +19,22 @@ export function stateOf(a, now = Math.floor(Date.now() / 1000), ago = (t) => Str
   if (a.gone) return ["Withdrawn", "off", `Nothing from it is taken since ${ago(a.gone)}. What it sent before stays.`];
   if (!a.heard) return ["Waiting", "wait", "It has not called yet."];
   const heard = `Last heard ${ago(a.heard)}.`;
-  if (now - a.heard > QUIET) return ["Quiet", "wait", `${heard} It should call every minute.`];
+  if (now - a.heard > QUIET) return ["Quiet", "wait", `${heard} It should call every five minutes.`];
   if (a.taken >= a.daily) return ["Limit reached", "wait", `${heard} New records are dropped until midnight UTC.`];
   return ["Reporting", "good", heard];
 }
 
-export function drawAccounts(accounts, { row, hidden, here, card, ago, ask = 0, now = Math.floor(Date.now() / 1000) }) {
+export function drawAccounts(accounts, { row, hidden, here, card, ago, ask = 0, typed = null, address = "lab.example.com", now = Math.floor(Date.now() / 1000) }) {
   if (!accounts) return card("Accounts", "<p>They could not be read just now. Try again in a moment.</p>");
-  const fields = (a) =>
-    `<label>Name <input name="name" value="${esc(a.name)}" maxlength="${ACCOUNTS.name}" required></label>` +
-    `<label>Its sites <input name="sites" value="${esc(a.sites.join(", "))}" placeholder="example.com" maxlength="1000" required></label>` +
-    `<label>Records a day, at most <input name="daily" value="${a.daily}" inputmode="numeric" maxlength="6" required></label>`;
-  const key = `<label>Public key <input name="open" maxlength="64" pattern="[0-9a-fA-F]{64}" autocomplete="off" spellcheck="false" required></label>`;
+  // What was typed is still there after it was refused, in the form it was typed into.
+  const isIn = (act, id) => Boolean(typed && typed.get("do") === act && (id === undefined || Number(typed.get("id")) === id));
+  const was = (mine, name, or) => esc(mine ? String(typed.get(name) || "").slice(0, 1000) : or);
+  const box = (open) => (open ? "<details open>" : "<details>");
+  const fields = (a, mine) =>
+    `<label>Name <input name="name" value="${was(mine, "name", a.name)}" maxlength="${ACCOUNTS.name}" required></label>` +
+    `<label>Its sites <input name="sites" value="${was(mine, "sites", a.sites.join(", "))}" placeholder="example.com" maxlength="1000" required></label>` +
+    `<label>Records a day, at most <input name="daily" value="${was(mine, "daily", String(a.daily))}" inputmode="numeric" maxlength="6" required></label>`;
+  const key = (mine) => `<label>Public key <input name="open" value="${was(mine, "open", "")}" maxlength="64" pattern="[0-9a-fA-F]{64}" autocomplete="off" spellcheck="false" required></label>`;
   const form = (inner) => `<form method="post" action="${here}" class="where">${inner}</form>`;
   const one = (a) => {
     const [word, tone, line] = stateOf(a, now, ago);
@@ -44,9 +48,9 @@ export function drawAccounts(accounts, { row, hidden, here, card, ago, ask = 0, 
         `<form method="post" action="${here}">${hidden({ do: "withdraw", id: a.id })}<button type="submit">Withdraw</button></form><a class="btn" href="${here}?show=accounts">Leave it as it is</a>`
       );
     const change = a.gone
-      ? `<details><summary>Connect it again</summary>${form(hidden({ do: "newkey", id: a.id }) + key + `<button type="submit">Connect</button>`)}</details>`
-      : `<details><summary>Change</summary>${form(hidden({ do: "accountsave", id: a.id }) + fields(a) + `<button type="submit">Save</button>`)}` +
-        `${form(hidden({ do: "newkey", id: a.id }) + key + `<button type="submit" class="quiet">Replace the key</button>`)}<p class="note">The old key stops working at once.</p></details>`;
+      ? `${box(isIn("newkey", a.id))}<summary>Connect it again</summary>${form(hidden({ do: "newkey", id: a.id }) + key(isIn("newkey", a.id)) + `<button type="submit">Connect</button>`)}</details>`
+      : `${box(isIn("newkey", a.id) || isIn("accountsave", a.id))}<summary>Change</summary>${form(hidden({ do: "accountsave", id: a.id }) + fields(a, isIn("accountsave", a.id)) + `<button type="submit">Save</button>`)}` +
+        `${form(hidden({ do: "newkey", id: a.id }) + key(isIn("newkey", a.id)) + `<button type="submit" class="quiet">Replace the key</button>`)}<p class="note">The old key stops working at once.</p></details>`;
     return row(esc(a.name), about, `<span class="${tone}">${word}</span>${a.gone ? "" : `<a class="btn quiet" href="${here}?show=accounts&amp;ask=${a.id}">Withdraw</a>`}`, change);
   };
   return card(
@@ -55,9 +59,9 @@ export function drawAccounts(accounts, { row, hidden, here, card, ago, ask = 0, 
       accounts.map(one).join("") +
       row(
         "Connect an account",
-        `Make a pair of keys on your computer with <code>node tools/account-key.mjs</code> and the address of this dashboard. The public one goes here, the other into the Worker of that account. ${ACCOUNTS.most} accounts at most, and ${fmt(ACCOUNTS.all)} records a day from all of them together.`,
+        `Make a pair of keys on your computer, in the folder of your dashboard: <code>node node_modules/@dubsector/labyrinth/tools/account-key.mjs ${esc(address)}</code> The public one goes here, the other into the Worker of that account. ${ACCOUNTS.most} accounts at most, and ${fmt(ACCOUNTS.all)} records a day from all of them together.`,
         "",
-        form(hidden({ do: "connect" }) + fields({ name: "", sites: [], daily: ACCOUNTS.daily }) + key + `<button type="submit">Connect</button>`)
+        form(hidden({ do: "connect" }) + fields({ name: "", sites: [], daily: ACCOUNTS.daily }, isIn("connect")) + key(isIn("connect")) + `<button type="submit">Connect</button>`)
       )
   );
 }

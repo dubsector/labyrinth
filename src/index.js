@@ -58,6 +58,7 @@ import { pace, voiceFor, normalizePolicy, defaultPolicy, DEFAULTS, READER_FILE_M
 import { normalizeRules, emptyRules, learnedBait, neverBait } from "./rules.js";
 import { withDecisions } from "./decide.js";
 import { clientFor, firmTool, isCrawler } from "./classify.js";
+import { sendingSoon } from "./soon.js";
 import { clientOf, recordHit, recordMiss } from "./record.js";
 import { KEYS, readDoc, isIgnored, normalizeMine, isDashboardRole, isNodeRole, dashboardBase, dashboardPages, onDashboardHost, trimSlash } from "./store.js";
 import { createBudget, BUDGET } from "./budget.js";
@@ -195,6 +196,8 @@ export async function labyrinthFetch(request, rawEnv, ctx) {
     const page = await dashboardPage(request, env, ctx);
     if (page) return page;
   }
+  const called = await door(request, env, url);
+  if (called) return called;
   const visit = await relay(request, env, url, ctx);
   if (visit) return visit;
   // The site has said already that nothing is there. If it read the body to
@@ -511,7 +514,7 @@ function hooks(request, env, ctx, rules, policy, said, sent = null) {
             const kept = patienceOf().note(known, { plannedMs: hit.delayMs, meantMs: hit.pace.meant || hit.meantMs, ...how, lead: hit.pace.tag.startsWith("lead:") }, longest);
             if (kept) ctx.waitUntil(kept);
           }
-          return recordHit(env, { ...hit, ...how, readMs, payload: id }, request, c);
+          return recordHit(isNodeRole(env) ? sendingSoon(env, ctx) : env, { ...hit, ...how, readMs, payload: id }, request, c);
         })
       );
     },
@@ -691,7 +694,7 @@ export function withLabyrinth(site, { story = null } = {}) {
       // (daedalus.js). No site is asked for then.
       let company = null;
       if (isNodeRole(env) || (isDashboardRole(env) && !onDashboardHost(env, url.hostname))) {
-        if (isDoor(url.pathname) && !isNodeRole(env)) {
+        if (isDoor(url.pathname)) {
           const opened = await answerDoor(request, env, url);
           if (opened) return opened;
         }

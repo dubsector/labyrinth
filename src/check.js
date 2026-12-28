@@ -6,6 +6,8 @@
 // The address carries a seal that only the dashboard can make, for one site
 // and for five minutes. Without a good one the path is like any other, so
 // nobody else can use it to find out that Labyrinth is here.
+import { isNodeRole } from "./store.js";
+import { readLink } from "./link.js";
 import { recordHit } from "./record.js";
 import { CHECK_IP } from "./store.js";
 
@@ -32,12 +34,15 @@ const same = (a, b) => {
   for (let i = 0; i < a.length; i++) differs |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return !differs;
 };
+// The secret of a Worker in another account, for this and nothing else (accounts.js).
+export const sealOf = (open) => `labyrinth-door|${open}`;
 export async function doorFor(secret, host, now = Date.now()) {
   const until = Math.floor(now / 1000) + LIVES;
   return `${DOOR}${until}-${await seal(secret, `door|${host}|${until}`)}`;
 }
 export async function answerDoor(request, env, url, now = Date.now()) {
-  const secret = env.LABYRINTH_COOKIE_SECRET;
+  const link = isNodeRole(env) ? readLink(env.LABYRINTH_LINK) : null;
+  const secret = link ? sealOf(link.open) : env.LABYRINTH_COOKIE_SECRET;
   const m = /^\/labyrinth-door\/(\d{10})-([0-9a-f]{32})$/.exec(url.pathname);
   const left = m ? Number(m[1]) - now / 1000 : 0;
   const host = url.hostname.toLowerCase();

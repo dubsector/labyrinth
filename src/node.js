@@ -42,7 +42,7 @@ export function queryFor(env, kind, from, end) {
   const columns = [...texts.map((_, i) => `blob${i + 1}`), ...numbers.map((_, i) => `double${i + 1}`)];
   return (
     `SELECT toUnixTimestamp(timestamp) AS t, index1, ${columns.join(", ")} FROM ${kind === "probes" ? datasetOf(env) : missesOf(env)} ` +
-    `WHERE toUnixTimestamp(timestamp) >= ${from} AND toUnixTimestamp(timestamp) < ${end}${withoutIgnored(env)} ORDER BY t LIMIT ${LINK.rows + 1}`
+    `WHERE toUnixTimestamp(timestamp) >= ${from} AND toUnixTimestamp(timestamp) < ${end}${kind === "probes" ? " AND double10 < 2" : ""}${withoutIgnored(env)} ORDER BY t LIMIT ${LINK.rows + 1}`
   );
 }
 // { rows, next }: as many as fit, cut between two seconds so that none is sent twice or
@@ -94,7 +94,8 @@ async function fetchConfig(env, link, now) {
     if (name === KEYS.maze) continue;
     const before = await noted(env, name);
     // One write for one that is as it was would use up the store's allowance.
-    if (before && before.body === text) continue;
+    // Unless the store was emptied or replaced since.
+    if (before && before.body === text && (await env.LABYRINTH_KV.get(name)) !== null) continue;
     await writeDoc(env, name, JSON.parse(text));
     await note(env, name, Math.floor(now / 1000), text);
     changed++;
@@ -122,15 +123,15 @@ export async function nodeScheduled(env, now = Date.now()) {
   };
   if (!link || !env.LABYRINTH_DB || !env.LABYRINTH_KV || !canQuery(env)) return log("not connected", "this needs LABYRINTH_LINK, LABYRINTH_DB, LABYRINTH_KV, CF_ACCOUNT_ID and LABYRINTH_AE_TOKEN");
   const minute = Math.floor(now / 60000);
-  if (minute % 5 === 0 || !(await noted(env, KEYS.sites).catch(() => null))) await step("settings", () => fetchConfig(env, link, now));
-  else await step("records", async () => {
-    // The probes are never more than two minutes apart: the Live page waits for them.
-    const [first, second] = minute % 5 === 2 ? ["misses", "probes"] : ["probes", "misses"];
-    return (await send(env, link, first, now)) || (await send(env, link, second, now));
-  });
+  // What could not go right after the visit (soon.js), and the misses, which nobody waits for.
+  // Each call has a number of its own that is higher than the one before.
+  let more = 0;
+  await step("records", async () => (more = await send(env, link, "probes", now)));
+  if (!more || minute % 5 === 2) await step("misses", () => send(env, link, "misses", now + 1));
+  if (minute % 5 === 0 || !(await noted(env, KEYS.sites).catch(() => null))) await step("settings", () => fetchConfig(env, link, now + 2));
   if (minute % 60 === 24) await step("allowance", async () => (await import("./usage.js")).noteUsage(env, { now }));
   if (minute % 1440 === 187) {
-    await step("old visitors", async () => (await import("./memory.js")).clearOld(env, now));
+    await step("old visitors", async () => (await import("./memory.js")).clearOld(env, Math.floor(now / 1000)));
     await step("old payloads", async () => (await import("./payloads.js")).dropOldPayloads(env, { now }));
   }
 }

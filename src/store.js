@@ -175,8 +175,10 @@ export const CHECK_IP = "labyrinth-check";
 // Records of other accounts (accounts.js) are left out as well, unless the caller asks for
 // them: LABYRINTH_ACCOUNT is "home" once there are any, "all", or the number of one. It is
 // not set where no account was ever connected, and the question is then as it always was.
-const accountIs = (which) => (!which || which === "all" ? "" : which === "home" ? " AND double10 < 2" : ` AND floor(double10 / 2) = ${Math.floor(Number(which))}`);
+const accountIs = (which) => (!which || which === "all" ? "" : which === "home" || which === "only" ? " AND double10 < 2" : ` AND floor(double10 / 2) = ${Math.floor(Number(which))}`);
 export const ofAccount = (env, which) => (env && env.LABYRINTH_ACCOUNT ? { ...env, LABYRINTH_ACCOUNT: which } : env);
+// For what fills in a gap: the account that is looked at, and this one when it is all of them.
+export const oneOf = (env) => accountIs(env && env.LABYRINTH_ACCOUNT && (env.LABYRINTH_ACCOUNT === "all" ? "home" : env.LABYRINTH_ACCOUNT));
 export const onlyHere = (env) => accountIs(env && env.LABYRINTH_ACCOUNT && "home");
 // When it happened: a record from another account says how late it came (link.js).
 export const ARRIVED = "toUnixTimestamp(timestamp)";

@@ -9,7 +9,7 @@
 // signed over the door, the key, the time, a number that only ever rises, and the body.
 import { PARTS } from "./sites-list.js";
 
-export const DOORS = ["push", "config"];
+export const DOORS = ["now", "push", "config"];
 export const LINK = {
   // How far the time of a call may be off, in seconds.
   old: 300,
@@ -18,7 +18,6 @@ export const LINK = {
   record: 4096,
   bytes: 256000,
   // The least time between two calls of an account, in seconds. It calls once a minute.
-  apart: 20,
   // Records wait this many seconds, until all of the same second have been saved.
   settle: 120,
   // The oldest that is still taken.
