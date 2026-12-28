@@ -244,6 +244,8 @@ export async function dashboard(request, env, ctx = null) {
   if (path === pages.logout) {
     const over = await unseal(cfg.cookieSecret, cookie);
     if (over && over.exp * 1000 > Date.now()) await endSession(env, nameOf(cookie), over.exp).catch((err) => console.log("labyrinth", "a session could not be ended:", String(err && err.message)));
+    // Their open Live page goes with it.
+    if (over) await import("./beside.js").then(async ({ askRoom }) => askRoom(env, "close", { session: await formToken(cfg.cookieSecret, over) }));
     // Access remembers who signed in, so signing out there is a step of its own.
     const there = access ? ` To be asked who you are next time, <a href="${accessLogout(access)}" rel="noopener noreferrer">sign out of Cloudflare Access</a> too.` : "";
     return htmlResponse(plain("Signed out. ", `<a href="${HOME}">Sign in again</a>.${there}`), 200, [
@@ -597,6 +599,7 @@ const PAGES = {
   home: { show: activity },
   live: { back: true, show: async (request, env, context) => (await import("./live.js")).live(request, env, context) },
   liveNew: { refuse: true, show: async (request, env) => (await import("./live.js")).liveNew(request, env) },
+  liveRoom: { refuse: true, show: async (request, env, context) => (await import("./live.js")).liveRoom(request, env, context) },
   learn: { post: true, back: true, show: async (request, env, context) => (await import("./learn.js")).learn(request, env, context) },
   history: { back: true, show: async (request, env, context) => (await import("./history.js")).history(request, env, context) },
   sites: { post: true, back: true, show: async (request, env, context) => (await import("./sites.js")).sites(request, env, context) },

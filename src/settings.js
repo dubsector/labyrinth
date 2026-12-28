@@ -16,6 +16,7 @@ import { setMine, mineCount, noteOwner } from "./mine.js";
 import { activity } from "./sites.js";
 import { countryName } from "./bot.js";
 import { drawHealth, healthNow } from "./health-page.js";
+import { askRoom, hasRoom, personMark } from "./beside.js";
 import { ROLES, PEOPLE, REFUSED, FRESH, closedFor, emailOf, mayBe, mayPress, readChanges, readNames, readPeople, readSignIns, setOwn, setPerson } from "./people.js";
 import { changeAccount, readAccounts } from "./accounts.js";
 import { drawAccounts } from "./accounts-page.js";
@@ -44,6 +45,7 @@ const MESSAGES = {
   connected: "Connected. It calls within a minute of getting its secret.",
   withdrawn: "Withdrawn. Nothing from it is taken any more.",
   begins: "Saved. The first line comes within a day, and you will find it on the Experiments page.",
+  open: "Saved. A Live page they have open could not be closed, so it goes on for ten minutes at most.",
   gone: "Saved. All lines that Claude wrote are out of your fake company within ten minutes.",
 };
 const flashOf = (failure, done) => (failure ? `<p class="flash bad">${esc(failure)}</p>` : Object.hasOwn(MESSAGES, done || "") ? `<p class="flash">${MESSAGES[done]}</p>` : "");
@@ -60,7 +62,7 @@ const menuFor = (role) => (mayBe(role || "owner", "owner") ? MENU : MENU.slice(0
 const SECTIONS = MENU.flatMap(([, list]) => list.map(([id]) => id));
 // Where the switch that was just pressed is, to come back to.
 const ASKS_CLAUDE = ["names", "unknown", "paths", "texts", "note"];
-const AT = { font: "appearance", theme: "appearance", mine: "users", add: "users", role: "users", remove: "users", others: "signin", here: "signin", look: "lookups", claude: "claude", feed: "alerts", ntfy: "alerts", tell: "alerts", server: "alerts", test: "alerts", unshare: "sharing", connect: "accounts", accountsave: "accounts", newkey: "accounts", withdraw: "accounts" };
+const AT = { font: "appearance", theme: "appearance", mine: "users", add: "users", role: "users", remove: "users", others: "signin", here: "signin", look: "lookups", claude: "claude", feed: "alerts", room: "health", ntfy: "alerts", tell: "alerts", server: "alerts", test: "alerts", unshare: "sharing", connect: "accounts", accountsave: "accounts", newkey: "accounts", withdraw: "accounts" };
 function sectionOf(form) {
   const [act, what] = [form.get("do"), form.get("what")];
   if (act === "outside") return what === "share" ? "sharing" : ASKS_CLAUDE.includes(what) ? "claude" : "lookups";
@@ -90,9 +92,12 @@ export async function settings(request, env, ctx) {
         failure = await setPerson(env, act, { email, role }, ctx.session.email);
         // The links that somebody made go with the right to make them.
         if (!failure && (act === "remove" || (act === "role" && !mayPress(role, "bot", "share")))) await stopTheirs(env, emailOf(email));
+        // So does what they have open. Whoever may still look connects again by themself.
+        if (!failure && act !== "add" && hasRoom(env) && (await askRoom(env, "close", { who: await personMark(env, emailOf(email)) })).status !== 200) done = "open";
       }
       else if (act === "feed" || act === "ntfy") failure = await setOption(env, act, on);
       else if (act === "tell") failure = await setOption(env, ["quiet", "used"].includes(ctx.form.get("what")) ? ctx.form.get("what") : "", on);
+      else if (act === "room") failure = (await askRoom(env, "switch", { on })).status === 200 ? "" : "The room behind the Live page has no answer just now. Try again in a moment.";
       else if (act === "server") failure = await setOption(env, "server", { server: ctx.form.get("server"), topic: ctx.form.get("topic") });
       else if (act === "claude") failure = await setOption(env, "claude", Object.fromEntries(["month", "day", "texts", "note"].map((name) => [name, ctx.form.get(name)])));
       else if (["connect", "accountsave", "newkey", "withdraw"].includes(act)) {
@@ -159,7 +164,10 @@ export async function settings(request, env, ctx) {
     on(["changes"], () => readChanges(env).catch(() => null)),
     on(["signin", "signins"], () => readSignIns(env, show === "signin" ? ctx.session.email : "").catch(() => null)),
     on(["changes", "signins"], () => readNames(env).catch(() => new Map())),
-    on(["health"], () => healthNow(env).catch(() => null)),
+    on(["health"], async () => {
+      const [health, room] = await Promise.all([healthNow(env).catch(() => null), hasRoom(env) ? askRoom(env, "state") : null]);
+      return health && { ...health, room };
+    }),
     on(["accounts"], async () => {
       const all = await readAccounts(env).catch(() => null);
       return all && { all, learned: all.length ? await (await import("./learned.js")).readLearned(env) : new Map() };
@@ -303,7 +311,7 @@ export function drawSettings(env, { show = SECTIONS[0], email = "", mine = { on:
         // Only what the last ones were: a list to sort is the owner's.
         (!env.LABYRINTH_DB ? "" : !signins ? row("Your last sign-ins", "They could not be read just now. Try again in a moment.", "") : signins.length ? `<h2 class="own">Your last sign-ins</h2><p class="lead">One you do not know? Sign out, change your password at your login, and tell an owner.</p>` + signins.map((s) => row(when(s.at), signInWords(s), s.refused ? `<span class="wait">${REFUSED[s.refused] || "Refused"}</span>` : "")).join("") : row("Your last sign-ins", "None yet. They are written down from your next sign-in on.", ""))
     ),
-    health: () => drawHealth(env, health, { row, titled, phone: options.ntfy.on, alerts: `${here}?show=alerts` }),
+    health: () => drawHealth(env, health, { row, titled, phone: options.ntfy.on, alerts: `${here}?show=alerts`, onOff }),
     signins: () => card(
       "Sign-in history",
       !env.LABYRINTH_DB

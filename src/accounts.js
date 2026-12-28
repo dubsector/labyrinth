@@ -83,7 +83,7 @@ export async function forMaze(env) {
 
 // The pages that show records can show all of them or those of one account. What was
 // chosen last holds for all these pages, in a cookie.
-export const SHOWN = ["home", "live", "liveNew", "bot", "export", "gangs", "known", "wanted", "history"];
+export const SHOWN = ["home", "live", "liveNew", "liveRoom", "bot", "export", "gangs", "known", "wanted", "history"];
 export const CHOICE = "labyrinth_account";
 export function chosenAccount(env, asked) {
   if (!env.LABYRINTH_ACCOUNT) return "";
@@ -216,11 +216,12 @@ const TODAY = (column, day) => `(CASE WHEN day = ${day} THEN ${column} ELSE 0 EN
 // rise. Each is good for this many seconds, and those used are remembered for as long.
 const SECONDS = 15;
 
-// { rows }: visits that ended just now. The number, the limits and the counting are one
+// { rows, starts }: visits that ended just now, and those that began and are still going on.
+// The starts are only for the room behind the Live page (room.js) and are not saved. The number, the limits and the counting are one
 // statement, so calls at the same moment can't get past any of them together. One that is
 // refused loses nothing: the round of every minute brings its records.
-async function atOnce(env, account, { rows }, turn, now) {
-  if (!Array.isArray(rows) || !rows.length || rows.length > LINK.rows) return answer(400, { error: "form" });
+async function atOnce(env, account, { rows, starts = [] }, turn, now) {
+  if (!Array.isArray(rows) || !Array.isArray(starts) || !(rows.length + starts.length) || rows.length + starts.length > LINK.rows) return answer(400, { error: "form" });
   if (!env.LABYRINTH_AE) return answer(503, { error: "later" });
   const good = rows.map((row) => takeRecord("probes", row, { account: account.id, sites: account.sites, now })).filter(Boolean);
   const { meta } = await run(
@@ -238,7 +239,18 @@ async function atOnce(env, account, { rows }, turn, now) {
     return results && results.length ? answer(409, { error: "again" }) : answer(429, { error: "often" });
   }
   for (const record of good) env.LABYRINTH_AE.writeDataPoint(record);
-  return answer(200, { taken: good.length });
+  return answer(200, { taken: good.length, watching: (await onLive(env, account, rows, starts, now)) === true });
+}
+
+// Hands them on to the room, with the same checks as a record that is saved, and says
+// whether anybody watches there. The number of a visit counts only within its account.
+async function onLive(env, account, rows, starts, now) {
+  const { hasRoom, isNumber, tellRoom, visitOf } = await import("./beside.js");
+  if (!hasRoom(env)) return null;
+  const take = (list) => list.filter((row) => row && isNumber(row.v)).map((row) => ({ row, point: takeRecord("probes", row, { account: account.id, sites: account.sites, now }) })).filter((one) => one.point);
+  const enter = take(starts).filter(({ row }) => Number.isInteger(row.u) && row.u > now).map(({ row, point }) => visitOf(point, { number: row.v, from: row.t * 1000, until: row.u }));
+  const leave = take(rows).map(({ row, point }) => visitOf(point, { number: row.v, from: row.t * 1000 - point.doubles[1] }));
+  return tellRoom(env, { enter, leave }, 1500);
 }
 
 // { kind, from, to, rows }: everything the account saved from one second up to another.

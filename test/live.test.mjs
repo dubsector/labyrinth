@@ -229,7 +229,7 @@ const PAGE = await (await live(null, {}, { session: { email: "o@site.test" }, ba
 const SENT = JSON.parse(/const HAS = (\{.*?\});/.exec(PAGE)[1]);
 const IDS = [...drawLive().matchAll(/<(\w+)([^>]* id="([a-z-]+)"[^>]*)>/g)].map(([, tag, all, id]) => ({ tag, id, hidden: / hidden/.test(all) }));
 
-function browser({ still = false, wide = 640, answer }) {
+function browser({ still = false, wide = 640, answer, room = "" }) {
   let now = 1798300000000;
   const timers = new Map();
   let id = 0, frame = null;
@@ -246,6 +246,7 @@ function browser({ still = false, wide = 640, answer }) {
     getBoundingClientRect() { return { left: 0, top: 0, width: this.tagName === "NAV" ? 44 : 640, height: this.tagName === "NAV" ? 130 : 640 }; }
     get parentNode() { return this.parent; }
     append(...list) { for (const c of list) { if (c instanceof El) c.parent = this; this.children.push(c); } }
+    insertBefore(c, other) { c.parent = this; this.children.splice(this.children.indexOf(other), 0, c); }
     prepend(c) { c.parent = this; this.children.unshift(c); }
     remove() { this.parent.children = this.parent.children.filter((c) => c !== this); this.parent = null; }
     get firstChild() { return this.children[0]; }
@@ -274,20 +275,23 @@ function browser({ still = false, wide = 640, answer }) {
   new El("nav").append(named.closer, named.farther, named.back);
   for (let i = 0; i < KINDS.length + 1; i++) { const li = new El("li"); if (i < KINDS.length) li.append(new El("b")); named.key.append(li); }
   const body = new El("body"); body.top = true;
-  const location = { href: "" };
+  const location = { href: "", origin: "https://lab.test" };
+  // Connections to the room: each is there at once, and says what a test has it say.
+  const sockets = [];
+  class WebSocket { constructor(url) { this.url = url; sockets.push(this); } close() { this.shut = true; } say(got) { this.onmessage({ data: JSON.stringify({ now, ...got }) }); } drop() { this.onclose({}); } }
   const document = { hidden: false, body, activeElement: body, getElementById: (n) => named[n], createElement: (t) => new El(t), addEventListener: listen(heard) };
   const RealDate = Date;
   class Clock extends RealDate { constructor(...a) { super(...(a.length ? a : [now])); } static now() { return now; } }
-  const has = { ...SENT, mark: [[0, 0, 1]] };
+  const has = { ...SENT, mark: [[0, 0, 1]], room };
   const window = { devicePixelRatio: 1 };
   const set = (fn, ms) => (timers.set(++id, { at: now + ms, fn }), id);
-  const script = new Function("HAS", "document", "window", "matchMedia", "getComputedStyle", "requestAnimationFrame", "fetch", "setTimeout", "clearTimeout", "Date", "addEventListener", "location", `${LIVE_JS}
+  const script = new Function("HAS", "document", "window", "matchMedia", "getComputedStyle", "requestAnimationFrame", "fetch", "setTimeout", "clearTimeout", "Date", "addEventListener", "location", "WebSocket", `${LIVE_JS}
 return { arcs, clock, RINGS, OUTER, FULL, DOOR, STEPS, MAZE, WIDE, GATE, R, CX, CY, MARK, HOVER, walls, above, wayFrom, comesOut, reachOf, RUN, LAP, ROUND, turned: () => whirl, zoomed: () => zoom, cityOf: (a) => gates.get(a.gate).name, big: () => big, lie: () => onGlobe().map((a) => ({ a, at: turn(gates.get(a.gate).p) })) };`)(
-    has, document, window, (q) => ({ matches: still && /motion/.test(q), addEventListener: listen(media) }), (el) => ({ color: el.style.color || "", fontFamily: "x" }), (fn) => (frame = fn), async (url) => (asks.push({ at: now, url }), answer(now)), set, (n) => timers.delete(n), Clock, listen(heard), location,
+    has, document, window, (q) => ({ matches: still && /motion/.test(q), addEventListener: listen(media) }), (el) => ({ color: el.style.color || "", fontFamily: "x" }), (fn) => (frame = fn), async (url) => (asks.push({ at: now, url }), answer(now)), set, (n) => timers.delete(n), Clock, listen(heard), location, WebSocket,
   );
   const settle = async () => { for (let i = 0; i < 12; i++) await null; };
   return {
-    script, named, document, asks, media, canvasCalls, settle, location, broken: () => broken, list: () => named.come.children,
+    script, named, document, asks, sockets, media, canvasCalls, settle, location, broken: () => broken, list: () => named.come.children,
     async pass(seconds, step = 1) {
       for (let s = 0; s < seconds; s += step) {
         now += step * 1000;
@@ -1212,4 +1216,107 @@ test("it is turned by hand also while the page is paused, and time stands still"
   assert.ok(page.canvasCalls.text.length > 0, "the bots are still there");
   assert.ok(page.canvasCalls.bright.every((alpha) => alpha > 0.5), page.canvasCalls.bright.join());
   assert.ok(page.canvasCalls.lands.length > 0, "and the countries too");
+});
+
+// ---- with a room: bots as they come and go -----------------------------------------------------
+
+const here = (page, id, more = {}) => ({ ...drawnFrom([row()])[0], id: `v${id}`, from: page.now(), until: page.now() + 120000, ms: 0, stayed: false, account: 0, ...more });
+
+test("with a connection to the room a bot is shown while it waits, and settles when it leaves", async () => {
+  const page = browser({ room: "/live/room", answer: answers(() => []) });
+  await page.settle();
+  assert.equal(page.sockets[0].url, "wss://lab.test/live/room");
+  page.sockets[0].say({ list: [here(page, 1, { from: page.now() - 20000 })] });
+  await page.pass(1);
+  assert.equal(page.named.state.textContent, "Live, as it happens");
+  assert.match(page.named["n-now-says"].textContent, /right now/);
+  assert.match(page.list()[0].textContent, /0:21stuck/);
+  const second = here(page, 2, { ip: "192.0.2.2" });
+  page.sockets[0].say({ enter: [second] });
+  assert.equal(page.named["n-now"].textContent, "2", "at once, without a second going by");
+  await page.pass(7);
+  assert.match(page.list()[0].textContent, /192\.0\.2\.2 .*0:07stuck/);
+  page.sockets[0].say({ leave: [{ ...second, ms: 7000, stayed: true }] });
+  assert.match(page.list()[0].textContent, /7sstayed to the end/);
+  assert.equal(page.named["n-now"].textContent, "1");
+  assert.equal(page.script.arcs.size, 2, "its line stays a moment");
+  await page.pass(12);
+  assert.equal(page.script.arcs.size, 1, "and is gone, however long the bot could have stayed");
+  // A short visit has only its end.
+  page.sockets[0].say({ leave: [here(page, 3, { ip: "192.0.2.3", ms: 400 })] });
+  assert.match(page.list()[0].textContent, /192\.0\.2\.3 .*under 1shung up/);
+});
+
+test("the record of a visit that was seen live is not a second visit, and one the room missed finds its place", async () => {
+  const start = 1798300000;
+  let rows = [];
+  const page = browser({ room: "/live/room", answer: (now) => answers(() => rows)(now) });
+  await page.settle();
+  page.sockets[0].say({ list: [] });
+  const [one, two] = [here(page, 1), here(page, 2)];
+  page.sockets[0].say({ enter: [one, two] });
+  await page.pass(8);
+  for (const b of [one, two]) page.sockets[0].say({ leave: [{ ...b, ms: 8000, stayed: true }] });
+  await page.pass(20);
+  page.sockets[0].say({ enter: [here(page, 4, { ip: "192.0.2.4" })] });
+  rows = [row({ t: start + 20, ms: 3000, ip: "192.0.2.9" }), row({ t: start + 9, ms: 8000, stayed: 1 }), row({ t: start + 8, ms: 8000, stayed: 1 })];
+  await page.pass(48);
+  assert.deepEqual(page.asks.map((a) => a.at / 1000 - start), [0, 15, 75], "once connected, asked once a minute, not four times");
+  assert.deepEqual(page.list().map((li) => /192\.0\.2\.\d/.exec(li.textContent)[0]), ["192.0.2.4", "192.0.2.9", "192.0.2.1", "192.0.2.1"]);
+});
+
+test("when the connection is lost the records take over, no time runs back, and it comes back by itself", async () => {
+  const page = browser({ room: "/live/room", answer: answers(() => []) });
+  await page.settle();
+  page.sockets[0].say({ list: [] });
+  page.sockets[0].say({ enter: [here(page, 1), here(page, 2, { ip: "192.0.2.2" })] });
+  await page.pass(10);
+  const asked = page.asks.length;
+  let had = page.script.clock();
+  page.sockets[0].drop();
+  assert.equal(page.asks.length, asked + 1);
+  assert.match(page.named.state.textContent, /^About 90 seconds behind$/);
+  for (let i = 0; i < 20; i++) { await page.pass(0.1, 0.1); const now = page.script.clock(); assert.ok(now >= had, "the time runs back"); had = now; }
+  await page.pass(1);
+  assert.equal(page.sockets.length, 2, "it tries again");
+  // Meanwhile the first one left, and nobody heard of it.
+  page.sockets[1].say({ list: [here(page, 2, { ip: "192.0.2.2" })] });
+  await page.pass(1);
+  assert.equal(page.named.state.textContent, "Live, as it happens");
+  assert.equal(page.named["n-now"].textContent, "1");
+  assert.equal(page.list().filter((li) => /FrankfurtleftPasswords/.test(li.textContent)).length, 1);
+  assert.equal(page.list().length, 2);
+});
+
+test("a room that never answers leaves the page as it was, and is not asked all the time", async () => {
+  const start = 1798300000;
+  const page = browser({ room: "/live/room", answer: answers(() => [row({ t: start + 10, ms: 30000 })]) });
+  await page.settle();
+  for (let i = 0; i < 80; i++) { for (const s of page.sockets) if (!s.over) { s.over = true; s.drop(); } await page.pass(1); }
+  assert.match(page.list()[0].textContent, /0:10stuck/, "a minute and a half late, as without a room");
+  for (let i = 0; i < 520; i++) { for (const s of page.sockets) if (!s.over) { s.over = true; s.drop(); } await page.pass(1); }
+  assert.ok(page.sockets.length <= 14, `${page.sockets.length} tries in ten minutes`);
+});
+
+test("before a connection ends the next one is there, and none is open while nobody looks", async () => {
+  const page = browser({ room: "/live/room", answer: answers(() => []) });
+  await page.settle();
+  page.sockets[0].say({ list: [] });
+  await page.pass(LIVE.renew + 1);
+  assert.equal(page.sockets.length, 2);
+  assert.ok(!page.sockets[0].shut, "the old one goes on until the new one says who is there");
+  page.sockets[0].say({ enter: [here(page, 5)] });
+  page.sockets[1].say({ list: [here(page, 5)] });
+  assert.ok(page.sockets[0].shut);
+  assert.equal(page.list().length, 1);
+  page.document.hidden = true;
+  page.fire("visibilitychange");
+  assert.ok(page.sockets[1].shut);
+  await page.pass(700);
+  assert.equal(page.sockets.length, 2);
+  page.document.hidden = false;
+  page.fire("visibilitychange");
+  assert.equal(page.sockets.length, 3);
+  page.press();
+  assert.ok(page.sockets[2].shut, "nor while it is paused");
 });

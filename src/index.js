@@ -59,7 +59,8 @@ import { normalizeRules, emptyRules, learnedBait, neverBait } from "./rules.js";
 import { withDecisions } from "./decide.js";
 import { clientFor, firmTool, isCrawler } from "./classify.js";
 import { sendingSoon } from "./soon.js";
-import { clientOf, recordHit, recordMiss } from "./record.js";
+import { besideVisit, freshNumber, hasRoom } from "./beside.js";
+import { clientOf, pointOf, recordHit, recordMiss } from "./record.js";
 import { KEYS, readDoc, isIgnored, normalizeMine, isDashboardRole, isNodeRole, dashboardBase, dashboardPages, onDashboardHost, trimSlash } from "./store.js";
 import { createBudget, BUDGET } from "./budget.js";
 import { exploitOf } from "./exploits.js";
@@ -504,6 +505,19 @@ function hooks(request, env, ctx, rules, policy, said, sent = null) {
       // Who else knows this one, if the owner has that switched on. Not only the
       // dashboard's Worker: a site with one of its own binds the same database.
       if (env.LABYRINTH_DB && !isNodeRole(env)) ctx.waitUntil(import("./arrive.js").then(({ arrived }) => arrived(env, hit.ip, { ua: c.userAgent, org: (request.cf && request.cf.asOrganization) || "" })).catch((err) => console.log("labyrinth", "not looked up on arrival:", String(err && err.message).slice(0, 120))));
+      // The Live page hears of it now, and again when it is over (beside.js). Never the bot.
+      const node = isNodeRole(env), number = freshNumber();
+      if (!head && ctx && typeof ctx.waitUntil === "function" && (node || hasRoom(env))) {
+        const told = () => {
+          const point = pointOf({ ...hit, heldMs: undefined }, request, c), most = Math.max(0, Number(hit.delayMs) || 0);
+          return node ? import("./soon.js").then(({ startSoon }) => startSoon(env, number, point, most, stay)) : besideVisit(env, point, most, stay);
+        };
+        try {
+          ctx.waitUntil(told().catch((err) => console.log("labyrinth", "the Live page was not told:", String(err && err.message))));
+        } catch {
+          // As with a record: never at the cost of the answer.
+        }
+      }
       // What it sent, whole, each different one once (payloads.js).
       const payload = env.LABYRINTH_DB && !head ? import("./payloads.js").then(({ keepPayload }) => keepPayload(env, request, { sent, family: ["shell", "import"].includes(hit.kind) ? hit.kind : (hit.sent && hit.sent.family) || "", attack: hit.kind === "exploit" })).catch((err) => (console.log("labyrinth", "payload not kept:", String(err && err.message).slice(0, 120)), 0)) : 0;
       // Stored once the scanner has left, so the row says how long it stayed.
@@ -514,7 +528,7 @@ function hooks(request, env, ctx, rules, policy, said, sent = null) {
             const kept = patienceOf().note(known, { plannedMs: hit.delayMs, meantMs: hit.pace.meant || hit.meantMs, ...how, lead: hit.pace.tag.startsWith("lead:") }, longest);
             if (kept) ctx.waitUntil(kept);
           }
-          return recordHit(isNodeRole(env) ? sendingSoon(env, ctx) : env, { ...hit, ...how, readMs, payload: id }, request, c);
+          return recordHit(isNodeRole(env) ? sendingSoon(env, ctx, number) : env, { ...hit, ...how, readMs, payload: id }, request, c);
         })
       );
     },

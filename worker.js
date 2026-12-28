@@ -13,6 +13,9 @@ import { withLabyrinth } from "./src/index.js";
 // "lookups" (examples/site-wrangler.toml). It has no address.
 export { lookups } from "./src/outside.js";
 
+// The room behind the Live page. It is there once wrangler.toml binds it.
+export { LiveRoom } from "./src/room.js";
+
 const text = { "content-type": "text/plain; charset=utf-8", "x-robots-tag": "noindex, nofollow" };
 
 // The one host that is this Worker's own. Everything else it is only standing
