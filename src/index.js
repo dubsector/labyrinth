@@ -604,7 +604,12 @@ export const JOBS = [
   // and when those are up to date, the raw copy.
   ["finished days", async (env, now, step) => {
     if (!(await idle(env, now))) return "not now";
-    const said = env.LABYRINTH_DB ? await step("history", async () => (await import("./keep.js")).keepOneDay(env, { now })).catch((err) => `failed: ${String(err && err.message)}`) : "";
+    const said = env.LABYRINTH_DB ? await step("history", async () => {
+      const { keepOneDay, keepAnother } = await import("./keep.js");
+      const own = await keepOneDay(env, { now });
+      // Those of another account, once there is nothing to do for this one.
+      return own.startsWith("saved") ? own : (await keepAnother(env, { now })) || own;
+    }).catch((err) => `failed: ${String(err && err.message)}`) : "";
     if (!env.LABYRINTH_ARCHIVE || said.startsWith("saved")) return said || "nothing to keep it in";
     return `${said ? `${said}; ` : ""}raw copy: ${await step("raw copy", async () => (await import("./archive.js")).archiveOneDay(env, { now }))}`;
   }],

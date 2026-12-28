@@ -10,6 +10,10 @@ import { drawKnown, noteKnown, normalizeKnown } from "../src/known.js";
 import { drawWanted, normalizeWanted, noteWanted } from "../src/wanted.js";
 import { noteHealth } from "../src/health.js";
 import { JOBS } from "../src/index.js";
+import { DatabaseSync } from "node:sqlite";
+import { OTHERS, keepAnother, keepOneDay } from "../src/keep.js";
+import { history, sourceOf } from "../src/history.js";
+import { SHOWN } from "../src/accounts.js";
 
 const NOW = Date.parse("2027-03-02T10:10:00Z"), at = NOW / 1000;
 const kvOf = (docs = {}) => {
@@ -197,6 +201,67 @@ test("bots that moved to another account are no fault here", async (t) => {
   const said = async (added) => noteHealth({ ...envOf(docs, [{ ...second, added }]), LABYRINTH_DB }, { now: NOW });
   assert.match(await said(at - 90 * 86400), /Campaigns fell from 30 to 0/);
   assert.match(await said(at - 86400), /all well/);
+});
+
+const d1 = () => {
+  const db = new DatabaseSync(":memory:");
+  const prepare = (text, args = []) => ({ bind: (...more) => prepare(text, more), all: async () => ({ results: db.prepare(text).all(...args) }), run: async () => ({ results: db.prepare(text).all(...args) }) });
+  return { db, prepare, batch: async (list) => Promise.all(list.map((s) => s.run())) };
+};
+const DAY = 86400000;
+// The day of another account, as the store would say it: 20 probes, more sites and paths than are kept.
+const ofDay = (t, n = 20) =>
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    queries.push(init.body);
+    const q = init.body, mine = / AND double10 < 2/.test(q) || !/double10/.test(q);
+    const many = (row) => Array.from({ length: mine ? 1 : 200 }, (_, i) => ({ n: mine ? 7 : n, ms: 1000, stayed: 1, ips: 4, ...row(i) }));
+    if (/min\(toUnixTimestamp/.test(q)) return Response.json({ data: [{ n: 1, t: NOW / 1000 - 86400 }] });
+    if (/AS bot/.test(q) && /AS asn/.test(q)) return Response.json({ data: many((i) => ({ site: "madeup.test", bot: `Bot ${i}`, decoy: "page", asn: "", org: "", country: "DE" })) });
+    if (/AS path/.test(q)) return Response.json({ data: many((i) => ({ site: "madeup.test", path: `/old-${i}` })) });
+    if (/AS site/.test(q)) return Response.json({ data: many((i) => ({ site: i ? `s${i}.madeup.test` : "madeup.test" })) });
+    return Response.json({ data: [] });
+  });
+
+test("the days of another account are kept beside those of this one, and fewer rows of them", async (t) => {
+  ofDay(t);
+  const env = { ...envOf({}), LABYRINTH_DB: d1(), LABYRINTH_MISS_AE: {} };
+  const table = (name) => env.LABYRINTH_DB.db.prepare(`SELECT * FROM ${name}`).all();
+  assert.equal(await keepAnother(envOf({}, null)), "");
+  assert.match(await keepOneDay(env, { now: NOW }), /^saved 2027-03-01: 7 probes/);
+  const own = ["saved", "days", "groups", "paths", "missed"].map(table);
+  queries = [];
+  assert.match(await keepAnother(env, { now: NOW }), /^saved 2027-03-01 of account 1: /);
+  assert.ok(queries.every((q) => q.includes("floor(double10 / 2) = 1")), "nothing but its own");
+  assert.ok(queries.filter((q) => q.includes("floor(double17 / 1024)")).length >= 3);
+  assert.deepEqual(["saved", "days", "groups", "paths", "missed"].map(table), own, "the days of this account are as they were");
+  assert.equal(table("others_days").length, OTHERS.sites);
+  assert.ok(table("others_groups").length <= OTHERS.groups + OTHERS.sites);
+  assert.deepEqual([table("others_paths").length, table("others_missed").length], [OTHERS.paths, OTHERS.missed]);
+  assert.equal(await keepAnother(env, { now: NOW }), "", "once is enough for now");
+  // Two days later the days in between, and then the first one again, for good.
+  const said = [];
+  for (let i = 0; i < 6; i++) said.push((await keepAnother(env, { now: NOW + 2 * DAY })).slice(0, 16));
+  assert.deepEqual(said, ["saved 2027-03-02", "saved 2027-03-03", "saved 2027-03-01", "", "", ""]);
+  assert.equal(table("others_days").length, 3 * OTHERS.sites);
+});
+
+test("History shows this account, another one, or all of them", async (t) => {
+  ofDay(t, 1);
+  const env = { ...envOf({}), LABYRINTH_DB: d1() };
+  await keepOneDay(env, { now: NOW });
+  const page = async (which) => (await history(new Request("https://lab.test/history"), ofAccount(env, which), { session: { email: "a@example.com", role: "owner" }, base: "" })).text();
+  const probes = (html) => Number(/<h2>Probes<\/h2><div class="big">([\d,]+)/.exec(html)?.[1].replace(/,/g, "") ?? /Probes[^\d]{0,60}([\d,]+)/.exec(html)[1].replace(/,/g, ""));
+  // Before the first day of another account was added up.
+  assert.equal(probes(await page("all")), 7);
+  assert.match(await page("1"), /Nothing saved yet/);
+  await keepAnother(env, { now: NOW });
+  assert.deepEqual([probes(await page("home")), probes(await page("1")), probes(await page("all"))], [7, 25, 32]);
+  assert.match(await page("1"), /account=1" aria-current="true">&lt;b&gt;Second/);
+  assert.ok(SHOWN.includes("history"));
+  const same = sourceOf(envOf({}, null));
+  assert.equal(same("SELECT day FROM days"), "SELECT day FROM days");
+  assert.equal(sourceOf(ofAccount(envOf({}, [{ ...second, gone: 5 }]), "all"))("SELECT day FROM days"), "SELECT day FROM days");
+  assert.doesNotMatch(sourceOf(ofAccount(env, "1) OR (1=1"))("SELECT day FROM days"), /1=1/);
 });
 
 test("which account saw whom", async (t) => {

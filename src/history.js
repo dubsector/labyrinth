@@ -3,8 +3,10 @@
 // themselves, for as long as Analytics Engine has them.
 import { kindLabel } from "./classify.js";
 import { page, htmlResponse, secure, heading, freshNonce } from "./shell.js";
-import { readDoc, KEYS, sql, canQuery, withoutIgnored, datasetOf } from "./store.js";
+import { readDoc, readShown, KEYS, sql, canQuery, withoutIgnored, datasetOf } from "./store.js";
+import { OTHER_TABLES } from "./keep.js";
 import { normalizeGangs, gangName } from "./gangs.js";
+import { accountNav } from "./accounts.js";
 import { normalizeDecisions } from "./decide.js";
 import { siteNames, nameOf, oneSite } from "./sites-list.js";
 import { bigTile, bars, table, timeline, card, note, cell, longCell, numCell, fmt, duration, trapName, REPORT_CSS, REPORT_JS } from "./report.js";
@@ -31,10 +33,25 @@ const WEEKLY = [
   "SELECT path AS k, sum(probes) AS n, max(ips) AS ips FROM paths GROUP BY path HAVING min(day) > ?1 AND max(ips) >= 3 ORDER BY n DESC LIMIT 5",
 ];
 
+// Where the days come from: this account's, those of another one, or all together. The
+// number of an account is a number, and comes from the list of them.
+export function sourceOf(env) {
+  const which = env.LABYRINTH_ACCOUNT;
+  const ids = (env.LABYRINTH_ACCOUNTS || []).filter((a) => (which === "all" ? !a.gone : String(a.id) === String(which))).map((a) => Math.floor(Number(a.id)));
+  if (!which || which === "home" || (which === "all" && !ids.length)) return (text) => text;
+  const columns = { days: "day, site, probes, ms, stayed", groups: "day, bot, decoy, provider, country, probes, ms", paths: "day, path, probes, ips", missed: "day, path, requests" };
+  return (text) =>
+    text.replace(/FROM (days|groups|paths|missed)\b/g, (_, table) => {
+      const others = `SELECT ${columns[table]} FROM others_${table} WHERE account IN (${ids.join(", ") || "-1"})`;
+      return `FROM (${which === "all" ? `SELECT ${columns[table]} FROM ${table} UNION ALL ` : ""}${others})`;
+    });
+}
+
 const stamp = (day) => Date.parse(`${day}T00:00:00Z`) / 1000;
 
 export async function history(request, env, { session, base }) {
-  const head = heading(session, base, "history");
+  const head = heading(session, base, "history") + accountNav(env, `${base}/history`);
+  const source = sourceOf(env);
   const show = (inner) => {
     const nonce = freshNonce();
     return htmlResponse(page("Labyrinth: history", head + inner, { app: base, css: REPORT_CSS, script: REPORT_JS, nonce }), 200, [secure(nonce)]);
@@ -44,7 +61,13 @@ export async function history(request, env, { session, base }) {
   }
   let results;
   try {
-    results = (await env.LABYRINTH_DB.batch(QUERIES.map((q) => env.LABYRINTH_DB.prepare(q)))).map((r) => r.results || []);
+    const read = async () => (await env.LABYRINTH_DB.batch(QUERIES.map((q) => env.LABYRINTH_DB.prepare(source(q))))).map((r) => r.results || []);
+    results = await read().catch(async (err) => {
+      // The first hours after an account was connected.
+      if (!/no such table: others_/i.test(String(err && err.message))) throw err;
+      await env.LABYRINTH_DB.batch(OTHER_TABLES.map((text) => env.LABYRINTH_DB.prepare(text)));
+      return read();
+    });
   } catch (err) {
     console.log("labyrinth", "could not read the history:", String(err && err.message));
     results = null;
@@ -57,7 +80,7 @@ export async function history(request, env, { session, base }) {
   let week = null;
   try {
     const db = env.LABYRINTH_DB;
-    week = (await db.batch([db.prepare(WEEKLY[0]).bind(ago(7), ago(14)), db.prepare(WEEKLY[1]).bind(ago(7))])).map((r) => r.results || []);
+    week = (await db.batch([db.prepare(source(WEEKLY[0])).bind(ago(7), ago(14)), db.prepare(source(WEEKLY[1])).bind(ago(7))])).map((r) => r.results || []);
   } catch (err) {
     console.log("labyrinth", "could not compare the weeks:", String(err && err.message));
   }
@@ -75,10 +98,13 @@ async function highlights(env, now = Math.floor(Date.now() / 1000)) {
       sql(env, `SELECT blob2 AS decoy, blob1 AS path, blob10 AS bot, double2 AS ms ${from} ORDER BY ms DESC LIMIT 1`),
       sql(env, `SELECT index1 AS ip, double6 AS lure, double7 AS flags, double8 AS hop ${from} AND double6 > 0 GROUP BY ip, lure, flags, hop LIMIT 1000`),
       sql(env, `SELECT blob2 AS decoy, sum(_sample_interval) AS n, sum(double2 * _sample_interval) AS ms ${from} AND blob20 != '' GROUP BY decoy ORDER BY ms DESC LIMIT 10`),
-      readDoc(env, KEYS.gangs),
+      readShown(env, KEYS.gangs),
       readDoc(env, KEYS.decisions),
     ]);
-    return bestOf({ longest, lures, sent, gangs, decisions, since: now - 7 * DAY });
+    // Of one other account, only the campaigns that were there.
+    const one = Number(env.LABYRINTH_ACCOUNT);
+    const there = one ? { ...gangs, gangs: normalizeGangs(gangs).gangs.filter((g) => (g.in || []).includes(one)) } : gangs;
+    return bestOf({ longest, lures, sent, gangs: there, decisions, since: now - 7 * DAY });
   } catch (err) {
     console.log("labyrinth", "could not read the week's highlights:", String(err && err.message));
     return [];

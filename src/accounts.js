@@ -83,7 +83,7 @@ export async function forMaze(env) {
 
 // The pages that show records can show all of them or those of one account. What was
 // chosen last holds for all these pages, in a cookie.
-export const SHOWN = ["home", "live", "liveNew", "bot", "export", "gangs", "known", "wanted"];
+export const SHOWN = ["home", "live", "liveNew", "bot", "export", "gangs", "known", "wanted", "history"];
 export const CHOICE = "labyrinth_account";
 export function chosenAccount(env, asked) {
   if (!env.LABYRINTH_ACCOUNT) return "";
