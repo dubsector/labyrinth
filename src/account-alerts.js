@@ -34,7 +34,10 @@ const lasted = (seconds) => (seconds < 5400 ? "an hour" : seconds < 2 * 86400 ? 
 export async function noteAccountAlerts(env, { now = Date.now() } = {}) {
   const accounts = ((env && env.LABYRINTH_ACCOUNTS) || []).filter((a) => !a.gone);
   if (!accounts.length || !env.LABYRINTH_KV || !env.LABYRINTH_DB) return "no other account";
-  const { ntfy } = normalizeOptions(await readDoc(env, KEYS.settings));
+  const unread = [];
+  const { ntfy } = normalizeOptions(await readDoc(env, KEYS.settings, unread));
+  // That is not the same as switched off.
+  if (unread.length) return "failed: the settings could not be read";
   if (!ntfy.on || !(ntfy.quiet || ntfy.used)) {
     // Switched on again, it begins like the first time.
     await ask(env, "UPDATE told_accounts SET since = 0, quiet = 0 WHERE since > 0 OR quiet > 0");

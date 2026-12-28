@@ -45,15 +45,24 @@ export const beforeOf = (kept, now) => async (what) => {
 
 // The rules and decisions that were handed over. The rules are the dashboard's to say, and
 // what was decided here since stays.
-export async function takePaths(env, said) {
+/** @type {(env: any, said: any, base?: any) => Promise<void>} */
+export async function takePaths(env, said, base = null) {
   const rules = normalizeRules(await readDocForChange(env, KEYS.rules));
-  const given = normalizeRules({ v: 1, ...said.rules });
+  // base: what an earlier round came to. The dashboard looks back only so far, and what it
+  // can't see any more must not be lost here.
+  const both = Object.fromEntries(["bait", "labels", "dismissed"].map((k) => [k, [...((said.rules && said.rules[k]) || []), ...((base && base[k]) || [])]]));
+  const given = normalizeRules({ v: 1, ...both });
   const next = { ...rules, bait: given.bait, labels: given.labels, dismissed: given.dismissed };
   if (JSON.stringify(next) !== JSON.stringify(rules)) await writeDoc(env, KEYS.rules, next);
   const mine = normalizeDecisions(await readDocForChange(env, KEYS.decisions));
   const theirs = normalizeDecisions(said.decisions);
   const all = normalizeDecisions({ ...mine, ...Object.fromEntries(["bait", "labels", "sorts"].map((k) => [k, [...mine[k], ...theirs[k]]])) });
   if (JSON.stringify(all) !== JSON.stringify(mine)) await writeDoc(env, KEYS.decisions, all);
+}
+// What the rounds came to so far, for takePaths.
+export async function baseOf(env) {
+  const { bait, labels, dismissed } = normalizeRules(await readDocForChange(env, KEYS.rules));
+  return { bait, labels, dismissed };
 }
 // The switches on the Learning page hold for every account.
 export async function takeSwitches(env, doc) {

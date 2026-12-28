@@ -38,11 +38,12 @@ const DECISIONS = { v: 1, began: 5, bait: [{ path: "/moved-two", target: "Other"
 const home = () => ({ LABYRINTH_ROLE: "dashboard", LABYRINTH_DASHBOARD_HOST: "lab.test", LABYRINTH_DASHBOARD_PATH: "/", LABYRINTH_DB: d1(), LABYRINTH_KV: kvOf({ [KEYS.sites]: SITES, [KEYS.rules]: RULES, [KEYS.decisions]: DECISIONS }), LABYRINTH_AE: { writeDataPoint() {} }, LABYRINTH_MISS_AE: { writeDataPoint() {} }, CF_ACCOUNT_ID: "home", LABYRINTH_AE_TOKEN: "t", LABYRINTH_SEED: "made-up-".repeat(5) });
 const connect = (env, open) => changeAccount(env, "connect", new URLSearchParams({ name: "Second", sites: "madeup.test", daily: "1000", open }), NOON);
 
-let asked = [], last = 0;
+let asked = [], last = 0, forgotten = false;
 // What the store of either account says. Only questions that name the moved sites alone
 // get an answer from the dashboard's.
 function answer(account, q) {
   asked.push([account, q]);
+  if (forgotten && account === "home") return [];
   if (account === "home" && !(q.includes("IN ('madeup.test', 'www.madeup.test'") && !q.includes("shop.test") && q.includes("double10 < 2"))) return [];
   if (/max\(toUnixTimestamp\(timestamp\)\) AS last FROM labyrinth .*GROUP BY path/.test(q)) return [{ path: "/moved-one", ips: 3, last }, { path: "/moved-dir/x", ips: 1, last: 5 }];
   if (/AS path, count\(DISTINCT index1\) AS ips FROM labyrinth_misses/.test(q)) return [{ path: "/Moved-Two", ips: 2 }, { path: "/moved-no", ips: 2 }];
@@ -60,7 +61,7 @@ const mocked = (t, env) =>
   });
 const worker = withLabyrinth({ fetch: async () => new Response("nothing here", { status: 404 }) });
 const ctx = { waitUntil: (p) => void Promise.resolve(p).catch(() => {}), passThroughOnException() {} };
-beforeEach(() => (forget(), (asked = []), (last = 0)));
+beforeEach(() => (forget(), (asked = []), (last = 0), (forgotten = false)));
 
 test("only what concerns the paths and tools of these sites goes along", () => {
   const said = cutLearned({ rules: RULES, decisions: DECISIONS }, new Set(["/moved-one", "/moved-two", "/moved-no", "/moved-dir/x"]), [{ sig: SIG.ours, stack: "", ua: "toolfour/1.0" }]);
@@ -147,11 +148,18 @@ test("both ends: the time before comes over once a day until the sites have move
   assert.match(page, /It has learned 1 traps?, 1 names? and 0 networks?/);
   assert.equal(node.LABYRINTH_KV.puts.length < 300, true, `${node.LABYRINTH_KV.puts.length} writes in four days`);
   // One more site that moves there has a time before of its own.
+  const had = normalizeRules(node.LABYRINTH_KV.doc(KEYS.rules));
+  assert.ok(had.bait.length === 2 && had.labels.length && had.dismissed.length);
   await env.LABYRINTH_KV.put(KEYS.sites, JSON.stringify({ ...SITES, sites: [...SITES.sites, { host: "later.test", name: "Later", at: 9 }] }));
   assert.equal(await changeAccount(env, "accountsave", new URLSearchParams({ id: "1", name: "Second", sites: "madeup.test later.test", daily: "1000" }), Date.now()), "");
   forget();
   asked = [];
+  // The dashboard no longer sees what was asked for on the first site.
+  forgotten = true;
   await hours(4);
+  const now = normalizeRules(node.LABYRINTH_KV.doc(KEYS.rules));
+  assert.deepEqual(now.bait.map((b) => b.path).sort(), had.bait.map((b) => b.path).sort(), "what an earlier round came to stays");
+  assert.deepEqual([now.labels.length, now.dismissed.length, now.paused.pacing], [had.labels.length, had.dismissed.length, true]);
   assert.ok(!given().includes("before done"));
   assert.ok(asked.some(([who, q]) => who === "home" && q.includes("'later.test'")));
 });

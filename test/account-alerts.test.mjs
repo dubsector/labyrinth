@@ -99,6 +99,11 @@ test("off for a while and on again: what happened meanwhile is not told, and one
   await noteAccountAlerts(env, { now: NOW + 3 * HOUR });
   assert.equal(sent.length, 0);
   rows = [{ account: 1, site: "made1.test", last: sec(NOW + 3.5 * HOUR) }];
+  // Settings that can't be read are not switched off: nothing is forgotten.
+  const get = env.LABYRINTH_KV.get;
+  env.LABYRINTH_KV.get = async () => { throw new Error("limit exceeded"); };
+  assert.match(await noteAccountAlerts(env, { now: NOW + 3.8 * HOUR }), /^failed/);
+  env.LABYRINTH_KV.get = get;
   await noteAccountAlerts(env, { now: NOW + 4 * HOUR });
   assert.equal(sent.length, 1);
 });

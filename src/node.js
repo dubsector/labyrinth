@@ -10,7 +10,7 @@ import { KEYS, canQuery, datasetOf, missesOf, sql, withoutIgnored, writeDoc } fr
 import { HEADER, KINDS, LEARNED, LINK, readLink, signed } from "./link.js";
 import { TRAP_VERSION } from "./version.js";
 import { normalizeSites } from "./sites-list.js";
-import { beforeOf, countLearned, pieceFor, takePaths, takeSwitches } from "./before.js";
+import { baseOf, beforeOf, countLearned, pieceFor, takePaths, takeSwitches } from "./before.js";
 
 const TABLE = "CREATE TABLE IF NOT EXISTS link (name TEXT PRIMARY KEY, at INTEGER NOT NULL, body TEXT NOT NULL) STRICT, WITHOUT ROWID";
 async function noted(env, name) {
@@ -127,7 +127,8 @@ const kept = (env) => async (what) => {
   const row = await noted(env, `before ${what}`);
   return row && row.body ? JSON.parse(row.body) : null;
 };
-const ASK = { quiet: 30 * 86400 };
+// keep: after so long the dashboard soon stops seeing what was asked for first (HANDED.days).
+const ASK = { quiet: 30 * 86400, keep: 60 * 86400 };
 async function fetchBefore(env, link, now) {
   const seconds = Math.floor(now / 1000);
   const doc = await noted(env, KEYS.sites);
@@ -154,11 +155,16 @@ async function fetchBefore(env, link, now) {
   await note(env, "before tried", seconds, next);
   const { status, said } = await call(link, "learned", { what: next }, now);
   if (status !== 200 || !Number.isInteger(said.at)) throw new Error(`the dashboard answered ${status} ${String(said.error || "").slice(0, 20)}`);
-  if (next === "paths") await takePaths(env, said);
+  if (next === "paths") await takePaths(env, said, await kept(env)("base"));
   await note(env, `before ${next}`, seconds, next === "paths" ? JSON.stringify({ at: said.at, last: said.last }) : JSON.stringify(said));
   // Over once nothing from there counts any more. Where nobody was ever trapped, that is
   // only known after as long a time.
-  if (next === "paths" && Math.max(Number(said.last) || 0, Number(began.at)) <= seconds - ASK.quiet) await note(env, "before done", seconds);
+  const done = next === "paths" && Math.max(Number(said.last) || 0, Number(began.at)) <= seconds - ASK.quiet;
+  if (next === "paths" && (done || Number(began.at) <= seconds - ASK.keep)) {
+    const base = await noted(env, "before base");
+    if (done || !base || Number(base.at) < Number(began.at)) await note(env, "before base", seconds, JSON.stringify(await baseOf(env)));
+  }
+  if (done) await note(env, "before done", seconds);
   return `${next} of before`;
 }
 
