@@ -15,6 +15,7 @@ import { forOwner, waiting } from "./suggest.js";
 import { normalizeRules } from "./rules.js";
 import { switchesOf } from "./outside.js";
 import { certain, decide, withDecisions } from "./decide.js";
+import { ALIKE, folderOf, knownPath } from "./known-paths.js";
 
 export const PATH_LIMITS = { perRun: 4, kept: 300, tries: 2, days: 60 };
 const STATES = new Set(["asking", "failed", "found", "nothing", "steered"]);
@@ -118,11 +119,20 @@ export async function notePaths(env, { now = Date.now(), send } = {}) {
   const doc = normalizeLooked(stored);
   const today = new Date(now).toISOString().slice(0, 10);
   if (doc.held === today) return "held until tomorrow";
-  const open = forOwner(inbox, withDecisions(own, decisions), { now, research: true }).bait.map((s) => String(s.path || "")).filter((path) => path.startsWith("/") && path.length <= 200 && waits(doc.paths[path]));
+  const open = forOwner(inbox, withDecisions(own, decisions), { now, research: true }).bait.map((s) => String(s.path || "")).filter((path) => path.startsWith("/") && path.length <= 200 && waits(doc.paths[path]) && !knownPath(path, doc.paths));
   if (!open.length) return "nothing left to look up";
   const room = await roomFor(env, "paths", now);
   if (!room.fit) return `${room.full} Skipped`;
-  const asked = open.slice(0, Math.min(PATH_LIMITS.perRun, room.fit));
+  // Of one folder only so many at a time: what is found about those may answer the rest.
+  const folders = new Map();
+  const asked = [];
+  for (const path of open) {
+    const folder = folderOf(path);
+    const had = folders.get(folder) || 0;
+    if (asked.length >= Math.min(PATH_LIMITS.perRun, room.fit) || (folder && had >= ALIKE)) continue;
+    folders.set(folder, had + 1);
+    asked.push(path);
+  }
 
   // Written down before the call: whatever happens next, nobody pays twice.
   const tries = Object.fromEntries(asked.map((path) => [path, num((doc.paths[path] || {}).tries) + 1]));

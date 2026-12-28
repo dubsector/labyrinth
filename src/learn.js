@@ -21,6 +21,7 @@ import { bounds, forget } from "./index.js";
 import { mayBe } from "./people.js";
 import { wordsOf } from "./memory.js";
 import { ASKERS, asksPaths, normalizeLooked, PATH_LIMITS } from "./looked.js";
+import { answerFor } from "./known-paths.js";
 import { allowed } from "./unknown.js";
 import { companiesIn } from "./way.js";
 import { unwanted } from "./wanted.js";
@@ -111,6 +112,7 @@ function labelCard(ctx, s) {
 // What Claude found out about a path, or why there is nothing yet (looked.js).
 function lookedNote(one, asking) {
   if (!one && !asking) return "";
+  if (one && one.rule) return `<div class="research"><h3>What it is</h3><p><b>${esc(one.goes)}.</b> ${esc(one.what)}<br>Known by its name, so nobody was asked.</p></div>`;
   const again = one && num(one.tries) < PATH_LIMITS.tries;
   const lines = [];
   if (!one) lines.push("Waiting. It is looked up within the hour, as long as your limits allow.");
@@ -138,7 +140,7 @@ function baitCard(ctx, s, looked = {}, asking = false) {
     fact("Clients", clients) +
     `</dl>` +
     heldNote(s) +
-    lookedNote(Object.hasOwn(looked, s.path) ? looked[s.path] : null, asking) +
+    lookedNote(answerFor(s.path, looked), asking) +
     (s.careful ? `<p class="warn">Most of these looked like browsers. Check that no page links here before trapping it.</p>` : "") +
     form(
       ctx,

@@ -17,6 +17,11 @@
 // The first three and the last two tie two together; rare needs wave or tool with it. And
 // there is spread: one list shared out over many addresses of one provider.
 //
+// A crew can share one list out over a few machines and come back with new addresses each
+// time. Nobody in it is like most of the others then, so two groups are also one when
+// everybody in the smaller has a counterpart of their own in the other, at one provider and
+// with one program.
+//
 // Neighbors are otherwise no campaign: strangers rent addresses beside each other too.
 //
 // The client signature is not used. One tool can show dozens of them.
@@ -53,7 +58,7 @@ const DAY = 86400;
 export const WINDOW = 14;
 export const GANG_LIMITS = { gangs: 60, members: 60, name: 40, keepDays: 90, leastPaths: 4, pathRows: 3000, addresses: 400, tools: 20, testers: 300, rows: 2000, loud: 25, loudRows: 400 };
 // Starting points, from 31 hours of one site's probes.
-export const TIES = { list: 0.6, rareShare: 0.4, rareOf: 0.05, rareLeast: 3, wave: 900, spreadNetworks: 3, spreadPaths: 3, spreadApart: 0.8, neighborPaths: 10, neighborTime: 3600, neighborSoon: 120, bucket: 80, pairs: 20000 };
+export const TIES = { list: 0.6, rareShare: 0.4, rareOf: 0.05, rareLeast: 3, wave: 900, spreadNetworks: 3, spreadPaths: 3, spreadApart: 0.8, neighborPaths: 10, neighborTime: 3600, neighborSoon: 120, crew: 3, sameList: 0.9, bucket: 80, pairs: 20000 };
 const ADDRESS = /^[0-9a-f:.]{3,45}$/;
 export const GANG_WHY = {
   marker: "One used what only another was shown",
@@ -178,19 +183,30 @@ const MADE_UP = "Nuclei-style fake browser";
 // Everything recorded about each address, in one place:
 //   nets    { ip, ua, names, http, asn, n, ms, first, last }
 //   paths   { ip, path, first }
-// tool is "" for one that used more than one user agent.
+// tools are all it used, by user agent and header names. tool is the first of them, with how it
+// connected, which changes with whether a site was asked over plain HTTP. It is "" for one that
+// used more than one user agent, and none counts as one once it is a tenth.
 function addressesOf(nets, paths) {
   const known = new Set(nets.filter(isKnown).map((r) => String(r.ip)));
   const by = new Map();
   for (const r of nets) {
     const ip = String(r.ip);
     if (!ADDRESS.test(ip) || known.has(ip)) continue;
-    if (!by.has(ip)) by.set(ip, { ip, net: networkOf(ip), asn: String(r.asn || ""), ua: String(r.ua || ""), tool: r.ua ? [r.ua, r.names || "", r.http || ""].join("\n") : "", first: Infinity, last: 0, asked: new Map(), order: [] });
+    if (!by.has(ip)) by.set(ip, { ip, net: networkOf(ip), asn: String(r.asn || ""), ua: "", tool: "", first: Infinity, last: 0, asked: new Map(), order: [], n: 0, blank: 0, many: false, tools: new Set() });
     const a = by.get(ip);
-    if (String(r.ua || "") !== a.ua) a.tool = "";
+    const n = Number(r.n) || 1;
+    a.n += n;
+    if (!r.ua) a.blank += n;
+    else {
+      a.tools.add([r.ua, r.names || ""].join("\n"));
+      if (!a.ua) Object.assign(a, { ua: String(r.ua), tool: [r.ua, r.names || "", r.http || ""].join("\n") });
+      else if (String(r.ua) !== a.ua) a.many = true;
+    }
     a.first = Math.min(a.first, Number(r.first));
     a.last = Math.max(a.last, Number(r.last));
   }
+  // A few requests without a user agent say nothing about the others. Many are a program of their own.
+  for (const a of by.values()) if (a.many || a.blank * 10 > a.n) a.tool = "";
   for (const r of paths) {
     const a = by.get(String(r.ip));
     if (!a) continue;
@@ -336,6 +352,55 @@ export function findGangs({ nets = [], paths = [], used = [], issued = [], teste
     }
   }
 
+  // A crew that shares its list out over a few machines and comes back with new addresses:
+  // each address has the list of one in every wave, and began with one of every share. It is
+  // never tied to half of them. So two groups of one provider are one as well when each in
+  // the smaller has somebody of its own in the other, and half of the other has somebody too.
+  // Strangers at one provider ask for much of the same popular lists. So all of both have to
+  // use one program, and somebody of its own is one with the same list, one that asked for the
+  // same paths that hardly anybody else does, or a neighbor that began within the same minutes.
+  // Two that share none of their three rarest paths were not compared yet.
+  const paired = (a, b) => {
+    const [x, y] = [all.get(a), all.get(b)];
+    if (!x.asn || x.asn !== y.asn) return false;
+    compare(a, b, false);
+    const list = why(a, b) || [];
+    if (list.includes("rare")) return true;
+    if (list.includes("network") && Math.abs(x.first - y.first) <= TIES.neighborSoon) return true;
+    return x.order.filter((path) => y.asked.has(path)).length >= TIES.sameList * Math.max(x.order.length, y.order.length);
+  };
+  const matched = (small, large) => {
+    const both = [...small, ...large].map((ip) => all.get(ip));
+    if (both.some((a) => !a.tool) || ![...both[0].tools].some((tool) => both.every((a) => a.tools.has(tool)))) return false;
+    if (small.length < TIES.crew || large.filter((b) => small.some((a) => paired(a, b))).length * 2 < large.length) return false;
+    const of = new Map();
+    const place = (a, tried) =>
+      large.some((b) => {
+        if (tried.has(b) || !paired(a, b)) return false;
+        tried.add(b);
+        if (of.has(b) && !place(of.get(b), tried)) return false;
+        of.set(b, a);
+        return true;
+      });
+    return small.every((a) => place(a, new Set()));
+  };
+  const crewed = new Set();
+  for (let more = true; more; ) {
+    more = false;
+    const tried = new Map();
+    for (const [a, b] of pairs) {
+      const [g, h] = [groupOf(a), groupOf(b)];
+      if (g === h || g.length + h.length > GANG_LIMITS.members || (tried.has(g) && tried.get(g).has(h))) continue;
+      for (const [one, other] of [[g, h], [h, g]]) tried.set(one, (tried.get(one) || new Set()).add(other));
+      if (!(g.length <= h.length ? matched(g, h) : matched(h, g))) continue;
+      const both = [...g, ...h];
+      for (const ip of both) inGroup.set(ip, both);
+      for (const old of [g, h]) crewed.delete(old);
+      crewed.add(both);
+      more = true;
+    }
+  }
+
   const out = [];
   const networks = (ips) => new Set(ips.map((ip) => all.get(ip).net)).size;
   const facts = (ips) => {
@@ -355,7 +420,21 @@ export function findGangs({ nets = [], paths = [], used = [], issued = [], teste
     }
     const held = Object.keys(GANG_WHY).filter((w) => (w === "marker" ? seen[w] : seen[w] * 2 >= n));
     const best = Object.keys(GANG_WHY).filter((w) => seen[w]);
-    const signs = held.length ? held : best.slice(0, 1);
+    let signs = held.length ? held : best.slice(0, 1);
+    // In a crew it is what most of them have in common with somebody in it. Where each has
+    // only its share of the list, that is said instead.
+    let list = 0;
+    if (crewed.has(ips)) {
+      // One used what another was shown is proof however few did. And they began together only
+      // within a wave, which is not when the whole crew did.
+      signs = best.filter((w) => w === "marker" || w !== "wave" && ips.filter((ip) => ips.some((to) => to !== ip && (why(ip, to) || []).includes(w))).length * 2 >= ips.length);
+      const asked = ips.flatMap((ip) => all.get(ip).order);
+      const apart = new Set(asked).size;
+      if (signs.includes("list") && apart * ips.length >= 2 * asked.length) {
+        list = apart;
+        signs[signs.indexOf("list")] = "spread";
+      }
+    }
     // Neighbors that share a list too, but began hours apart, are held by those that did not.
     const near = networks(ips) < 2;
     if (near && !seen.network) continue;
@@ -371,7 +450,7 @@ export function findGangs({ nets = [], paths = [], used = [], issued = [], teste
     const others = signs.filter((w) => !["together", "network", "provider", "wave"].includes(w));
     const sure = Boolean(close) && (others.length > 0 || met.filter((m) => m.sure).length * 2 >= met.length || (ips.length >= 4 && ips.every((ip) => ips.filter((to) => (why(ip, to) || []).includes("together")).length >= 3)));
     const mark = signs.includes("test") ? TESTERS.find((name) => ips.filter((ip) => all.get(ip).mark === name).length * 2 >= ips.length) || "" : "";
-    out.push({ ips, why: signs, mark, level: signs.includes("marker") ? "confirmed" : sure || (["list", "test"].some((w) => signs.includes(w)) && signs.length > 1) || (signs.includes("network") && signs.some((w) => !["network", "wave"].includes(w))) ? "likely" : "possible", ...facts(ips), ...(close ? { met: close } : {}) });
+    out.push({ ips, why: signs, mark, level: signs.includes("marker") ? "confirmed" : sure || (["list", "spread", "test"].some((w) => signs.includes(w)) && signs.length > 1) || (signs.includes("network") && signs.some((w) => !["network", "wave"].includes(w))) ? "likely" : "possible", ...facts(ips), ...(list ? { same: list } : {}), ...(close ? { met: close } : {}) });
   }
 
   // One list shared out: many addresses of one provider with one program, in

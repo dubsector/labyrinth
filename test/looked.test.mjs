@@ -177,3 +177,18 @@ test("the Learning page shows what was found, as text, with links to known place
     globalThis.fetch = real;
   }
 });
+
+test("two of a folder are asked about, and the rest is answered by them", async () => {
+  const paths = ["one", "two", "three", "four", "five"].map((name) => `/frob/login/${name}`);
+  const w = world({ paths });
+  assert.match(await w.go(), /^done: asked about 2, 2 explained/);
+  assert.equal(await w.go(NOW + HOUR), "nothing left to look up");
+  assert.equal(w.calls.length, 1);
+  assert.deepEqual(Object.keys(w.doc().paths).sort(), [paths[0], paths[1]].sort());
+});
+
+test("nobody is asked about a kind that is known by its name", async () => {
+  const w = world({ paths: ["/node_modules/frob/index.cjs", "/shop.env"] });
+  assert.equal(await w.go(), "nothing left to look up");
+  assert.equal(w.calls.length, 0);
+});

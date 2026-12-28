@@ -27,7 +27,8 @@ import { withDecisions, normalizeDecisions } from "./decide.js";
 import { normalizeInbox } from "./suggest.js";
 import { charge, roomFor } from "./spend.js";
 
-export const NAME_LIMITS = { perRun: 4, tries: 2, kept: 400, days: 14, networks: 3, saysPerRun: 3, says: 40 };
+// apart: seconds between two visits that make one address worth a question.
+export const NAME_LIMITS = { apart: 43200, perRun: 4, tries: 2, kept: 400, days: 14, networks: 3, saysPerRun: 3, says: 40 };
 const count = (value) => Math.max(0, Math.round(Number(value) || 0));
 const money = (value) => (Number(value) > 0 ? Math.round(Number(value) * 10000) / 10000 : 0);
 const text = (value, max) => String(value === undefined || value === null ? "" : value).replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, max);
@@ -66,11 +67,20 @@ const open = (entry, now) => !entry || ((entry.state === "failed" || (entry.stat
 // crawlers: neither is ever in here.
 const seenBy = (env) => `FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${NAME_LIMITS.days}' DAY AND blob3 = '' AND blob4 != ''${withoutIgnored(env)}`;
 async function newNames(env, doc, rules, now) {
-  const rows = await sql(env, `SELECT blob4 AS ua, blob12 AS sig, blob13 AS stack, blob14 AS headers, blob15 AS transport, sum(_sample_interval) AS n, count(DISTINCT index1) AS ips, max(toUnixTimestamp(timestamp)) AS last ${seenBy(env)} GROUP BY ua, sig, stack, headers, transport ORDER BY last DESC LIMIT 300`);
+  const rows = await sql(env, `SELECT blob4 AS ua, blob12 AS sig, blob13 AS stack, blob14 AS headers, blob15 AS transport, sum(_sample_interval) AS n, count(DISTINCT index1) AS ips, min(toUnixTimestamp(timestamp)) AS first, max(toUnixTimestamp(timestamp)) AS last ${seenBy(env)} GROUP BY ua, sig, stack, headers, transport ORDER BY last DESC LIMIT 300`);
   const found = new Map();
+  // One address that came by once is most often never seen again, and nobody has written about it.
+  const seen = new Map();
+  for (const r of rows) {
+    const { key } = nameIn(r.ua) || {};
+    if (!key) continue;
+    const s = seen.get(key) || { ips: 0, first: Infinity, last: 0 };
+    seen.set(key, { ips: Math.max(s.ips, count(r.ips)), first: Math.min(s.first, count(r.first) || count(r.last)), last: Math.max(s.last, count(r.last)) });
+  }
+  const once = ({ ips, first, last }) => ips < 2 && last - first < NAME_LIMITS.apart;
   for (const r of rows) {
     const named = nameIn(r.ua);
-    if (!named || found.has(named.key) || !open(doc.names[named.key], now) || knownBot(r.ua)) continue;
+    if (!named || once(seen.get(named.key)) || found.has(named.key) || !open(doc.names[named.key], now) || knownBot(r.ua)) continue;
     const family = clientFor(null, r.ua, rules, r.sig, r.stack);
     if (!(VAGUE.has(family) || SAID.test(family)) || family === "Generic script") continue;
     found.set(named.key, { ...named, id: named.key, kind: "name", ua: r.ua, sig: /^[0-9a-f]{8,32}$/.test(r.sig) ? r.sig : "", headers: r.headers, transport: r.transport, probes: count(r.n), ips: count(r.ips), paths: [] });
