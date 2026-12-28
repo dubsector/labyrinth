@@ -22,6 +22,8 @@ answer showed.
   - Clients that look like a plain browser, and bots that carry a link of their own, get their name at once and no longer wait two days for a lookup.
 - Fixed: Claude Haiku was counted at too high a price. Nothing uses it unless you chose it for the lookups.
 
+Sites need to do nothing.
+
 ## Dashboard 0.96.0 (dashboard-v0.96.0)
 
 - Live: on top of the globe there is now a round, flat maze that turns slowly, once in half a minute. The mark hovers over the middle of it. The lines from the globe end at the opening of the maze, and the dot of a bot goes in there and finds the way to the middle.
