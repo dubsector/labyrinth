@@ -109,8 +109,9 @@ test("only a valid session counts, never a header or a forged cookie", async () 
     return `labyrinth_session=${encodeURIComponent(`${payload}.${createHmac("sha256", key).update(payload).digest("base64url")}`)}`;
   };
   const exp = Math.floor(Date.now() / 1000) + 600;
-  const visit = async (more) => {
-    const { env, doc } = world({}, login);
+  const before = Math.floor(NOW / 1000) - 2 * 86400;
+  const visit = async (more, had = { [HOME]: before }) => {
+    const { env, doc } = world({ [KEYS.mine]: { v: 1, nets: had } }, login);
     const real = globalThis.fetch;
     globalThis.fetch = async () => new Response("no", { status: 500 });
     try {
@@ -118,11 +119,14 @@ test("only a valid session counts, never a header or a forged cookie", async () 
     } finally {
       globalThis.fetch = real;
     }
-    return doc(KEYS.mine);
+    return doc(KEYS.mine).nets;
   };
   const email = "owner@site.test";
-  assert.deepEqual(Object.keys((await visit({ cookie: cookie({ email, exp }) })).nets), [HOME]);
-  for (const more of [{}, { cookie: cookie({ email, exp }, "x".repeat(40)) }, { cookie: cookie({ email, exp: 1 }) }, { cookie: cookie({ email: "other@site.test", exp }) }, { "x-forwarded-for": HOME, "cf-access-authenticated-user-email": email }]) assert.equal(await visit(more), null, JSON.stringify(Object.keys(more)));
+  assert.ok((await visit({ cookie: cookie({ email, exp }) }))[HOME] > before + 86400);
+  // Not even that one adds an address, or brings one back that lapsed.
+  assert.deepEqual(await visit({ cookie: cookie({ email, exp }) }, {}), {});
+  assert.deepEqual(await visit({ cookie: cookie({ email, exp }) }, { [HOME]: before - 40 * 86400 }), { [HOME]: before - 40 * 86400 });
+  for (const more of [{}, { cookie: cookie({ email, exp }, "x".repeat(40)) }, { cookie: cookie({ email, exp: 1 }) }, { cookie: cookie({ email: "other@site.test", exp }) }, { "x-forwarded-for": HOME, "cf-access-authenticated-user-email": email }]) assert.deepEqual(await visit(more), { [HOME]: before }, JSON.stringify(Object.keys(more)));
 });
 
 test("a test with the owner's seal is trapped and not recorded; the name alone changes nothing", async () => {

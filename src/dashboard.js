@@ -1,3 +1,4 @@
+// @ts-check
 // The private Labyrinth dashboard: the login, and the routes behind it.
 //
 // dashboard(request, env) answers the /lab pages and returns null for any
@@ -31,6 +32,8 @@
 //     here, before a page's own code runs.
 //   - A POST needs the session cookie (SameSite=Lax, so another site cannot
 //     send it), a token tied to that session, and an Origin that is this site.
+//   - What lets others in or sends data away asks to sign in once more first
+//     (asksAgain in people.js), so a stolen session cannot do it.
 //   - Everything shown comes from scanners (probed paths, user agents); all of
 //     it is HTML-escaped, and a Content-Security-Policy backs that up.
 //
@@ -45,18 +48,25 @@
 //   LABYRINTH_AE_TOKEN       API token (Account Analytics: Read)  (Worker secret)
 
 import { noteOwner } from "./mine.js";
-import { page, plain, htmlResponse, secure, heading } from "./shell.js";
+import { esc, page, plain, htmlResponse, secure, heading } from "./shell.js";
 import { sql, canQuery, readDoc, withoutIgnored, datasetOf, dashboardBase, dashboardPages, trimSlash, KEYS } from "./store.js";
 import { normalizeRules } from "./rules.js";
 import { withDecisions } from "./decide.js";
 import { newerVersion } from "./update.js";
-import { b64urlToBytes, b64urlJson, signedBy } from "./jwt.js";
-import { accessOf, accessEmail, accessLogout, cameFromAccess } from "./access.js";
-import { ROLES, asA, ownersOf, loginName, whoIs, letIn, endSession, noteSignIn, mayBe, mayOpen, mayPress, seenAs, forRole, saidOf, noteChange } from "./people.js";
+import { b64urlJson, signedBy } from "./jwt.js";
+import { accessOf, accessWho, accessLogout, cameFromAccess } from "./access.js";
+import { ROLES, asA, ownersOf, loginName, whoIs, letIn, endSession, noteSignIn, browserOf, mayBe, mayOpen, mayPress, asksAgain, seenAs, forRole, saidOf, noteChange } from "./people.js";
 
 
 const SESSION_TTL = 8 * 3600; // seconds
+// How long signing in again counts, in milliseconds; how much older than the question the
+// login's answer may be (Pocket ID takes a passkey used up to a minute before; the rest is
+// for clocks that differ); and how long a form is carried along meanwhile.
+const AGAIN = { ms: 5 * 60_000, before: 90_000, form: 1500 };
 const LOGIN_TTL = 600; // seconds the login round-trip cookie lives
+// How long a browser is remembered after somebody signed in with it (browsers keep no
+// cookie longer), and for how many people.
+const DEVICE = { ttl: 400 * 86400, people: 5 };
 
 // ---- encoding / crypto helpers ------------------------------------------
 
@@ -147,7 +157,7 @@ async function verifyIdToken(idToken, doc, clientId, nonce) {
   const header = b64urlJson(parts[0]);
   const payload = b64urlJson(parts[1]);
   if (payload.iss !== doc.issuer) return null;
-  if (![].concat(payload.aud || []).includes(clientId)) return null;
+  if (![payload.aud].flat().includes(clientId)) return null;
   if (!(payload.exp * 1000 > Date.now())) return null;
   if (!nonce || payload.nonce !== nonce) return null;
   const keys = await jwks(doc.jwks_uri);
@@ -163,8 +173,9 @@ const locked = (message) => htmlResponse(plain(message), 403);
 
 // What a session goes by when it has been signed out: a piece of its signature,
 // which cannot be turned back into the cookie.
-const nameOf = (value) => String(value || "").split(".").pop().slice(0, 22);
+const nameOf = (value) => String(value || "").split(".").slice(-1)[0].slice(0, 22);
 // Why somebody who proved who they are is not let in all the same.
+/** @type {(email: string, why: { other?: boolean, always?: boolean, down?: boolean }) => string} */
 const notIn = (email, { other, always, down }) =>
   down
     ? "The list of who may sign in could not be read just now. Try again in a minute. If this stays, take the database LABYRINTH_DB out of the Worker's settings: without it the owners named there can sign in."
@@ -175,7 +186,8 @@ const notIn = (email, { other, always, down }) =>
 // The token a form must carry: only this session can have made it.
 export const formToken = (secret, session) => hmac(secret, `form.${session.email}.${session.exp}`);
 
-export async function dashboard(request, env) {
+/** @param {any} ctx */
+export async function dashboard(request, env, ctx = null) {
   const url = new URL(request.url);
   const path = trimSlash(url.pathname);
   const BASE = dashboardBase(env);
@@ -194,7 +206,7 @@ export async function dashboard(request, env) {
     return new Response(null, { status: 308, headers: { location: url.href, "cache-control": "no-store", "x-robots-tag": "noindex" } });
   }
   // The sign-in's own two addresses have no entry: they are answered below.
-  const entry = Object.hasOwn(PAGES, name) ? PAGES[name] : {};
+  const entry = name && Object.hasOwn(PAGES, name) ? PAGES[name] : {};
   // Where a sign-in goes back to: the page it started from if that page asks
   // for it, the activity page otherwise.
   const backTo = (address) => (Object.keys(PAGES).some((key) => PAGES[key].back && pages[key] === address) ? address : HOME);
@@ -221,7 +233,7 @@ export async function dashboard(request, env) {
   };
   // Fail closed: no login configured, no data served.
   const access = accessOf(env);
-  if (access && access.problem) return locked(`Dashboard locked: ${access.problem}`);
+  if (access && access.problem !== undefined) return locked(`Dashboard locked: ${access.problem}`);
   if (!cfg.cookieSecret || (!access && (!cfg.issuer || !cfg.clientId || !cfg.clientSecret))) {
     return htmlResponse(plain("Dashboard locked: no login is set up yet. ", `<a href="${HELP}" rel="noopener noreferrer">How to set it up</a>.`), 403);
   }
@@ -240,25 +252,84 @@ export async function dashboard(request, env) {
     ]);
   }
 
+  // An owner's own address is left out (mine.js), from where they signed in. Not anybody
+  // else's: whoever is only invited could hide an address that way, and everything that
+  // came from it.
+  const noteThere = async (session) => {
+    try {
+      const who = await whoIs(env, session, "");
+      if (who && mayBe(who.role, "owner")) await noteOwner(env, request.headers.get("cf-connecting-ip") || "", { email: session.email });
+    } catch {
+      console.log("labyrinth", "the owner's address could not be noted");
+    }
+  };
   // Signed in: a session of the dashboard's own, and on to where it began.
-  const enter = async (email, next) => {
+  // proved is when they last showed the login who they are, or 0 if it did not say.
+  const enter = async (email, next, device, proved = 0) => {
     const to = backTo(next);
+    const session = { email, at: Date.now(), exp: Math.floor(Date.now() / 1000) + SESSION_TTL, ...(proved ? { proved } : {}) };
+    await noteThere(session);
     return htmlResponse(`<!DOCTYPE html><meta http-equiv="refresh" content="0;url=${to}">`, 302, [
       ["location", to],
-      ["set-cookie", setCookie("labyrinth_session", await seal(cfg.cookieSecret, { email, at: Date.now(), exp: Math.floor(Date.now() / 1000) + SESSION_TTL }), SESSION_TTL, BASE)],
+      ["set-cookie", setCookie("labyrinth_session", await seal(cfg.cookieSecret, session), SESSION_TTL, BASE)],
       ["set-cookie", setCookie("labyrinth_oidc", "", 0, BASE)],
+      ["set-cookie", device],
     ]);
   };
 
+  // Signed in once more, in the middle of a press (askAgain below): the same session goes
+  // on under a new name, and the old one ends, also for a copy somebody else may have. The
+  // press itself is not done here. It is shown, and one more click does it.
+  const goOn = async (email, { form, to, of }, device) => {
+    const before = await unseal(cfg.cookieSecret, cookie);
+    const drop = ["set-cookie", setCookie("labyrinth_oidc", "", 0, BASE)];
+    const same = before && nameOf(cookie) === of && before.exp * 1000 > Date.now() && String(before.email).toLowerCase() === email.toLowerCase() && (await whoIs(env, before, of).catch(() => null));
+    if (!same) return htmlResponse(plain("That was another account, or your session has ended meanwhile. Nothing was changed. ", `<a href="${HOME}">Back to Activity</a>.`), 403, [drop]);
+    const now = { email: before.email, at: before.at, exp: before.exp, proved: Date.now() };
+    const next = await seal(cfg.cookieSecret, now);
+    await endSession(env, of, before.exp);
+    await noteThere(now);
+    const fields = new URLSearchParams(form);
+    const page = Object.keys(pages).find((key) => pages[key] === to.split("?")[0]);
+    const what = asksAgain(page, fields);
+    fields.set("token", await formToken(cfg.cookieSecret, now));
+    const cookies = [["set-cookie", setCookie("labyrinth_session", next, Math.max(1, before.exp - Math.floor(Date.now() / 1000)), BASE)], ["set-cookie", device], drop];
+    // That was all they wanted (heading() in shell.js), and it is done.
+    if (page === "settings" && fields.get("do") === "here") return htmlResponse(plain("Signed in again."), 302, [["location", HOME], ...cookies]);
+    const button = form && what ? `</p><form class="act" method="post" action="${esc(to)}">${[...fields].map(([key, value]) => `<input type="hidden" name="${esc(key)}" value="${esc(value)}">`).join("")}<button type="submit">${esc(what)}</button></form><p>` : "";
+    return htmlResponse(plain(`Signed in again. ${button ? "One more click does it." : "Now you can make that change."}`, `${button}<a href="${esc(to)}">${button ? "Leave it as it is" : "Go back"}</a>`), 200, cookies);
+  };
+  const notAgain = () => htmlResponse(plain("Your login did not say that it just asked who you are, so nothing was changed. Sign out there first, then try once more. If it stays like this, the login is too old for this: Pocket ID can do it since version 2.10. ", `<a href="${HOME}">Back to Activity</a>.`), 403, [["set-cookie", setCookie("labyrinth_oidc", "", 0, BASE)]]);
+
   // Written down only once the login has said who it is: before that anybody
   // could fill the list with whatever they like.
-  const noteThem = (email, { ok, other, down }) =>
-    !down && noteSignIn(env, { email, ip: request.headers.get("cf-connecting-ip") || "", country: String((request.cf && request.cf.country) || ""), ua: request.headers.get("user-agent"), refused: ok ? "" : other ? "other" : "list" });
+  // A browser that signed in as this person before has a cookie that says so, which
+  // opens nothing. Without it, or from a new country, the owner's phone is told
+  // (alerts.js). Returns the cookie that remembers this browser from now on.
+  /** @type {(email: string, admitted: { ok: boolean, other?: boolean, down?: boolean }) => Promise<string>} */
+  const noteThem = async (email, { ok, other, down }) => {
+    if (down) return "";
+    const mark = (await hmac(cfg.cookieSecret, `device|${email}`)).slice(0, 22);
+    const had = await unseal(cfg.cookieSecret, readCookie(request, "labyrinth_device"));
+    const seen = had && Array.isArray(had.seen) ? had.seen.map(String) : [];
+    const country = String((request.cf && request.cf.country) || "");
+    const ua = request.headers.get("user-agent");
+    const { id, fresh } = await noteSignIn(env, { email, ip: request.headers.get("cf-connecting-ip") || "", country, ua, refused: ok ? "" : other ? "other" : "list", known: seen.includes(mark) });
+    if (!ok) return "";
+    if (fresh.length) {
+      const told = import("./alerts.js")
+        .then(({ tellSignIns }) => tellSignIns(env, id ? {} : { just: { id, email, country, browser: browserOf(ua), fresh } }))
+        .catch((err) => console.log("labyrinth", "a new sign-in could not be told:", String(err && err.message)));
+      if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(told);
+      else await told;
+    }
+    return setCookie("labyrinth_device", await seal(cfg.cookieSecret, { seen: [mark, ...seen.filter((m) => m !== mark)].slice(0, DEVICE.people) }), DEVICE.ttl, BASE);
+  };
 
   if (path === pages.callback && access) {
-    let email;
+    let email, made;
     try {
-      email = await accessEmail(request, access);
+      ({ email, at: made } = (await accessWho(request, access)) || {});
     } catch (err) {
       return htmlResponse(plain(`Sign-in failed: ${err.message}. `, `<a href="${HOME}">Try again</a>.`), 502);
     }
@@ -266,10 +337,12 @@ export async function dashboard(request, env) {
       return locked(cameFromAccess(request) ? "Cloudflare Access sent a sign-in that is not for this dashboard. Check LABYRINTH_ACCESS_TEAM and LABYRINTH_ACCESS_AUD." : `Cloudflare Access does not guard this address yet. In its application, set the address to ${url.host}${pages.callback}`);
     }
     const admitted = await letIn(env, email);
-    await noteThem(email, admitted);
+    const device = await noteThem(email, admitted);
     if (!admitted.ok) return locked(notIn(email, admitted));
     const stash = await unseal(cfg.cookieSecret, readCookie(request, "labyrinth_oidc"));
-    return enter(email, stash && stash.next);
+    // Access was signed out first, so only a new sign-in brings a newer token.
+    if (stash && stash.again) return made * 1000 >= stash.began - 5000 ? goOn(email, stash.again, device) : notAgain();
+    return enter(email, stash && stash.next, device);
   }
 
   if (path === pages.callback) {
@@ -309,7 +382,7 @@ export async function dashboard(request, env) {
       const mark = (await hmac(cfg.cookieSecret, `login|${cfg.issuer}|${cfg.clientId}`)).slice(0, 12);
       const account = `${mark}.${await hmac(cfg.cookieSecret, `account|${claims.sub}`)}`;
       const admitted = ownersOf(env).length && !claims.email ? { ok: false } : await letIn(env, email, { account, name: claims.preferred_username });
-      await noteThem(email, admitted);
+      const device = await noteThem(email, admitted);
       if (!admitted.ok) {
         return htmlResponse(
           plain(notIn(email, admitted)),
@@ -317,16 +390,44 @@ export async function dashboard(request, env) {
           [["set-cookie", setCookie("labyrinth_oidc", "", 0, BASE)]]
         );
       }
-      return await enter(email, stash.next);
+      // When they last showed who they are, as the login says. It was asked for (max_age), so
+      // one that says nothing about it counts as one that did not ask.
+      const now = Number(claims.auth_time) * 1000 >= Number(stash.began) - AGAIN.before;
+      if (stash.again) return !now ? notAgain() : await goOn(email, stash.again, device);
+      return await enter(email, stash.next, device, now ? Date.now() : 0);
     } catch (err) {
       return htmlResponse(plain(`Sign-in failed: ${err.message}. `, `<a href="${HOME}">Try again</a>.`), 502);
     }
   }
 
+  // Where the login asks who somebody is: once, or once more although it still knows.
+  /** @type {(again: boolean) => Promise<[string, object]>} */
+  const loginAt = async (again) => {
+    const doc = await discover(cfg.issuer);
+    const state = randB64url(16);
+    const nonce = randB64url(16);
+    const verifier = randB64url(32);
+    const auth = new URL(doc.authorization_endpoint);
+    auth.search = new URLSearchParams({
+      response_type: "code",
+      client_id: cfg.clientId,
+      redirect_uri: redirectUri,
+      scope: "openid email profile",
+      state,
+      nonce,
+      code_challenge: await sha256B64url(verifier),
+      code_challenge_method: "S256",
+      // A login asked for max_age has to say when they signed in.
+      ...(again ? { prompt: "login", max_age: String(AGAIN.ms / 1000) } : {}),
+    }).toString();
+    return [auth.toString(), { state, nonce, verifier }];
+  };
+
   // Everything from here on needs a valid session.
   // A session started before the name was corrected is still good.
   const session = await unseal(cfg.cookieSecret, cookie);
   // Somebody taken off the list is out at once, not when the session ends.
+  /** @type {any} */
   let who = null;
   if (session && session.exp && session.exp * 1000 >= Date.now()) {
     try {
@@ -345,29 +446,14 @@ export async function dashboard(request, env) {
         status: 302,
         headers: new Headers([
           ["location", to],
-          ["set-cookie", setCookie("labyrinth_oidc", await seal(cfg.cookieSecret, { ...stash, next: backTo(path) }), LOGIN_TTL, BASE)],
+          ["set-cookie", setCookie("labyrinth_oidc", await seal(cfg.cookieSecret, { ...stash, began: Date.now(), next: backTo(path) }), LOGIN_TTL, BASE)],
           ["cache-control", "no-store"],
           ["x-robots-tag", "noindex"],
         ]),
       });
     if (access) return signIn(pages.callback, {});
     try {
-      const doc = await discover(cfg.issuer);
-      const state = randB64url(16);
-      const nonce = randB64url(16);
-      const verifier = randB64url(32);
-      const auth = new URL(doc.authorization_endpoint);
-      auth.search = new URLSearchParams({
-        response_type: "code",
-        client_id: cfg.clientId,
-        redirect_uri: redirectUri,
-        scope: "openid email profile",
-        state,
-        nonce,
-        code_challenge: await sha256B64url(verifier),
-        code_challenge_method: "S256",
-      }).toString();
-      return await signIn(auth.toString(), { state, nonce, verifier });
+      return await signIn(...(await loginAt(false)));
     } catch (err) {
       return locked(`Login unavailable: ${err.message}`);
     }
@@ -382,15 +468,18 @@ export async function dashboard(request, env) {
   const refused = (what) => htmlResponse(plain(`${what} ${as ? `You are viewing this as ${asA(as)}. ` : ""}`, `<a href="${HOME}">Back to Activity</a>.`), 403);
   if (!mayOpen(role, name)) return refused("That page is not for your role.");
 
-  // An owner's own address is left out (mine.js). Not anybody else's: whoever is only
-  // invited could hide an address that way, and everything that came from it.
+  // An owner is still at the address they signed in from, or at a new one. Right after
+  // signing in, the note of it may not have reached this part of the network yet.
+  const lately = Math.max(Number(session.at) || 0, Number(session.proved) || 0) > Date.now() - AGAIN.ms;
+  let elsewhere = false;
   try {
-    if (mayBe(who.role, "owner")) await noteOwner(env, request.headers.get("cf-connecting-ip") || "", { email: session.email });
+    if (mayBe(who.role, "owner")) elsewhere = (await noteOwner(env, request.headers.get("cf-connecting-ip") || "", { email: session.email, visit: true })) === "new" && !lately;
   } catch {
     console.log("labyrinth", "the owner's address could not be noted");
   }
 
   const token = await formToken(cfg.cookieSecret, session);
+  /** @type {any} */
   let form = null;
   if (posting) {
     // Three checks before anything is changed: the request comes from this
@@ -405,6 +494,9 @@ export async function dashboard(request, env) {
     if (body.length > 8192) return htmlResponse(plain("That form is too large."), 413);
     form = new URLSearchParams(body);
     if (!timingSafeEqual(String(form.get("token") || ""), token)) return htmlResponse(plain("That form has expired. ", `<a href="${path}">Reload the page</a> and try again.`), 403);
+    // A choice of two sends its own value, and what it is for in the address (wizard.js).
+    // Put where the others have it, so that nothing below is asked about another press.
+    if (!form.get("do") && url.searchParams.get("do")) form.set("do", String(url.searchParams.get("do")));
     // The one press that asks for the real role: into another one, and back.
     if (name === "settings" && form.get("do") === "as" && mayBe(who.role, "owner")) {
       const to = String(form.get("role") || "");
@@ -422,6 +514,21 @@ export async function dashboard(request, env) {
       });
     }
     if (!mayPress(role, name, String(form.get("do") || ""))) return refused("That is not for your role.");
+    if (asksAgain(name, form) && !(Number(session.proved) > Date.now() - AGAIN.ms)) {
+      form.delete("token");
+      const kept = form.toString();
+      const again = { form: kept.length > AGAIN.form ? "" : kept, to: url.pathname + url.search.slice(0, 400), of: nameOf(cookie) };
+      try {
+        /** @type {[string, object]} */
+        const [to, stash] = access ? [`${accessLogout(access)}?returnTo=${encodeURIComponent(redirectUri)}`, {}] : await loginAt(true);
+        // A page and not a redirect: a form of ours may only lead to our own address.
+        return htmlResponse(plain("Please confirm it's you to continue.", `</p><p class="act"><a class="btn" href="${esc(to)}">Sign in again</a></p><p><a href="${esc(again.to)}">Not now</a>`), 403, [
+          ["set-cookie", setCookie("labyrinth_oidc", await seal(cfg.cookieSecret, { ...stash, began: Date.now(), again }), LOGIN_TTL, BASE)],
+        ]);
+      } catch (err) {
+        return htmlResponse(plain(`The login could not be reached, so nothing was changed: ${err.message}. `, `<a href="${esc(again.to)}">Back</a>.`), 502);
+      }
+    }
   }
   // The one line about a newer version is on every page, so it travels with
   // the session to where the pages get their top (shell.js).
@@ -441,7 +548,7 @@ export async function dashboard(request, env) {
     // Nothing to show yet, so the way to get there instead.
     if (name === "home" && own.bare) return new Response(null, { status: 302, headers: { location: pages.setup, "cache-control": "no-store", "x-robots-tag": "noindex" } });
   }
-  const answer = await entry.show(request, env, { url, session: { ...session, role, as: as && { role: as, token }, name: who.name, newer, danger, low, wrong, ...own }, token, base: BASE, home: HOME, pages, form });
+  const answer = await entry.show(request, env, { url, session: { ...session, role, as: as && { role: as, token }, name: who.name, elsewhere: owner && elsewhere ? token : "", newer, danger, low, wrong, ...own }, token, base: BASE, home: HOME, pages, form });
   // The app's description and its icons, and no other file: Chrome loads them as the page would.
   const policy = answer.headers.get("content-security-policy") || "";
   if (policy.includes("img-src data:")) answer.headers.set("content-security-policy", policy.replace("img-src data:", `manifest-src ${url.origin}${pages.app}; img-src data: ${ICONS.map((name) => url.origin + pages[name]).join(" ")}`));
@@ -561,7 +668,7 @@ async function activity(request, env, { url, session, base, home, pages }) {
         };
   const hiding = chosen.get("known") === "hide";
   // A site that was taken off the list since is no choice any more.
-  const site = chosen !== url.searchParams && normalizeSites(sites).gone.includes(chosen.get("site")) ? "" : chosen.get("site");
+  const site = chosen !== url.searchParams && (/** @type {any[]} */ (normalizeSites(sites).gone)).includes(chosen.get("site")) ? "" : chosen.get("site");
   const body = head + (await report((text) => sql(env, text), { dataset: datasetOf(env), base: home, botPage: pages.bot, livePage: pages.live, marks: marksOf(badges), verdicts: verdictsOf(knownBots), exportBase: mayOpen(session.role, "export") ? pages.export : "", range: chosen.get("range"), site, rules, names: siteNames(sites), listed: normalizeSites(sites), except: withoutIgnored(env) + (hiding ? withoutKnown(knownBots) : ""), hiding, only: chosen.get("only") || "", networks, lookup, remember: true, piece, kits, news: piece === "who" ? normalizeNews(newsDoc) : null, testers: (rows) => nameTesters(rows, gangsDoc), signs: top && !byTool ? {} : normalizeGangs(gangsDoc).signs }));
   // How long the page took to draw, nearly all of it waiting for answers.
   console.log("labyrinth", "activity drawn:", JSON.stringify({ piece, range: chosen.get("range") || "", ms: Date.now() - started }));

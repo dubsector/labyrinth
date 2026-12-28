@@ -21,7 +21,7 @@ async function token(claims = {}, { key = ours, head = {} } = {}) {
   return `${body}.${b64(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key.privateKey, new TextEncoder().encode(body)))}`;
 }
 const settings = { LABYRINTH_ROLE: "dashboard", LABYRINTH_DASHBOARD_PATH: "/", LABYRINTH_DASHBOARD_HOST: "lab.test", LABYRINTH_UPDATE_CHECK_OFF: "1", LABYRINTH_COOKIE_SECRET: "k".repeat(40), LABYRINTH_ACCESS_TEAM: "my-team", LABYRINTH_ACCESS_AUD: AUD };
-async function get(path, { headers = {}, env = {}, keys = () => [jwk], asked = [] } = {}) {
+async function get(path, { method, body, headers = {}, env = {}, keys = () => [jwk], asked = [] } = {}) {
   const real = globalThis.fetch;
   globalThis.fetch = async (url) => {
     asked.push(String(url));
@@ -29,7 +29,7 @@ async function get(path, { headers = {}, env = {}, keys = () => [jwk], asked = [
     return found ? Response.json({ keys: found }) : new Response("", { status: 503 });
   };
   try {
-    return await worker.fetch(new Request(`${HOST}${path}`, { headers }), { ...settings, ...env }, { waitUntil() {} });
+    return await worker.fetch(new Request(`${HOST}${path}`, { method, body, headers }), { ...settings, ...env }, { waitUntil() {} });
   } finally {
     globalThis.fetch = real;
   }
@@ -128,4 +128,29 @@ test("shut unless a login is complete, and the traps work all the same", async (
   const probe = await get("/wp-login.php", { env: { LABYRINTH_DELAY_MS: "20", LABYRINTH_MIN_DELAY_MS: "10", LABYRINTH_MAX_DELAY_MS: "30" }, headers: { "cf-connecting-ip": "203.0.113.9" } });
   assert.equal(probe.status, 200, "Access is asked for the callback only, so bots still reach the traps");
   await probe.text();
+});
+
+test("signing in again: signed out there first, and only a token made after that counts", async () => {
+  const at = Math.floor(Date.now() / 1000);
+  const start = await get("/settings");
+  const back = await get("/callback", { headers: { "cf-access-jwt-assertion": await token({ iat: at - 600 }), cookie: cookieOf(start, "labyrinth_oidc") } });
+  const session = cookieOf(back, "labyrinth_session");
+  const [email, exp] = (({ email, exp }) => [email, exp])(JSON.parse(Buffer.from(session.split("=")[1].split(".")[0], "base64url")));
+  const key = await crypto.subtle.importKey("raw", Buffer.from(settings.LABYRINTH_COOKIE_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const formToken = b64(await crypto.subtle.sign("HMAC", key, Buffer.from(`form.${email}.${exp}`)));
+  const body = new URLSearchParams({ token: formToken, do: "feed", on: "1" }).toString();
+  const asked = await get("/settings", { method: "POST", body, headers: { origin: HOST, cookie: session, "content-type": "application/x-www-form-urlencoded", "content-length": String(body.length) } });
+  assert.equal(asked.status, 403);
+  const to = new URL(/<a class="btn" href="([^"]+)"/.exec(await asked.text())[1]);
+  assert.equal(to.origin + to.pathname, "https://my-team.cloudflareaccess.com/cdn-cgi/access/logout");
+  assert.equal(to.searchParams.get("returnTo"), `${HOST}/callback`);
+  const cookie = `${session}; ${cookieOf(asked, "labyrinth_oidc")}`;
+  // The token from before is not enough.
+  const old = await get("/callback", { headers: { "cf-access-jwt-assertion": await token({ iat: at - 600 }), cookie } });
+  assert.equal(old.status, 403);
+  assert.ok(!cookieOf(old, "labyrinth_session"));
+  const fresh = await get("/callback", { headers: { "cf-access-jwt-assertion": await token({ iat: at + 2 }), cookie } });
+  assert.equal(fresh.status, 200);
+  assert.match(await fresh.text(), /<button type="submit">Turn the data feed on<\/button>/);
+  assert.ok(cookieOf(fresh, "labyrinth_session"));
 });

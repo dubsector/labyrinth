@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { dashboard } from "../src/dashboard.js";
-import { dashboardPages, KEYS } from "../src/store.js";
+import { normalizeMine, dashboardPages, KEYS } from "../src/store.js";
 import { normalizeShares, shareBot } from "../src/share.js";
 import { letIn, mayOpen, mayPress, noteChange, browserOf, noteSignIn, readNames, readPeople, usernameOf, readChanges, readSignIns, saidOf, setPerson, PEOPLE } from "../src/people.js";
 
@@ -38,7 +38,7 @@ const EXP = Math.floor(Date.now() / 1000) + 3600;
 let made = 0;
 // Somebody signed in: what they carry, and the token their forms need.
 function signedIn(email, at = Date.now() + ++made) {
-  const payload = Buffer.from(JSON.stringify({ email, at, exp: EXP + made })).toString("base64url");
+  const payload = Buffer.from(JSON.stringify({ email, at, exp: EXP + made, proved: Date.now() })).toString("base64url");
   return { email, cookie: `labyrinth_session=${payload}.${b64(payload)}`, token: b64(`form.${email}.${EXP + made}`) };
 }
 // A login server whose word counts, for whoever it is told to name.
@@ -244,12 +244,14 @@ test("while the database is down only the Worker's own owners who are signed in 
 test("only an owner's own address is left out", async () => {
   const { env, owner, ana, vic } = await team();
   const kept = () => JSON.parse(env.LABYRINTH_KV.kv.get(KEYS.mine) || "null");
-  const from = (who, ip) => dashboard(new Request("https://lab.test/history", { headers: { cookie: who.cookie, "cf-connecting-ip": ip } }), { ...env, LABYRINTH_MINE: undefined });
-  env.LABYRINTH_KV.kv.delete(KEYS.mine);
+  const from = (who, ip) => dashboard(new Request("https://lab.test/history", { headers: { cookie: who.cookie, "cf-connecting-ip": ip } }), { ...env, LABYRINTH_MINE: normalizeMine(JSON.parse(env.LABYRINTH_KV.kv.get(KEYS.mine))) });
+  const before = Math.floor(Date.now() / 1000) - 2 * 86400;
+  const nets = Object.fromEntries(["198.51.100.7", "198.51.100.8", "198.51.100.9"].map((ip) => [ip, before]));
+  env.LABYRINTH_KV.kv.set(KEYS.mine, JSON.stringify({ v: 1, nets }));
   for (const [who, ip] of [[vic, "198.51.100.7"], [ana, "198.51.100.8"]]) assert.equal((await from(who, ip)).status, 200);
-  assert.equal(kept(), null);
+  assert.deepEqual(kept().nets, nets);
   await from(owner, "198.51.100.9");
-  assert.deepEqual(Object.keys(kept().nets), ["198.51.100.9"]);
+  assert.deepEqual(Object.entries(kept().nets).filter(([, at]) => at > before).map(([ip]) => ip), ["198.51.100.9"]);
   assert.doesNotMatch(await (await open(env, vic, "/settings?show=signin")).text(), /Your own visits/);
   assert.match(await (await open(env, owner, "/settings?show=signin")).text(), /Your own visits/);
 });
@@ -282,9 +284,10 @@ test("an owner looks as another role: on every page and for every button, until 
     for (const [path, form] of [["/settings", { do: "add", email: "new@site.test", role: "owner" }], ["/settings", { do: "remove", email: ANA }], ["/sites", { do: "save", host: "more.test" }], ["/settings", { do: "mine", on: "0" }]]) assert.equal((await press(env, me, path, form)).status, 403, `${role} ${path} ${form.do}`);
     assert.equal((await readPeople(env)).people.length, 2);
     // Theirs is still left out of the numbers, as they are the owner all the same.
-    env.LABYRINTH_KV.kv.delete(KEYS.mine);
-    await dashboard(new Request("https://lab.test/history", { headers: { cookie: me.cookie, "cf-connecting-ip": "198.51.100.9" } }), { ...env, LABYRINTH_MINE: undefined });
-    assert.deepEqual(Object.keys(JSON.parse(env.LABYRINTH_KV.kv.get(KEYS.mine)).nets), ["198.51.100.9"]);
+    const before = Math.floor(Date.now() / 1000) - 2 * 86400;
+    env.LABYRINTH_KV.kv.set(KEYS.mine, JSON.stringify({ v: 1, nets: { "198.51.100.9": before } }));
+    await dashboard(new Request("https://lab.test/history", { headers: { cookie: me.cookie, "cf-connecting-ip": "198.51.100.9" } }), { ...env, LABYRINTH_MINE: normalizeMine(JSON.parse(env.LABYRINTH_KV.kv.get(KEYS.mine))) });
+    assert.ok(JSON.parse(env.LABYRINTH_KV.kv.get(KEYS.mine)).nets["198.51.100.9"] > before);
     const back = await press(env, me, "/settings", { do: "as", role: "owner" });
     assert.equal(back.headers.get("location"), "/settings?show=users");
     assert.equal(jar(back).labyrinth_as, "");

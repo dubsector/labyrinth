@@ -7,7 +7,7 @@
 // Almost everything shown here began as text a scanner sent, or as text a
 // model wrote after reading such text, so all of it goes through esc().
 import { kindLabel } from "./classify.js";
-import { esc, page, htmlResponse, secure, heading, freshNonce, views, BUSY_JS, SEG_CSS, VIEWS_CSS } from "./shell.js";
+import { esc, escField, page, htmlResponse, secure, heading, freshNonce, views, BUSY_JS, SEG_CSS, VIEWS_CSS } from "./shell.js";
 import { EXPORT_LIB, TABLE_JS, tableTools } from "./tables.js";
 import { sql, readDoc, readDocForChange, writeDoc, canQuery, ignoredIps, withoutIgnored, datasetOf, KEYS } from "./store.js";
 import { targetFor } from "./classify.js";
@@ -100,7 +100,7 @@ function labelCard(ctx, s) {
   const match = stack
     ? `<input type="hidden" name="match" value="stack">`
     : `<label><input type="radio" name="match" value="sig"${says ? "" : " checked"}> exactly this client</label>` +
-      `<label><input type="radio" name="match" value="ua"${says ? " checked" : ""}> any client whose user agent contains <input name="ua" value="${esc(says || String(s.ua || "").slice(0, 60))}" maxlength="120"></label>`;
+      `<label><input type="radio" name="match" value="ua"${says ? " checked" : ""}> any client whose user agent contains <input name="ua" value="${escField(says || String(s.ua || "").slice(0, 60))}" maxlength="120"></label>`;
   return (
     `<article class="card"><h2>${stack ? "One client behind many names" : says ? "A bot that says who it is" : "A client without a name"}</h2><dl>${facts}</dl>${heldNote(s)}${researchNote(s.research)}` +
     form(ctx, { do: "label", sig: s.sig || "", stack: s.stack || "" }, `<p><label>Call it <input name="name" value="${esc(name)}" maxlength="40" required></label></p><p class="choice">${match}</p>${button("Approve")}`) +

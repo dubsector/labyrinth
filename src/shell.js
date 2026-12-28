@@ -16,8 +16,13 @@ export function grouped(n) {
   return whole.replace(/\B(?=(\d{3})+$)/g, ",") + (rest ? `.${rest}` : "");
 }
 
+// Characters nobody sees that turn the text around or hide in it, so that a name a bot sent
+// can't look like another one.
+const UNSEEN = /[\u00ad\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g;
+// For the value of a field that is sent back: as it is, or a rule made from it would never fit.
+export const escField = (value) => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 export function esc(value) {
-  const s = String(value === undefined || value === null ? "" : value);
+  const s = String(value === undefined || value === null ? "" : value).replace(UNSEEN, "");
   if (!UNSAFE.test(s)) return s;
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
@@ -145,7 +150,7 @@ const BASE_CSS =
   `.columns label{display:flex;align-items:center;gap:.6rem;min-height:34px;white-space:nowrap;cursor:pointer}.columns div input{flex:none;width:1.1rem;min-height:0;height:1.1rem;margin:0;accent-color:var(--green)}.columns .btn{width:100%}.columns div .btn{margin-top:.5rem}` +
   // The plain pages: one quiet panel in the middle of the screen.
   `.plain{max-width:34rem;margin:12vh auto 0;text-align:center;padding:2.25rem 1.5rem}.plain .logo{width:4rem;height:4rem}` +
-  `.plain h1{font-size:1.3rem;letter-spacing:.04em;color:var(--green);margin:.75rem 0 1rem}.plain p{margin:0}.plain a{display:inline-block;padding:.65rem .15rem}` +
+  `.plain h1{font-size:1.3rem;letter-spacing:.04em;color:var(--green);margin:.75rem 0 1rem}.plain p{margin:0}.plain a{display:inline-block;padding:.65rem .15rem}.plain a.btn{display:inline-flex;padding:0 .9rem}.plain .act{margin:1.25rem 0 .5rem}` +
   // A big screen shows more of a list: as many rows as fit under the bar and the
   // filter, and more of what is cut to one line.
   `@media (min-width:1100px){.scroll{max-height:max(600px,100vh - 11rem)}}@media (min-width:1700px){td.line{max-width:27vw}}` +
@@ -290,6 +295,10 @@ export function heading(session, base, current, counts = {}) {
       : "") +
     (session.wrong && !session.refused
       ? `<p class="newer"><b>${session.wrong === 1 ? "Something stopped working." : `${session.wrong} things stopped working.`}</b> Bots are still being trapped and recorded. <a href="${pages.settings}?show=health">See what it is</a></p>`
+      : "") +
+    // Only signing in adds an address to those that are left out (mine.js).
+    (session.elsewhere
+      ? `<form method="post" action="${pages.settings}" class="newer"><b>You are on a new address.</b> Your own visits to your sites are counted from here. Sign in again to leave them out. <input type="hidden" name="token" value="${esc(session.elsewhere)}"><input type="hidden" name="do" value="here"><button type="submit" class="quiet">Sign in again</button></form>`
       : "") +
     (session.newer ? `<p class="newer"><b>Version ${esc(session.newer)} is out.</b> This dashboard runs ${DASHBOARD_VERSION}. <a href="${HOW}" rel="noopener noreferrer" target="_blank">How to update</a></p>` : "")
   );

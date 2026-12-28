@@ -1,6 +1,8 @@
-// The owners' own addresses, found by themselves. Whoever is signed in to the
+// The owners' own addresses, found by themselves. Whoever signs in to the
 // dashboard as an owner runs it, so the address they come from is left out of
-// everything from then on, and what was recorded from it is hidden. Home
+// everything from then on, and what was recorded from it is hidden. A session
+// alone does not add one: somebody may have a copy of it, and would hide
+// themself that way. Visits only keep an address that is there. Home
 // addresses change and are handed on to somebody else, and people sign in from
 // a phone or a cafe: 30 days after the last visit from it, an address counts
 // as anybody's again. What came from it before that day stays hidden.
@@ -25,7 +27,9 @@ export async function loadMine(env) {
 }
 
 // Notes that somebody of the team is here. Saves once a day for each address.
-export async function noteOwner(env, ip, { email = "", now = Date.now() } = {}) {
+//   visit   they only have a session, and did not sign in just now: "new" for an
+//           address that is not left out yet, and nothing is noted
+export async function noteOwner(env, ip, { email = "", now = Date.now(), visit = false } = {}) {
   const at = Math.floor(now / 1000);
   // Not Cloudflare's own addresses: those are shared with everybody.
   const net = blockable(ip) && netOf(ip);
@@ -33,6 +37,7 @@ export async function noteOwner(env, ip, { email = "", now = Date.now() } = {}) 
   const held = env.LABYRINTH_MINE || normalizeMine(null);
   const had = held.nets[net];
   if (!held.on || (had && at - had < DAY)) return "known";
+  if (visit && !(had && at - had < MINE_DAYS * DAY)) return "new";
   const doc = normalizeMine(await readDocForChange(env, KEYS.mine));
   if (!doc.on) return "off";
   doc.nets[net] = at;

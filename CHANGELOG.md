@@ -11,6 +11,19 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
+## Dashboard 0.104.0 (dashboard-v0.104.0)
+
+- New: a message to your phone when somebody signs in from a new device or a new country. It names the person, the browser and the country, never an e-mail address or an IP address. It needs alerts to be on, under Settings, Alerts. The first sign-in of everybody after this update counts as a new device.
+- New: what lets others in or sends data away asks you to sign in again first, unless you did in the last five minutes. That is adding, changing or removing a person, changing where alerts go or turning them off, turning on the data feed, sharing or an outside service, setting Claude's limits, sharing a bot's page, making a new key for a site or removing one, and turning on Minotaur mode or a fake company. Signing in again also ends every copy of the old session.
+- The sign-in history says when a device or a country was new.
+- Only signing in leaves your own address out of the numbers. Before, opening a page was enough. When your address changes, the dashboard says so at the top, and signing in again leaves the new one out.
+- Characters that nobody sees, which turn a text around or hide in it, are left out wherever the dashboard shows what a bot sent. A name can't pass for another one that way.
+- For those who work on the code: files that begin with `// @ts-check` are checked by TypeScript on every pull request. Nothing is built, and what gets deployed is still plain JavaScript.
+
+Signing in again needs a login that says when somebody signed in. Pocket ID does since version 2.10. With one that does not say it, these changes can't be made in the dashboard, so update it first.
+
+Sites need to do nothing.
+
 ## Dashboard 0.103.0 (dashboard-v0.103.0)
 
 - Fixed: on the Most wanted page, a campaign that became part of another one was said to have been passed by others. Now it says which campaign it is part of.

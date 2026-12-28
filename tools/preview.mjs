@@ -371,7 +371,7 @@ const livePage = await (async () => {
     return { t: Math.floor(Date.now() / 1000) - 20 - i * 4, ip: `192.0.2.${10 + i}`, path: asked[i % 5][1], kind: asked[i % 5][0], asn: 64500 + i, country, city, spot: spotOf({ latitude, longitude, colo }), ms: [70000, 25000, 400, 48000][i % 4], stayed: i % 2 };
   });
   const html = await (await live(null, {}, { session, base: "/lab", pages: { liveNew: "/lab/live/new", bot: "/lab/bot", live: "/lab/live" } })).text();
-  const said = JSON.stringify({ bots: drawnFrom(rows), hour: { n: 1214, ms: 6720000 } });
+  const said = JSON.stringify({ bots: drawnFrom(rows), hour: { n: 1214, ms: 6720000 } }).replace(/</g, "\\u003c");
   return html.replace("const HAS =", () => `window.fetch = async () => ({ ok: true, status: 200, json: async () => ({ now: Date.now(), ...${said} }) });const HAS =`);
 })();
 const KNOWN_SCORES = Object.fromEntries([...[31, 32, 33, 34, 62, 63].map((n) => [`192.0.2.${n}`, [15, ""]]), ["192.0.2.61", [99, "tried a known attack"]], ["198.51.100.21", [15, ""]], ["203.0.113.50", [98, ""]], ["203.0.113.51", [91, ""]], ["203.0.113.77", [94, ""]], ["198.51.100.90", [41, ""]], ["198.51.100.91", [36, ""]]]);
@@ -457,7 +457,7 @@ const FF = "Firefox on Windows";
 const cameIn = [
   [2, session.email, "203.0.113.20", "US", FF, ""], [9, "someone@example.net", "198.51.100.77", "NL", "Chrome on Linux", "list"], [26, "maya@example.com", "2001:db8:4::19", "DE", "Safari on Mac", ""],
   [27, "maya@example.com", "198.51.100.9", "BR", "Chrome on Windows", "other"], [31, session.email, "203.0.113.20", "US", "Safari on iPhone", ""], [52, session.email, "192.0.2.61", "US", FF, ""],
-].map(([h, email, ip, country, browser, refused]) => ({ at: now - h * 3600, email, ip, country, browser, refused }));
+].map(([h, email, ip, country, browser, refused]) => ({ at: now - h * 3600, email, ip, country, browser, refused, fresh: h === 52 ? ["device"] : [] }));
 const changed = [
   [2, session.email, "turned the fake API on for example.com"], [3, session.email, "set Claude's limits to $20 a month and $2 a day"], [25, "maya@example.com", "shared a bot's page"], [26, "maya@example.com", "downloaded every probe"],
   [30, session.email, "added sam@example.com as Viewer"], [31, session.email, "added maya@example.com as Analyst"], [50, session.email, "turned Shodan on"],
