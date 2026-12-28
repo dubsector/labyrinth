@@ -2,7 +2,7 @@
 // and that the page shows nothing a scanner sent as anything but text.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { whoFits, gotTo, nowOf, trendOf, findGangs, findTools, reasonFor, mergeGangs, normalizeGangs, noteGangs, gangs, drawGangs, nickname, gangName, nameTesters, testersIn, GANG_LIMITS } from "../src/gangs.js";
+import { gangBy, whoFits, gotTo, nowOf, trendOf, findGangs, findTools, reasonFor, mergeGangs, normalizeGangs, noteGangs, gangs, drawGangs, nickname, gangName, nameTesters, testersIn, GANG_LIMITS } from "../src/gangs.js";
 import { namesSince } from "../src/together.js";
 import { emptyRules } from "../src/rules.js";
 import { KEYS } from "../src/store.js";
@@ -112,6 +112,16 @@ test("a gang keeps its number and name, and two that are one become the older", 
   doc = mergeGangs(doc, [{ ips: [B, C], why: ["marker"], level: "confirmed" }], rows([net(B), net(C)]), emptyRules(), NOW + 60);
   assert.deepEqual(doc.gangs.map((g) => [g.id, g.name, g.why, g.level, Object.keys(g.members).length]), [[1, "Night shift", ["marker"], "confirmed", 4]]);
   assert.equal(doc.next, 3);
+  // The other number leads to it, also when that one is taken in later.
+  assert.deepEqual([doc.into, gangBy(doc, 2).id, gangBy(doc, 1).id, gangBy(doc, 9), gangBy(normalizeGangs(null), 0)], [{ 2: 1 }, 1, 1, null, null]);
+  const chain = { v: 1, next: 5, into: { 1: 3 }, gangs: [{ id: 3, last: NOW, why: ["list"], level: "likely", members: { [A]: NOW, [B]: NOW } }, { id: 4, last: NOW, why: ["list"], level: "likely", members: { [C]: NOW, [D]: NOW, "10.1.1.1": NOW } }] };
+  const later = mergeGangs(chain, [{ ips: [A, B, C, D, "10.1.1.1"], why: ["list"], level: "likely" }], rows([net(A), net(B), net(C), net(D), net("10.1.1.1")]), emptyRules(), NOW);
+  assert.deepEqual([later.gangs.map((g) => g.id), later.into], [[4], { 1: 4, 3: 4 }]);
+  assert.deepEqual(normalizeGangs({ ...later, into: { x: 4, 4: 4, 7: 9, 3: 4, __proto__: null } }).into, { 3: 4 });
+  // One whose people scattered is part of none.
+  const apart = mergeGangs(chain, [{ ips: [A, C], why: ["list"], level: "likely" }, { ips: [B, D], why: ["list"], level: "likely" }], rows([net(A), net(B), net(C), net(D)]), emptyRules(), NOW);
+  assert.deepEqual(apart.gangs.map((g) => g.id).sort(), [3, 4]);
+  assert.deepEqual(mergeGangs(doc, [], rows([]), emptyRules(), NOW + 100 * 86400).into, {});
   // Nobody is kept longer than the probes themselves.
   assert.deepEqual(mergeGangs(doc, [], rows([]), emptyRules(), NOW + 100 * 86400).gangs, []);
   for (const bad of [null, 7, "x", { gangs: 5 }, { gangs: [null, { id: -1 }, { id: 2, members: { "<b>": 5 }, why: ["x"] }] }]) assert.ok(Array.isArray(normalizeGangs(bad).gangs));

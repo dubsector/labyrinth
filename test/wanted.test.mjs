@@ -113,6 +113,23 @@ test("a verified crawler, one that was taken off and the owner are never on it",
   assert.equal(asked.length, 3);
 });
 
+test("one that became part of another says which, and one that was passed says that", async () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, { body }) => Response.json({ data: /AS lure/.test(body) ? [keyed(A), keyed(B)] : / AS kinds/.test(body) ? [] : [row(A), row(B)] });
+  const members = { [A]: NOW, [B]: NOW };
+  const gangs = { v: 1, next: 9, into: { 5: 7 }, gangs: [{ id: 7, name: "Night owls", level: "likely", why: ["list"], members, first: 1, last: NOW }, { id: 8, name: "Quiet ones", level: "likely", why: ["list"], members: { [C]: NOW, "10.1.1.1": NOW }, first: 1, last: NOW }] };
+  const was = (id) => ({ id: `campaign-${id}`, gang: id, name: `Old ${id}`, addresses: 2, danger: 30, reasons: [], ms: 5, last: NOW - HOUR });
+  const stored = new Map([[KEYS.gangs, JSON.stringify(gangs)], [KEYS.wanted, JSON.stringify({ v: 1, at: NOW - HOUR, list: [was(5), was(8), was(6), { id: A, ip: A, from: [], danger: 20, reasons: [], ms: 5, last: NOW }], weeks: [], gone: [] })]]);
+  try {
+    await noteWanted(envWith(stored), { now: NOW * 1000 });
+  } finally {
+    globalThis.fetch = real;
+  }
+  const doc = normalizeWanted(JSON.parse(stored.get(KEYS.wanted)));
+  assert.deepEqual(doc.list.map((e) => e.id), ["campaign-7"]);
+  assert.deepEqual(doc.gone.map((e) => [e.id, e.why]), [["campaign-5", "Is part of Night owls now"], ["campaign-8", "Others passed it"], ["campaign-6", "Others passed it"], [A, "Is part of Night owls now"]]);
+});
+
 test("the page: a short list, no buttons for those who may not, nothing as markup", async () => {
   const bad = '"><img src=x onerror=alert(1)>';
   const doc = { v: 1, at: NOW, list: [{ id: "campaign-3", gang: 3, name: bad, addresses: 2, danger: 60, reasons: [bad], ms: 5, last: NOW - HOUR }, { id: A, ip: A, from: [bad, bad], danger: 900, reasons: [], ms: 5, last: NOW }, { id: bad, ip: bad }], weeks: "x", gone: [{ id: B, ip: B, was: 3, at: NOW, why: bad }] };

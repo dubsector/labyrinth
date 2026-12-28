@@ -112,6 +112,14 @@ const ADDRESSES = /\b\d{1,3}(?:\.\d{1,3}){3}\b|(?:[0-9a-f]{1,4}:){3,7}[0-9a-f]{0
 // "Chrome/124.0.0.0" is a version, not an address.
 const said = (value, max) => tidy(value, 1000).replace(ADDRESSES, (found, at, all) => (found.endsWith(".0.0.0") && /[a-z]\/$/i.test(all.slice(0, at)) ? found : "[address]")).slice(0, max);
 
+// A name has 40 characters at most. A longer one goes without what stands in brackets, and then
+// without its last words.
+export function fitted(name) {
+  if (name.length <= 40) return name;
+  const bare = name.split("(")[0].trim();
+  return bare.length <= 40 ? bare : bare.slice(0, Math.max(0, bare.lastIndexOf(" ", 40)) || 40);
+}
+
 // The patterns to ask about, cut down to what identifies a tool. No addresses.
 export function patternsFrom(suggestions) {
   return suggestions.slice(0, MAX_GROUPS).map((s, index) => ({
@@ -133,13 +141,16 @@ export function patternsFrom(suggestions) {
 // A page is only ever opened when a search or a page before it led there: an address that a
 // scanner sent is no reason to open anything, and its host is ruled out altogether.
 const HOSTS = /(?:https?:\/\/|\+|mailto:[^@\s]*@|\bwww\.)?((?:[a-z0-9-]+\.)+[a-z]{2,})/gi;
+// What Labyrinth writes about a bot is no source for who the bot is. Only the search can leave
+// out a path (web_fetch goes by the domain alone), and pages are opened from what it found.
+const OURS = "github.com/dubsector/labyrinth";
 const PUBLIC = /(^|\.)(github\.com|gitlab\.com|codeberg\.org|sourceforge\.net|pypi\.org|npmjs\.com)$/;
 export function toolsFor(patterns) {
   const many = Math.max(1, patterns.length);
   const said = patterns.flatMap((p) => [p.user_agent, ...(p.user_agents_seen || [])]).filter((ua) => typeof ua === "string").join(" ");
   const never = [...new Set([...said.matchAll(HOSTS)].map((m) => m[1].toLowerCase()))].filter((host) => !PUBLIC.test(host)).slice(0, 20);
   return [
-    { type: "web_search_20260318", name: "web_search", max_uses: Math.min(MAX_SEARCHES, 3 + 2 * many) },
+    { type: "web_search_20260318", name: "web_search", max_uses: Math.min(MAX_SEARCHES, 3 + 2 * many), blocked_domains: [OURS] },
     { type: "web_fetch_20260318", name: "web_fetch", max_uses: Math.min(MAX_PAGES, 1 + many), max_content_tokens: 12000, url_sources: { user_input: { type: "none" } }, ...(never.length ? { blocked_domains: never } : {}) },
   ];
 }
@@ -244,7 +255,7 @@ export function readAnswer(textAnswer, suggestions, responses) {
         .slice(0, 3)
         .map((url) => `https://${url.hostname.toLowerCase()}${url.pathname}`.slice(0, 200)),
       evidence: tidy(match.evidence, 400).trim(),
-      label: confidence === "none" ? "" : cleanName(tidy(match.suggested_label, 40).trim()) || cleanName(tool.slice(0, 40)) || "",
+      label: confidence === "none" ? "" : cleanName(fitted(tidy(match.suggested_label, 100).trim())) || cleanName(fitted(tool)) || "",
       alsoProbes: (Array.isArray(match.also_probes) ? match.also_probes : [])
         .map((p) => cleanBait(tidy(p, 200)))
         .filter(Boolean)

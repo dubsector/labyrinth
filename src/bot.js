@@ -17,7 +17,7 @@ import { placeName } from "./planted.js";
 import { handedWhere, usesOf, useInWords, paceOf, paceInWords, readsOf } from "./reaction.js";
 import { withDecisions } from "./decide.js";
 import { kitInWords, kitName, kitOf } from "./kits.js";
-import { normalizeGangs, gangName, nameTesters, reasonFor, LEVELS } from "./gangs.js";
+import { gangBy, normalizeGangs, gangName, nameTesters, reasonFor, LEVELS } from "./gangs.js";
 import { readBadges, badgeOne } from "./badges.js";
 import { BY_REDIRECT } from "./onward.js";
 import { othersPanel, peekOf, OTHERS_CSS } from "./others.js";
@@ -721,8 +721,9 @@ export async function bot(request, env, ctx) {
   }
   const wanted = Number(url.searchParams.get("campaign") || url.searchParams.get("gang"));
   const [gangsDoc, knownDoc, rulesDoc, decisions, sites, worn, switches, others, namesDoc, sharesDoc, networksDoc] = await Promise.all([KEYS.gangs, KEYS.known, KEYS.rules, KEYS.decisions, KEYS.sites, KEYS.badges, KEYS.outside, KEYS.others, KEYS.names, KEYS.shares, KEYS.networks].map((key) => docOf(env, key)));
-  const { gangs } = normalizeGangs(gangsDoc);
-  const gang = !ip && wanted ? gangs.find((g) => g.id === wanted) : null;
+  const campaigns = normalizeGangs(gangsDoc);
+  const { gangs } = campaigns;
+  const gang = !ip && wanted ? gangBy(campaigns, wanted) : null;
   if (!gang && !(ADDRESS.test(ip) && numberOf(ip))) return show(card("Which bot?", `<p>${wanted && !ip ? "That campaign is not on the list any more." : "Press an address or a campaign to see everything it did."} ${back}</p>`, "full"), 404);
   if (!gang && isIgnored(env, ip)) return show(card("Left out", `<p>This address is one of yours, so nothing is recorded or shown about it. ${back}</p>`, "full"));
   if (!canQuery(env)) return show(card("Not set up", `<p>Analytics is not configured: set CF_ACCOUNT_ID and the LABYRINTH_AE_TOKEN secret.</p>`, "full"));

@@ -18,7 +18,7 @@ import { sql, canQuery, readDoc, writeDoc, withoutIgnored, ignoredIps, datasetOf
 import { feedKey, readOptions } from "./options.js";
 import { normalizeKnown, readKnown, knownBot, numberOf } from "./known.js";
 import { rangesOf, within } from "./badges.js";
-import { normalizeGangs, gangName } from "./gangs.js";
+import { gangBy, normalizeGangs, gangName } from "./gangs.js";
 
 export const FEED = { rows: 500, settle: 120, back: 7 * 86400, days: 7, least: 3, block: 5000 };
 export const FORMATS = { txt: "Plain list", ipset: "ipset", nft: "nftables" };
@@ -163,7 +163,7 @@ export async function blockList(env) {
 // The addresses of one campaign, all of them: what is never to be blocked is
 // left off, and so are the owner's own.
 export async function campaignList(env, id) {
-  const gang = normalizeGangs(await readDoc(env, KEYS.gangs)).gangs.find((g) => String(g.id) === String(id));
+  const gang = gangBy(normalizeGangs(await readDoc(env, KEYS.gangs)), Number(id));
   const own = new Set(ignoredIps(env).map(blockable));
   return gang ? { name: gangName(gang), list: [...new Set(Object.keys(gang.members).map(blockable))].filter((net) => net && !own.has(net)) } : null;
 }

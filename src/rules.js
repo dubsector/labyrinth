@@ -70,7 +70,9 @@ const cleanText = (value, max) => {
 // A name the owner gives a bot. Kept to plain characters because it becomes a
 // column value, a table key and a line on the dashboard.
 export function cleanName(value) {
-  const text = cleanText(value, LIMITS.name);
+  let text = cleanText(value, LIMITS.name);
+  // Before 0.103.0 one could be saved cut off in the middle of what stands in brackets.
+  if (text && text.length === LIMITS.name) text = text.slice(0, text.lastIndexOf("(") > text.lastIndexOf(")") ? text.lastIndexOf("(") : LIMITS.name).trim();
   return text && /^(Says: )?[A-Za-z0-9][A-Za-z0-9 ._+()/-]*$/.test(text) ? text : null;
 }
 

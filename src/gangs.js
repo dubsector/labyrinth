@@ -56,7 +56,7 @@ const BREAK_INS = Object.keys(BY_NAME);
 
 const DAY = 86400;
 export const WINDOW = 14;
-export const GANG_LIMITS = { gangs: 60, members: 60, name: 40, keepDays: 90, leastPaths: 4, pathRows: 3000, addresses: 400, tools: 20, testers: 300, rows: 2000, loud: 25, loudRows: 400 };
+export const GANG_LIMITS = { gangs: 60, members: 60, name: 40, keepDays: 90, leastPaths: 4, pathRows: 3000, addresses: 400, tools: 20, testers: 300, rows: 2000, loud: 25, loudRows: 400, into: 100 };
 // Starting points, from 31 hours of one site's probes.
 export const TIES = { list: 0.6, rareShare: 0.4, rareOf: 0.05, rareLeast: 3, wave: 900, spreadNetworks: 3, spreadPaths: 3, spreadApart: 0.8, neighborPaths: 10, neighborTime: 3600, neighborSoon: 120, crew: 3, sameList: 0.9, bucket: 80, pairs: 20000 };
 const ADDRESS = /^[0-9a-f:.]{3,45}$/;
@@ -87,7 +87,7 @@ const clean = (value, max) => String(value === undefined || value === null ? "" 
 const count = (value) => Math.max(0, Math.round(Number(value) || 0));
 
 export function normalizeGangs(doc) {
-  const out = { v: 1, next: 1, at: 0, gangs: [], tools: [], testers: {}, signs: {}, ties: [], kits: normalizeKits(null) };
+  const out = { v: 1, next: 1, at: 0, gangs: [], tools: [], testers: {}, signs: {}, ties: [], kits: normalizeKits(null), into: {} };
   if (!doc || typeof doc !== "object") return out;
   out.at = count(doc.at);
   for (const g of Array.isArray(doc.gangs) ? doc.gangs : []) {
@@ -118,8 +118,16 @@ export function normalizeGangs(doc) {
   // Whether the probes of its campaigns were counted for each address by itself.
   if (doc.counted === true) out.counted = true;
   out.next = Math.max(count(doc.next), 1, ...out.gangs.map((g) => g.id + 1));
+  // { number: the number it goes by now }, of those that turned out to be part of another.
+  const ids = new Set(out.gangs.map((g) => g.id));
+  const into = Object.entries(doc.into && typeof doc.into === "object" ? doc.into : {}).filter(([id, to]) => /^\d{1,9}$/.test(id) && !ids.has(Number(id)) && ids.has(count(to)));
+  out.into = Object.fromEntries(into.slice(-GANG_LIMITS.into).map(([id, to]) => [id, count(to)]));
   return out;
 }
+
+// The campaign that goes by this number, also when the number became part of another one.
+//   doc  as normalizeGangs() gives it
+export const gangBy = (doc, id) => doc.gangs.find((g) => g.id === id) || doc.gangs.find((g) => g.id === doc.into[id]) || null;
 
 // Which of the two scanners an address is, by the names it tested with.
 //   rows { ip, path }
@@ -569,6 +577,20 @@ function toolSigns({ nets = [], testers = {}, signs = {} }) {
 // What is left of one after members went is only one on two networks or more, or as neighbors.
 const stands = ({ members, why }) => new Set(Object.keys(members).map(networkOf)).size > 1 || (why.includes("network") && Object.keys(members).length > 1);
 
+// Which number each one that is gone became part of: the one that has half of its people or more.
+function intoAfter(into, had, gangs) {
+  const ids = new Set(gangs.map((g) => g.id));
+  const now = {};
+  for (const [id, ips] of had) {
+    if (ids.has(id)) continue;
+    const shared = gangs.map((g) => [g.id, ips.filter((ip) => Object.hasOwn(g.members, ip)).length]).sort((a, b) => b[1] - a[1])[0];
+    if (shared && shared[1] && shared[1] * 2 >= ips.length) now[id] = shared[0];
+  }
+  // One that had taken in others can become part of another itself.
+  const before = Object.entries(into).map(([id, to]) => [id, ids.has(to) ? to : now[to]]).filter(([, to]) => to);
+  return { ...Object.fromEntries(before), ...now };
+}
+
 // What is stored after a run: the ones there were, with what was found now.
 //   rows.nets  the newest visitors, which may not reach back far
 //   rows.sums  what each member did in the whole window, one row for each address.
@@ -576,6 +598,7 @@ const stands = ({ members, why }) => new Set(Object.keys(members).map(networkOf)
 //   rows.looked  whose paths were compared; nobody else can have left a campaign
 export function mergeGangs(before, found, rows, rules, now) {
   const doc = normalizeGangs(before);
+  const had = doc.gangs.map((g) => [g.id, Object.keys(g.members)]);
   const known = new Set(rows.nets.filter(isKnown).map((r) => String(r.ip)));
   for (const g of doc.gangs) for (const ip of Object.keys(g.members)) if (known.has(ip)) delete g.members[ip];
   const seen = new Map();
@@ -694,6 +717,7 @@ export function mergeGangs(before, found, rows, rules, now) {
     if (g.came) g.came = Object.fromEntries(Object.entries(g.came).filter(([ip]) => Object.hasOwn(g.members, ip)));
   }
   doc.gangs = doc.gangs.filter((g) => stands(g)).sort((a, b) => b.last - a.last).slice(0, GANG_LIMITS.gangs);
+  doc.into = intoAfter(doc.into, had, doc.gangs);
   doc.tools = findTools(rows, new Set(doc.gangs.flatMap((g) => Object.keys(g.members))));
   doc.testers = rows.testers || {};
   doc.signs = rows.signs || {};
