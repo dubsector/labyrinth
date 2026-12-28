@@ -150,8 +150,11 @@ async function pageOf(names, { form = null, key = "SECRET", rules = null } = {})
 }
 test("what was found short of certain is kept, and one from before that is asked about once more", async () => {
   const old = { v: 1, names: { frobnik: { at: NOW - 86400000, state: "unsure", tries: 1, label: "", what: "", url: "" } } };
-  const w = world({ docs: { [KEYS.names]: old }, answer: () => ({ ...good, confidence: "none", label: "", repo: "", evidence: "Looks for open doors." }) });
+  // Also when it came once, from one address, and long before the latest.
+  const w = world({ uas: [row("frobnik/1.2", { ips: 1, first: NOW / 1000 })], docs: { [KEYS.names]: old }, answer: () => ({ ...good, confidence: "none", label: "", repo: "", evidence: "Looks for open doors." }) });
   assert.equal((await w.go()).asked, 1);
+  assert.ok(w.queries.some((q) => q.includes("lower(blob4) LIKE '%frobnik%'")));
+  assert.equal((await world({ uas: [row("frobnik/1.2", { ips: 1, first: NOW / 1000 })] }).go()).note, "no new names");
   const { state, label, what } = w.doc(KEYS.names).names.frobnik;
   assert.deepEqual([state, label, what, w.doc(KEYS.decisions)], ["unsure", "", "Looks for open doors.", null]);
   assert.equal((await w.go()).note, "no new names");
