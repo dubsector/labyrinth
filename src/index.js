@@ -96,6 +96,9 @@ import { madeUpPath, testsTheTrap } from "./made-up.js";
 // Settings saved under the project's first spelling (LABRYNTH_...) still count,
 // so a secret set before the name was corrected does not have to be set again.
 // The corrected name wins when both exist.
+//
+// A site that still has the vault under its name from Maze 0.52.0, the box, goes on putting
+// things in there. Without this what bots sent to it would be gone, and nothing would say so.
 export function settings(env) {
   if (!env) return env;
   const out = {};
@@ -105,6 +108,7 @@ export function settings(env) {
     const now = `LABYRINTH_${key.slice(9)}`;
     if (out[now] === undefined || out[now] === null || out[now] === "") out[now] = env[key];
   }
+  if (!out.LABYRINTH_VAULT && out.LABYRINTH_BOX) out.LABYRINTH_VAULT = out.LABYRINTH_BOX;
   return out;
 }
 

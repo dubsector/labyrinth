@@ -28,7 +28,7 @@ New here: `wrangler.vault.toml` has the steps, and the end of `wrangler.toml` th
 2. In `wrangler.box.private.toml` set `main = "from-box.js"` and deploy it. The box goes on taking things in. Its window is closed from now on.
 3. Run `node tools/vault-from-box.mjs` as it says at its top. It brings the secrets over.
 4. Deploy the vault. When its log says "all of them are here", twice in a row, go on.
-5. In the settings of the dashboard and of each site, change `LABYRINTH_BOX` to `LABYRINTH_VAULT` and `labyrinth-box` to `labyrinth-vault`. For the dashboard, set `LABYRINTH_VAULT_URL` to the address of the vault and add `LABYRINTH_VAULT_SHOW`. Deploy the dashboard first, then the sites.
+5. In the settings of the dashboard and of each site, change `LABYRINTH_BOX` to `LABYRINTH_VAULT` and `labyrinth-box` to `labyrinth-vault`. For the dashboard, set `LABYRINTH_VAULT_URL` to the address of the vault and add `LABYRINTH_VAULT_SHOW`. Deploy the dashboard first, then the sites. One that you forget goes on putting things into the box, so change it before step 6.
 6. Wait until the log says "all of them are here" once more after the last site. Then take the old database and the cron out of the vault's settings and deploy it again.
 7. Run `node tools/vault-keys.mjs` with `--passkey`, open a payload in the vault, and make your passkeys.
 
