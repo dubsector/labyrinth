@@ -83,7 +83,7 @@ export async function sites(request, env, ctx) {
         // Said as "could not look", which is not the same as "not there".
       }
     }
-    return Response.json({ arrived }, { headers: { "cache-control": "no-store", "x-robots-tag": "noindex" } });
+    return Response.json({ arrived }, { headers: { "cache-control": "no-store", "x-robots-tag": "noindex", "x-content-type-options": "nosniff" } });
   }
 
   let failure = "";
