@@ -229,6 +229,23 @@ async function trapped(env, { path = "/.env", ms = 0 } = {}) {
   return { status: res.status, headers: [...res.headers], text, head, took: performance.now() - began, work };
 }
 
+test("what may be somebody's key is only a length in what the room hears, as in the record", async () => {
+  const key = "Zq7".repeat(7), path = `/old-shop/${key}`;
+  // A trap somebody made for everything under /old-shop.
+  const LABYRINTH_KV = { get: async (name) => (name === KEYS.rules ? { v: 1, bait: [{ path: "/old-shop/", prefix: true, target: "Other", at: 6 }] } : null), put: async () => {} };
+  for (const own of [false, true]) {
+    forgetBeside();
+    const told = [], points = [];
+    const LABYRINTH_ROOM = { idFromName: String, get: () => ({ fetch: async (url, init) => (told.push(init && init.body ? String(init.body) : await url.text()), Response.json({ ok: true })) }) };
+    const got = await trapped({ LABYRINTH_KV, LABYRINTH_ROOM, LABYRINTH_AE: { writeDataPoint: (p) => points.push(p) }, ...(own ? { LABYRINTH_COMPANY_HOSTS: "shop.test" } : {}) }, { path });
+    await Promise.all(got.work);
+    assert.deepEqual([got.status, told.length > 0, points.length], [200, true, 1], "both hear of it");
+    assert.equal(told.join("").includes(key), own, "whole only where the whole company is made up");
+    assert.equal(points[0].blobs[0].includes(key), own);
+    assert.ok(told.join("").includes(JSON.stringify(points[0].blobs[0]).slice(1, -1)), "the same path in both");
+  }
+});
+
 test("a site never waits for the room: gone, broken, refusing or without an answer", async () => {
   const plain = await trapped({ LABYRINTH_AE: { writeDataPoint() {} } });
   const rooms = {
