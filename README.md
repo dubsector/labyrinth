@@ -9,6 +9,9 @@ files that should not be there: it answers them slowly, with decoys, and shows
 how much of their time that took. It has two parts: the **Maze**, which stands
 in front of your sites, and the **Dashboard**. It runs on Cloudflare Workers and fits the free plan.
 
+Labyrinth is still before version 1.0. It runs every day on real sites, but settings and
+pages can change between versions, and the [changelog](CHANGELOG.md) says when you need to do something.
+
 ![The dashboard, with made-up data](assets/dashboard.png)
 
 - **Your site comes first.** Labyrinth only looks at what your site has already answered with a 404.
@@ -16,9 +19,13 @@ in front of your sites, and the **Dashboard**. It runs on Cloudflare Workers and
 - **It learns.** It works out what holds each kind of bot the longest, and every decision can be undone.
 - **It experiments.** The maze of a made-up company tries small differences, keeps what holds bots longest, and shows how sure it is. The data is yours to download. If you like, Claude writes new lines for it and sums up the week, with your own key and within a limit you set.
 - **It tells bots apart.** Campaigns puts addresses that look like the same people together, Known bots tells the real Google from a fake one, and every bot gets a score from 0 to 100.
-- **It shows them live.** A globe with every bot as it walks in: where it comes from, which Cloudflare data center caught it, and what it was after.
+- **It shows them live.** A globe with a maze above it, and a line for every bot that walks in: where it comes from, which Cloudflare data center caught it, and what it was after.
 - **It shows what bots send.** Payloads keeps everything a bot sends to a trap, with the passwords it tried and the files it left, and explains it.
+- **It names the worst.** Most wanted lists the ten most dangerous visitors, and Reports writes the text for a hosting company whose bots keep coming. You send it yourself.
+- **It checks itself.** The Health page shows whether everything the dashboard does by itself worked, and your phone hears when something fails.
 - **It works with your other tools.** A block list for your firewall, a feed for Wazuh, alerts to your phone through ntfy, and lookups at Shodan and AbuseIPDB. All off until you switch them on.
+
+![The Live page, with made-up bots](assets/live.png)
 
 ## Quick start
 
