@@ -522,7 +522,7 @@ export async function dashboard(request, env, ctx = null) {
         /** @type {[string, object]} */
         const [to, stash] = access ? [`${accessLogout(access)}?returnTo=${encodeURIComponent(redirectUri)}`, {}] : await loginAt(true);
         // A page and not a redirect: a form of ours may only lead to our own address.
-        return htmlResponse(plain("Sign in again to do this. That way nobody can do it with a stolen session. It counts for five minutes.", `</p><p class="act"><a class="btn" href="${esc(to)}">Sign in again</a></p><p><a href="${esc(again.to)}">Not now</a>`), 403, [
+        return htmlResponse(plain("Please confirm it's you to continue.", `</p><p class="act"><a class="btn" href="${esc(to)}">Sign in again</a></p><p><a href="${esc(again.to)}">Not now</a>`), 403, [
           ["set-cookie", setCookie("labyrinth_oidc", await seal(cfg.cookieSecret, { ...stash, began: Date.now(), again }), LOGIN_TTL, BASE)],
         ]);
       } catch (err) {

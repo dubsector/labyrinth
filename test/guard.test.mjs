@@ -205,7 +205,7 @@ test("what lets others in or sends data away asks to sign in again, and one more
   const res = await send(env, b, "/settings", { token: tokenOf(b), ...ADD });
   assert.equal(res.status, 403);
   const html = await res.text();
-  assert.match(html, /Sign in again to do this/);
+  assert.match(html, /Please confirm it's you to continue/);
   assert.deepEqual(people(env), []);
   const to = linkIn(html);
   assert.equal(new URL(to).searchParams.get("prompt"), "login");
@@ -268,7 +268,7 @@ test("no way around signing in again", async (t) => {
   // Everything else on the list asks, and what only makes things safer does not.
   const b = await longSince(env);
   const press = async (path, form) => (await send(env, b, path, { token: tokenOf(b), ...form })).text();
-  for (const [path, form] of [["/settings", { do: "ntfy", on: "0" }], ["/settings", { do: "server", server: "https://else.test", topic: "x" }], ["/settings", { do: "feed", on: "1" }], ["/settings", { do: "outside", what: "share", on: "1" }], ["/settings", { do: "remove", email: ANA }], ["/settings", { do: "outside", what: "names", on: "1" }], ["/settings", { do: "claude", month: "50", day: "10" }], ["/settings", { do: "mine", on: "0" }], ["/settings", { do: "others" }], ["/sites", { do: "remove", host: "shop.test" }], ["/sites", { do: "minotaur", host: "shop.test", sure: "1" }], ["/daedalus", { do: "live", host: "shop.test" }], ["/sites", { do: "key", host: "shop.test" }], ["/bot?ip=192.0.2.1", { do: "share", ip: "192.0.2.1", days: "7" }]]) assert.match(await press(path, form), /Sign in again to do this/, JSON.stringify(form));
+  for (const [path, form] of [["/settings", { do: "ntfy", on: "0" }], ["/settings", { do: "server", server: "https://else.test", topic: "x" }], ["/settings", { do: "feed", on: "1" }], ["/settings", { do: "outside", what: "share", on: "1" }], ["/settings", { do: "remove", email: ANA }], ["/settings", { do: "outside", what: "names", on: "1" }], ["/settings", { do: "claude", month: "50", day: "10" }], ["/settings", { do: "mine", on: "0" }], ["/settings", { do: "others" }], ["/sites", { do: "remove", host: "shop.test" }], ["/sites", { do: "minotaur", host: "shop.test", sure: "1" }], ["/daedalus", { do: "live", host: "shop.test" }], ["/sites", { do: "key", host: "shop.test" }], ["/bot?ip=192.0.2.1", { do: "share", ip: "192.0.2.1", days: "7" }]]) assert.match(await press(path, form), /Please confirm it's you to continue/, JSON.stringify(form));
   for (const form of [{ do: "ntfy", on: "1" }, { do: "feed", on: "0" }, { do: "outside", what: "share", on: "0" }, { do: "theme", theme: "paper" }, { do: "unshare", key: "x" }]) assert.doesNotMatch(await press("/settings", form), /Sign in again/, JSON.stringify(form));
 });
 
@@ -322,7 +322,7 @@ test("a press is asked about by what it is, also where the address says it", asy
   const env = settings();
   const b = await longSince(env);
   const press = async (path, form) => (await send(env, b, path, { token: tokenOf(b), ...form })).text();
-  for (const [path, form] of [["/daedalus?do=live", { host: "shop.test" }], ["/daedalus?do=remove", { host: "shop.test", again: "shop.test" }], ["/sites?do=remove", { host: "shop.test" }]]) assert.match(await press(path, form), /Sign in again to do this/, path);
+  for (const [path, form] of [["/daedalus?do=live", { host: "shop.test" }], ["/daedalus?do=remove", { host: "shop.test", again: "shop.test" }], ["/sites?do=remove", { host: "shop.test" }]]) assert.match(await press(path, form), /Please confirm it's you to continue/, path);
   // Only a warning comes first.
-  assert.doesNotMatch(await press("/sites", { do: "minotaur", host: "shop.test" }), /Sign in again to do this/);
+  assert.doesNotMatch(await press("/sites", { do: "minotaur", host: "shop.test" }), /Please confirm it's you to continue/);
 });
