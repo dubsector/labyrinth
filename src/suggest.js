@@ -8,6 +8,7 @@ import { clientFor, targetFor, declared, VAGUE } from "./classify.js";
 import { judgeBait, judgeLabel } from "./decide.js";
 import { reserved } from "./lures.js";
 import { madeUpPath } from "./made-up.js";
+import { isMasked } from "./mask.js";
 import { isBait } from "./trap.js";
 
 // clear: how many paths that need nobody's approval are carried to the next
@@ -278,7 +279,8 @@ export function baitSuggestions({ rows = [], crawled = [], caught = new Map() },
     // A lure's own address, however many came asking, is never offered as
     // bait: those requests are the lures working, or near misses of them.
     // Nor is a name that a scanner made up to test the site.
-    if (reserved(p.path) || madeUpPath(p.path)) continue;
+    // Of one with something cut out nobody knows the address any more.
+    if (reserved(p.path) || madeUpPath(p.path) || isMasked(p.path)) continue;
     const clean = cleanBait(p.path);
     if (!clean || p.ips < ENOUGH.baitIps) continue;
     const id = baitId(clean.path);

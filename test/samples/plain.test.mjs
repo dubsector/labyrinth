@@ -2,22 +2,35 @@
 // of many are the same thing, and that nothing a bot sent decides more than a name in it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LEVELS, gather, levelOf, mcpIn, rankOf, sentence, wantedFile } from "../src/plain.js";
-import { explain, WOULD } from "../src/explain.js";
-import { KINDS } from "../src/attacks.js";
-import { againQuery, drawPayloads, groupPayloads, readPayloads } from "../src/payloads.js";
+import { LEVELS, gather, levelOf, mcpIn, rankOf, sentence, wantedFile } from "../../src/plain.js";
+import { explain, WOULD } from "../../src/explain.js";
+import { KINDS } from "../../src/attacks.js";
+import { copyOf } from "../../src/copy.js";
+import { againQuery, drawPayloads, groupPayloads, readPayloads } from "../../src/payloads.js";
 
 const say = (method, params, more = {}) => JSON.stringify({ jsonrpc: "2.0", id: 1, method, ...(params ? { params } : {}), ...more });
 const hello = (name = "finder", version = "1.0") => say("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name, version } });
 let made = 0;
-// A row as the database has it.
-const stored = ({ kind = "other", line = "POST /mcp", host = "one.example", agent = "finder/1.0", start = "", odd = [], at = 1000, skeleton }) => {
+const number = async (text) => [...text].reduce((h, c) => (h * 33 + c.charCodeAt(0)) % 2 ** 45, 5381);
+// A row as the database has it: the cleaned copy of a request, sent to a host that is all made up.
+const stored = async ({ kind = "other", line = "POST /mcp", host = "one.example", agent = "finder/1.0", start = "", odd = [], at = 1000, skeleton }) => {
   const id = ++made;
-  return { id, skeleton: skeleton || id, first: at, last: at, kind, meta: JSON.stringify({ start, odd, fetches: [], length: start.length }), head: `${line}\nhost: ${host}\nuser-agent: ${agent}`, got: start.length };
+  const [, method, path] = /^(\w+) (.*?)( HTTP\/1\.1)?$/s.exec(line);
+  const headers = new Headers({ "user-agent": agent });
+  const url = new URL(`https://${/^[a-z0-9.-]+$/.test(host) ? host : "odd.example"}${path}`);
+  let json;
+  try {
+    json = JSON.parse(start);
+  } catch {}
+  const body = new TextEncoder().encode(start);
+  const whole = { kind, head: `${line}\nhost: ${host}\nuser-agent: ${agent}`, body, meta: { start: start.slice(0, 4000), odd, pair: null, file: null, fetches: [], inner: null, length: body.length }, same: `${line}\n${start}`, trick: String(id) };
+  const { copy } = await copyOf(whole, { url, method, headers, json, made: true }, { number, markOf: async (text) => String(await number(text)).padStart(12, "0").slice(-12) });
+  return { id, skeleton: skeleton || id, first: at, last: at, kind: copy.kind, sealed: 2, was: 0, copy: JSON.stringify(copy) };
 };
 const read = (rows) => readPayloads({ LABYRINTH_DB: { prepare: () => ({ bind: (endless) => ({ all: async () => ({ results: endless ? [] : rows }) }) }) } });
 const cellsOf = (html) => [...html.slice(html.indexOf("<tbody>")).matchAll(/<tr>(.*?)<\/tr>/gs)].map((m) => [...m[1].matchAll(/<td[^>]*>(.*?)<\/td>/gs)].map((x) => [...`>${x[1]}<`.matchAll(/>([^<]*)</g)].map((t) => t[1]).join("")));
-const page = async (rows, senders = [], how = {}) => {
+const page = async (made, senders = [], how = {}) => {
+  const rows = await Promise.all(made);
   const list = await read(rows);
   const html = drawPayloads(groupPayloads(list, senders.map((s) => ({ n: 1, ms: 0, last: 1000, ...s, id: list.find((p) => p.id === rows[s.row].id).id }))), { here: "/p", bot: "/bot", ...how });
   return { html, cells: cellsOf(html) };
@@ -92,7 +105,7 @@ test("the worst comes first, and every kind has a line and a level", () => {
   for (const kind of Object.keys(KINDS)) {
     const it = explain({ kind });
     assert.ok(Object.hasOwn(WOULD, it.outcome), kind);
-    const line = sentence({ kind, outcome: it.outcome, text: "GET /a" });
+    const line = sentence({ kind, outcome: it.outcome, wants: "" });
     assert.ok(line && line.length < 80 && !/undefined|null/.test(line), `${kind}: ${line}`);
     assert.ok(LEVELS.some(([name]) => name === levelOf({ kind, outcome: it.outcome })), kind);
   }

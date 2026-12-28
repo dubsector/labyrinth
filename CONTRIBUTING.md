@@ -25,8 +25,9 @@ All three run on every pull request.
    with a 404. If anything in here fails, the visitor gets the site's own answer.
 2. **Nothing it sends does harm.** No decompression bombs, nothing that runs, no
    real secrets, no links to other people's sites.
-3. **What a bot sends is not kept.** No prompts, passwords or bodies, in the
-   records or in the log.
+3. **What a bot sends is kept in the box and nowhere else.** The box (`src/box.js`)
+   locks it. Records, logs and the dashboard's database get the cleaned copy that
+   `src/copy.js` makes, and not a word more.
 4. **Everything a bot sends is hostile.** It is escaped where it is shown, and
    never becomes part of a query.
 5. **It fits the free plan.** 10 ms of processor time and 50 outside requests a run.

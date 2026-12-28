@@ -59,9 +59,9 @@ const send = (env, b, path, form) => {
   return ask(env, b, path, { method: "POST", body, headers: { origin: "https://lab.test", "content-type": "application/x-www-form-urlencoded", "content-length": String(body.length) } });
 };
 // The way back from the login. when: what it says about when they signed in there.
-async function back(env, b, to, email, sub, { when, username } = {}) {
+async function back(env, b, to, email, sub, { when, username, amr } = {}) {
   const asked = new URL(to).searchParams;
-  const text = `${b64url(JSON.stringify({ alg: "RS256", kid: "k1" }))}.${b64url(JSON.stringify({ iss: "https://id.test", aud: "c", exp: EXP, nonce: asked.get("nonce"), email, sub, preferred_username: username, ...(when ? { auth_time: Math.floor(when / 1000) } : {}) }))}`;
+  const text = `${b64url(JSON.stringify({ alg: "RS256", kid: "k1" }))}.${b64url(JSON.stringify({ iss: "https://id.test", aud: "c", exp: EXP, nonce: asked.get("nonce"), email, sub, preferred_username: username, ...(when ? { auth_time: Math.floor(when / 1000) } : {}), ...(amr ? { amr } : {}) }))}`;
   idToken = `${text}.${b64url(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", pair.privateKey, Buffer.from(text)))}`;
   return ask(env, b, `/callback?code=x&state=${asked.get("state")}`);
 }
@@ -286,6 +286,25 @@ test("a login that does not say when is not believed, and a fresh sign-in counts
   await quiet(() => signIn(env, fresh, OWNER, "one", { when: Date.now() }));
   assert.equal((await send(env, fresh, "/settings", { token: tokenOf(fresh), ...ADD })).status, 303);
   assert.deepEqual(people(env), ["new@site.test analyst"]);
+});
+
+test("a sign-in with only a one-time code comes in, and the passkey is still asked for", async () => {
+  const env = settings();
+  const came = async (amr, form = ADD) => {
+    const b = browser();
+    await quiet(() => signIn(env, b, OWNER, "one", { when: Date.now(), amr }));
+    assert.equal((await ask(env, b, "/settings")).status, 200);
+    return { b, res: await send(env, b, "/settings", { token: tokenOf(b), ...form }) };
+  };
+  for (const amr of [["otp"], "otp"]) assert.equal((await came(amr)).res.status, 403, JSON.stringify(amr));
+  const { b, res } = await came(["otp"]);
+  assert.deepEqual(people(env), []);
+  // The login asked for the passkey. It still says how its own session began.
+  assert.equal((await back(env, b, linkIn(await res.text()), OWNER, "one", { when: Date.now(), amr: ["otp"] })).status, 200);
+  assert.equal((await send(env, b, "/settings", { token: tokenOf(b), ...ADD })).status, 303);
+  assert.deepEqual(people(env), ["new@site.test analyst"]);
+  // A passkey, a code beside a password, and a login that does not say how.
+  for (const amr of [["phr"], ["pwd", "otp"], [], undefined]) assert.equal((await came(amr, { do: "role", email: "new@site.test", role: "viewer" })).res.status, 303, JSON.stringify(amr));
 });
 
 test("only signing in leaves an address out: a copy of a session can't hide where it is used", async (t) => {
