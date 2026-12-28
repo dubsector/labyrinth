@@ -60,6 +60,7 @@ export class LiveRoom {
     if (request.method !== "POST") return json({ error: "form" }, 405);
     const said = await request.text();
     if (said.length > ROOM.body) return json({ error: "large" }, 413);
+    /** @type {{ enter?: any[], leave?: any[], who?: string, session?: string, account?: number, on?: boolean } | null} */
     let asked = null;
     try { asked = JSON.parse(said); } catch {}
     if (!asked || typeof asked !== "object") return json({ error: "form" }, 400);
