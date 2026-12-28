@@ -15,6 +15,9 @@ const FOR_MS = 10 * 60 * 1000;
 const LISTED_MS = 2000;
 const TABLE = "CREATE TABLE IF NOT EXISTS fresh (name TEXT PRIMARY KEY, at INTEGER NOT NULL, body TEXT NOT NULL) STRICT, WITHOUT ROWID";
 
+// In place of a document that was deleted: KV may go on giving that out as well.
+const GONE = "";
+
 const memories = new WeakMap();
 function inMemory(kv) {
   if (!memories.has(kv)) memories.set(kv, new Map());
@@ -53,6 +56,7 @@ export function withFresh(env) {
       async get(name, how) {
         const body = (await names()).has(name) ? await copy.get(name).catch(() => null) : null;
         if (body === null) return kv.get(name, how);
+        if (body === GONE) return null;
         return (how && how.type ? how.type : how) === "json" ? JSON.parse(body) : body;
       },
       async put(name, body, options) {
@@ -62,6 +66,15 @@ export function withFresh(env) {
           await copy.put(name, body, Date.now());
         } catch (err) {
           console.log("labyrinth", `no fresh copy of ${name}:`, String(err && err.message));
+        }
+        listed = null;
+      },
+      async delete(name) {
+        await kv.delete(name);
+        try {
+          await copy.put(name, GONE, Date.now());
+        } catch (err) {
+          console.log("labyrinth", `${name} may be seen for some minutes more:`, String(err && err.message));
         }
         listed = null;
       },

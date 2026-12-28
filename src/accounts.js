@@ -8,7 +8,7 @@
 // is checked again here, and nothing it sends changes anything outside that account
 // (withoutIgnored() in store.js): not what other sites learn, not the block list or the feed,
 // and not a report.
-import { isDashboardRole, onDashboardHost, dashboardBase, KEYS, ofAccount, readDoc, readDocForChange } from "./store.js";
+import { isDashboardRole, onDashboardHost, dashboardBase, KEYS, isTogether, ofAccount, readDoc, readDocForChange } from "./store.js";
 import { esc } from "./shell.js";
 import { DOORS, HEADER, KINDS, LINK, PUBLIC, belongsTo, isRecent, isSigned, readHeader, takeRecord } from "./link.js";
 import { sealOf } from "./check.js";
@@ -18,7 +18,7 @@ import { cleanHost, normalizeSites } from "./sites-list.js";
 // calls: how often one may call in a day right after a visit, and all of them together.
 // rounds: the same for the round of every minute, as each call writes a row here.
 // Each call is a request and a written row, and the free plan has 100,000 of both.
-export const ACCOUNTS = { most: 10, ever: 200, sites: 20, name: 40, daily: 15000, all: 40000, calls: 10000, allCalls: 20000, atOnce: 60, rounds: 2500, allRounds: 20000 };
+export const ACCOUNTS = { most: 8, ever: 200, sites: 20, name: 40, daily: 15000, all: 40000, calls: 10000, allCalls: 20000, atOnce: 60, rounds: 2500, allRounds: 20000 };
 const TABLE =
   "CREATE TABLE IF NOT EXISTS accounts (id INTEGER PRIMARY KEY, name TEXT NOT NULL, open TEXT NOT NULL UNIQUE, gone INTEGER NOT NULL, sites TEXT NOT NULL, daily INTEGER NOT NULL, added INTEGER NOT NULL, heard INTEGER NOT NULL, turn INTEGER NOT NULL, version TEXT NOT NULL, day TEXT NOT NULL, taken INTEGER NOT NULL, dropped INTEGER NOT NULL, probes INTEGER NOT NULL, misses INTEGER NOT NULL, calls INTEGER NOT NULL, rounds INTEGER NOT NULL, asked INTEGER NOT NULL, recent TEXT NOT NULL) STRICT";
 const isNew = (err) => /no such table/i.test(String(err && err.message));
@@ -83,7 +83,7 @@ export async function forMaze(env) {
 
 // The pages that show records can show all of them or those of one account. What was
 // chosen last holds for all these pages, in a cookie.
-export const SHOWN = ["home", "live", "liveNew", "bot", "export"];
+export const SHOWN = ["home", "live", "liveNew", "bot", "export", "gangs", "known", "wanted", "history"];
 export const CHOICE = "labyrinth_account";
 export function chosenAccount(env, asked) {
   if (!env.LABYRINTH_ACCOUNT) return "";
@@ -91,11 +91,14 @@ export function chosenAccount(env, asked) {
   if (env.LABYRINTH_ACCOUNTS_UNREAD) return /^\d{1,3}$/.test(asked) ? asked : "home";
   return asked === "home" || (env.LABYRINTH_ACCOUNTS || []).some((a) => String(a.id) === asked) ? asked : "all";
 }
-export function accountNav(env, address) {
+// two: a page that only has all of them together, or this one (all-accounts.js).
+export function accountNav(env, address, two = false) {
   const all = env.LABYRINTH_ACCOUNTS || [];
   if (!env.LABYRINTH_ACCOUNT || !all.length) return "";
-  const one = (value, label) => `<a href="${esc(address)}?account=${value}"${String(env.LABYRINTH_ACCOUNT) === value ? ` aria-current="true"` : ""}>${esc(label)}</a>`;
-  return `<div class="filters"><nav class="seg" aria-label="Account">${one("all", "All accounts")}${one("home", "This account")}${all.map((a) => one(String(a.id), a.name)).join("")}</nav></div>`;
+  if (two && !all.some((a) => !a.gone)) return "";
+  const now = two ? (isTogether(env) ? "all" : "home") : String(env.LABYRINTH_ACCOUNT);
+  const one = (value, label) => `<a href="${esc(address)}?account=${value}"${now === value ? ` aria-current="true"` : ""}>${esc(label)}</a>`;
+  return `<div class="filters"><nav class="seg" aria-label="Account">${one("all", "All accounts")}${one("home", "This account")}${two ? "" : all.map((a) => one(String(a.id), a.name)).join("")}</nav></div>`;
 }
 
 // ---- what the owner does ---------------------------------------------------------
@@ -123,6 +126,7 @@ export async function changeAccount(env, act, form, now = Date.now()) {
   const seconds = Math.floor(now / 1000);
   if (act === "withdraw") {
     await run(env, "UPDATE accounts SET gone = ? WHERE id = ?", seconds, id);
+    await (await import("./all-accounts.js")).dropCopies(env);
     return "";
   }
   const open = String(form.get("open") || "").trim().toLowerCase();

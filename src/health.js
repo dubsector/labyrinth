@@ -34,7 +34,9 @@ export const HEALTH = { late: 900, quiet: 140, accept: 3, note: 200 };
 // The rows of the table, by name: { name, began, ended, good, bad, state, note, error }.
 export async function readRuns(env) {
   if (!env.LABYRINTH_DB) return null;
-  return new Map((await askRuns(env, "SELECT * FROM runs")).filter((r) => Object.hasOwn(CHECKS, r.name)).map((r) => [r.name, r]));
+  // What is worked out for all accounts together stops when the last one is withdrawn.
+  const many = (env.LABYRINTH_ACCOUNTS || []).some((a) => !a.gone);
+  return new Map((await askRuns(env, "SELECT * FROM runs")).filter((r) => Object.hasOwn(CHECKS, r.name) && (many || !/, all accounts$/.test(r.name))).map((r) => [r.name, r]));
 }
 
 // How one is doing now: "good", "off", "new", "once" (failed, and may be fine the next
@@ -128,12 +130,14 @@ export async function noteHealth(env, { now = Date.now() } = {}) {
     canQuery(env) ? sql(env, `SELECT blob9 AS site, sum(if(toUnixTimestamp(timestamp) > ${at - DAY}, 1, 0) * _sample_interval) AS day, sum(if(toUnixTimestamp(timestamp) > ${at - DAY}, 0, 1) * _sample_interval) AS week FROM ${datasetOf(env)} WHERE toUnixTimestamp(timestamp) > ${at - 8 * DAY}${withoutIgnored(env)} GROUP BY site ORDER BY week DESC LIMIT 200`).catch(() => null) : null,
     boxNow(env, at).catch(() => null),
   ]);
-  const before = normalizeHealth(stored);
+  const shape = (doc) => JSON.stringify([doc.open.map((p) => p.id), doc.levels, doc.sites.map((s) => s.host)]);
+  const before = normalizeHealth(stored), was = shape(before);
+  // What moved to another account runs out here in the weeks after, and that is no fault.
+  if ((env.LABYRINTH_ACCOUNTS || []).some((a) => !a.gone && at - a.added < 35 * DAY)) before.levels = {};
   const { levels, sites, sick } = lookAt({ gangs, known, wanted, rows: withoutMoved(env, rows, normalizeSites(sitesDoc).sites.map((s) => s.host)), gone: normalizeSites(sitesDoc).gone, before }, at);
   const open = [...sickRuns(runs, at), ...sickBox(box), ...sick];
   const next = normalizeHealth({ at, levels, sites, open });
-  const shape = (doc) => JSON.stringify([doc.open.map((p) => p.id), doc.levels, doc.sites.map((s) => s.host)]);
-  if (!stored || shape(before) !== shape(next) || at - before.at >= DAY / 4) await writeDoc(env, KEYS.health, next);
+  if (!stored || was !== shape(next) || at - before.at >= DAY / 4) await writeDoc(env, KEYS.health, next);
   return open.length ? `${open.length} wrong: ${open.map((p) => p.title).join(", ")}` : `all well, ${runs.size} looked at`;
 }
 

@@ -21,6 +21,10 @@ export const CHECKS = {
   "dangerous site lists": ["Dangerous sites", "Whether one of your sites is on a list of dangerous ones", 1, true],
   campaigns: ["Campaigns", "Who works together, every three hours", 3],
   "most wanted": ["Most wanted", "Who is wanted most, every three hours", 3],
+  // Only where another account is connected (all-accounts.js).
+  "campaigns, all accounts": ["Campaigns of all", "Who works together in all accounts, every three hours", 3, true],
+  "known bots, all accounts": ["Known bots of all", "The known bots of all accounts, every six hours", 6, true],
+  "most wanted, all accounts": ["Most wanted of all", "Who is wanted most in all accounts, every six hours", 6, true],
   "new this week": ["New this week", "What was never seen before, every three hours", 3],
   "through the maze": ["Maze", "How far bots get in a fake company, every three hours", 3],
   maze: ["Fake company", "Clears old visitors away, and switches it off on a listed domain", 1],

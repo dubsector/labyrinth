@@ -33,7 +33,7 @@
 // The groups are kept in one document. One keeps its number and its name as
 // members come and go; two that turn out to be one become the older one.
 import { esc, page, htmlResponse, secure, heading, freshNonce, views, VIEWS_CSS } from "./shell.js";
-import { sql, canQuery, readDoc, readDocForChange, writeDoc, withoutIgnored, datasetOf, missesOf, dashboardPages, KEYS } from "./store.js";
+import { ARRIVED, COPY_IDS, happened, isTogether, madeFrom, readShown, shownKey, wholeOf, sql as ask, canQuery, readDoc, readDocForChange, writeDoc, withoutIgnored, datasetOf, missesOf, dashboardPages, KEYS } from "./store.js";
 import { addressCell, bigTile, card, note, table, cell, numCell, when, fmt, duration, REPORT_CSS, REPORT_JS } from "./report.js";
 import { marksOf, readBadges } from "./badges.js";
 import { networkOf } from "./budget.js";
@@ -45,6 +45,8 @@ import { cisaDates, holesTried } from "./cisa.js";
 import { testerOf, TESTERS } from "./made-up.js";
 import { agentIn, cleanSigns, DESCRIBED, saysMore, signsOf } from "./signs.js";
 import { TOGETHER, namesSince, visitsOf, sameWave, meetingsOf, togetherness, cleanTies, pairOf } from "./together.js";
+import { accountNav } from "./accounts.js";
+import { allOf, inWords, nameAlike, notYet, readIn, seenIn } from "./all-accounts.js";
 import { findKits, kitAfter, kitName, kitsIn, mergeKits, normalizeKits } from "./kits.js";
 import { providerFor } from "./providers.js";
 import { DATA, LOGIN_SQL, SECRETS, TOOK_PAGES } from "./aims.js";
@@ -86,6 +88,9 @@ export const GOT = {
 const clean = (value, max) => String(value === undefined || value === null ? "" : value).replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max);
 const count = (value) => Math.max(0, Math.round(Number(value) || 0));
 
+// A record from another account came later than it happened.
+const sql = (env, text) => ask(env, isTogether(env) ? text.replaceAll(ARRIVED, happened(env)) : text);
+
 export function normalizeGangs(doc) {
   const out = { v: 1, next: 1, at: 0, gangs: [], tools: [], testers: {}, signs: {}, ties: [], kits: normalizeKits(null), into: {} };
   if (!doc || typeof doc !== "object") return out;
@@ -105,6 +110,7 @@ export function normalizeGangs(doc) {
       ...(Number.isFinite(g.day) && Number.isFinite(g.eve) ? { day: count(g.day), eve: count(g.eve) } : {}),
       ...(g.came && typeof g.came === "object" ? { came: Object.fromEntries(Object.entries(g.came).filter(([ip, t]) => Object.hasOwn(members, ip) && count(t)).map(([ip, t]) => [ip, count(t)])) } : {}),
       ...(g.met && typeof g.met === "object" && count(g.met.paths) ? { met: { paths: count(g.met.paths), apart: count(g.met.apart), times: Math.max(1, count(g.met.times)) } } : {}),
+      ...readIn(g.in),
       waves: g.waves && typeof g.waves === "object" ? { n: count(g.waves.n), gap: count(g.waves.gap), last: count(g.waves.last) } : { n: 0, gap: 0, last: 0 },
     });
   }
@@ -800,14 +806,27 @@ export async function noteGangs(env, { now = Date.now() } = {}) {
   const [rules, decisions, sites, dates] = await Promise.all([readDoc(env, KEYS.rules), readDoc(env, KEYS.decisions), readDoc(env, KEYS.sites), readDoc(env, KEYS.outside).then((doc) => cisaDates(env, switchesOf(doc, env)))]);
   const testers = testersIn([...tests, ...paths]);
   const signs = await signsNow(env, { nets, paths });
-  const before = await readDocForChange(env, KEYS.gangs);
+  // Of all accounts together, for the pages (all-accounts.js), under numbers of its own.
+  const both = isTogether(env);
+  const held = await readDocForChange(env, shownKey(env, KEYS.gangs));
+  // One that starts anew takes none of the numbers the last one had: whoever was taken off
+  // Most wanted is known by the number. It goes on from the hour, a round of names for each.
+  const next = COPY_IDS + 600 * Math.max(0, Math.floor((now - Date.UTC(2026, 0, 1)) / 3600000));
+  const before = both ? wholeOf(env, held) || { v: 1, next, gangs: [], kits: { next, list: [] } } : held;
+  if (both) for (const g of before.gangs || []) g.name = "";
   const ties = [];
   const found = findGangs({ nets, paths, used, issued, testers, steps, ties, since: namesSince(sites), came: new Map(normalizeGangs(before).gangs.flatMap((g) => Object.entries(g.came || {}))), held: cleanTies(before && before.ties, Math.floor(now / 1000)) });
   if (!found.length && !Object.keys(testers).length && !Object.keys(signs).length && !normalizeGangs(before).gangs.length && !kitsIn(before && before.kits).length && !findKits({ nets, paths, known: (ip) => known.has(ip) }).length) return "none yet";
   const theirs = [...new Set([...normalizeGangs(before).gangs.flatMap((g) => Object.keys(g.members)), ...found.flatMap((g) => g.ips)])].filter((ip) => ADDRESS.test(ip));
   const sums = await sumsFor(env, theirs, { from, n, did });
   const doc = mergeGangs(before, found, { nets, sums: sums.length || !theirs.length ? sums : null, paths, used, testers, signs, ties, dates, looked: new Set(looked) }, withDecisions(normalizeRules(rules), decisions), Math.floor(now / 1000));
-  await writeDoc(env, KEYS.gangs, doc);
+  if (both) {
+    nameAlike(doc.gangs, normalizeGangs(await readDoc(env, KEYS.gangs)).gangs, gangName);
+    const seen = await seenIn(env, [...new Set(doc.gangs.flatMap((g) => Object.keys(g.members)))]);
+    for (const g of doc.gangs) g.in = allOf(seen, Object.keys(g.members));
+    doc.all = madeFrom(env);
+  }
+  await writeDoc(env, shownKey(env, KEYS.gangs), doc);
   return `${doc.gangs.length} known, ${found.length} seen in ${WINDOW} days, ${ties.filter((t) => t.ok).length} pairs together among ${steps.length} rows, ${nets.length} kinds of visitors back to ${nets.length ? new Date(count(nets[nets.length - 1].last) * 1000).toISOString().slice(5, 16) : "nowhere"} (${loud ? loud.split(",").length : 0} loud), ${Object.keys(signs).length} known by what they do, ${doc.kits.list.length} kits`;
 }
 
@@ -869,7 +888,7 @@ export function trendOf(g) {
 const list = (paths) => `<span class="many">${paths.map((p) => `<code>${esc(p)}</code>`).join(" ")}</span>`;
 
 //   may   what the reader may open: { payloads, feed }
-export function drawGangs(doc, { here, token, bot = "", marks = null, naming = true, rules = null, base = "", may = {}, now = Math.floor(Date.now() / 1000) }) {
+export function drawGangs(doc, { here, token, bot = "", marks = null, naming = true, rules = null, base = "", may = {}, accounts = () => "", now = Math.floor(Date.now() / 1000) }) {
   const { gangs, tools, at, kits: stored } = normalizeGangs(doc);
   const kits = kitsIn(stored, rules);
   const lead = `<p class="lead">Addresses that look like the same people at work, from the probes of the last ${WINDOW} days. Press a name to see why.</p>`;
@@ -899,6 +918,7 @@ export function drawGangs(doc, { here, token, bot = "", marks = null, naming = t
       ["Why", reasonFor(g)],
       ["Asks for", g.paths.length ? list(g.paths) : ""],
       ["When", g.waves.n > 1 ? `At least ${fmt(g.waves.n)} times, about ${around(g.waves.gap)} apart, last ${when(g.waves.last, "minute")}` : g.first ? `Once, ${when(g.first, "minute")}` : ""],
+      ["Account", esc(accounts(g.in))],
       ["From", `${g.providers.length ? `${esc(g.providers.join(", "))}, ` : ""}${some(networks, "network", "networks")}`],
       ["Looks like", esc(g.tools.join(", "))],
       ["Kit", mine.map((k) => `<a href="#kit-${k.id}">${esc(kitName(k, rules))}</a>`).join(", ")],
@@ -1087,8 +1107,10 @@ export async function gangs(request, env, ctx) {
     }
   }
   const role = ctx.session.role || "owner";
-  const [doc, badges, rulesDoc, decisions] = await Promise.all([readDoc(env, KEYS.gangs), readBadges(env), readDoc(env, KEYS.rules), readDoc(env, KEYS.decisions)]);
-  const body = heading(ctx.session, ctx.base, "gangs") + views(ctx.base, "gangs", ctx.session.role) + (failure ? `<p class="flash">${esc(failure)}</p>` : "") + drawGangs(doc, { here, token: ctx.token, bot: `${ctx.base}/bot`, base: ctx.base, marks: marksOf(badges), naming: mayPress(role, "gangs", ""), rules: withDecisions(normalizeRules(rulesDoc), decisions), may: { payloads: mayOpen(role, "payloads"), feed: mayOpen(role, "feed") } }) + `<div id="tip" hidden></div>`;
+  const [doc, badges, rulesDoc, decisions] = await Promise.all([readShown(env, KEYS.gangs), readBadges(env), readDoc(env, KEYS.rules), readDoc(env, KEYS.decisions)]);
+  // Names are given, and block lists and payloads kept, for the campaigns of this account.
+  const own = !isTogether(env);
+  const body = heading(ctx.session, ctx.base, "gangs") + views(ctx.base, "gangs", ctx.session.role) + accountNav(env, here, true) + notYet(env, doc) + (failure ? `<p class="flash">${esc(failure)}</p>` : "") + drawGangs(doc, { here, token: ctx.token, bot: `${ctx.base}/bot`, base: ctx.base, marks: marksOf(badges), accounts: inWords(env), naming: own && mayPress(role, "gangs", ""), rules: withDecisions(normalizeRules(rulesDoc), decisions), may: { payloads: own && mayOpen(role, "payloads"), feed: own && mayOpen(role, "feed") } }) + `<div id="tip" hidden></div>`;
   const nonce = freshNonce();
   return htmlResponse(page("Labyrinth: campaigns", body, { app: ctx.base, css: REPORT_CSS + GANGS_CSS + VIEWS_CSS, script: REPORT_JS + RENAME_JS, nonce }), failure ? 400 : 200, [secure(nonce)]);
 }

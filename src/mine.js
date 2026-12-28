@@ -11,7 +11,7 @@
 // to the log. Only
 // a request that carries a valid session gets here (dashboard.js), and its
 // address is the one Cloudflare saw, which nobody can make up.
-import { KEYS, MINE_DAYS, readDoc, readDocForChange, writeDoc, normalizeMine, activeMine, ignoredIps, netOf, prefixesOf } from "./store.js";
+import { KEYS, TWICE, MINE_DAYS, readDoc, readDocForChange, writeDoc, normalizeMine, activeMine, ignoredIps, netOf, prefixesOf } from "./store.js";
 import { blockable } from "./feed.js";
 
 const DAY = 86400;
@@ -20,6 +20,8 @@ const MOST = 40;
 const GONE = (MINE_DAYS + 92) * DAY;
 // The documents that name addresses, each of them as a key.
 const NAMING = [KEYS.gangs, KEYS.known, KEYS.badges, KEYS.others, KEYS.networks];
+// And those of all accounts together, where there are more (all-accounts.js).
+const namingIn = (env) => [...NAMING, ...(env.LABYRINTH_ACCOUNT ? TWICE.map((key) => `${key}-all`) : [])];
 
 export async function loadMine(env) {
   if (env && env.LABYRINTH_KV) env.LABYRINTH_MINE = normalizeMine(await readDoc(env, KEYS.mine));
@@ -70,7 +72,7 @@ export function without(value, net) {
   return Object.fromEntries(Object.entries(value).filter(([key]) => netOf(key) !== net).map(([key, v]) => [key, without(v, net)]));
 }
 async function dropStored(env, net) {
-  for (const key of NAMING) {
+  for (const key of namingIn(env)) {
     try {
       const doc = await readDocForChange(env, key);
       const left = without(doc, net);
