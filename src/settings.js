@@ -12,7 +12,7 @@ import { compare, oneList } from "./badges.js";
 import { FONTS, THEMES, feedKey, normalizeOptions, setOption } from "./options.js";
 import { ALERTS, TEST, normalizeAlerts, sendAlert } from "./alerts.js";
 import { FEED, FORMATS } from "./feed.js";
-import { setMine, mineCount } from "./mine.js";
+import { setMine, mineCount, noteOwner } from "./mine.js";
 import { activity } from "./sites.js";
 import { countryName } from "./bot.js";
 import { drawHealth, healthNow } from "./health-page.js";
@@ -56,7 +56,7 @@ const menuFor = (role) => (mayBe(role || "owner", "owner") ? MENU : MENU.slice(0
 const SECTIONS = MENU.flatMap(([, list]) => list.map(([id]) => id));
 // Where the switch that was just pressed is, to come back to.
 const ASKS_CLAUDE = ["names", "unknown", "paths", "texts", "note"];
-const AT = { font: "appearance", theme: "appearance", mine: "users", add: "users", role: "users", remove: "users", others: "signin", look: "lookups", claude: "claude", feed: "alerts", ntfy: "alerts", server: "alerts", test: "alerts", unshare: "sharing" };
+const AT = { font: "appearance", theme: "appearance", mine: "users", add: "users", role: "users", remove: "users", others: "signin", here: "signin", look: "lookups", claude: "claude", feed: "alerts", ntfy: "alerts", server: "alerts", test: "alerts", unshare: "sharing" };
 function sectionOf(form) {
   const [act, what] = [form.get("do"), form.get("what")];
   if (act === "outside") return what === "share" ? "sharing" : ASKS_CLAUDE.includes(what) ? "claude" : "lookups";
@@ -92,6 +92,8 @@ export async function settings(request, env, ctx) {
       else if (act === "claude") failure = await setOption(env, "claude", Object.fromEntries(["month", "day", "texts", "note"].map((name) => [name, ctx.form.get(name)])));
       else if (act === "unshare") failure = await stopSharing(env, String(ctx.form.get("key") || ""));
       else if (act === "mine") failure = await setMine(env, { on });
+      // From the line at the top of a page: they signed in just now, from somewhere else.
+      else if (act === "here") await noteOwner(env, request.headers.get("cf-connecting-ip") || "", { email: ctx.session.email });
       else if (act === "others") failure = await setMine(env, { only: request.headers.get("cf-connecting-ip") || "", email: ctx.session.email, all });
       else if (act === "test") {
         const { ntfy } = normalizeOptions(await readDoc(env, KEYS.settings));

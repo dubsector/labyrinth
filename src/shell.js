@@ -18,7 +18,7 @@ export function grouped(n) {
 
 // Characters nobody sees that turn the text around or hide in it, so that a name a bot sent
 // can't look like another one.
-const UNSEEN = /[\u200b\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
+const UNSEEN = /[\u00ad\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g;
 // For the value of a field that is sent back: as it is, or a rule made from it would never fit.
 export const escField = (value) => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 export function esc(value) {
@@ -295,6 +295,10 @@ export function heading(session, base, current, counts = {}) {
       : "") +
     (session.wrong && !session.refused
       ? `<p class="newer"><b>${session.wrong === 1 ? "Something stopped working." : `${session.wrong} things stopped working.`}</b> Bots are still being trapped and recorded. <a href="${pages.settings}?show=health">See what it is</a></p>`
+      : "") +
+    // Only signing in adds an address to those that are left out (mine.js).
+    (session.elsewhere
+      ? `<form method="post" action="${pages.settings}" class="newer"><b>You are on a new address.</b> Your own visits to your sites are counted from here. Sign in again to leave them out. <input type="hidden" name="token" value="${esc(session.elsewhere)}"><input type="hidden" name="do" value="here"><button type="submit" class="quiet">Sign in again</button></form>`
       : "") +
     (session.newer ? `<p class="newer"><b>Version ${esc(session.newer)} is out.</b> This dashboard runs ${DASHBOARD_VERSION}. <a href="${HOW}" rel="noopener noreferrer" target="_blank">How to update</a></p>` : "")
   );
