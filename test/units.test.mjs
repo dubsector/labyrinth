@@ -6,7 +6,7 @@ import { pace, patience, learn, defaultPolicy, normalizePolicy, hashUnit, voiceF
 import { applyAction, normalizeRules, emptyRules, cleanBait, cleanName, neverBait, labelFor, learnedBait, baitId } from "../src/rules.js";
 import { clientFor, shownAs, isScript, declared, signatures, isCrawler } from "../src/classify.js";
 import { labelSuggestions, baitSuggestions, waiting } from "../src/suggest.js";
-import { buildRequest, patternsFrom, readAnswer, costUsd, research } from "../src/research.js";
+import { buildRequest, patternsFrom, readAnswer, costUsd, fitted, research } from "../src/research.js";
 import { literal, ignoredIps, isIgnored, withoutIgnored } from "../src/store.js";
 
 const get = (path, headers = {}) => new Request(`https://site.test${path}`, { headers });
@@ -181,6 +181,16 @@ test("suggestions need enough evidence and respect what the owner decided", () =
   const taught = applyAction(null, { do: "bait", path: "/actuator/*" }).rules;
   assert.ok(!waiting(inbox, taught).bait.some((s) => s.path === "/actuator/env"));
   assert.equal(baitId("/A"), baitId("/a"));
+});
+
+test("a name that is too long loses what stands in brackets, not half of it", () => {
+  assert.equal(fitted("nemesiis (attack tool for the NemesIIS flaw)"), "nemesiis");
+  assert.equal(fitted("The Very Long Name Of A Crawler That Nobody Knows"), "The Very Long Name Of A Crawler That");
+  assert.equal(fitted("x".repeat(60)), "x".repeat(40));
+  assert.equal(fitted("ureq (Rust HTTP library)"), "ureq (Rust HTTP library)");
+  assert.equal(cleanName("nemesiis (attack tool for the NemesIIS f"), "nemesiis", "also one that was saved like that");
+  assert.equal(cleanName("ureq (Rust HTTP library)"), "ureq (Rust HTTP library)");
+  assert.equal(cleanName("RecordedFuture Global Inventory Crawler"), "RecordedFuture Global Inventory Crawler");
 });
 
 test("the request to Claude carries scanner text as data only", () => {

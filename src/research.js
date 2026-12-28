@@ -112,6 +112,14 @@ const ADDRESSES = /\b\d{1,3}(?:\.\d{1,3}){3}\b|(?:[0-9a-f]{1,4}:){3,7}[0-9a-f]{0
 // "Chrome/124.0.0.0" is a version, not an address.
 const said = (value, max) => tidy(value, 1000).replace(ADDRESSES, (found, at, all) => (found.endsWith(".0.0.0") && /[a-z]\/$/i.test(all.slice(0, at)) ? found : "[address]")).slice(0, max);
 
+// A name has 40 characters at most. A longer one goes without what stands in brackets, and then
+// without its last words.
+export function fitted(name) {
+  if (name.length <= 40) return name;
+  const bare = name.split("(")[0].trim();
+  return bare.length <= 40 ? bare : bare.slice(0, Math.max(0, bare.lastIndexOf(" ", 40)) || 40);
+}
+
 // The patterns to ask about, cut down to what identifies a tool. No addresses.
 export function patternsFrom(suggestions) {
   return suggestions.slice(0, MAX_GROUPS).map((s, index) => ({
@@ -247,7 +255,7 @@ export function readAnswer(textAnswer, suggestions, responses) {
         .slice(0, 3)
         .map((url) => `https://${url.hostname.toLowerCase()}${url.pathname}`.slice(0, 200)),
       evidence: tidy(match.evidence, 400).trim(),
-      label: confidence === "none" ? "" : cleanName(tidy(match.suggested_label, 40).trim()) || cleanName(tool.slice(0, 40)) || "",
+      label: confidence === "none" ? "" : cleanName(fitted(tidy(match.suggested_label, 100).trim())) || cleanName(fitted(tool)) || "",
       alsoProbes: (Array.isArray(match.also_probes) ? match.also_probes : [])
         .map((p) => cleanBait(tidy(p, 200)))
         .filter(Boolean)
