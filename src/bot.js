@@ -720,7 +720,7 @@ export async function bot(request, env, ctx) {
     if (!failure) return new Response(null, { status: 303, headers: { location: `${pages.bot}?ip=${encodeURIComponent(ip)}&done=${result.looked ? "looked" : "fresh"}`, "cache-control": "no-store", "x-robots-tag": "noindex" } });
   }
   const wanted = Number(url.searchParams.get("campaign") || url.searchParams.get("gang"));
-  // Its number says whether it is one of this account or of all of them (copies.js).
+  // Its number says whether it is one of this account or of all of them (all-accounts.js).
   if (wanted && !ip) env = ofAccount(env, wanted < COPY_IDS ? "home" : "all");
   const [gangsDoc, knownDoc, rulesDoc, decisions, sites, worn, switches, others, namesDoc, sharesDoc, networksDoc] = await Promise.all([KEYS.gangs, KEYS.known, KEYS.rules, KEYS.decisions, KEYS.sites, KEYS.badges, KEYS.outside, KEYS.others, KEYS.names, KEYS.shares, KEYS.networks].map((key) => docOf(env, key)));
   const campaigns = normalizeGangs(gangsDoc);

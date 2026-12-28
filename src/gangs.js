@@ -46,7 +46,7 @@ import { testerOf, TESTERS } from "./made-up.js";
 import { agentIn, cleanSigns, DESCRIBED, saysMore, signsOf } from "./signs.js";
 import { TOGETHER, namesSince, visitsOf, sameWave, meetingsOf, togetherness, cleanTies, pairOf } from "./together.js";
 import { accountNav } from "./accounts.js";
-import { allOf, inWords, nameAlike, notYet, readIn, seenIn } from "./copies.js";
+import { allOf, inWords, nameAlike, notYet, readIn, seenIn } from "./all-accounts.js";
 import { findKits, kitAfter, kitName, kitsIn, mergeKits, normalizeKits } from "./kits.js";
 import { providerFor } from "./providers.js";
 import { DATA, LOGIN_SQL, SECRETS, TOOK_PAGES } from "./aims.js";
@@ -806,7 +806,7 @@ export async function noteGangs(env, { now = Date.now() } = {}) {
   const [rules, decisions, sites, dates] = await Promise.all([readDoc(env, KEYS.rules), readDoc(env, KEYS.decisions), readDoc(env, KEYS.sites), readDoc(env, KEYS.outside).then((doc) => cisaDates(env, switchesOf(doc, env)))]);
   const testers = testersIn([...tests, ...paths]);
   const signs = await signsNow(env, { nets, paths });
-  // Of all accounts together, for the pages (copies.js), under numbers of its own.
+  // Of all accounts together, for the pages (all-accounts.js), under numbers of its own.
   const both = isTogether(env);
   const held = await readDocForChange(env, shownKey(env, KEYS.gangs));
   // One that starts anew takes none of the numbers the last one had: whoever was taken off

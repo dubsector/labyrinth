@@ -20,7 +20,7 @@ const MOST = 40;
 const GONE = (MINE_DAYS + 92) * DAY;
 // The documents that name addresses, each of them as a key.
 const NAMING = [KEYS.gangs, KEYS.known, KEYS.badges, KEYS.others, KEYS.networks];
-// And those of all accounts together, where there are more (copies.js).
+// And those of all accounts together, where there are more (all-accounts.js).
 const namingIn = (env) => [...NAMING, ...(env.LABYRINTH_ACCOUNT ? TWICE.map((key) => `${key}-all`) : [])];
 
 export async function loadMine(env) {

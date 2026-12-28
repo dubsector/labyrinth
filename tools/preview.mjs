@@ -12,7 +12,7 @@
 // tools/screenshots.mjs turns them into pictures.
 import { live, drawnFrom } from "../src/live.js";
 import { accountNav } from "../src/accounts.js";
-import { inWords } from "../src/copies.js";
+import { inWords } from "../src/all-accounts.js";
 import { TRAP_VERSION } from "../src/version.js";
 import { spotOf } from "../src/distance.js";
 import { mkdir, writeFile } from "node:fs/promises";

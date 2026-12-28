@@ -588,7 +588,7 @@ export const JOBS = [
   ["gangs", async (env, now, step) => {
     if (every3(now, 2) || (await recount(env))) return step("campaigns", async () => (await import("./gangs.js")).noteGangs(env, { now }));
     if (every3(now, 0) || !(await readDoc(env, KEYS.wanted))) return `most wanted: ${await step("most wanted", async () => (await import("./wanted.js")).noteWanted(env, { now }))}`;
-    return (await import("./copies.js")).noteCopies(env, now, step, ["campaigns"]);
+    return (await import("./all-accounts.js")).noteCopies(env, now, step, ["campaigns"]);
   }],
   ["what is new", async (env, now, step) => {
     // One that stays empty leaves the other its turn.
@@ -598,7 +598,7 @@ export const JOBS = [
       // Without a company it stays empty for good.
       if (every3(now, 0) || said !== "no company" || !(env.LABYRINTH_ACCOUNTS || []).some((a) => !a.gone)) return `through the maze: ${said}`;
     }
-    return (await import("./copies.js")).noteCopies(env, now, step, ["known bots", "most wanted"]);
+    return (await import("./all-accounts.js")).noteCopies(env, now, step, ["known bots", "most wanted"]);
   }],
   ["maze", async (env, now, step, alone) => (await import("./maze-day.js")).noteMaze(await (await import("./accounts.js")).forMaze(env), { now, step: alone ? step : null })],
   ["names bots go by", async (env, now) => (await import("./names.js")).noteSaid(env, { now })],
