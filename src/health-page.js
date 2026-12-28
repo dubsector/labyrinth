@@ -5,6 +5,7 @@ import { readDoc, KEYS } from "./store.js";
 import { card, cell, fmt, longCell, note, numCell, table, when } from "./report.js";
 import { CHECKS } from "./runs.js";
 import { normalizeHealth, readRuns, sickRuns, stateOf } from "./health.js";
+import { boxNow } from "./moved.js";
 import { allowance } from "./usage.js";
 
 const SAYS = { good: "Works", quiet: "Works", off: "Off", new: "Waits for its turn", once: "Failed once", bad: "Fails", late: "Did not run" };
@@ -12,16 +13,32 @@ const FIRST = ["bad", "late", "once", "good", "off", "new"];
 
 export async function healthNow(env, now = Math.floor(Date.now() / 1000)) {
   if (!env.LABYRINTH_DB) return null;
-  const [doc, runs] = await Promise.all([readDoc(env, KEYS.health), readRuns(env)]);
-  return { doc: normalizeHealth(doc), runs, now };
+  const [doc, runs, box] = await Promise.all([readDoc(env, KEYS.health), readRuns(env), boxNow(env, now).catch(() => null)]);
+  return { doc: normalizeHealth(doc), runs, box, now };
+}
+
+// The box, and what is left of the time before it. press: makes the button that removes it.
+function boxRows(box, wrong, { row, press }) {
+  if (!box || (!box.box && box.old === null)) return "";
+  const bad = wrong.some((p) => p.id === "box" || p.id === "quantum");
+  const all = box.old === null ? "" : `${fmt(box.old)} from before still lie open in this database.`;
+  const gone = box.sure
+    ? "The box has all of them, and has counted them, so they can go. Cloudflare can still bring them back for some days."
+    : box.left
+      ? `${box.box || box.left < box.old ? `${fmt(box.old - box.left)} of them ${box.old - box.left === 1 ? "is" : "are"} in the box by now. ` : ""}${box.stuck ? `${fmt(box.stuck)} could not be moved. ` : ""}They can only be removed when all of them are in the box.`
+      : "All of them were moved to the box. You can remove them here once it has counted them.";
+  return (
+    row("The box", box.box ? (bad ? "It has a problem, see above." : "What bots send is locked in it.") : "There is none, so only what kind of thing bots sent is kept, and not the thing itself. <code>wrangler.box.toml</code> says how to set one up.", "") +
+    (all ? row("Older payloads", `${all} ${gone}`, box.sure ? press("old", "Remove them here") : "") : "")
+  );
 }
 
 // health: what healthNow() gave, or null when it could not be read. phone: whether the alerts
 // are on. row and titled are those of the Settings page.
-export function drawHealth(env, health, { row, titled, phone = false, alerts = "", onOff = null }) {
+export function drawHealth(env, health, { row, titled, phone = false, alerts = "", press = () => "", onOff = null }) {
   if (!env.LABYRINTH_DB) return card("Health", "<p>Nothing is written down: no <code>LABYRINTH_DB</code> database is bound.</p>");
   if (!health) return card("Health", "<p>It could not be read just now. Try again in a moment.</p>");
-  const { doc, runs, now, room } = health;
+  const { doc, runs, box, now, room } = health;
   if (!runs.size) return card("Health", "<p>Nothing yet. It fills within the hour.</p>");
   // The runs as they are now, and of the numbers what the last look found.
   const wrong = [...sickRuns(runs, now), ...doc.open.filter((p) => !/^(run:|all$)/.test(p.id))];
@@ -42,6 +59,7 @@ export function drawHealth(env, health, { row, titled, phone = false, alerts = "
             ? row("Bots as they come and go", room.said.on ? `The Live page shows each bot at once. About ${fmt(room.said.count)} of ${fmt(room.said.most)} free uses today. After that it is a minute and a half behind until midnight UTC.` : "Off. The Live page is a minute and a half behind.", onOff({ do: "room" }, room.said.on, "Bots as they come and go"))
             : row("Bots as they come and go", "The room behind the Live page has no answer just now, so that page is a minute and a half behind.", "")
           : "") +
+        boxRows(box, wrong, { row, press }) +
         (levels.length ? row("Counted now", `${levels.join(", ")}.`, "") : "") +
         (used && limit ? row("Free Cloudflare requests", `${fmt(Number(used[1]))} of ${fmt(limit)} used today, ${Math.round(share * 100)}%.`, "") : ""),
       "",

@@ -1,5 +1,5 @@
-// What a bot sent, taken apart: wholeOf() is all of it, as the owner sees it on the
-// Payloads page. payloadOf() is a cleaned copy, for whatever leaves the account:
+// What a bot sent, taken apart: wholeOf() is all of it, as it goes into the box
+// (box.js). payloadOf() is a cleaned copy, for whatever leaves the account:
 // attacks stay as they came.
 // Passwords, keys, cookies, prompts, mail addresses and the like are cut out here,
 // in memory, before anything is stored, and only their kind and length stay. What
@@ -315,19 +315,25 @@ const FACTORY = "pair";
 // An address, or a program that fetches or connects.
 const OUTWARD = /\/dev\/(?:tcp|udp)\/|:\/\/|\b\d{1,3}(?:\.\d{1,3}){3}\b|\b(?:socat|telnet|tftp|ftpget|fetch|perl|ruby|python\d?|chmod|base64)\b/i;
 
+const passedIn = (request) => [...request.headers].filter(([name, value]) => value.length > 5 && !ADDED.test(name) && PASSED.test(value.slice(0, 2000))).slice(0, 4);
+// Whether a request carried anything. A plain visit is in the log already.
+export const carries = (request, url, { sent = null, attack = "" } = {}) =>
+  Boolean((sent && sent.bytes && sent.bytes.length) || attack || url.search || /[%$\\;`]/.test(url.pathname) || request.headers.get("authorization") || passedIn(request).length);
+
 // The same request with nothing cut out, or null when it carried nothing: a plain visit
-// is in the log already. { kind, head, body, meta, id, skeleton }: head is the request
+// is in the log already. { kind, head, body, meta, same, trick }: head is the request
 // line and the headers, body the bytes that came after (as many as were read), and meta
-// { start, odd, pair, file, fetches, inner, length }, what was found in them.
+// { start, odd, passed, pair, file, fetches, inner, length }, what was found in them. same and
+// trick are texts: two payloads with the same one are the same, or the same trick. They
+// hold what was sent, so whoever keeps them makes a number of them with a key (box.js).
 export async function wholeOf(request, url, { sent = null, family = "", attack = "" } = {}) {
   const host = url.hostname.toLowerCase();
   const bytes = (sent && sent.bytes) || new Uint8Array(0);
   const start = new TextDecoder().decode(bytes.subarray(0, 12000));
   const line = `${url.pathname}${url.search}`;
   const signIn = request.headers.get("authorization") || "";
-  const special = [...request.headers].filter(([name, value]) => value.length > 5 && !ADDED.test(name) && PASSED.test(value.slice(0, 2000))).slice(0, 4);
-  const plainPath = !url.search && !/[%$\\;`]/.test(url.pathname);
-  if (!bytes.length && !special.length && plainPath && !attack && !signIn) return null;
+  if (!carries(request, url, { sent, attack })) return null;
+  const special = passedIn(request);
 
   const odd = (start.match(/[\ufffd\x00-\x08\x0e-\x1f]/g) || []).length;
   const is = odd > 2 && odd > start.length / 50 ? beginsAs(bytes) : "";
@@ -378,9 +384,9 @@ export async function wholeOf(request, url, { sent = null, family = "", attack =
     typed,
     head,
     body: bytes,
-    meta: { start: is ? "" : new TextDecoder().decode(bytes.subarray(0, MOST_TEXT)), odd: marks, pair: pair ? pair.map((p) => p.slice(0, 200)) : null, file: is ? { is, print } : null, fetches: to && to.host ? [{ host: to.host.slice(0, 253), port: to.port, path: to.path.slice(0, 120), role: to.sort === "cloud" ? "cloud" : to.sort === "inner" ? "inside" : TESTERS.test(to.host) ? "test" : "call" }] : chat ? [] : fetchesIn(`${core}\n${inner ? inner.text : ""}`, own), inner, length: Math.max(bytes.length, sent ? sent.length : 0) },
-    id: await numberFor(same),
-    skeleton: await numberFor(trick),
+    meta: { start: is ? "" : new TextDecoder().decode(bytes.subarray(0, MOST_TEXT)), odd: marks, passed: special.map(([name]) => name), pair: pair ? pair.map((p) => p.slice(0, 200)) : null, file: is ? { is, print } : null, fetches: to && to.host ? [{ host: to.host.slice(0, 253), port: to.port, path: to.path.slice(0, 120), role: to.sort === "cloud" ? "cloud" : to.sort === "inner" ? "inside" : TESTERS.test(to.host) ? "test" : "call" }] : chat ? [] : fetchesIn(`${core}\n${inner ? inner.text : ""}`, own), inner, length: Math.max(bytes.length, sent ? sent.length : 0) },
+    same,
+    trick,
   };
 }
 // What there is to explain: without the headers that every request has.

@@ -12,6 +12,9 @@ import { withLabyrinth } from "./src/index.js";
 // For the Workers of the owner's own sites, as a service binding with the entrypoint
 // "lookups" (examples/site-wrangler.toml). It has no address.
 export { lookups } from "./src/outside.js";
+// For the box, as a service binding with the entrypoint "told" (wrangler.box.toml). It can
+// only say what was opened there. This one has no address either.
+export { told } from "./src/box-link.js";
 
 // The room behind the Live page. It is there once wrangler.toml binds it.
 export { LiveRoom } from "./src/room.js";

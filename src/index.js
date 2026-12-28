@@ -65,7 +65,7 @@ import { KEYS, readDoc, isIgnored, normalizeMine, isDashboardRole, isNodeRole, d
 import { createBudget, BUDGET } from "./budget.js";
 import { exploitOf } from "./exploits.js";
 import { isCheck, answerCheck, isDoor, answerDoor } from "./check.js";
-import { takeCopy, dropCopy, sentDecoy } from "./sent.js";
+import { takeCopy, dropCopy, presented, sentDecoy } from "./sent.js";
 import { isRelay, relayed } from "./relay.js";
 import { createLures, tokenless } from "./lures.js";
 import { isPart } from "./reading.js";
@@ -171,6 +171,7 @@ export function forget() {
   copies = createBudget();
   forgetInside();
   forgetSignins();
+  caught.clear();
 }
 
 // Whether a request is for one of the dashboard's own pages, on the Worker
@@ -412,6 +413,28 @@ async function trapSent(request, env, url, ctx, taken) {
   return made ? serve(request, url, made.decoy, { ...hooks(request, env, ctx, rules, policy, said.tag, made.sent), trials }, { via: made.via, planting: made.planting }) : null;
 }
 
+// Who asked for bait or tried an attack in the last half hour, as far as this isolate
+// knows. What comes next from there comes from a bot too (hot and cold, copy.js).
+const CAUGHT = { ms: 30 * 60 * 1000, most: 5000 };
+const caught = new Map();
+export function caughtBefore(ip, now, at = Date.now()) {
+  const was = at - (caught.get(ip) || -Infinity) < CAUGHT.ms;
+  if (now && ip) {
+    if (caught.size >= CAUGHT.most) caught.clear();
+    caught.set(ip, at);
+  }
+  return was;
+}
+// A password or a key that only our decoys hold, in what was sent: { place, weeks, value },
+// or null. value is "" where only the number of the place is known.
+function plantedIn(env, request, url, sent, hit) {
+  const used = hit.keys && hit.keys.used;
+  const said = [presented(request), url.search, sent && sent.bytes ? new TextDecoder().decode(sent.bytes) : ""].join("\n");
+  const [value] = /(?<![0-9A-Za-z])app-[0-9a-f]{20}(?![0-9A-Za-z])/.exec(said) || [];
+  const via = value ? luresOf(env).marked(value, { host: homeOf(url.hostname), ip: hit.ip, now: Date.now() }) : null;
+  return via ? { place: via.place, weeks: via.ageEpochs, value } : used && used.place ? { place: used.place, weeks: 0, value: "" } : null;
+}
+
 // What every decoy goes through on its way out: the budget, the pacing and
 // the record.
 function hooks(request, env, ctx, rules, policy, said, sent = null) {
@@ -494,9 +517,9 @@ function hooks(request, env, ctx, rules, policy, said, sent = null) {
           return slow && !(known && (known.state.limit || known.state.low)) ? { ...chosen, delayMs: Math.min(chosen.delayMs * 2, longest), most: longest } : chosen;
         },
     onHit: (hit, stay) => {
-      // The owner's own address stays out of the log as well.
+      // Nothing of the request itself is ever logged.
       const own = isOwn(env, request, hit.ip);
-      console.log("labyrinth", JSON.stringify({ path: tokenless(hit.path), kind: hit.kind, tool: hit.tool, ip: own ? "(own)" : hit.ip, site: hit.site, delayMs: hit.delayMs }));
+      console.log("labyrinth", JSON.stringify({ kind: hit.kind, tool: hit.tool, site: hit.site, delayMs: hit.delayMs }));
       const c = who();
       // Without pacing the kind of bot is still worth recording.
       if (!hit.pace || !hit.pace.type) hit.pace = { tag: "", ...hit.pace, type: clientFor(firmTool(hit.tool), c.userAgent, rules, c.sig, c.stack) };
@@ -505,11 +528,13 @@ function hooks(request, env, ctx, rules, policy, said, sent = null) {
       // Who else knows this one, if the owner has that switched on. Not only the
       // dashboard's Worker: a site with one of its own binds the same database.
       if (env.LABYRINTH_DB && !isNodeRole(env)) ctx.waitUntil(import("./arrive.js").then(({ arrived }) => arrived(env, hit.ip, { ua: c.userAgent, org: (request.cf && request.cf.asOrganization) || "" })).catch((err) => console.log("labyrinth", "not looked up on arrival:", String(err && err.message).slice(0, 120))));
+      const url = new URL(request.url);
+      const made = isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname);
       // The Live page hears of it now, and again when it is over (beside.js). Never the bot.
       const node = isNodeRole(env), number = freshNumber();
       if (!head && ctx && typeof ctx.waitUntil === "function" && (node || hasRoom(env))) {
         const told = () => {
-          const point = pointOf({ ...hit, heldMs: undefined }, request, c), most = Math.max(0, Number(hit.delayMs) || 0);
+          const point = pointOf({ ...hit, made, heldMs: undefined }, request, c), most = Math.max(0, Number(hit.delayMs) || 0);
           return node ? import("./soon.js").then(({ startSoon }) => startSoon(env, number, point, most, stay)) : besideVisit(env, point, most, stay);
         };
         try {
@@ -518,8 +543,12 @@ function hooks(request, env, ctx, rules, policy, said, sent = null) {
           // As with a record: never at the cost of the answer.
         }
       }
-      // What it sent, whole, each different one once (payloads.js).
-      const payload = env.LABYRINTH_DB && !head ? import("./payloads.js").then(({ keepPayload }) => keepPayload(env, request, { sent, family: ["shell", "import"].includes(hit.kind) ? hit.kind : (hit.sent && hit.sent.family) || "", attack: hit.kind === "exploit" })).catch((err) => (console.log("labyrinth", "payload not kept:", String(err && err.message).slice(0, 120)), 0)) : 0;
+      // What it sent goes into the box, whole, each different one once (payloads.js).
+      const attack = hit.kind === "exploit";
+      const via = hit.lures && hit.lures.via;
+      const bait = Boolean(via) || isBait(url.pathname, undefined, url.hostname) || settledBait(rules, url.pathname, url.hostname);
+      const before = caughtBefore(hit.ip, bait || attack);
+      const payload = env.LABYRINTH_DB && !head ? import("./payloads.js").then(({ keepPayload }) => keepPayload(env, request, { sent, family: ["shell", "import"].includes(hit.kind) ? hit.kind : (hit.sent && hit.sent.family) || "", attack, made, bait, caught: before, plant: plantedIn(env, request, url, sent, hit) })).catch((err) => (console.log("labyrinth", "payload not kept:", String(err && err.name)), 0)) : 0;
       // Stored once the scanner has left, so the row says how long it stayed.
       ctx.waitUntil(
         Promise.all([stay, payload]).then(([how, id]) => {
@@ -528,7 +557,7 @@ function hooks(request, env, ctx, rules, policy, said, sent = null) {
             const kept = patienceOf().note(known, { plannedMs: hit.delayMs, meantMs: hit.pace.meant || hit.meantMs, ...how, lead: hit.pace.tag.startsWith("lead:") }, longest);
             if (kept) ctx.waitUntil(kept);
           }
-          return recordHit(isNodeRole(env) ? sendingSoon(env, ctx, number) : env, { ...hit, ...how, readMs, payload: id }, request, c);
+          return recordHit(isNodeRole(env) ? sendingSoon(env, ctx, number) : env, { ...hit, ...how, readMs, made, payload: id }, request, c);
         })
       );
     },
@@ -556,7 +585,7 @@ function noteMiss(request, env, known) {
     // and one that carries a note's token in the wrong place is marked.
     turnWorld(Date.now(), false, siteOf(env, url.hostname));
     const lure = luresOf(env).read(url.pathname, { host: homeOf(url.hostname), ip, now: Date.now() });
-    recordMiss(env, request, client, clientFor(null, client.userAgent, rules, client.sig, client.stack), lure ? { path: lure.path, near: Boolean(lure.near) } : testsTheTrap(url.pathname, url.hostname) ? { tested: true } : null);
+    recordMiss(env, request, client, clientFor(null, client.userAgent, rules, client.sig, client.stack), lure ? { path: lure.path, near: Boolean(lure.near) } : testsTheTrap(url.pathname, url.hostname) ? { tested: true } : null, isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname));
   } catch {
     // Bookkeeping must never break the site's own 404.
   }
@@ -602,7 +631,7 @@ export const JOBS = [
   ["gangs", async (env, now, step) => {
     if (every3(now, 2) || (await recount(env))) return step("campaigns", async () => (await import("./gangs.js")).noteGangs(env, { now }));
     if (every3(now, 0) || !(await readDoc(env, KEYS.wanted))) return `most wanted: ${await step("most wanted", async () => (await import("./wanted.js")).noteWanted(env, { now }))}`;
-    return (await import("./copies.js")).noteCopies(env, now, step, ["campaigns"]);
+    return (await import("./all-accounts.js")).noteCopies(env, now, step, ["campaigns"]);
   }],
   ["what is new", async (env, now, step) => {
     // One that stays empty leaves the other its turn.
@@ -612,7 +641,7 @@ export const JOBS = [
       // Without a company it stays empty for good.
       if (every3(now, 0) || said !== "no company" || !(env.LABYRINTH_ACCOUNTS || []).some((a) => !a.gone)) return `through the maze: ${said}`;
     }
-    return (await import("./copies.js")).noteCopies(env, now, step, ["known bots", "most wanted"]);
+    return (await import("./all-accounts.js")).noteCopies(env, now, step, ["known bots", "most wanted"]);
   }],
   ["maze", async (env, now, step, alone) => (await import("./maze-day.js")).noteMaze(await (await import("./accounts.js")).forMaze(env), { now, step: alone ? step : null })],
   ["names bots go by", async (env, now) => (await import("./names.js")).noteSaid(env, { now })],

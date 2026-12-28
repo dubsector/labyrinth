@@ -91,7 +91,7 @@ export function chosenAccount(env, asked) {
   if (env.LABYRINTH_ACCOUNTS_UNREAD) return /^\d{1,3}$/.test(asked) ? asked : "home";
   return asked === "home" || (env.LABYRINTH_ACCOUNTS || []).some((a) => String(a.id) === asked) ? asked : "all";
 }
-// two: a page that only has all of them together, or this one (copies.js).
+// two: a page that only has all of them together, or this one (all-accounts.js).
 export function accountNav(env, address, two = false) {
   const all = env.LABYRINTH_ACCOUNTS || [];
   if (!env.LABYRINTH_ACCOUNT || !all.length) return "";
@@ -128,7 +128,7 @@ export async function changeAccount(env, act, form, now = Date.now()) {
   const forget = async () => (await import("./beside.js")).askRoom(env, "forget", { account: id });
   if (act === "withdraw") {
     await run(env, "UPDATE accounts SET gone = ? WHERE id = ?", seconds, id);
-    await (await import("./copies.js")).dropCopies(env);
+    await (await import("./all-accounts.js")).dropCopies(env);
     await forget();
     return "";
   }

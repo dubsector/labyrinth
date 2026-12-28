@@ -15,7 +15,7 @@
 import { esc, page, htmlResponse, secure, heading, freshNonce } from "./shell.js";
 import { nearOne } from "./near.js";
 import { ARRIVED, happened, isTogether, madeFrom, ofAccount, readShown, shownKey, sql, canQuery, readDoc, writeDoc, withoutIgnored, datasetOf, KEYS } from "./store.js";
-import { allOf, inWords, notYet, readIn, seenIn } from "./copies.js";
+import { allOf, inWords, notYet, readIn, seenIn } from "./all-accounts.js";
 import { addressCell, card, note, table, cell, numCell, when, fmt, duration, REPORT_CSS, REPORT_JS } from "./report.js";
 import { serviceFor } from "./classify.js";
 import { BOTS, makerAt, makerIn, ownerOf } from "./makers.js";
@@ -329,7 +329,7 @@ export function withoutKnown(doc) {
 
 export async function noteKnown(env, { now = Date.now() } = {}) {
   if (!env.LABYRINTH_KV || !canQuery(env)) return "skipped";
-  // Of all accounts together, for the page (copies.js): what is known about an address here
+  // Of all accounts together, for the page (all-accounts.js): what is known about an address here
   // counts there too, and nobody outside is asked about the others.
   const both = isTogether(env);
   const [had, before] = await Promise.all([both ? null : readDoc(env, KEYS.known), readKnown(ofAccount(env, "home"))]);

@@ -60,6 +60,7 @@ import { farOf, spotOf } from "./distance.js";
 import { signatures, isCrawler } from "./classify.js";
 import { TRAP_VERSION } from "./version.js";
 import { tokenless, lureNumber, lureIds } from "./lures.js";
+import { maskPath } from "./mask.js";
 
 // Headers the network in front of the Worker adds or rewrites. They say nothing
 // about the client, so they stay out of its fingerprint.
@@ -139,6 +140,9 @@ const small = (value, most) => Math.max(0, Math.min(most, Math.round(Number(valu
 const word = (value) => (typeof value === "string" && /^[A-Za-z0-9_/ ,.():-]{0,100}$/.test(value) ? value : "");
 const sentAs = (sent, kind) => (sent && typeof sent === "object" ? [sent.method, sent.family, sent.action, kind].map(word).join("|") : "");
 
+// On a host that is not all made up, a path may have somebody's key or address in it.
+const pathFor = (path, made) => (made ? path : maskPath(path));
+
 export function recordHit(env, hit, request, client) {
   if (!env || !env.LABYRINTH_AE) return;
   try {
@@ -161,7 +165,7 @@ export function pointOf(hit, request, client) {
   const via = lures.via && typeof lures.via === "object" && lureNumber(lures.via.n) ? lures.via : null;
   return {
     blobs: [
-      text(tokenless(text(hit.path, 512)), 200),
+      text(pathFor(tokenless(text(hit.path, 512)), hit.made), 200),
       text(hit.kind, 20),
       text(hit.tool, 40),
       text(hit.userAgent, 400),
@@ -208,14 +212,15 @@ export function pointOf(hit, request, client) {
 
 // `lure` is what the lures made of the path, when it has the shape of a
 // lure's address: { path, near }. { tested } for a name that only tests the trap.
-export function recordMiss(env, request, client, type, lure) {
+// made: whether the host is all made up, as `made` in a hit is.
+export function recordMiss(env, request, client, type, lure, made = false) {
   if (!env || !env.LABYRINTH_MISS_AE) return;
   const cf = request.cf || {};
   const url = new URL(request.url);
   try {
     env.LABYRINTH_MISS_AE.writeDataPoint({
       blobs: [
-        text(lure && typeof lure.path === "string" ? lure.path : tokenless(text(url.pathname, 512)), 200),
+        text(lure && typeof lure.path === "string" ? lure.path : pathFor(tokenless(text(url.pathname, 512)), made), 200),
         text(request.method, 12),
         text(type, 80),
         text(client.userAgent, 400),

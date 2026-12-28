@@ -212,14 +212,27 @@ export function holeOf({ text = "", path = "", name = "" }) {
   return rule && rule[2].length ? { goes: rule[0], cves: rule[2] } : null;
 }
 
-// row: { kind, text, inner, fetches }. dates: CISA's list as it is now (cisa.js), if there
-// is one. Returns { is, goes, cves, did, serious, since }.
+// A rule by a number that stays the same however many others there are, for what is
+// kept or sent on in place of what a bot sent (copy.js). 0: none.
+const numberOf = (rule) => {
+  let h = 0x811c9dc5;
+  for (const c of `${rule[0]}|${rule[3].source}`) h = Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0;
+  return h || 1;
+};
+let numbers = null;
+const byNumber = () => (numbers ||= new Map(RULES.map((rule) => [numberOf(rule), rule])));
+// Another number as soon as any rule is.
+export const rulesNumber = () => [...byNumber().keys()].reduce((h, n) => Math.imul(h ^ n, 0x01000193) >>> 0, 0x811c9dc5) || 1;
+// What else can be said of one, in a word each.
+export const HOW = ["", "shows", "knocks", "theirs", "looks", "tool"];
+
+// row: { kind, text, inner, fetches }. What it is, worked out from the text:
+// { kind, outcome, how, rule }, and nothing of the text is in that.
 // whole: whether text holds all that was sent. What was cut off could be anything.
-export function explain({ kind, text = "", inner = "", fetches = [], said = null, whole = true }, dates = null) {
+export function judged({ kind, text = "", inner = "", fetches = [], said = null, whole = true }) {
   const raw = `${text}\n${inner}`.slice(0, 12000).toLowerCase();
   const plain = opened(raw);
   const rule = ruleFor(raw, plain, kind);
-  const known = Object.hasOwn(KINDS, kind) ? KINDS[kind] : KINDS.hole;
   let did = rule ? rule[4] : OF_KIND[kind] || "command";
   if (did === "command") {
     if (fetches.some((f) => f.role === "load")) did = "load";
@@ -235,15 +248,28 @@ export function explain({ kind, text = "", inner = "", fetches = [], said = null
   // An address that leads to its sender asks whether the server opens addresses at all.
   const theirs = !rule && kind === "fetch" && fetches.length > 0 && fetches.every((f) => f.role === "call" || f.role === "test");
   if (theirs) did = "test";
+  const how = said && !rule && said.looks ? "looks" : said && !rule && did === "tool" ? "tool" : shows ? "shows" : knocks ? "knocks" : theirs ? "theirs" : "";
+  return { kind, outcome: did, how, rule: rule ? numberOf(rule) : 0 };
+}
+
+// The words for it. dates: CISA's list as it is now (cisa.js), if there is one.
+// Returns { outcome, title, is, goes, cves, did, serious, since }.
+const TALKS = {
+  looks: "The greeting that AI programs send to a server with tools for them, and the question which tools there are. Asking uses none of them. Scanners do this to find such servers left open.",
+  tool: "The language AI programs use with their tools. This one went on after the greeting and used what it was shown.",
+};
+export function told({ kind, outcome, how = "", rule: number = 0 }, dates = null) {
+  const rule = byNumber().get(number) || null;
+  const did = Object.hasOwn(WOULD, outcome) ? outcome : "other";
+  const known = Object.hasOwn(KINDS, kind) ? KINDS[kind] : KINDS.hole;
   const cves = rule ? rule[2] : [];
   const top = cves.map((id) => CVES[id]).filter(Boolean).sort((a, b) => b[0] - a[0])[0];
   const since = cves.map((id) => (dates ? dates[id] : (CVES[id] || [])[1])).filter(Boolean).sort()[0] || "";
-  const talk = said && !rule && (said.looks ? "The greeting that AI programs send to a server with tools for them, and the question which tools there are. Asking uses none of them. Scanners do this to find such servers left open." : did === "tool" ? "The language AI programs use with their tools. This one went on after the greeting and used what it was shown." : "");
   return {
     outcome: did,
     // Only of one that did no more than that.
-    title: rule && rule[5] && SOFT.has(did) ? rule[5] : knocks ? "knocks" : "",
-    is: talk ? talk : shows ? `${rule ? rule[1] : "Program code sent to the server."} This one only makes the server show that it ran, and changes nothing. Where it works, the real attack usually follows.` : knocks ? `${rule[1]} This one only asked whether it is there.` : rule ? rule[1] : theirs ? "An address of the sender's own, to see whether the server opens it." : known.how,
+    title: rule && rule[5] && SOFT.has(did) ? rule[5] : rule && how === "knocks" ? "knocks" : "",
+    is: Object.hasOwn(TALKS, how) ? TALKS[how] : how === "shows" ? `${rule ? rule[1] : "Program code sent to the server."} This one only makes the server show that it ran, and changes nothing. Where it works, the real attack usually follows.` : rule && how === "knocks" ? `${rule[1]} This one only asked whether it is there.` : rule ? rule[1] : how === "theirs" ? "An address of the sender's own, to see whether the server opens it." : known.how,
     goes: rule ? rule[0] : "",
     cves,
     did: WOULD[did],
@@ -251,3 +277,4 @@ export function explain({ kind, text = "", inner = "", fetches = [], said = null
     since,
   };
 }
+export const explain = (row, dates = null) => told(judged(row), dates);
