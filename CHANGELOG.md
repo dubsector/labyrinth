@@ -11,6 +11,16 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
+## Dashboard 0.107.0 (dashboard-v0.107.0)
+
+- It carries Maze 0.52.0, so sites have nothing to do.
+- With more than one account, **Campaigns**, **Known bots** and **Most wanted** show the bots of all accounts together, and each one says where it was seen. **History** shows all accounts or one, as Activity and Live already do.
+- Bots are only shown together. What Labyrinth decides still rests on your own records alone: the block list, the feed, the waiting times, the messages, and the names you give.
+- What was worked out for all accounts is made anew once an account is withdrawn.
+- Fixed: removing a made-up company ended in an error on its last step and left its document behind.
+
+With one account the pages stay as they were.
+
 ## Maze 0.52.0 (trap-v0.52.0) and Dashboard 0.106.0 (dashboard-v0.106.0)
 
 - New: the box. What bots send is kept whole in a Worker and a database of its own, and every single one is locked. Sites can only put things in. The dashboard cannot read it, and has no key.
