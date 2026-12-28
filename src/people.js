@@ -42,10 +42,16 @@ const PRESSES = {
   gangs: { "": "analyst" },
   reports: { sent: "analyst", unsent: "analyst" },
 };
+// "a Viewer", "an Analyst".
+export const asA = (role) => `${role === "viewer" ? "a" : "an"} ${ROLES[role][0]}`;
 export function mayPress(role, page, act) {
   const list = Object.hasOwn(PRESSES, page) ? PRESSES[page] : {};
   return mayBe(role, Object.hasOwn(list, act) ? list[act] : "owner");
 }
+
+// The role an owner looks through for now, or "" for none: only one that may do less,
+// and only for a real owner. said is what their own sealed cookie holds.
+export const seenAs = (real, said, session) => (mayBe(real, "owner") && said && said.of === session && session && Object.hasOwn(RANK, said.role || "") && RANK[said.role] < RANK[real] ? said.role : "");
 
 // A page as somebody sees it who may not press everything on it: the forms that
 // are not for them are gone, or, where they also say how things stand, there but
@@ -57,7 +63,8 @@ export function forRole(html, role, page) {
   if (mayBe(role, "owner")) return html;
   return html.replace(/<form method="post"[^>]*>[\s\S]*?<\/form>/g, (form) => {
     const [, act = ""] = /name="do" value="([a-z]*)"/.exec(form) || [];
-    if (mayPress(role, page, act)) return form;
+    // The way back to one's own role (heading() in shell.js draws it only for who has one).
+    if (act === "as" || mayPress(role, page, act)) return form;
     return SHOWS.includes(page) ? form.replace(/<(button|input|select|textarea)\b(?![^>]*type="hidden")/g, "<$1 disabled") : "";
   });
 }
@@ -272,6 +279,7 @@ export const placeInWords = (key) => {
 };
 const SAYS = {
   settings: {
+    as: (f) => (f.get("role") === "owner" ? "went back to viewing as Owner" : `began viewing as ${roleOf(f)}`),
     theme: () => "", font: () => "", others: () => "", look: () => "",
     test: () => "sent a test alert",
     outside: (f) => `turned ${named(f.get("what"))} ${onOff(f)}`,

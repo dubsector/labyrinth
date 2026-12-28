@@ -254,6 +254,75 @@ test("only an owner's own address is left out", async () => {
   assert.match(await (await open(env, owner, "/settings?show=signin")).text(), /Your own visits/);
 });
 
+test("an owner looks as another role: on every page and for every button, until they go back", async () => {
+  const { env, owner, ana, vic } = await team();
+  const jar = (res) => Object.fromEntries((res.headers.getSetCookie() || []).map((c) => c.split(";")[0].split(/=(.*)/s)));
+  const as = async (role, from = owner) => {
+    const res = await press(env, from, "/settings", { do: "as", role });
+    assert.equal(res.status, 303);
+    return { ...from, cookie: `${owner.cookie}; labyrinth_as=${jar(res).labyrinth_as}` };
+  };
+  assert.match(await (await open(env, owner, "/settings?show=users")).text(), /View as another role/);
+  for (const [role, real, called] of [["viewer", vic, "a Viewer"], ["analyst", ana, "an Analyst"]]) {
+    const me = await as(role);
+    // Every page there is answers as it answers somebody who has that role.
+    for (const [page, path] of Object.entries(dashboardPages(""))) {
+      if (["share", "callback", "logout"].includes(page)) continue;
+      const at = page === "bot" ? `${path}?ip=192.0.2.1` : path || "/";
+      const [seen, theirs] = [await open(env, me, at), await open(env, real, at)];
+      assert.equal(seen.status, theirs.status, `${role} ${page}`);
+      const html = await seen.text();
+      if (![200, 403].includes(seen.status) || !(seen.headers.get("content-type") || "").startsWith("text/html")) continue;
+      assert.match(html, new RegExp(`You are viewing this as ${called}\\.`), `${role} ${page}`);
+      if (seen.status !== 200) continue;
+      assert.match(html, /name="role" value="owner"/, page);
+      assert.deepEqual(formsIn(html).map(actOf).filter((act) => act !== "as"), formsIn(await theirs.text()).map(actOf), `${role} ${page}`);
+    }
+    // Forms sent by hand too: nobody is added, no site is saved.
+    for (const [path, form] of [["/settings", { do: "add", email: "new@site.test", role: "owner" }], ["/settings", { do: "remove", email: ANA }], ["/sites", { do: "save", host: "more.test" }], ["/settings", { do: "mine", on: "0" }]]) assert.equal((await press(env, me, path, form)).status, 403, `${role} ${path} ${form.do}`);
+    assert.equal((await readPeople(env)).people.length, 2);
+    // Theirs is still left out of the numbers, as they are the owner all the same.
+    env.LABYRINTH_KV.kv.delete(KEYS.mine);
+    await dashboard(new Request("https://lab.test/history", { headers: { cookie: me.cookie, "cf-connecting-ip": "198.51.100.9" } }), { ...env, LABYRINTH_MINE: undefined });
+    assert.deepEqual(Object.keys(JSON.parse(env.LABYRINTH_KV.kv.get(KEYS.mine)).nets), ["198.51.100.9"]);
+    const back = await press(env, me, "/settings", { do: "as", role: "owner" });
+    assert.equal(back.headers.get("location"), "/settings?show=users");
+    assert.equal(jar(back).labyrinth_as, "");
+  }
+  assert.equal((await open(env, owner, "/setup")).status, 200);
+  assert.deepEqual((await readChanges(env)).filter((c) => c.what.includes("viewing")).map((c) => c.what), ["went back to viewing as Owner", "began viewing as Analyst", "went back to viewing as Owner", "began viewing as Viewer"]);
+});
+
+test("looking as another role gives nobody a right they do not have", async () => {
+  const { env, owner, ana, vic } = await team();
+  // Only an owner's press counts, and only for a role there is.
+  for (const who of [ana, vic]) for (const role of ["viewer", "analyst", "owner"]) {
+    const res = await press(env, who, "/settings", { do: "as", role });
+    assert.equal(res.status, 403);
+    assert.equal(res.headers.get("set-cookie"), null);
+  }
+  for (const role of ["", "constructor", "__proto__", "boss"]) assert.equal((await press(env, owner, "/settings", { do: "as", role })).status, 400, role);
+  assert.equal((await press(env, { ...owner, token: "x" }, "/settings", { do: "as", role: "viewer" })).status, 403);
+  // Whatever the cookie says, sealed or not, nobody gets more than their own role from it.
+  const cookie = (role, who) => {
+    const payload = b64url(JSON.stringify({ role, of: who.cookie.split(".").pop().slice(0, 22) }));
+    return `${payload}.${b64(payload)}`;
+  };
+  for (const role of ["owner", "analyst", "viewer"]) {
+    const res = await open(env, { cookie: `${vic.cookie}; labyrinth_as=${cookie(role, vic)}` }, "/sites");
+    assert.equal(res.status, 403);
+    assert.doesNotMatch(await res.text(), /You are viewing this as/);
+    assert.equal((await open(env, { cookie: `${ana.cookie}; labyrinth_as=${cookie(role, ana)}` }, "/sites")).status, 200);
+    assert.equal((await open(env, { cookie: `${ana.cookie}; labyrinth_as=${cookie(role, ana)}` }, "/setup")).status, 403);
+  }
+  // A forged one, and one from another session, are no cookie at all.
+  for (const value of ["x", "x.y", `${cookie("viewer", owner).split(".")[0]}.AAAA`, cookie("viewer", ana)]) assert.equal((await open(env, { cookie: `${owner.cookie}; labyrinth_as=${value}` }, "/setup")).status, 200, value);
+  assert.equal((await open(env, { cookie: `${owner.cookie}; labyrinth_as=${cookie("viewer", owner)}` }, "/setup")).status, 403);
+  // Signing out ends it too.
+  const out = await open(env, owner, "/logout");
+  assert.ok(out.headers.getSetCookie().some((c) => c.startsWith("labyrinth_as=;") && /Max-Age=0/.test(c)));
+});
+
 test("the links somebody shared end with their right to share", async () => {
   for (const [form, left] of [[{ do: "remove" }, 1], [{ do: "role", role: "viewer" }, 1], [{ do: "role", role: "owner" }, 2]]) {
     const { env, owner } = await team();
