@@ -1,7 +1,8 @@
 // How long one bot will wait: found while it is here, kept until it is back.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createPatience, cleanPatience, noteAnswer, waitFor, capFor, probeFor, isHeldOut, PATIENCE } from "../src/patience.js";
+import { createPatience, cleanPatience, firstFor, noteAnswer, waitFor, capFor, probeFor, roomFor, isHeldOut, PATIENCE } from "../src/patience.js";
+import { mannerOf } from "../src/manner.js";
 import { limitsFrom, limitsOf, groupLimits, groupsOf } from "../src/returning.js";
 import { labyrinthFetch, forget } from "../src/index.js";
 import { KEYS } from "../src/store.js";
@@ -235,6 +236,45 @@ test("the trap goes by it, and one network in ten stays as it was", async () => 
   assert.ok(share > 0.04 && share < 0.18, String(share));
   assert.deepEqual(await run(nets.find((ip) => !isHeldOut(ip)), 4), Array(4).fill("under:under:a"));
   assert.deepEqual(await run(nets.find(isHeldOut), 1), ["under:under:b"]);
+});
+
+test("a first page is only ever made longer, and never longer than a bot is known to wait", () => {
+  const of = (state, ms) => { const its = firstFor({ ...fresh(), ...state }, 2500, ms); return its && [its.delayMs, its.most]; };
+  assert.deepEqual(of({}, 1500), [2500, 3000], "nothing is known of it");
+  assert.equal(of({ door: 9000 }, 9000), null, "one that read many pages is held for longer already");
+  assert.equal(of({ door: 2400 }, 2400), null, "with what manner.js adds it can take longer than 3 seconds as it is");
+  // It left early, once or often, also where its limit is known.
+  for (const state of [{ quick: 1, low: 1, level: 2000 }, { quick: 3, low: 1, level: 2000 }, { low: 1, level: 2600 }, { low: 1, limit: 3300, agreed: 1 }]) assert.equal(of(state, 1500), null);
+  // Its limit is known.
+  assert.deepEqual(of({ limit: 9000, agreed: 1 }, 1500), [2500, 3000]);
+  assert.equal(of({ limit: 3000, agreed: 1 }, 1500), null);
+  assert.deepEqual(of({ limit: 3500, agreed: 2 }, 1000), [1800, 2000]);
+});
+
+test("whatever a bot did before, a first page is not shorter with the longer wait, and no try past its limit", () => {
+  let seed = 3;
+  const random = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
+  const manner = mannerOf("5".repeat(64), "docs.firm.test");
+  let longer = 0;
+  for (let i = 0; i < 20000; i++) {
+    const state = fresh();
+    for (let n = Math.floor(random() * 8); n > 0; n--) {
+      const plannedMs = 800 + random() * 9000;
+      const leaves = random() < 0.4;
+      noteAnswer(state, { plannedMs, heldMs: leaves ? plannedMs * random() : plannedMs, completed: !leaves, lead: random() < 0.6 }, MAX, 1000);
+    }
+    const ms = waitFor(state, { start: 800 + random() * 1200, maxMs: MAX, lead: true });
+    const room = roomFor(state, ms, { longest: MAX });
+    const first = firstFor(state, 2500, ms);
+    if (!first) continue;
+    const luck = random();
+    const [was, now] = [manner.time(ms, "/", { ...room, random: () => luck }), manner.time(first.delayMs, "/", { ...room, most: first.most, random: () => luck })];
+    const says = `${ms} became ${first.delayMs}, ${was} became ${now}, ${JSON.stringify(state)}`;
+    assert.ok(now >= was && now <= Math.max(3000, was) && now <= room.most, says);
+    assert.ok(!state.low && !state.quick, says);
+    if (now > was) longer++;
+  }
+  assert.ok(longer > 2000, String(longer));
 });
 
 test("on made-up bots it holds tools that give up on a site for longer", () => {

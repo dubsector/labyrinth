@@ -210,7 +210,9 @@ async function look(who, path) {
   if (path === FILE) return line;
 
   const { part, at: nth } = placeOf(key);
-  const written = code ? code.choices[nth] : null;
+  // Without a line, what is written down of a first page is how long it took.
+  assert.ok(!code || code.part === part || code.part === "front", what);
+  const written = code && code.part === part ? code.choices[nth] : null;
   if (!list || got.row.t > listed + HOUR + 600 && who.host === "mill.test") return assert.equal(written, null, `${what}: nothing is recorded`), line;
   // Nothing is written down for the minutes in which the copy of the plan is from before, and of whoever stays out of the count.
   if (written === null) {

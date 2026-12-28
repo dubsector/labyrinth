@@ -121,6 +121,12 @@ test("each state of a place has its own words", () => {
   assert.equal(word({ state: "won", confirmed: "2026-12-01" }), "Won and confirmed");
   assert.equal(word({ state: "ended", ending: "same" }), "No difference");
   assert.equal(word({ state: "ended", ending: "unclear" }), "Too few visitors to tell");
+  assert.equal(word({ state: "ended", ending: "fewer" }), "Drove bots off");
+  // At a door it takes more visitors, and more than being ahead.
+  const door = (more) => standingOf(PLACES["front.wait"], { state: "running", from: null, dropped: [], lead: 1, sure: 0.999, choices: [{ n: 400 }, { n: 400 }], ...more });
+  assert.match(door({}).about, /does not seem to drive off those who would go on/);
+  assert.match(door({ lead: 0 }).about, /decided at the next weekly look/);
+  assert.match(door({ choices: [{ n: 400 }, { n: 199 }] }).about, /fewer than 200 visitors/);
   assert.equal(word({ state: "won" }, NOW + DAY), "Put back");
   assert.equal(standingOf(place, null).word, "Not started");
 });

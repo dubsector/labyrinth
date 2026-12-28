@@ -45,6 +45,7 @@ const FROZEN = {
   "api.notice": ["6f2bdf3b408744fe"],
   "backup.line": ["6f2bdf3b408744fe"],
   "ci.line": ["6f2bdf3b408744fe"],
+  "front.wait": ["c97a42e398532b19", "5bfde1b0b16165dd"],
 };
 
 test("no choice was changed, renumbered or taken out", () => {
@@ -89,7 +90,14 @@ test("a slot has no line in the catalogue, and says what a line has to be", () =
   }
   assert.deepEqual([...WAYS, ...SLOTS].map(({ key }) => key).sort(), Object.keys(PLACES).sort());
   assert.ok(WAYS.every(({ slot }) => slot === null));
-  assert.deepEqual(ROWLESS, ["sent", "files", "onward"]);
+  assert.deepEqual(ROWLESS, ["sent", "files", "onward", "front"]);
+});
+
+test("a part with nothing but lines leaves its fourth place to the first page of a name", () => {
+  const lines = Object.entries(PARTS).filter(([, { places }]) => places.every(({ slot }) => slot));
+  assert.deepEqual(lines.map(([part]) => part), ["api", "backup", "ci"]);
+  for (const [part, { places }] of lines) assert.ok(places.length < 4, `${part}: trials.js writes the wait of its first page there`);
+  assert.deepEqual([valueOf("front", "wait", 0), valueOf("front", "wait", 1), PARTS.front.places[0].choices[1].since], [0, 2500, "0.50.0"]);
 });
 
 test("what the writer is told of a file is what stands in one", () => {

@@ -51,7 +51,7 @@ test("a slot is safe in the plan, beside the ways and before its moment too", ()
     pins: { "old.note": 7, "old.lead": 7 }, kept: { files: { a1b2c3d4e5f6: 1 }, backup: { a1b2c3d4e5f6: 0 } }, pressed: { at: 5, why: "text", key: "old.note" },
   })));
   assert.deepEqual([plan.texts, plan.now, plan.was.now, plan.pins], [true, { "old.lead": way, "old.note": FULL }, { "old.note": entryOf([7], 7) }, { "old.lead": 7 }]);
-  assert.deepEqual([plan.kept, plan.pressed], [{ sent: {}, files: { a1b2c3d4e5f6: 1 }, onward: {} }, { at: 5, why: "text", key: "old.note" }]);
+  assert.deepEqual([plan.kept, plan.pressed], [{ sent: {}, files: { a1b2c3d4e5f6: 1 }, onward: {}, front: {} }, { at: 5, why: "text", key: "old.note" }]);
   assert.deepEqual(normalizePlan(JSON.parse(JSON.stringify(plan))), plan);
   for (const texts of [1, "true", null, undefined, {}]) assert.equal(normalizePlan({ salt: SALT, texts }).texts, false);
   // The board has none.
@@ -157,12 +157,12 @@ test("the work on the ways never meets a slot", () => {
   const plan = planOf({ "files.beside": { "*": [0, 1] }, "files.note": FULL, "backup.line": FULL });
   const visitors = Array.from({ length: 50 }, (_, i) => ({ part: i % 2 ? "files" : "backup", visitor: namer(SALT)(ipOf(i)), group: 3, choice: 0, research: 2 }));
   const kept = keptFor(plan, visitors);
-  assert.deepEqual([Object.keys(kept), Object.keys(kept.files).length], [["sent", "files", "onward"], 25]);
+  assert.deepEqual([Object.keys(kept), Object.keys(kept.files).length], [["sent", "files", "onward", "front"], 25]);
   assert.ok(!WAYS.some(({ slot, part }) => slot || ["api", "backup", "ci"].includes(part)));
   // A way goes through its verdicts as before.
   const { entry } = judge(null, { place: "old.lead", day: dayOf(0), next: dayOf(1), count: 2, sums: [], perDay: 50 });
   assert.deepEqual(listsFor("old.lead", entry, { count: 2 }), { "*": [0.5, 0.5] });
-  assert.equal(Object.keys(PARTS).length, 17);
+  assert.equal(Object.keys(PARTS).length, 18);
 });
 
 // ---- verdicts --------------------------------------------------------------------------------

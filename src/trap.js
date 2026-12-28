@@ -571,6 +571,15 @@ function trialIn(decoy, trials, maxMs = 0) {
   if (given && PARTS[part].places.every(({ id, slot }) => slot && !given.on[id])) return null;
   return given && { part, shows: shows.filter((id) => !isTooSlow(part, id, maxMs)), given };
 }
+// The first page of a name (front in places.js): what choose() gave for how long it takes, or null where that is not tried. It
+// is worked out by the pacing, so without one there is nothing to try, and neither is there where this
+// installation wants no answer to be that quick (LABYRINTH_MIN_DELAY_MS) or that slow.
+function firstIn(decoy, { trials, pace, minMs = 0, maxMs = 0 }) {
+  if (!decoy.front || decoy.quick || !trials || typeof pace !== "function" || isTooSlow("front", "wait", Number(maxMs))) return null;
+  return PARTS.front.places[0].choices.some(({ value }) => value && value < Number(minMs)) ? null : trials("front");
+}
+// One that cannot count is written down as group 0: it did see that, and is to keep it.
+const counted = (given) => (given.counts ? given : { ...given, group: 0 });
 // How many bytes of a text there are up to the last of `values` in it, and on to the end of
 // its line where that is near. 0 where none of them is in it.
 const NEAR = 200;
@@ -670,7 +679,7 @@ export function labyrinth(request, options = {}) {
       return part && serve(request, url, part, options, { planting });
     }
     const front = pathname === "/" ? frontPage(options.part, options.now || Date.now(), lineAt(options, "api", "notice")) : null;
-    const told = trailDecoy(pathname, url.hostname) || noteDecoy(pathname, planting) || withTests(front, { ...its, path: options.part, leads: options.part !== "status" });
+    const told = trailDecoy(pathname, url.hostname) || noteDecoy(pathname, planting) || withTests(front && { ...front, front: true }, { ...its, path: options.part, leads: options.part !== "status" });
     if (told) return serve(request, url, told, options, { planting });
     if (pathname.toLowerCase() === "/.env" && Object.hasOwn(LOOSE, options.part || "")) return serve(request, url, fileDecoy(LOOSE[options.part], planting && dresser(planting, null)), options, { planting });
     // The rest of the company, where there is one (signin.js).
@@ -689,7 +698,7 @@ export function labyrinth(request, options = {}) {
     }
     if (world.story && (pathname === "/" || isStore(pathname))) {
       const made = storeDecoy(request, pathname, { part: options.part, names: options.names || {}, line: lineAt(options, options.part, "line"), secret, host: home, now: options.now || Date.now(), tag, ip: request.headers.get("cf-connecting-ip") || "" });
-      if (made) return serve(request, url, made, options, { planting });
+      if (made) return serve(request, url, pathname === "/" ? { ...made, front: true } : made, options, { planting });
     }
     if (isOn(pathname) && isNamed(pathname, secret, home)) {
       // A folder that the index file names is bait here, whatever the list says.
@@ -752,7 +761,7 @@ export function labyrinth(request, options = {}) {
 // takes, report it, and trickle it. What a request that sent something gets
 // (sent.js) comes through here too. Such a decoy can have headers of its own,
 // an `action` for the record, and `slow` for an answer that is expected to
-// take its time. `upto` holds what is planted in it, for the visitors that get all
+// take its time. `front` says that it is the first page of a name. `upto` holds what is planted in it, for the visitors that get all
 // of that at once.
 // Past what one network may see of a made-up company in a day (budget.js).
 const pastLimit = () => ({ status: 429, type: "text/plain; charset=utf-8", body: "Too many requests\n", quick: true, action: "past its limit for the day", headers: { "retry-after": String(waitOf("full")) } });
@@ -840,6 +849,7 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
   const tool = toolFor(request, pathname);
   let delayMs = Number(options.delayMs) > 0 ? Number(options.delayMs) : DEFAULTS.delayMs;
   let paced = null;
+  let first = firstIn(decoy, options);
   // How long a module of the maze holds an answer is its own to say, and is learned there (maze.js).
   if (decoy.holdMs) {
     delayMs = Math.min(decoy.holdMs, Number(options.maxMs) || decoy.holdMs);
@@ -848,7 +858,7 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
     try {
       // A page that leads on to others says how far in it is (a number), or
       // that it counts from what this bot has been given (true).
-      const chosen = pace({ kind: kind === "index" ? "door" : decoy.leads === undefined ? "file" : "lead", steps: decoy.leads === undefined ? steps : decoy.leads, tool, path: pathname, via, slow: Boolean(decoy.slow), long: Boolean(decoy.long) });
+      const chosen = pace({ kind: kind === "index" ? "door" : decoy.leads === undefined ? "file" : "lead", steps: decoy.leads === undefined ? steps : decoy.leads, tool, path: pathname, via, slow: Boolean(decoy.slow), long: Boolean(decoy.long), ...(first && { about: valueOf("front", "wait", first.choice.wait) }) });
       if (chosen && Number(chosen.delayMs) > 0) {
         delayMs = Number(chosen.delayMs);
         paced = chosen;
@@ -857,6 +867,9 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
       // A broken pacer must not stop the trap; the flat delay stands.
     }
   }
+
+  // Nothing was paced, so nothing was tried.
+  if (!paced) first = null;
 
   // A closed door is not worth a wait: no server takes a minute to say no.
   if (decoy.quick) {
@@ -874,9 +887,9 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
   const trial = status === 304 ? null : trialIn(decoy, options.trials, Number(options.maxMs));
   const upTo = trial && trial.shows.includes("lead") && text !== null ? leadOf(text, decoy.upto || []) : 0;
   const lead = bytes.length - upTo >= LEFT ? upTo : 0;
-  const first = decoy.first || (lead && valueOf(trial.part, "lead", trial.given.choice.lead) ? lead : 0);
+  const upFront = decoy.first || (lead && valueOf(trial.part, "lead", trial.given.choice.lead) ? lead : 0);
 
-  const plan = decoy.late ? { waits: [], ends: [], totalMs: Math.min(delayMs, LATE_MS) } : big ? big.plan : schedule(bytes, delayMs, kind === "git" ? GIT_GAP_MS : 0, Math.random, first);
+  const plan = decoy.late ? { waits: [], ends: [], totalMs: Math.min(delayMs, LATE_MS) } : big ? big.plan : schedule(bytes, delayMs, kind === "git" ? GIT_GAP_MS : 0, Math.random, upFront);
   // A decoy that has to finish early reports the time it really planned to
   // take, so that whoever learns from these records is not told a scanner sat
   // through a delay it was never given.
@@ -910,8 +923,7 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
           unknown,
           ...(action ? { sent: { method, family: big ? "download" : decoy.family || "", action } } : {}),
           tests: decoy.tests || 0,
-          // One that cannot count is written down as group 0: it did see that, and is to keep it.
-          trial: trial ? codeOf(trial.part, trial.given.counts ? trial.given : { ...trial.given, group: 0 }, lead ? trial.shows : trial.shows.filter((id) => id !== "lead")) : 0,
+          trial: trial ? codeOf(trial.part, counted(trial.given), lead ? trial.shows : trial.shows.filter((id) => id !== "lead"), first) : first ? codeOf("front", counted(first), ["wait"]) : 0,
           ways,
           keys: keysOf(request, decoy, via, planting, typeof options.api === "string" ? options.api : ""),
           lures: planting ? { shown: decoy.lure ? decoy.lure.shown : [], note: decoy.lure ? decoy.lure.note : "", via } : null,
