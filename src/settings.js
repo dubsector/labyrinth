@@ -60,7 +60,7 @@ const menuFor = (role) => (mayBe(role || "owner", "owner") ? MENU : MENU.slice(0
 const SECTIONS = MENU.flatMap(([, list]) => list.map(([id]) => id));
 // Where the switch that was just pressed is, to come back to.
 const ASKS_CLAUDE = ["names", "unknown", "paths", "texts", "note"];
-const AT = { font: "appearance", theme: "appearance", mine: "users", add: "users", role: "users", remove: "users", others: "signin", here: "signin", look: "lookups", claude: "claude", feed: "alerts", ntfy: "alerts", server: "alerts", test: "alerts", unshare: "sharing", connect: "accounts", accountsave: "accounts", newkey: "accounts", withdraw: "accounts" };
+const AT = { font: "appearance", theme: "appearance", mine: "users", add: "users", role: "users", remove: "users", others: "signin", here: "signin", look: "lookups", claude: "claude", feed: "alerts", ntfy: "alerts", tell: "alerts", server: "alerts", test: "alerts", unshare: "sharing", connect: "accounts", accountsave: "accounts", newkey: "accounts", withdraw: "accounts" };
 function sectionOf(form) {
   const [act, what] = [form.get("do"), form.get("what")];
   if (act === "outside") return what === "share" ? "sharing" : ASKS_CLAUDE.includes(what) ? "claude" : "lookups";
@@ -92,6 +92,7 @@ export async function settings(request, env, ctx) {
         if (!failure && (act === "remove" || (act === "role" && !mayPress(role, "bot", "share")))) await stopTheirs(env, emailOf(email));
       }
       else if (act === "feed" || act === "ntfy") failure = await setOption(env, act, on);
+      else if (act === "tell") failure = await setOption(env, ["quiet", "used"].includes(ctx.form.get("what")) ? ctx.form.get("what") : "", on);
       else if (act === "server") failure = await setOption(env, "server", { server: ctx.form.get("server"), topic: ctx.form.get("topic") });
       else if (act === "claude") failure = await setOption(env, "claude", Object.fromEntries(["month", "day", "texts", "note"].map((name) => [name, ctx.form.get(name)])));
       else if (["connect", "accountsave", "newkey", "withdraw"].includes(act)) {
@@ -390,6 +391,10 @@ export function drawSettings(env, { show = SECTIONS[0], email = "", mine = { on:
         server ? onOff({ do: "ntfy" }, options.ntfy.on, "Alerts") : "",
         `<details${server ? "" : " open"}><summary>Server, topic and test</summary>${address}<p class="note">Sends when something of Labyrinth stops working, a marked password is used, a new campaign turns up, an attack comes that never came before or a site is flagged as dangerous, and on Mondays how the week was. Never an IP address. ${tokenSet ? "Your access token is set, as a Worker secret." : "If your server wants an access token, put it in the secret <code>LABYRINTH_NTFY_TOKEN</code>."}</p>${server ? `<form method="post" action="${here}">${hidden({ do: "test" })}<button type="submit">Send a test</button></form>` : ""}</details>`
       ) +
+        ((env.LABYRINTH_ACCOUNTS || []).some((a) => !a.gone)
+          ? row("When another account goes quiet", "One message when an account has not called for half an hour, and one when it is back.", onOff({ do: "tell", what: "quiet" }, Boolean(options.ntfy.quiet), "When another account goes quiet")) +
+            row("When a marked password is used in another account", "With the name of the account and its site. Whoever took an account over could make this up, so there are two messages a day about one account at most, and six about all of them.", onOff({ do: "tell", what: "used" }, Boolean(options.ntfy.used), "When a marked password is used in another account"))
+          : "") +
         row(
           "Data feed",
           `For Wazuh and other log tools, which pick up new events with a read-only key. ${canRead ? (read ? `Last read ${ago(read)}.` : "Not read yet.") : "It needs that key first: at least 32 random characters, in the secret <code>LABYRINTH_FEED_KEY</code>."}`,
