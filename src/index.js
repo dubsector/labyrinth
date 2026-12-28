@@ -69,7 +69,7 @@ import { isPart } from "./reading.js";
 import { spotTest, isTest } from "./selftest.js";
 import { stagesOf, limitsOf, groupsOf } from "./returning.js";
 import { pointed } from "./unseen.js";
-import { createPatience, isHeldOut, waitFor, capFor, probeFor, roomFor } from "./patience.js";
+import { createPatience, firstFor, isHeldOut, waitFor, capFor, probeFor, roomFor } from "./patience.js";
 import { isSignin, forgetSignins } from "./signin.js";
 import { forgetJobs } from "./jobs.js";
 import { isInside, forgetInside } from "./inside.js";
@@ -430,6 +430,7 @@ function hooks(request, env, ctx, rules, policy, said, sent = null) {
     manner: mannerFor(env, new URL(request.url).hostname),
     relayed: passedOn.has(request),
     delayMs: bounds(env).baseMs,
+    minMs: bounds(env).minMs,
     maxMs: longest,
     // Asked only once a decoy is about to go out, so a request that is not
     // bait never touches the budget. A HEAD is not charged, since it holds
@@ -457,7 +458,7 @@ function hooks(request, env, ctx, rules, policy, said, sent = null) {
     // been learned. The kind of bot stays the client's own either way.
     pace: rules.paused.pacing
       ? undefined
-      : ({ kind, steps, tool, via, slow, long }) => {
+      : ({ kind, steps, tool, via, slow, long, about = 0 }) => {
           const reader = Boolean(via && via.reader);
           if (!policy && !reader) return null;
           const c = who();
@@ -467,6 +468,12 @@ function hooks(request, env, ctx, rules, policy, said, sent = null) {
           if (steps === true) steps = 1;
           const chosen = { ...pace(policy || defaultPolicy(bounds(env)), { type, ip, kind, steps, long, reader, patient: patience }), type };
           Object.assign(chosen, reader ? { most: READER_FILE_MS } : roomFor(known && patience ? known.state : null, chosen.delayMs, { door: kind === "door", longest }));
+          // The first page of a name, where that is to take longer (places.js). What is learned of this bot goes by
+          // what it would have taken (`meant`), so that the pages after it are paced as they always were.
+          if (about && known && patience) {
+            const first = firstFor(known.state, about, chosen.delayMs);
+            if (first) Object.assign(chosen, { meant: chosen.delayMs, delayMs: first.delayMs, most: Math.min(longest, first.most) });
+          }
           // An answer to what was sent goes by how it sounded (voiceFor), not
           // by its pace: nobody expects a job on a server to be quick, so a
           // slow one takes twice as long as the pacing picked.
@@ -493,7 +500,7 @@ function hooks(request, env, ctx, rules, policy, said, sent = null) {
         Promise.all([stay, payload]).then(([how, id]) => {
           // An answer that was not paced says nothing about patience.
           if (known && !head && hit.pace.tag && !hit.pace.tag.startsWith("maze:")) {
-            const kept = patienceOf().note(known, { plannedMs: hit.delayMs, meantMs: hit.meantMs, ...how, lead: hit.pace.tag.startsWith("lead:") }, longest);
+            const kept = patienceOf().note(known, { plannedMs: hit.delayMs, meantMs: hit.pace.meant || hit.meantMs, ...how, lead: hit.pace.tag.startsWith("lead:") }, longest);
             if (kept) ctx.waitUntil(kept);
           }
           return recordHit(env, { ...hit, ...how, readMs, payload: id }, request, c);

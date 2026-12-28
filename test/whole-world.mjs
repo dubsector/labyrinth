@@ -110,13 +110,17 @@ export const LAB = {
 export const seconds = () => Date.now() / 1000;
 export const setClock = (t) => t > seconds() && mock.timers.setTime(Math.round(t * 1000));
 
-export const requestOf = (url, ip, ua) => new Request(url, { headers: { "cf-connecting-ip": ip, "user-agent": ua } });
+// `tls` is what Cloudflare says of the program that asks, where a test needs two that differ in nothing else.
+export const requestOf = (url, ip, ua, { method = "GET", body, headers = {}, tls = "" } = {}) => {
+  const request = new Request(url, { method, body, headers: { "cf-connecting-ip": ip, "user-agent": ua, ...headers } });
+  return tls ? Object.defineProperty(request, "cf", { value: { tlsClientCiphersSha1: tls } }) : request;
+};
 // One request of a bot that gives up after so many seconds.
-export async function ask(url, { ip, ua, patience = Infinity }) {
+export async function ask(url, { ip, ua, patience = Infinity, ...more }) {
   const waits = [];
   const began = seconds();
   last = null;
-  const res = await worker.fetch(requestOf(url, ip, ua), SITE, { waitUntil: (p) => waits.push(p) });
+  const res = await worker.fetch(requestOf(url, ip, ua, more), SITE, { waitUntil: (p) => waits.push(p) });
   const pieces = [];
   let whole = true;
   if (res.body) {
@@ -132,7 +136,7 @@ export async function ask(url, { ip, ua, patience = Infinity }) {
     }
   }
   for (let i = 0; i < waits.length; i++) await waits[i];
-  return { status: res.status, to: res.headers.get("location") || "", text: Buffer.concat(pieces).toString(), first: pieces.length ? Buffer.from(pieces[0]).toString() : "", whole, row: last };
+  return { status: res.status, headers: Object.fromEntries(res.headers), pieces: pieces.map((piece) => piece.length), to: res.headers.get("location") || "", text: Buffer.concat(pieces).toString(), first: pieces.length ? Buffer.from(pieces[0]).toString() : "", whole, row: last };
 }
 
 const b64 = (s) => createHmac("sha256", SECRET).update(s).digest("base64url");

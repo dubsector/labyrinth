@@ -10,7 +10,7 @@ import { esc, page, htmlResponse, secure, heading, freshNonce, views, VIEWS_CSS 
 import { canQuery, readDoc, KEYS } from "./store.js";
 import { bigTile, card, cell, duration, fmt, note, numCell, table, when, REPORT_CSS, REPORT_JS } from "./report.js";
 import { PARTS, WAYS, placeOf } from "./places.js";
-import { TRIALS, normalizeBoard, normalizePlan, whenSure } from "./trials.js";
+import { TRIALS, leastAt, normalizeBoard, normalizePlan, whenSure } from "./trials.js";
 import { askTables, changeMaze, isLiving, lineRemoved, logLine, pressLines, putTables, takeOut } from "./trial-tables.js";
 import { TEXTS_CSS, linesCard, notesCard, readTexts } from "./text-page.js";
 import { switchesOf } from "./outside.js";
@@ -44,21 +44,23 @@ export function standingOf(place, entry, pinned = 0, research = TRIALS.research)
   if (entry.uneven) return { word: "On hold", tone: "wait", order: 2, about: "The research group did not get the ways evenly. That points to a fault, so nothing is decided here for now." };
   const from = placeOf(entry.from);
   const nobody = research ? "" : " The research group is set to 0, so nobody new is counted for that. If too few were counted before, it stays as it is.";
-  const early = entry.choices.some((c, i) => !entry.dropped.includes(i) && c.n < TRIALS.wonLeast);
+  const early = entry.choices.some((c, i) => !entry.dropped.includes(i) && c.n < leastAt(place));
   return {
     quiet: { word: "Too few visitors", tone: "off", order: 6, about: `Fewer than ${TRIALS.quiet} new visitors a day come here. That is too few to learn from, so it stays as it was. Only the research group gets every way.` },
     taken: { word: "Taken over", tone: "good", order: 1, about: `Too few visitors come here to learn from them. So the maze uses what won somewhere else${from ? `: ${esc(placeInWords(from.key))}` : ""}.` },
     waiting: { word: "Waits its turn", tone: "off", order: 5, about: `${esc(PARTS[place.part].name)} tries one thing after the other, and something else comes first.` },
     running: early
-      ? { word: "Too early", tone: "", order: 2, about: `At least one way was seen by fewer than ${TRIALS.wonLeast} visitors. Nothing is decided before that.` }
+      ? { word: "Too early", tone: "", order: 2, about: `At least one way was seen by fewer than ${leastAt(place)} visitors. Nothing ${place.door ? "wins" : "is decided"} before that.` }
       : entry.sure >= TRIALS.leaning
-        ? { word: "Leaning", tone: "", order: 2, about: entry.sure >= TRIALS.won ? "One way looks surely the best. That is decided at the next weekly look." : `One way looks best, but that is not sure enough yet. It wins at ${TRIALS.won * 100}%.` }
+        ? { word: "Leaning", tone: "", order: 2, about: entry.sure >= TRIALS.won && place.door && entry.lead ? "One way holds bots longest. It wins at a weekly look at which it does not seem to drive off those who would go on into the maze. If it surely does, everything stays as it was." : entry.sure >= TRIALS.won ? "One way looks surely the best. That is decided at the next weekly look." : `One way looks best, but that is not sure enough yet. It wins at ${TRIALS.won * 100}%.` }
         : { word: "No clear lead", tone: "", order: 2, about: "The ways are too close to each other to tell them apart so far." },
     won: entry.confirmed
       ? { word: "Won and confirmed", tone: "good", order: 0, about: `It won${entry.wonDay ? ` on ${entry.wonDay}` : ""}, and was still the best when it was checked again with new visitors of the research group. If another way is ahead there at two weekly looks in a row, it is tried again.${nobody}` }
       : { word: "Won", tone: "good", order: 0, about: `It won${entry.wonDay ? ` on ${entry.wonDay}` : ""}. From ${TRIALS.confirmDays} days on it is checked again once a week, only with visitors of the research group who came later, at least ${TRIALS.least} for each way. At ${TRIALS.confirm * 100}% it is confirmed. If another way is ahead by then, it is tried again.${nobody}` },
     ended:
-      entry.ending === "same"
+      entry.ending === "fewer"
+        ? { word: "Drove bots off", tone: "off", order: 4, about: "The new way holds bots longer at the door, but fewer of them went on into the maze. So it stays as it was." }
+      : entry.ending === "same"
         ? { word: "No difference", tone: "off", order: 4, about: `After ${TRIALS.endDays} days all ways hold bots about equally long. So it stays as it was.` }
         : { word: "Too few visitors to tell", tone: "off", order: 4, about: `${TRIALS.endDays} days were not enough to tell. So it stays as it was.` },
   }[entry.state];
@@ -182,7 +184,8 @@ function placesTable({ board, plan }, ctx) {
     ) +
       note(
         `Open a row to see each way. A way wins when it is the best with ${TRIALS.won * 100}% certainty, after at least ${TRIALS.wonLeast} visitors for each way. That is looked at once a week. ` +
-          `A way that is almost surely not the best, twice in a row, is dropped.`
+          `A way that is almost surely not the best, twice in a row, is dropped. ` +
+          `For the first pages it takes ${TRIALS.doorLeast}, and a new way does not win there while fewer bots seem to go on into the maze.`
       ) +
       note(`Of the things that make no difference, about 3 in 100 are still called a winner within ${TRIALS.endDays} days. That is why each winner is checked again from ${TRIALS.confirmDays} days on.`),
     "full"
@@ -194,7 +197,7 @@ function expectCard({ board, plan }, sure) {
   const running = plan.on ? WAYS.filter(isTried) : [];
   const rows = running.map((place) => {
     const { perDay, cv, choices, dropped, visitors } = board.places[place.key];
-    return row(esc(placeInWords(place.key)), !perDay && !visitors ? "Not in sight: nobody has come to this yet." : expectInWords(sure({ perDay, cv, count: Math.max(2, (choices.length || place.choices.length) - dropped.length) })));
+    return row(esc(placeInWords(place.key)), !perDay && !visitors ? "Not in sight: nobody has come to this yet." : expectInWords(sure({ perDay, cv, least: leastAt(place), count: Math.max(2, (choices.length || place.choices.length) - dropped.length) })));
   });
   return card("When to expect an answer", rows.length ? rows.join("") + note("Counted from the day it started. Half of the answers take longer.") : `<p class="empty">Nothing is being tried right now.</p>`);
 }

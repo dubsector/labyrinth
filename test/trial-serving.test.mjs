@@ -352,7 +352,7 @@ test("what is written down says which part, which group and what could be seen, 
 });
 
 test("nothing is written down where nothing is tried, and as group 0 where it cannot count", async () => {
-  const plan = planOf({ "old.names": 1, "files.beside": 1 });
+  const plan = planOf({ "old.names": 1, "files.beside": 1, "front.wait": 1 });
   const { ask, kv } = firm({ plan });
   const ip = LEARNED;
   for (const path of ["real/.env", "real/phpinfo.php", "/backup.sql", "/swagger.json", "/robots.txt", "/wp-login.php"]) assert.equal((await ask(path, { ip })).code, 0, path);
@@ -378,6 +378,8 @@ test("nothing is written down where nothing is tried, and as group 0 where it ca
   mock.timers.setTime(TUESDAY + 11 * 60000);
   const older = await ask("/.env", { ip });
   assert.deepEqual([older.text, older.tried.group, older.tried.choices[0]], [got.text, 0, 1]);
+  // The same for the first page of a name.
+  assert.deepEqual((await ask("docs/", { ip })).tried, { group: 0, part: "front", choices: [1, null, null, null] });
 });
 
 test("a request reads nothing more, a copy reads the plan every five minutes, and never for a real site", async () => {
@@ -673,7 +675,9 @@ test("with the lines off, with number 0 and without a slot in the plan, every an
     for (const plan of [linesIn(base, { texts: false }), { ...linesIn(base), on: true, texts: "true" }, ...(group === 2 ? [] : [linesIn(base, { gets: 0 })])]) assert.equal(plain(await its(plan, ip)), plain(without));
     // What was written down without a slot in the plan stays as it was: nothing of it.
     for (const { path, code } of without) for (const key of SLOT_KEYS) assert.equal(numberIn(key, readCode(code)), null, path);
-    for (const path of ["backup/", "ci/", "api/", "/api"]) assert.equal(without.find((one) => one.path === path).code, 0, path);
+    assert.equal(without.find((one) => one.path === "/api").code, 0);
+    // A first page has its wait there, and nothing else.
+    for (const path of ["backup/", "ci/", "api/"]) assert.deepEqual([readCode(without.find((one) => one.path === path).code)].map(({ part, choices, first }) => [part, choices[0] !== null, choices.slice(1), first]), [["front", true, [null, null, null], undefined]], path);
     // Off, it is number 0 for all.
     const off = await its(linesIn(base, { texts: false }), ip);
     for (const [key, list] of Object.entries(SHOWN)) for (const path of list) assert.equal(numberIn(key, readCode(off.find((one) => one.path === path).code)), 0, path);
@@ -697,7 +701,8 @@ test("switched off by the owner, or on a list of dangerous sites, no line shows 
     docs[KEYS.maze] = { v: 1, trials: plan, flagged };
     await each(false);
     // It had no chance of a line there, so nothing is written down of one. All else goes on.
-    for (const path of ["backup/", "ci/", "api/", "/api/v1"]) assert.equal((await ask(path, { ip })).code, 0, path);
+    for (const path of ["backup/", "ci/", "api/"]) assert.deepEqual((await ask(path, { ip })).tried, { group: 3, part: "front", choices: [0, null, null, null] }, path);
+    assert.equal((await ask("/api/v1", { ip })).code, 0);
     assert.deepEqual([(await ask("/.env", { ip })).tried.choices, (await ask("old/", { ip })).tried.choices], [[1, null, null, null], [null, null, null, null]]);
     assert.deepEqual((await ask("old/info.php", { ip })).tried.choices, [0, 1, null, null]);
   }
