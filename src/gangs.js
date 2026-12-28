@@ -33,7 +33,7 @@
 // The groups are kept in one document. One keeps its number and its name as
 // members come and go; two that turn out to be one become the older one.
 import { esc, page, htmlResponse, secure, heading, freshNonce, views, VIEWS_CSS } from "./shell.js";
-import { ARRIVED, COPY_IDS, happened, isTogether, readShown, shownKey, sql as ask, canQuery, readDoc, readDocForChange, writeDoc, withoutIgnored, datasetOf, missesOf, dashboardPages, KEYS } from "./store.js";
+import { ARRIVED, COPY_IDS, happened, isTogether, madeFrom, readShown, shownKey, wholeOf, sql as ask, canQuery, readDoc, readDocForChange, writeDoc, withoutIgnored, datasetOf, missesOf, dashboardPages, KEYS } from "./store.js";
 import { addressCell, bigTile, card, note, table, cell, numCell, when, fmt, duration, REPORT_CSS, REPORT_JS } from "./report.js";
 import { marksOf, readBadges } from "./badges.js";
 import { networkOf } from "./budget.js";
@@ -808,7 +808,11 @@ export async function noteGangs(env, { now = Date.now() } = {}) {
   const signs = await signsNow(env, { nets, paths });
   // Of all accounts together, for the pages (copies.js), under numbers of its own.
   const both = isTogether(env);
-  const before = (await readDocForChange(env, shownKey(env, KEYS.gangs))) || (both ? { v: 1, next: COPY_IDS, gangs: [], kits: { next: COPY_IDS, list: [] } } : null);
+  const held = await readDocForChange(env, shownKey(env, KEYS.gangs));
+  // One that starts anew takes none of the numbers the last one had: whoever was taken off
+  // Most wanted is known by the number. It goes on from the hour, a round of names for each.
+  const next = COPY_IDS + 600 * Math.max(0, Math.floor((now - Date.UTC(2026, 0, 1)) / 3600000));
+  const before = both ? wholeOf(env, held) || { v: 1, next, gangs: [], kits: { next, list: [] } } : held;
   if (both) for (const g of before.gangs || []) g.name = "";
   const ties = [];
   const found = findGangs({ nets, paths, used, issued, testers, steps, ties, since: namesSince(sites), came: new Map(normalizeGangs(before).gangs.flatMap((g) => Object.entries(g.came || {}))), held: cleanTies(before && before.ties, Math.floor(now / 1000)) });
@@ -820,7 +824,7 @@ export async function noteGangs(env, { now = Date.now() } = {}) {
     nameAlike(doc.gangs, normalizeGangs(await readDoc(env, KEYS.gangs)).gangs, gangName);
     const seen = await seenIn(env, [...new Set(doc.gangs.flatMap((g) => Object.keys(g.members)))]);
     for (const g of doc.gangs) g.in = allOf(seen, Object.keys(g.members));
-    doc.all = true;
+    doc.all = madeFrom(env);
   }
   await writeDoc(env, shownKey(env, KEYS.gangs), doc);
   return `${doc.gangs.length} known, ${found.length} seen in ${WINDOW} days, ${ties.filter((t) => t.ok).length} pairs together among ${steps.length} rows, ${nets.length} kinds of visitors back to ${nets.length ? new Date(count(nets[nets.length - 1].last) * 1000).toISOString().slice(5, 16) : "nowhere"} (${loud ? loud.split(",").length : 0} loud), ${Object.keys(signs).length} known by what they do, ${doc.kits.list.length} kits`;

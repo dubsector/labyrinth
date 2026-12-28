@@ -2,12 +2,14 @@
 // All records in here are harmless and made up.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { KEYS, COPY_IDS, isTogether, ofAccount, readShown, readSole, shownKey, withoutIgnored } from "../src/store.js";
+import { KEYS, COPY_IDS, TWICE, isTogether, ofAccount, readShown, readSole, shownKey, withoutIgnored } from "../src/store.js";
 import { accountNav } from "../src/accounts.js";
 import { allOf, dropCopies, inWords, nameAlike, noteCopies, notYet, seenIn, together } from "../src/copies.js";
 import { drawGangs, gangName, normalizeGangs, noteGangs, nickname } from "../src/gangs.js";
 import { drawKnown, noteKnown, normalizeKnown } from "../src/known.js";
-import { drawWanted, normalizeWanted, noteWanted } from "../src/wanted.js";
+import { drawWanted, normalizeWanted, noteWanted, wanted } from "../src/wanted.js";
+import { withFresh } from "../src/fresh.js";
+import { askRuns } from "../src/runs.js";
 import { noteHealth } from "../src/health.js";
 import { JOBS } from "../src/index.js";
 import { DatabaseSync } from "node:sqlite";
@@ -58,7 +60,7 @@ const mocked = (t) => t.mock.method(globalThis, "fetch", async (url, init) => {
 beforeEach(() => ((queries = []), (rows = [...visits(HERE, 0, PAGES), ...visits(THERE, 1, PAGES.map((p) => `${p}-x`))])));
 
 test("the second one has keys of its own, and nothing that decides gets it", async () => {
-  const env = envOf({ [KEYS.gangs]: { v: 1, next: 9 }, [`${KEYS.gangs}-all`]: { v: 1, next: 7, all: true } });
+  const env = envOf({ [KEYS.gangs]: { v: 1, next: 9 }, [`${KEYS.gangs}-all`]: { v: 1, next: 7, all: [0, 1] } });
   assert.equal(shownKey(env, KEYS.gangs), KEYS.gangs);
   assert.equal(shownKey(ofAccount(env, "only"), KEYS.gangs), KEYS.gangs);
   for (const which of ["all", "1", 1, "0,1"]) assert.equal(shownKey(ofAccount(env, which), KEYS.gangs), `${KEYS.gangs}-all`);
@@ -72,6 +74,9 @@ test("the second one has keys of its own, and nothing that decides gets it", asy
   // The experiments of one account never count with campaigns another one had a say in.
   assert.equal((await readSole(ofAccount(env, 1), KEYS.gangs)).next, 7);
   assert.equal((await readSole(ofAccount({ ...env, LABYRINTH_ACCOUNTS: [second, { ...second, id: 2 }] }, 1), KEYS.gangs)).next, 9);
+  // Made with one that was withdrawn since, so it is not used, wherever it is left.
+  const left = { ...env, LABYRINTH_ACCOUNTS: [{ ...second, gone: 5 }, { ...second, id: 2 }] };
+  for (const read of [readShown, readSole]) assert.deepEqual([(await read(ofAccount(left, 2), KEYS.gangs)).next, (await read(ofAccount(left, 2), KEYS.gangs)).alone], [9, true]);
   const empty = envOf({ [KEYS.gangs]: { v: 1, next: 9 } });
   assert.equal((await readShown(ofAccount(empty, "all"), KEYS.gangs)).alone, true);
   assert.match(notYet(ofAccount(empty, "all"), await readShown(ofAccount(empty, "all"), KEYS.gangs)), /only this account/);
@@ -170,20 +175,69 @@ test("they are made in the hours that are free, and never where no account is co
     for (let h = 0; h < 24; h++) for (const name of ["gangs", "what is new"]) await job(name)(env, Date.parse("2027-03-02T00:05:00Z") + h * 3600000, step);
     return names.filter((n) => n.endsWith(", all accounts"));
   };
-  const docs = { [KEYS.wanted]: { v: 1 }, [KEYS.news]: { v: 1 }, [KEYS.way]: { v: 1 } };
-  const made = await day(envOf(docs));
-  assert.deepEqual(["campaigns", "known bots", "most wanted"].map((n) => made.filter((m) => m === `${n}, all accounts`).length), [8, 4, 4]);
+  const docs = { [KEYS.wanted]: { v: 1 }, [KEYS.news]: { v: 1 } };
+  // With and without a made-up company: that one's page stays empty where there is none.
+  for (const way of [{}, { [KEYS.way]: { v: 1 } }]) {
+    const env = envOf({ ...docs, ...way });
+    const made = await day(env);
+    assert.deepEqual(["campaigns", "known bots", "most wanted"].map((n) => made.filter((m) => m === `${n}, all accounts`).length), [8, 4, 4]);
+    for (const key of TWICE) assert.deepEqual(env.LABYRINTH_KV.doc(`${key}-all`).all, [0, 1]);
+  }
   for (const none of [null, [{ ...second, gone: 5 }]]) {
-    const env = envOf(docs, none);
+    const env = envOf({ ...docs, [KEYS.way]: { v: 1 } }, none);
     assert.deepEqual(await day(env), []);
     assert.ok(![...env.LABYRINTH_KV.puts, ...env.LABYRINTH_KV.reads].some((key) => key.endsWith("-all")));
   }
 });
 
 test("withdrawing an account takes the second one away", async () => {
-  const env = envOf({ [`${KEYS.gangs}-all`]: { v: 1 }, [KEYS.gangs]: { v: 1 } });
-  await dropCopies(env);
-  assert.deepEqual([...env.LABYRINTH_KV.kv.keys()], [KEYS.gangs]);
+  // The way the dashboard has it, with the copies that say what was saved a moment ago.
+  for (const db of [{}, { LABYRINTH_DB: d1() }]) {
+    const plain = { ...envOf({ [KEYS.gangs]: { v: 1, next: 9 } }), ...db };
+    const env = withFresh(plain);
+    await env.LABYRINTH_KV.put(`${KEYS.gangs}-all`, JSON.stringify({ v: 1, next: 7, all: [0, 1] }));
+    if (db.LABYRINTH_DB) {
+      await askRuns(env, "SELECT * FROM runs");
+      for (const name of ["campaigns", "campaigns, all accounts"]) db.LABYRINTH_DB.db.prepare("INSERT INTO runs (name, began, ended, good, bad, state, note, error) VALUES (?, 1, 1, 1, 0, 'good', '', '')").run(name);
+    }
+    const shown = (from) => readShown(ofAccount(from, "all"), KEYS.gangs);
+    assert.equal((await shown(env)).next, 7);
+    await dropCopies(env);
+    assert.deepEqual([...plain.LABYRINTH_KV.kv.keys()], [KEYS.gangs]);
+    for (const from of [env, withFresh(plain)]) {
+      assert.deepEqual([(await shown(from)).next, (await shown(from)).alone], [9, true]);
+      assert.equal(await from.LABYRINTH_KV.get(`${KEYS.gangs}-all`), null);
+    }
+    if (db.LABYRINTH_DB) assert.deepEqual((await askRuns(env, "SELECT name FROM runs")).map((r) => r.name), ["campaigns"]);
+    await env.LABYRINTH_KV.put(`${KEYS.gangs}-all`, JSON.stringify({ v: 1, next: 8, all: [0, 1] }));
+    assert.equal((await shown(env)).next, 8);
+  }
+});
+
+test("one that starts anew has numbers nobody had, and Most wanted waits for it", async (t) => {
+  mocked(t);
+  const env = envOf({});
+  await noteGangs(env, { now: NOW });
+  assert.match(await noteWanted(together(env), { now: NOW }), /^not now/);
+  assert.equal(env.LABYRINTH_KV.doc(`${KEYS.wanted}-all`), null);
+  const numbers = async (now) => (await noteGangs(together(env), { now }), normalizeGangs(env.LABYRINTH_KV.doc(`${KEYS.gangs}-all`)).gangs.map((g) => g.id));
+  const first = await numbers(NOW);
+  assert.deepEqual(await numbers(NOW + 3600000), first);
+  env.LABYRINTH_KV.kv.delete(`${KEYS.gangs}-all`);
+  const later = await numbers(NOW + 2 * 3600000);
+  assert.ok(later.length === 2 && !later.some((id) => first.includes(id)));
+  assert.ok([...first, ...later].every((id) => id >= COPY_IDS && id < 1e9));
+});
+
+test("taking one off is for the list of this account", async () => {
+  const ctx = { session: { email: "a@example.com", role: "owner" }, base: "", token: "t" };
+  const list = { v: 1, at, list: [{ id: "x", ip: HERE[0], score: 50, since: at, last: at, n: 3 }] };
+  const env = envOf({ [KEYS.wanted]: list, [`${KEYS.wanted}-all`]: { ...list, all: [0, 1] } });
+  const res = await wanted(null, ofAccount(env, "all"), { ...ctx, form: new URLSearchParams({ do: "unwant", id: HERE[0] }) });
+  assert.match(await res.text(), /Choose This account first/);
+  assert.deepEqual(env.LABYRINTH_KV.puts, []);
+  const page = async (which) => (await wanted(null, ofAccount(env, which), ctx)).text();
+  assert.doesNotMatch(await page("all"), /value="unwant"/);
 });
 
 test("the choice on these pages is all of them or this one", () => {
@@ -201,6 +255,10 @@ test("bots that moved to another account are no fault here", async (t) => {
   const said = async (added) => noteHealth({ ...envOf(docs, [{ ...second, added }]), LABYRINTH_DB }, { now: NOW });
   assert.match(await said(at - 90 * 86400), /Campaigns fell from 30 to 0/);
   assert.match(await said(at - 86400), /all well/);
+  // And it is not written down again every hour for that.
+  const env = { ...envOf({ [KEYS.gangs]: { v: 1, gangs: [{ id: 1, ips: [], members: { [HERE[0]]: { n: 1 } }, probes: 1, first: at, last: at }] } }), LABYRINTH_DB };
+  for (let h = 0; h < 5; h++) await noteHealth(env, { now: NOW + h * 3600000 });
+  assert.equal(env.LABYRINTH_KV.puts.length, 1);
 });
 
 const d1 = () => {

@@ -18,7 +18,7 @@ import { cleanHost, normalizeSites } from "./sites-list.js";
 // calls: how often one may call in a day right after a visit, and all of them together.
 // rounds: the same for the round of every minute, as each call writes a row here.
 // Each call is a request and a written row, and the free plan has 100,000 of both.
-export const ACCOUNTS = { most: 10, ever: 200, sites: 20, name: 40, daily: 15000, all: 40000, calls: 10000, allCalls: 20000, atOnce: 60, rounds: 2500, allRounds: 20000 };
+export const ACCOUNTS = { most: 8, ever: 200, sites: 20, name: 40, daily: 15000, all: 40000, calls: 10000, allCalls: 20000, atOnce: 60, rounds: 2500, allRounds: 20000 };
 const TABLE =
   "CREATE TABLE IF NOT EXISTS accounts (id INTEGER PRIMARY KEY, name TEXT NOT NULL, open TEXT NOT NULL UNIQUE, gone INTEGER NOT NULL, sites TEXT NOT NULL, daily INTEGER NOT NULL, added INTEGER NOT NULL, heard INTEGER NOT NULL, turn INTEGER NOT NULL, version TEXT NOT NULL, day TEXT NOT NULL, taken INTEGER NOT NULL, dropped INTEGER NOT NULL, probes INTEGER NOT NULL, misses INTEGER NOT NULL, calls INTEGER NOT NULL, rounds INTEGER NOT NULL, asked INTEGER NOT NULL, recent TEXT NOT NULL) STRICT";
 const isNew = (err) => /no such table/i.test(String(err && err.message));

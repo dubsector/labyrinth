@@ -7,7 +7,7 @@
 // is ever part of one. It changes nothing about what is trapped, and it is on
 // no shared page and in no feed.
 import { esc, page, htmlResponse, secure, heading, freshNonce, views, VIEWS_CSS } from "./shell.js";
-import { ARRIVED, happened, isTogether, readShown, shownKey, sql, canQuery, readDoc, readDocForChange, writeDoc, withoutIgnored, isIgnored, datasetOf, dashboardPages, KEYS } from "./store.js";
+import { ARRIVED, happened, isTogether, madeFrom, readShown, wholeOf, shownKey, sql, canQuery, readDoc, readDocForChange, writeDoc, withoutIgnored, isIgnored, datasetOf, dashboardPages, KEYS } from "./store.js";
 import { accountNav } from "./accounts.js";
 import { allOf, inWords, notYet, readIn, seenIn } from "./copies.js";
 import { card, note, table, cell, numCell, when, fmt, duration, REPORT_CSS, REPORT_JS } from "./report.js";
@@ -212,6 +212,8 @@ export async function noteWanted(env, { now = Date.now() } = {}) {
     readDoc(env, KEYS.rules),
     readDoc(env, KEYS.sites),
   ]);
+  // Its campaigns have other numbers than those of this account, so those won't do.
+  if (both && !wholeOf(env, gangsDoc)) return "not now, the campaigns of all accounts come first";
   const campaigns = normalizeGangs(gangsDoc);
   const { gangs } = campaigns;
   const verdicts = new Map();
@@ -238,13 +240,14 @@ export async function noteWanted(env, { now = Date.now() } = {}) {
     const now = gang ? gangBy(campaigns, gang) : gangs.find((g) => Object.hasOwn(g.members, ip));
     return now && now.id !== gang ? now : null;
   };
-  const doc = merge(await readDocForChange(env, shownKey(env, KEYS.wanted)), found, seconds, ({ id, gang, ip }) =>
+  const held = await readDocForChange(env, shownKey(env, KEYS.wanted));
+  const doc = merge(both ? wholeOf(env, held) : held, found, seconds, ({ id, gang, ip }) =>
     dismissed.has(decisionOf(id)) ? "You took it off the list" : joined({ gang, ip }) ? `Is part of ${gangName(joined({ gang, ip }))} now` : ip && verdicts.get(ip) === "real" ? "Turned out to be a known service" : ""
   );
   if (both) {
     const seen = await seenIn(env, doc.list.filter((e) => e.ip).map((e) => e.ip));
     for (const e of doc.list) e.in = e.gang ? (gangs.find((g) => g.id === e.gang) || {}).in || [] : allOf(seen, [e.ip]);
-    doc.all = true;
+    doc.all = madeFrom(env);
   }
   await writeDoc(env, shownKey(env, KEYS.wanted), doc);
   return `${doc.list.length} on the list, from ${acts.length} and ${rows.length} rows`;
@@ -364,7 +367,8 @@ export async function wanted(request, env, ctx) {
   const here = pages.wanted;
   const role = ctx.session.role || "owner";
   let failure = "";
-  if (ctx.form) {
+  if (ctx.form && isTogether(env)) failure = "Choose This account first. What you take off is taken off the list of this account.";
+  else if (ctx.form) {
     try {
       const { rules, error } = applyAction(await readDocForChange(env, KEYS.rules), { do: "dismiss", id: ID.test(ctx.form.get("id") || "") ? decisionOf(ctx.form.get("id")) : "" }, Date.now());
       if (!error) {
@@ -382,6 +386,6 @@ export async function wanted(request, env, ctx) {
   const body =
     heading(ctx.session, ctx.base, "gangs") + views(ctx.base, "wanted", ctx.session.role) + (failure ? `<p class="flash">${esc(failure)}</p>` : "") +
     accountNav(env, here, true) + notYet(env, doc) +
-    drawWanted(doc, { accounts: inWords(env), here, token: ctx.token, bot: pages.bot, base: ctx.base, off, gangs, may: { feed: !isTogether(env) && mayOpen(role, "feed"), unwant: mayPress(role, "wanted", "unwant") } }) + `<div id="tip" hidden></div>`;
+    drawWanted(doc, { accounts: inWords(env), here, token: ctx.token, bot: pages.bot, base: ctx.base, off, gangs, may: { feed: !isTogether(env) && mayOpen(role, "feed"), unwant: !isTogether(env) && mayPress(role, "wanted", "unwant") } }) + `<div id="tip" hidden></div>`;
   return htmlResponse(page("Labyrinth: most wanted", body, { app: ctx.base, css: REPORT_CSS + GANGS_CSS + VIEWS_CSS + WANTED_CSS, script: WANTED_JS, nonce }), failure ? 400 : 200, [secure(nonce, true)]);
 }

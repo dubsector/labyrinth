@@ -4,7 +4,8 @@
 // the pacing, the messages. So nothing of another account goes in there. Once one is
 // connected, the same is worked out a second time from the records of all of them and kept
 // under a key of its own (shownKey() in store.js), which only pages read.
-import { KEYS, TWICE, canQuery, datasetOf, isTogether, ofAccount, readDoc, shownKey, sql, withoutIgnored } from "./store.js";
+import { TWICE, canQuery, datasetOf, isTogether, ofAccount, sql, withoutIgnored } from "./store.js";
+import { askRuns } from "./runs.js";
 
 const WINDOW = 30;
 const active = (env) => ((env && env.LABYRINTH_ACCOUNTS) || []).filter((a) => !a.gone);
@@ -41,7 +42,15 @@ export const notYet = (env, doc) =>
 // A campaign keeps the name it goes by on this account's own list: that of the one it
 // shares the most members with, and each name goes to one of them.
 export function nameAlike(gangs, own, nameOf) {
-  const pairs = gangs.flatMap((g) => own.map((o) => ({ g, o, shared: Object.keys(g.members).filter((ip) => Object.hasOwn(o.members, ip)).length }))).filter((p) => p.shared);
+  const at = new Map();
+  /** @type {{ g: any, o: any, shared: number }[]} */
+  const pairs = [];
+  for (const o of own) for (const ip of Object.keys(o.members)) at.set(ip, [...(at.get(ip) || []), o]);
+  for (const g of gangs) {
+    const shared = new Map();
+    for (const ip of Object.keys(g.members)) for (const o of at.get(ip) || []) shared.set(o, (shared.get(o) || 0) + 1);
+    for (const [o, n] of shared) pairs.push({ g, o, shared: n });
+  }
   const [named, used] = [new Set(), new Set()];
   for (const { g, o } of pairs.sort((a, b) => b.shared - a.shared || a.o.id - b.o.id)) {
     if (named.has(g) || used.has(o)) continue;
@@ -52,30 +61,29 @@ export function nameAlike(gangs, own, nameOf) {
 }
 
 const RUNS = {
-  campaigns: [KEYS.gangs, async (env, now) => (await import("./gangs.js")).noteGangs(env, { now })],
-  "known bots": [KEYS.known, async (env, now) => (await import("./known.js")).noteKnown(env, { now })],
-  "most wanted": [KEYS.wanted, async (env, now) => (await import("./wanted.js")).noteWanted(env, { now })],
+  campaigns: async (env, now) => (await import("./gangs.js")).noteGangs(env, { now }),
+  "known bots": async (env, now) => (await import("./known.js")).noteKnown(env, { now }),
+  "most wanted": async (env, now) => (await import("./wanted.js")).noteWanted(env, { now }),
 };
 // In the hours the pieces of the hourly run have left: the campaigns every three hours, and
-// the other two in turns. One that was never made goes first.
+// the other two in turns, also when one of them fails.
 export async function noteCopies(env, now, step, names) {
   if (!active(env).length || !env.LABYRINTH_KV) return "not now";
   const all = together(env);
-  const turn = names[Math.floor(new Date(now).getUTCHours() / 3) % names.length];
-  let name = turn;
-  for (const other of names) if (other !== turn && (await readDoc(env, shownKey(all, RUNS[turn][0]))) && !(await readDoc(env, shownKey(all, RUNS[other][0])))) name = other;
-  return `${name}: ${await step(`${name}, all accounts`, () => RUNS[name][1](all, now))}`;
+  const name = names[Math.floor(new Date(now).getUTCHours() / 3) % names.length];
+  return `${name}: ${await step(`${name}, all accounts`, () => RUNS[name](all, now))}`;
 }
 
-// After an account was withdrawn nothing of it is shown any more. They are made anew
-// without it while there is another.
+// After an account was withdrawn they are made anew without it, while there is another.
+// What is left of an old one is not read either (wholeOf() in store.js).
 export async function dropCopies(env) {
+  // When they ran last goes too, or they would count as late once one is connected again.
+  if (env.LABYRINTH_DB) await askRuns(env, "DELETE FROM runs WHERE name LIKE '%, all accounts'").catch((err) => console.log("labyrinth", "the old runs are still listed:", String(err && err.message)));
   if (!env.LABYRINTH_KV) return;
   for (const key of TWICE) {
     try {
       await env.LABYRINTH_KV.delete(`${key}-all`);
     } catch {
-      // The next run writes over it.
       console.log("labyrinth", `${key} of all accounts could not be deleted`);
     }
   }

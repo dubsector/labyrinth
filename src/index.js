@@ -593,7 +593,11 @@ export const JOBS = [
   ["what is new", async (env, now, step) => {
     // One that stays empty leaves the other its turn.
     if (every3(now, 1) || (!every3(now, 0) && !(await readDoc(env, KEYS.news)))) return step("new this week", async () => (await import("./news.js")).noteNews(env, { now }));
-    if (every3(now, 0) || !(await readDoc(env, KEYS.way))) return `through the maze: ${await step("through the maze", async () => (await import("./way.js")).noteWay(await (await import("./accounts.js")).forMaze(env), { now }))}`;
+    if (every3(now, 0) || !(await readDoc(env, KEYS.way))) {
+      const said = await step("through the maze", async () => (await import("./way.js")).noteWay(await (await import("./accounts.js")).forMaze(env), { now }));
+      // Without a company it stays empty for good.
+      if (every3(now, 0) || said !== "no company" || !(env.LABYRINTH_ACCOUNTS || []).some((a) => !a.gone)) return `through the maze: ${said}`;
+    }
     return (await import("./copies.js")).noteCopies(env, now, step, ["known bots", "most wanted"]);
   }],
   ["maze", async (env, now, step, alone) => (await import("./maze-day.js")).noteMaze(await (await import("./accounts.js")).forMaze(env), { now, step: alone ? step : null })],

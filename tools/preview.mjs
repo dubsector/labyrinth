@@ -12,6 +12,7 @@
 // tools/screenshots.mjs turns them into pictures.
 import { live, drawnFrom } from "../src/live.js";
 import { accountNav } from "../src/accounts.js";
+import { inWords } from "../src/copies.js";
 import { TRAP_VERSION } from "../src/version.js";
 import { spotOf } from "../src/distance.js";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -264,20 +265,20 @@ const learning = await (
 ).text();
 
 const ago = (hours) => now - hours * 3600;
-const gangsPage = page(
+const gangsPageOf = (env) => page(
   "Labyrinth: campaigns",
   heading(session, "/lab", "gangs", { learn: waitingCount }) +
-    views("/lab", "gangs") +
+    views("/lab", "gangs") + accountNav(env, "/lab/campaigns", true) +
     drawGangs(
       {
         v: 1,
         next: 36,
         at: ago(1),
         gangs: [
-          { id: 1, got: "key", sent: true, day: 84, eve: 46, came: { "192.0.2.15": ago(300), "198.51.100.76": ago(290), "203.0.113.8": ago(60), "203.0.113.60": ago(50) }, name: "The dotenv crew", first: ago(300), last: ago(2), probes: 184, ms: 2472000, person: true, level: "confirmed", why: ["marker", "list", "tool"], same: 6, within: 400, score: 92, waves: { n: 9, gap: 93600, last: ago(2) }, tools: ["Go probe kit"], providers: ["DigitalOcean", "OVH"], paths: ["/.env", "/.env.production", "/.aws/credentials"], members: { "192.0.2.15": ago(2), "198.51.100.76": ago(5), "203.0.113.8": ago(40), "203.0.113.60": ago(41) } },
-          { id: 13, got: "folder", day: 96, eve: 0, came: {}, name: "", first: ago(20), last: ago(5), probes: 96, ms: 1120000, level: "likely", why: ["list", "order", "wave"], same: 16, within: 118, score: 71, waves: { n: 4, gap: 86000, last: ago(5) }, tools: ["Generic script"], providers: ["Sample Cloud"], paths: ["/.git/config", "/.svn/entries", "/.hg/dirstate"], members: { "192.0.2.80": ago(5), "192.0.2.14": ago(5), "198.51.100.3": ago(5), "198.51.100.77": ago(5), "203.0.113.9": ago(5), "203.0.113.200": ago(6) } },
-          { id: 21, got: "asked", day: 0, eve: 0, came: {}, name: "", first: ago(200), last: ago(60), probes: 17, ms: 365000, level: "likely", why: ["spread", "wave", "tool"], same: 16, within: 120, score: 64, waves: { n: 1, gap: 0, last: ago(17) }, tools: ["Claims to be a browser"], providers: ["Example Hosting"], paths: ["/.git/HEAD", "/.git/index", "/.git/config"], members: Object.fromEntries(Array.from({ length: 17 }, (_, i) => [`${["192.0.2", "198.51.100", "203.0.113"][i % 3]}.${100 + i}`, ago(16)])) },
-          { id: 35, got: "read", day: 0, eve: 0, came: {}, name: "", first: ago(280), last: ago(200), probes: 21, ms: 231000, level: "possible", why: ["rare", "tool"], same: 2, within: 20000, score: 38, waves: { n: 2, gap: 20000, last: ago(44) }, tools: ["Python script"], providers: ["Example Hosting"], paths: ["/wp-config.php.bak", "/credentials.json"], members: { "192.0.2.201": ago(44), "198.51.100.202": ago(50) } },
+          { id: 1, in: [0, 1], got: "key", sent: true, day: 84, eve: 46, came: { "192.0.2.15": ago(300), "198.51.100.76": ago(290), "203.0.113.8": ago(60), "203.0.113.60": ago(50) }, name: "The dotenv crew", first: ago(300), last: ago(2), probes: 184, ms: 2472000, person: true, level: "confirmed", why: ["marker", "list", "tool"], same: 6, within: 400, score: 92, waves: { n: 9, gap: 93600, last: ago(2) }, tools: ["Go probe kit"], providers: ["DigitalOcean", "OVH"], paths: ["/.env", "/.env.production", "/.aws/credentials"], members: { "192.0.2.15": ago(2), "198.51.100.76": ago(5), "203.0.113.8": ago(40), "203.0.113.60": ago(41) } },
+          { id: 13, in: [1], got: "folder", day: 96, eve: 0, came: {}, name: "", first: ago(20), last: ago(5), probes: 96, ms: 1120000, level: "likely", why: ["list", "order", "wave"], same: 16, within: 118, score: 71, waves: { n: 4, gap: 86000, last: ago(5) }, tools: ["Generic script"], providers: ["Sample Cloud"], paths: ["/.git/config", "/.svn/entries", "/.hg/dirstate"], members: { "192.0.2.80": ago(5), "192.0.2.14": ago(5), "198.51.100.3": ago(5), "198.51.100.77": ago(5), "203.0.113.9": ago(5), "203.0.113.200": ago(6) } },
+          { id: 21, in: [0], got: "asked", day: 0, eve: 0, came: {}, name: "", first: ago(200), last: ago(60), probes: 17, ms: 365000, level: "likely", why: ["spread", "wave", "tool"], same: 16, within: 120, score: 64, waves: { n: 1, gap: 0, last: ago(17) }, tools: ["Claims to be a browser"], providers: ["Example Hosting"], paths: ["/.git/HEAD", "/.git/index", "/.git/config"], members: Object.fromEntries(Array.from({ length: 17 }, (_, i) => [`${["192.0.2", "198.51.100", "203.0.113"][i % 3]}.${100 + i}`, ago(16)])) },
+          { id: 35, in: [0], got: "read", day: 0, eve: 0, came: {}, name: "", first: ago(280), last: ago(200), probes: 21, ms: 231000, level: "possible", why: ["rare", "tool"], same: 2, within: 20000, score: 38, waves: { n: 2, gap: 20000, last: ago(44) }, tools: ["Python script"], providers: ["Example Hosting"], paths: ["/wp-config.php.bak", "/credentials.json"], members: { "192.0.2.201": ago(44), "198.51.100.202": ago(50) } },
         ],
         kits: {
           next: 4,
@@ -292,7 +293,7 @@ const gangsPage = page(
           { name: "Python script", ua: "python-requests/2.32.3", addresses: 5, networks: 5, probes: 24, ms: 190000, last: ago(11) },
         ],
       },
-      { here: "/lab/campaigns", token: "preview", bot: "/lab/bot", base: "/lab", marks, may: { payloads: true, feed: true }, now }
+      { here: "/lab/campaigns", token: "preview", bot: "/lab/bot", base: "/lab", marks, naming: !env.LABYRINTH_ACCOUNT, accounts: inWords(env), may: env.LABYRINTH_ACCOUNT ? {} : { payloads: true, feed: true }, now }
     ),
   { css: REPORT_CSS + GANGS_CSS + VIEWS_CSS, script: REPORT_JS + RENAME_JS, nonce: "preview" }
 );
@@ -487,9 +488,9 @@ const dayAt = (i) => new Date((now - (i + 1) * 86400) * 1000).toISOString().slic
 const days = Array.from({ length: 30 }, (_, i) => ({ day: dayAt(i), n: 40 + ((i * 37) % 60) + (30 - i) * 3, ms: 900000 + ((i * 53) % 40) * 90000, stayed: 30 + ((i * 17) % 40) }));
 const kept = (...rows) => rows.map(([k, n]) => ({ k, n }));
 const sumOf = (key) => days.reduce((sum, d) => sum + d[key], 0);
-const historyPage = page(
+const historyPageOf = (env) => page(
   "Labyrinth: history",
-  heading(session, "/lab", "history", { learn: waitingCount }) +
+  heading(session, "/lab", "history", { learn: waitingCount }) + accountNav(env, "/lab/history") +
     drawHistory(
       [
         [{ probes: sumOf("n"), ms: sumOf("ms"), stayed: sumOf("stayed"), days: days.length, first: dayAt(29) }],
@@ -530,7 +531,8 @@ const files = {
   "settings-changes.html": settingsPage("changes"),
   "settings-signin.html": settingsPage("signin"),
   "settings-analyst.html": settingsPage("signin", "analyst"),
-  "history.html": historyPage,
+  "history.html": historyPageOf({}),
+  "history-accounts.html": historyPageOf(choosing),
   "payloads.html": payloadsPage,
   "setup.html": shell("setup", { setup: fresh.left, bare: true }, drawSetup({}, fresh, { pages, host: "lab.example.com" })),
   "setup-done.html": shell("setup", {}, drawSetup(whole, seen.state, { pages, host: "lab.example.com" })),
@@ -538,7 +540,8 @@ const files = {
   "bot.html": botPage,
   "shared.html": sharedPage,
   "known.html": knownPage,
-  "campaigns.html": gangsPage,
+  "campaigns.html": gangsPageOf({}),
+  "campaigns-accounts.html": gangsPageOf(choosing),
   "maze.html": mazePage,
   "experiments.html": trialsPage,
   "wanted.html": wantedPage,

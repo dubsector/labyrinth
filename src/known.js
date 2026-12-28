@@ -14,7 +14,7 @@
 // of its own would pass (`strict`). Otherwise it is shown as one that cannot be checked.
 import { esc, page, htmlResponse, secure, heading, freshNonce } from "./shell.js";
 import { nearOne } from "./near.js";
-import { ARRIVED, happened, isTogether, ofAccount, readShown, shownKey, sql, canQuery, readDoc, writeDoc, withoutIgnored, datasetOf, KEYS } from "./store.js";
+import { ARRIVED, happened, isTogether, madeFrom, ofAccount, readShown, shownKey, sql, canQuery, readDoc, writeDoc, withoutIgnored, datasetOf, KEYS } from "./store.js";
 import { allOf, inWords, notYet, readIn, seenIn } from "./copies.js";
 import { addressCell, card, note, table, cell, numCell, when, fmt, duration, REPORT_CSS, REPORT_JS } from "./report.js";
 import { serviceFor } from "./classify.js";
@@ -421,7 +421,7 @@ export async function noteKnown(env, { now = Date.now() } = {}) {
   if (both) {
     const seen = await seenIn(env, [...new Set(out.flatMap((b) => Object.keys(b.ips)))]);
     for (const b of out) b.in = allOf(seen, Object.keys(b.ips));
-    await writeDoc(env, shownKey(env, KEYS.known), { v: 2, at: seconds, bots: out, all: true });
+    await writeDoc(env, shownKey(env, KEYS.known), { v: 2, at: seconds, bots: out, all: madeFrom(env) });
     return `${out.length} bots`;
   }
   // Whatever room is left goes to the lists that are a day old, so that they are

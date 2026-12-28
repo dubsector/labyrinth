@@ -190,12 +190,18 @@ export const COPY_IDS = 6000300;
 const connected = (env) => ((env && env.LABYRINTH_ACCOUNTS) || []).filter((a) => !a.gone);
 export const isTogether = (env) => Boolean(env && env.LABYRINTH_ACCOUNT && !["home", "only"].includes(env.LABYRINTH_ACCOUNT) && connected(env).length);
 export const shownKey = (env, key) => (isTogether(env) && TWICE.includes(key) ? `${key}-all` : key);
+// all: the accounts it was made from, 0 is this one. With one that was withdrawn since it
+// is worth nothing any more, and is made anew.
+export const madeFrom = (env) => [0, ...connected(env).map((a) => a.id)];
+export const wholeOf = (env, doc) => (doc && Array.isArray(doc.all) && doc.all.every((id) => madeFrom(env).includes(id)) ? doc : null);
 // alone: the second one is not there yet, so this is the one of this account.
 export async function readShown(env, key) {
   const at = shownKey(env, key);
   if (at === key) return readDoc(env, key);
-  const doc = (await readDoc(env, at)) || (await readDoc(env, key));
-  return doc && !(doc.all === true) ? { ...doc, alone: true } : doc;
+  const whole = wholeOf(env, await readDoc(env, at));
+  if (whole) return whole;
+  const doc = await readDoc(env, key);
+  return doc && { ...doc, alone: true };
 }
 // For what is counted for one account: with more than one connected, another could have a
 // say in the second one, so it is only used where there is no other.
