@@ -193,11 +193,11 @@ test("the request to Claude carries scanner text as data only", () => {
   const [search, open] = body.tools;
   assert.deepEqual([body.tools.length, search.name, search.max_uses, open.name, open.max_uses], [2, "web_search", 5, "web_fetch", 2]);
   // Nothing that a scanner sent is ever opened: only what a search led to, and never its own site.
-  assert.deepEqual([open.url_sources.user_input, open.blocked_domains], [{ type: "none" }, [OURS]]);
+  assert.deepEqual([open.url_sources.user_input, open.blocked_domains], [{ type: "none" }, undefined]);
   assert.deepEqual(search.blocked_domains, [OURS], "what Labyrinth wrote itself is no source");
   const bot = (ua) => buildRequest("claude-opus-5-6", patternsFrom([{ ...nasty, ua }])).tools[1].blocked_domains;
-  assert.deepEqual(bot("Mozilla/5.0 (compatible; X/1.0; +https://Bad.example/bot; mailto:me@mail.example)"), [OURS, "bad.example", "mail.example"]);
-  assert.deepEqual(bot("x (+https://github.com/a/b)"), [OURS]);
+  assert.deepEqual(bot("Mozilla/5.0 (compatible; X/1.0; +https://Bad.example/bot; mailto:me@mail.example)"), ["bad.example", "mail.example"]);
+  assert.equal(bot("x (+https://github.com/a/b)"), undefined);
   assert.ok(buildRequest("claude-opus-5-6", patternsFrom(Array(9).fill(nasty))).tools.every((t) => t.max_uses <= 10));
   assert.equal(body.output_config.format.type, "json_schema");
 });

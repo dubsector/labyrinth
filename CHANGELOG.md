@@ -15,7 +15,7 @@ answer showed.
 
 - Fixed: on the Most wanted page, a campaign that became part of another one was said to have been passed by others. Now it says which campaign it is part of.
 - A link to such a campaign, and its block list, lead to the one it is part of now. Before, they led nowhere.
-- Claude no longer reads Labyrinth's own pages on GitHub when it looks something up. An example in the release notes is no source for who a bot is.
+- Claude's search leaves out Labyrinth's own pages on GitHub. An example in the release notes is no source for who a bot is.
 
 Sites need to do nothing.
 
