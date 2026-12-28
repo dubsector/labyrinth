@@ -11,6 +11,25 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
+## Dashboard 0.105.0 (dashboard-v0.105.0)
+
+- It carries Maze 0.51.0.
+- New under Settings: **Accounts**. A Labyrinth in another Cloudflare account can send its records to your dashboard. It traps with an allowance of its own, so a busy site does not use up yours. Only an owner sees this section and can change anything in it. Every change goes into the change log and asks you to sign in again first.
+- Each account signs what it sends with a key of its own. Your dashboard only holds the public half. Withdraw ends an account at once, and that key never works again. What it sent before stays.
+- With more than one account, Activity, Live and the export show all of them or one. A visit over there is on your dashboard about a second after it ended, so Live shows it as early as one of your own. When there are too many at once, the rest follows within minutes.
+- What comes from another account is checked again before it is saved, and it is never sent whole. An account can only send records of the sites you gave it. They change nothing on your other sites: not what is learned, not the block list, not the feed. One thing is different: the experiments look at the account that has your made-up company, as long as all of your made-up companies are in the same one.
+- An account is given its own sites with their switches, its own made-up companies and the plan of the experiments for them, and nothing else.
+- Each account has a daily limit, 15,000 records unless you change it. All of them together can send 40,000 a day.
+- Characters that nobody sees are left out where a page shows what a bot sent.
+
+With one account everything stays as it was, and there is nothing to do. [Several accounts](https://github.com/dubsector/labyrinth/wiki/Several-accounts) says how to connect another one.
+
+## Maze 0.51.0 (trap-v0.51.0)
+
+- New: `LABYRINTH_ROLE = "node"`, for a Labyrinth in another Cloudflare account. It keeps its records in its own account, sends them to your dashboard, and gets its settings from there. If the dashboard can't be reached, it goes on trapping and sends the records later, up to two days back. `examples/account-wrangler.toml` has everything it needs.
+
+Sites need to do nothing.
+
 ## Dashboard 0.104.0 (dashboard-v0.104.0)
 
 - New: a message to your phone when somebody signs in from a new device or a new country. It names the person, the browser and the country, never an e-mail address or an IP address. It needs alerts to be on, under Settings, Alerts. The first sign-in of everybody after this update counts as a new device.
