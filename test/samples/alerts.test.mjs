@@ -1,9 +1,9 @@
 // The messages to the owner's phone.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { noteAlerts, sendAlert, ALERTS, TEST } from "../src/alerts.js";
-import { normalizeOptions, serverOf } from "../src/options.js";
-import { KEYS } from "../src/store.js";
+import { noteAlerts, sendAlert, ALERTS, TEST } from "../../src/alerts.js";
+import { normalizeOptions, serverOf } from "../../src/options.js";
+import { KEYS } from "../../src/store.js";
 
 const NOW = Date.parse("2026-12-25T12:17:00Z");
 const S = NOW / 1000;
@@ -95,18 +95,18 @@ test("a test that fails says what is wrong", async () => {
 });
 
 const lines = (rows) => ({ prepare: () => ({ bind: (after) => ({ all: async () => ({ results: rows.filter((r) => r.first > after) }) }) }) });
-const attack = (id, first, line, kind = "command") => ({ id, skeleton: id, first, last: first, kind, head: line, got: 0, meta: JSON.stringify({ start: "", odd: [], fetches: [] }) });
+const attack = (id, first, path, kind = "command") => ({ id, skeleton: id, first, last: first, kind, sealed: 2, was: 0, copy: JSON.stringify({ made: 1, hot: 1, outcome: kind, how: "", rule: 0, method: "GET", host: "a.example", path }) });
 
 test("an attack that never came before is told once, by a name of our own", async () => {
   const w = world();
-  const rows = [attack(1, S - 50, "GET /x?a=;id")];
+  const rows = [attack(1, S - 50, "/x?a=;id")];
   w.env.LABYRINTH_DB = lines(rows);
   assert.equal(await w.run(), "nothing new", "the first run takes note");
-  rows.push(attack(2, S + 50, "GET /y?evil=;id"), attack(3, S + 60, "GET /z?q=evil", "database"));
+  rows.push(attack(2, S + 50, "/y?evil=;id"), attack(3, S + 60, "/z?q=evil", "database"));
   assert.equal(await w.run(NOW + 3600e3), "1 of 1 sent");
   assert.match(w.sent[0].body.message, /^Database trick\. Nothing was run/);
   assert.ok(!JSON.stringify(w.sent[0].body).includes("evil"));
-  rows.push(attack(4, S + 4000, "GET /w?q=1", "database"));
+  rows.push(attack(4, S + 4000, "/w?q=1", "database"));
   assert.equal(await w.run(NOW + 7200e3), "nothing new");
 });
 
@@ -128,12 +128,12 @@ test("Mondays there is one report of the week", async () => {
 
 test("what was there already is learned first, however much, and only then is one new", async () => {
   const w = world();
-  const rows = [attack(1, S - 9000, "GET /z?q=1", "database"), ...Array.from({ length: 100 }, (_, i) => attack(i + 2, S - 8000 + i, "GET /x?a=;id"))];
+  const rows = [attack(1, S - 9000, "/z?q=1", "database"), ...Array.from({ length: 100 }, (_, i) => attack(i + 2, S - 8000 + i, "/x?a=;id"))];
   w.env.LABYRINTH_DB = { prepare: () => ({ bind: (after, limit) => ({ all: async () => ({ results: rows.filter((r) => r.first > after).slice(0, limit) }) }) }) };
   for (let i = 0; i < 4; i++) assert.equal(await w.run(NOW + i * 3600e3), "nothing new");
-  rows.push(attack(200, S + 9000, "GET /w?q=2", "database"));
+  rows.push(attack(200, S + 9000, "/w?q=2", "database"));
   assert.equal(await w.run(NOW + 5 * 3600e3), "nothing new", "that one came before");
-  rows.push(attack(201, S + 19000, "GET /w?q=2", "file"));
+  rows.push(attack(201, S + 19000, "/w?q=2", "xml"));
   assert.equal(await w.run(NOW + 6 * 3600e3), "1 of 1 sent");
 });
 
@@ -156,7 +156,7 @@ test("after a pause, old attacks are not told as new", async () => {
   const rows = [];
   w.env.LABYRINTH_DB = lines(rows);
   await w.run();
-  rows.push(attack(1, S + 86400, "GET /z?q=1", "database"));
+  rows.push(attack(1, S + 86400, "/z?q=1", "database"));
   assert.equal(await w.run(NOW + 30 * 86400e3), "nothing new");
 });
 
@@ -165,7 +165,7 @@ test("a run that is stopped over what a bot sent does not start on the same agai
   const rows = [];
   w.env.LABYRINTH_DB = lines(rows);
   await w.run();
-  rows.push(attack(1, S + 60, "GET /z?q=1", "database"));
+  rows.push(attack(1, S + 60, "/z?q=1", "database"));
   const put = w.env.LABYRINTH_KV.put;
   let first;
   w.env.LABYRINTH_KV.put = async (k, v) => ((first ||= JSON.parse(v)), put(k, v));

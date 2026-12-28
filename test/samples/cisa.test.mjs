@@ -2,14 +2,14 @@
 // and what that adds to the score.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cisaDates, datesIn, fetchCisa, holesTried, noteCisa, readList } from "../src/cisa.js";
-import { bot } from "../src/bot.js";
-import { BY_NAME, CVES, explain, holeOf } from "../src/explain.js";
-import { mergeGangs } from "../src/gangs.js";
-import { setSwitch } from "../src/outside.js";
-import { emptyRules } from "../src/rules.js";
-import { score } from "../src/score.js";
-import { dashboardPages, KEYS } from "../src/store.js";
+import { cisaDates, datesIn, fetchCisa, holesTried, noteCisa, readList } from "../../src/cisa.js";
+import { bot } from "../../src/bot.js";
+import { BY_NAME, CVES, explain, judged, holeOf } from "../../src/explain.js";
+import { mergeGangs } from "../../src/gangs.js";
+import { setSwitch } from "../../src/outside.js";
+import { emptyRules } from "../../src/rules.js";
+import { score } from "../../src/score.js";
+import { dashboardPages, KEYS } from "../../src/store.js";
 
 const NOW = Date.UTC(2026, 11, 25, 7, 17);
 const S = NOW / 1000;
@@ -80,7 +80,7 @@ test("an attack matches the hole it is made for, by its address, its name or wha
   assert.equal(holesTried({ asked: [{ path: "/_layouts/15/ToolPane.aspx", last: 9 }, { path: "/_layouts/15/ToolPane.aspx", last: 5 }] }, all)[0].last, 9);
   assert.deepEqual(names([{ path: "/", sent: "POST|exploit|break-in React server action|script", last: 5 }]), ["React and Next.js servers, CVE-2025-55182"]);
   assert.deepEqual(names([{ path: "/cgi-bin/x", sent: "GET|exploit|break-in command|script", last: 5 }, { path: "/goform/set", last: 5 }]), []);
-  assert.deepEqual(names([], [{ skeleton: 1, core: "POST /user/register\n\n#post_render=x", inner: null, last: 5 }]), ["Drupal, CVE-2018-7600"]);
+  assert.deepEqual(names([], [{ skeleton: 1, ...judged({ kind: "hole", text: "POST /user/register\n\n#post_render=x" }), last: 5 }]), ["Drupal, CVE-2018-7600"]);
   // Two holes share an address: both have to be on the list.
   assert.deepEqual(names([{ path: "/gponform/diag", last: 5 }]), ["Fiber routers with the GPON web page, CVE-2018-10561 or CVE-2018-10562"]);
   assert.deepEqual(names([{ path: "/gponform/diag", last: 5 }], [], { "CVE-2018-10561": "2022-03-31" }), []);

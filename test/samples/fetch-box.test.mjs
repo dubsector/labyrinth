@@ -3,14 +3,14 @@ import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { IMPORT_LOOKS, IMPORT_PER_DAY, IMPORT_TRIES, IMPORT_WAYS, addressIn, inBox, placeOf } from "../src/fetch-box.js";
-import { withLabyrinth, forget } from "../src/index.js";
-import { placesOf } from "../src/line.js";
-import { drawSources, forgetPayloads, readSources } from "../src/payloads.js";
-import { KEYS } from "../src/store.js";
-import { waitOf } from "../src/waits.js";
-import { turnFor } from "../src/world.js";
-import { TOKENS } from "./lint.mjs";
+import { IMPORT_LOOKS, IMPORT_PER_DAY, IMPORT_TRIES, IMPORT_WAYS, addressIn, inBox, placeOf } from "../../src/fetch-box.js";
+import { withLabyrinth, forget } from "../../src/index.js";
+import { placesOf } from "../../src/line.js";
+import { drawSources, forgetPayloads, readSources } from "../../src/payloads.js";
+import { KEYS } from "../../src/store.js";
+import { waitOf } from "../../src/waits.js";
+import { turnFor } from "../../src/world.js";
+import { TOKENS } from "../lint.mjs";
 
 const SEED = "0123456789abcdef".repeat(4);
 const TUESDAY = Date.UTC(2026, 11, 29, 9, 0, 0);
@@ -242,7 +242,7 @@ test("nothing is ever opened, and nothing that was sent is said again", async ()
   } finally {
     globalThis.fetch = real;
   }
-  assert.doesNotMatch(readFileSync(new URL("../src/fetch-box.js", import.meta.url), "utf8").replace(/\/\/.*/g, ""), /\b(?:fetch|connect)\(|\bimport\("/);
+  assert.doesNotMatch(readFileSync(new URL("../../src/fetch-box.js", import.meta.url), "utf8").replace(/\/\/.*/g, ""), /\b(?:fetch|connect)\(|\bimport\("/);
 });
 
 test("60 answers a day end it, and it ends without a database too", async () => {
@@ -279,10 +279,10 @@ test("the owner sees each address, sorted, and the bots' own servers in a list",
   for (const [i, url] of ["http://2130706433:6379/x", "http://169.254.169.254/latest/", "https://evil.test/a.csv", "http://abc.oast.fun/"].entries()) await give(url, { ip: `203.0.113.${30 + i}` });
   await give("https://evil.test/a.csv", { ip: "203.0.113.50" });
   await ask(`${API}?url=https://evil.test/b.csv`, { ip: "203.0.113.51" });
-  const kept = db.db.prepare("SELECT kind, meta, endless FROM requests").all().map((r) => ({ ...r, meta: JSON.parse(r.meta) }));
-  assert.deepEqual(kept.map((r) => [r.kind, r.endless, r.meta.fetches.map((f) => `${f.role} ${f.host}`).join()]).sort(), [["fetch", 0, "call evil.test"], ["fetch", 0, "call evil.test"], ["fetch", 0, "cloud 169.254.169.254"], ["fetch", 0, "inside 127.0.0.1"], ["fetch", 0, "test abc.oast.fun"]]);
+  const kept = db.db.prepare("SELECT kind, copy, endless FROM payloads").all().map((r) => ({ ...r, copy: JSON.parse(r.copy) }));
+  assert.deepEqual(kept.map((r) => [r.kind, r.endless, r.copy.fetches.map((f) => `${f.role} ${f.host}`).join()]).sort(), [["fetch", 0, "call evil[.]test"], ["fetch", 0, "call evil[.]test"], ["fetch", 0, "cloud 169.254.169[.]254"], ["fetch", 0, "inside 127.0.0[.]1"], ["fetch", 0, "test abc.oast[.]fun"]]);
   const sources = await readSources({ LABYRINTH_DB: db });
-  assert.deepEqual(sources.map((s) => `${s.host}${s.path}`).sort(), ["evil.test/a.csv", "evil.test/b.csv"]);
+  assert.deepEqual(sources.map((s) => `${s.host}${s.path}`).sort(), ["evil[.]test/a.csv", "evil[.]test/b.csv"]);
   assert.match(drawSources(sources, []), /Servers behind the attacks/);
 });
 
