@@ -229,8 +229,8 @@ async function trapped(env, { path = "/.env", ms = 0 } = {}) {
   return { status: res.status, headers: [...res.headers], text, head, took: performance.now() - began, work };
 }
 
-test("what may be somebody's key is only a length in what the room hears, as in the record", async () => {
-  const key = "Zq7".repeat(7), path = `/old-shop/${key}`;
+test("what may be somebody's own is only a length in what the room hears, as in the record", async () => {
+  const key = "maya@example.com", path = `/old-shop/${key}`;
   // A trap somebody made for everything under /old-shop.
   const LABYRINTH_KV = { get: async (name) => (name === KEYS.rules ? { v: 1, bait: [{ path: "/old-shop/", prefix: true, target: "Other", at: 6 }] } : null), put: async () => {} };
   for (const own of [false, true]) {
