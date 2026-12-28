@@ -23,7 +23,7 @@ let sent = [], rows = [], refuse = false, queries = 0;
 beforeEach(() => void ([sent, rows, refuse, queries] = [[], [], false, 0]));
 const phone = (t) =>
   t.mock.method(globalThis, "fetch", async (url, init) => {
-    if (!String(url).startsWith("https://ntfy.test")) return queries++, assert.match(init.body, /double10 >= 2/), Response.json({ data: rows.filter((r) => r.last > Number(/toUnixTimestamp\(timestamp\) > (\d+)/.exec(init.body)[1])) });
+    if (!String(url).startsWith("https://ntfy.test")) return queries++, assert.match(init.body, /floor\(double10 \/ 2\) IN \(\d/), Response.json({ data: rows.filter((r) => r.last > Number(/toUnixTimestamp\(timestamp\) > (\d+)/.exec(init.body)[1])) });
     if (refuse) return new Response("", { status: 500 });
     sent.push(JSON.parse(init.body));
     return Response.json({ event: "message" });
@@ -77,6 +77,16 @@ test("a marked password: never more than the limits, and nothing out of a record
   assert.ok(sent.every((m) => !JSON.stringify(m).includes("call-this")));
   assert.match(sent.at(-1).message, /last message about (this account|other accounts) today/);
   for (const id of [1, 2, 3, 4, 5]) assert.ok(sent.filter((m) => m.message.startsWith(`Number ${id} `)).length <= TELL.each);
+  assert.match(String(noteAccountAlerts), /LIMIT \$\{ROOM\}/);
+  // Off for a while and on again: what happened meanwhile is not told.
+  const doc = await env.LABYRINTH_KV.get(KEYS.settings), many = sent.length;
+  await env.LABYRINTH_KV.put(KEYS.settings, JSON.stringify({ ...doc, ntfy: { ...doc.ntfy, used: false } }));
+  await noteAccountAlerts(env, { now: NOON + 23.1 * HOUR });
+  await env.LABYRINTH_KV.put(KEYS.settings, JSON.stringify(doc));
+  rows = [{ account: 5, site: "made5.test", last: sec(NOON + 23.2 * HOUR) }];
+  await noteAccountAlerts(env, { now: NOON + 23.3 * HOUR });
+  await noteAccountAlerts(env, { now: NOON + 23.4 * HOUR });
+  assert.equal(sent.length, many);
   // A new day.
   rows = [{ account: 5, site: "made5.test", last: sec(NOW + 24 * HOUR) }];
   await noteAccountAlerts(env, { now: NOW + 24 * HOUR + 60000 });

@@ -10,11 +10,14 @@ import { ARRIVED, KEYS, canQuery, datasetOf, ofAccount, readDoc, sql, withoutIgn
 import { normalizeOptions } from "./options.js";
 import { sendAlert } from "./alerts.js";
 import { belongsTo } from "./link.js";
-import { oneSite } from "./sites-list.js";
+import { PARTS, oneSite } from "./sites-list.js";
+import { ACCOUNTS } from "./accounts.js";
 
 // each: messages about one account in a day, all: about all of them. silent: seconds
 // without a call before an account counts as quiet. It calls once a minute.
 export const TELL = { each: 2, all: 6, silent: 1800, back: 2 * 86400 };
+// All the names that records may come under, so that no account can fill the answer.
+const ROOM = ACCOUNTS.most * ACCOUNTS.sites * (PARTS.length + 2);
 const TABLE = "CREATE TABLE IF NOT EXISTS told_accounts (account INTEGER PRIMARY KEY, day TEXT NOT NULL, sent INTEGER NOT NULL, quiet INTEGER NOT NULL, since INTEGER NOT NULL) STRICT";
 async function ask(env, text, ...values) {
   const go = () => env.LABYRINTH_DB.prepare(text).bind(...values).all();
@@ -32,7 +35,11 @@ export async function noteAccountAlerts(env, { now = Date.now() } = {}) {
   const accounts = ((env && env.LABYRINTH_ACCOUNTS) || []).filter((a) => !a.gone);
   if (!accounts.length || !env.LABYRINTH_KV || !env.LABYRINTH_DB) return "no other account";
   const { ntfy } = normalizeOptions(await readDoc(env, KEYS.settings));
-  if (!ntfy.on || !(ntfy.quiet || ntfy.used)) return "off";
+  if (!ntfy.on || !(ntfy.quiet || ntfy.used)) {
+    // Switched on again, it begins like the first time.
+    await ask(env, "UPDATE told_accounts SET since = 0, quiet = 0 WHERE since > 0 OR quiet > 0");
+    return "off";
+  }
   const seconds = Math.floor(now / 1000), day = new Date(now).toISOString().slice(0, 10);
   const rows = new Map((await ask(env, "SELECT * FROM told_accounts")).map((r) => [Number(r.account), r]));
   const stateOf = (a) => {
@@ -46,7 +53,7 @@ export async function noteAccountAlerts(env, { now = Date.now() } = {}) {
   const used = new Map();
   if (ntfy.used && canQuery(env)) {
     const oldest = Math.max(seconds - TELL.back, Math.min(...accounts.map((a) => stateOf(a).since || seconds)));
-    const found = await sql(env, `SELECT floor(double10 / 2) AS account, blob9 AS site, max(${ARRIVED}) AS last FROM ${datasetOf(env)} WHERE double6 = 20 AND double10 >= 2 AND ${ARRIVED} > ${oldest}${withoutIgnored(ofAccount(env, "all"))} GROUP BY account, site ORDER BY last DESC LIMIT 200`);
+    const found = await sql(env, `SELECT floor(double10 / 2) AS account, blob9 AS site, max(${ARRIVED}) AS last FROM ${datasetOf(env)} WHERE double6 = 20 AND floor(double10 / 2) IN (${accounts.map((a) => a.id).join(", ")}) AND ${ARRIVED} > ${oldest}${withoutIgnored(ofAccount(env, "all"))} GROUP BY account, site ORDER BY last DESC LIMIT ${ROOM}`);
     for (const r of found) used.set(Number(r.account), [...(used.get(Number(r.account)) || []), { site: String(r.site), last: Number(r.last) || 0 }]);
   }
 

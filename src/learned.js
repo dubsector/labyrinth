@@ -14,12 +14,14 @@ import { normalizeDecisions } from "./decide.js";
 import { pacingRows } from "./daily.js";
 import { returningRows } from "./returning.js";
 
-// perDay: how often an account may ask. days: how far back what was asked for goes.
-export const HANDED = { perDay: 9, days: 90, paths: 3000, tools: 1000, networks: 1000 };
+// perDay: how often an account may ask. days: how far back what was asked for goes. The rest
+// is how much goes along, the most frequent first: a run has 10 ms of computing here and there.
+export const HANDED = { perDay: 9, days: 90, paths: 1000, tools: 300, networks: 2000, arms: 500, waits: 1500, says: 300 };
 
 // The records of these sites and of nothing beside them, by the names belongsTo() knows
-// (link.js). column: where a dataset has the name of the site.
-export const sitesSql = (sites, column = "blob9") => ` AND ${column} IN (${sites.flatMap((site) => [site, `www.${site}`, ...PARTS.map((name) => `${name}.${site}`)]).map((host) => `'${host}'`).join(", ")})`;
+// (link.js). column: where a dataset has the name of the site. stay: sites of their own on
+// the owner's list, one of which may have such a name and is none of the account's.
+export const sitesSql = (sites, column = "blob9", stay = []) => ` AND ${column} IN (${sites.flatMap((site) => [site, `www.${site}`, ...PARTS.map((name) => `${name}.${site}`)]).filter((host) => !stay.includes(host)).map((host) => `'${host}'`).join(", ")})`;
 
 // Which of the owner's rules and of the decisions made here concern paths and tools that
 // were seen on these sites. asked: a Set of paths. tools: [{ sig, stack, ua }].
@@ -28,32 +30,43 @@ export function cutLearned({ rules, decisions }, asked, tools) {
   const own = normalizeRules(rules);
   /** @type {any} */
   const made = normalizeDecisions(decisions);
-  const paths = [...asked];
-  const [sigs, stacks, agents] = [new Set(tools.map((t) => t.sig)), new Set(tools.map((t) => t.stack)), [...new Set(tools.map((t) => t.ua))]];
-  const uses = (l) => (l.sig ? sigs.has(l.sig) : l.stack ? stacks.has(l.stack) : Boolean(l.ua) && agents.some((ua) => ua.includes(l.ua)));
+  const paths = [...asked].sort();
+  // Whether one of them begins like this: the first that does not come before it.
+  const begins = (start) => {
+    let [low, high] = [0, paths.length];
+    while (low < high) {
+      const at = (low + high) >> 1;
+      if (paths[at] < start) low = at + 1;
+      else high = at;
+    }
+    return low < paths.length && paths[low].startsWith(start);
+  };
+  const [sigs, stacks, agents] = [new Set(tools.map((t) => t.sig)), new Set(tools.map((t) => t.stack)), [...new Set(tools.map((t) => t.ua))].join("\n")];
+  const uses = (l) => (l.sig ? sigs.has(l.sig) : l.stack ? stacks.has(l.stack) : Boolean(l.ua) && agents.includes(l.ua));
   // What the owner said no to is known by a number made of the path or the tool.
-  const ids = new Set([...paths.flatMap((path) => [baitId(path), sortId(path)]), ...tools.flatMap((t) => [labelId(t.sig), stackId(t.stack)]), ...made.labels.filter((l) => l.ua && uses(l)).map((l) => saysId(l.ua))]);
+  const hashed = own.dismissed.some((id) => /^(bait|sort):/.test(id));
+  const ids = new Set([...(hashed ? paths.flatMap((path) => [baitId(path), sortId(path)]) : []), ...tools.flatMap((t) => [labelId(t.sig), stackId(t.stack)]), ...made.labels.filter((l) => l.ua && uses(l)).map((l) => saysId(l.ua))]);
   // Why it was decided may tell of the other sites.
   const plain = (list) => list.map(({ path, target, sig, ua, name, at }) => ({ ...(path ? { path, target } : { name, ...(sig ? { sig } : { ua }) }), at, why: "Learned before the move" }));
   return {
-    rules: { v: 1, bait: own.bait.filter((b) => (b.prefix ? paths.some((path) => path.startsWith(b.path)) : asked.has(b.path))), labels: own.labels.filter(uses), dismissed: own.dismissed.filter((id) => ids.has(id)) },
+    rules: { v: 1, bait: own.bait.filter((b) => (b.prefix ? begins(b.path) : asked.has(b.path))), labels: own.labels.filter(uses), dismissed: own.dismissed.filter((id) => ids.has(id)) },
     decisions: { v: 1, bait: plain(made.bait.filter((b) => asked.has(b.path))), labels: plain(made.labels.filter(uses)), sorts: plain(made.sorts.filter((s) => asked.has(s.path))) },
   };
 }
 
 // One of the three, with when it was made. env as the dashboard has it, with the owner's
 // own addresses in it. last: when a bot was last trapped here on one of these sites.
-export async function learnedFor(env, sites, what, now) {
+/** @type {(env: any, sites: string[], what: string, now: number, stay?: string[]) => Promise<any>} */
+export async function learnedFor(env, sites, what, now, stay = []) {
   const own = ofAccount(env, "home");
   const at = Math.floor(now / 1000);
   if (!sites.length) return { at, last: 0 };
-  if (what === "pacing") return { at, ...(await pacingRows(own, sitesSql(sites))) };
-  if (what === "networks") {
-    const rows = await returningRows(own, sitesSql(sites));
-    // One that came on a single day and always stayed says nothing.
-    return { at, rows: rows.filter((r) => Number(r.quits) || Number(r.last) - Number(r.first) >= 86400).slice(0, HANDED.networks) };
+  if (what === "pacing") {
+    const { arms, waits, says } = await pacingRows(own, sitesSql(sites, "blob9", stay));
+    return { at, arms: arms.slice(0, HANDED.arms), waits: waits.slice(0, HANDED.waits), says: says.slice(0, HANDED.says) };
   }
-  const from = (dataset, column) => `FROM ${dataset} WHERE timestamp > NOW() - INTERVAL '${HANDED.days}' DAY${withoutIgnored(own)}${sitesSql(sites, column)}`;
+  if (what === "networks") return { at, rows: (await returningRows(own, sitesSql(sites, "blob9", stay))).slice(0, HANDED.networks) };
+  const from = (dataset, column) => `FROM ${dataset} WHERE timestamp > NOW() - INTERVAL '${HANDED.days}' DAY${withoutIgnored(own)}${sitesSql(sites, column, stay)}`;
   const [caught, missed, tools, rules, decisions] = await Promise.all([
     sql(own, `SELECT blob1 AS path, count(DISTINCT index1) AS ips, max(${ARRIVED}) AS last ${from(datasetOf(own), "blob9")} GROUP BY path ORDER BY ips DESC LIMIT ${HANDED.paths}`),
     sql(own, `SELECT blob1 AS path, count(DISTINCT index1) AS ips ${from(missesOf(own), "blob8")} GROUP BY path ORDER BY ips DESC LIMIT ${HANDED.paths}`),

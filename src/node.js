@@ -9,6 +9,7 @@
 import { KEYS, canQuery, datasetOf, missesOf, sql, withoutIgnored, writeDoc } from "./store.js";
 import { HEADER, KINDS, LEARNED, LINK, readLink, signed } from "./link.js";
 import { TRAP_VERSION } from "./version.js";
+import { normalizeSites } from "./sites-list.js";
 import { beforeOf, countLearned, pieceFor, takePaths, takeSwitches } from "./before.js";
 
 const TABLE = "CREATE TABLE IF NOT EXISTS link (name TEXT PRIMARY KEY, at INTEGER NOT NULL, body TEXT NOT NULL) STRICT, WITHOUT ROWID";
@@ -99,7 +100,11 @@ async function fetchConfig(env, link, now) {
     const before = await noted(env, name);
     // One write for one that is as it was would use up the store's allowance.
     // Unless the store was emptied or replaced since.
-    if (before && before.body === text && (await env.LABYRINTH_KV.get(name)) !== null) continue;
+    if (before && before.body === text) {
+      if ((await env.LABYRINTH_KV.get(name)) !== null) continue;
+      // What was handed over about paths went with it.
+      if (name === KEYS.rules) await env.LABYRINTH_DB.prepare("DELETE FROM link WHERE name IN ('before paths', 'before done')").run();
+    }
     if (name === KEYS.rules) await takeSwitches(env, JSON.parse(text));
     else await writeDoc(env, name, JSON.parse(text));
     await note(env, name, Math.floor(now / 1000), text);
@@ -115,31 +120,45 @@ async function fetchConfig(env, link, now) {
 }
 
 // What was learned on these sites before they moved here: one of the three an hour, each
-// again once a day, until the dashboard's account has trapped nobody on them for a day.
+// again once a day, for as long as records from there still count. So those get fewer day by
+// day while this account's own get more, and both together are what one account would have.
 // It is kept in the database, as the store's writes are few.
 const kept = (env) => async (what) => {
   const row = await noted(env, `before ${what}`);
   return row && row.body ? JSON.parse(row.body) : null;
 };
-const ASK = { days: 60, quiet: 86400 };
+const ASK = { quiet: 30 * 86400 };
 async function fetchBefore(env, link, now) {
   const seconds = Math.floor(now / 1000);
-  const began = await noted(env, "before began");
-  if (!began) await note(env, "before began", seconds);
+  const doc = await noted(env, KEYS.sites);
+  const hosts = normalizeSites(doc && doc.body ? JSON.parse(doc.body) : null).sites.map((s) => s.host).sort().join(" ");
+  if (!hosts) return "";
+  let began = await noted(env, "before began");
+  // Another site has a time before of its own, so all of it begins anew.
+  if (!began || began.body !== hosts) {
+    await env.LABYRINTH_DB.prepare("DELETE FROM link WHERE name = 'before done'").run();
+    await env.LABYRINTH_DB.prepare("UPDATE link SET at = 0 WHERE name IN ('before paths', 'before pacing', 'before networks')").run();
+    await note(env, "before began", seconds, hosts);
+    began = { at: seconds, body: hosts };
+  }
   if (await noted(env, "before done")) return "";
+  // The one after the last that was tried, so that none that fails holds up the others.
+  const tried = await noted(env, "before tried");
+  const from = tried ? LEARNED.indexOf(tried.body) + 1 : 0;
   let next = "";
-  for (const what of LEARNED) {
+  for (const what of [...LEARNED.slice(from), ...LEARNED.slice(0, from)]) {
     const row = await noted(env, `before ${what}`);
     if (!next && (!row || row.at <= seconds - 86400)) next = what;
   }
   if (!next) return "";
+  await note(env, "before tried", seconds, next);
   const { status, said } = await call(link, "learned", { what: next }, now);
   if (status !== 200 || !Number.isInteger(said.at)) throw new Error(`the dashboard answered ${status} ${String(said.error || "").slice(0, 20)}`);
   if (next === "paths") await takePaths(env, said);
   await note(env, `before ${next}`, seconds, next === "paths" ? JSON.stringify({ at: said.at, last: said.last }) : JSON.stringify(said));
-  // The last of the three in a round tells whether there will be another.
-  const paths = next === LEARNED[LEARNED.length - 1] ? await kept(env)("paths") : null;
-  if (paths && (!(Number(paths.last) > seconds - ASK.quiet) || (began && seconds - Number(began.at) > ASK.days * 86400))) await note(env, "before done", seconds);
+  // Over once nothing from there counts any more. Where nobody was ever trapped, that is
+  // only known after as long a time.
+  if (next === "paths" && Math.max(Number(said.last) || 0, Number(began.at)) <= seconds - ASK.quiet) await note(env, "before done", seconds);
   return `${next} of before`;
 }
 

@@ -127,17 +127,91 @@ test("both ends: the time before comes over once a day until the sites have move
   assert.equal(Object.values(node.LABYRINTH_KV.doc(KEYS.returning).networks)[0], 3);
   assert.doesNotMatch(JSON.stringify([...node.LABYRINTH_KV.kv]) + JSON.stringify(node.LABYRINTH_DB.db.prepare("SELECT * FROM link").all()), /shop/i);
   assert.ok(asked.some(([who]) => who === "home") && asked.filter(([who]) => who === "home").every(([, q]) => !q.includes("shop.test")));
-  // Nobody came there any more: the next round is the last one.
+  // A quiet day is no move, and what comes there afterwards is handed over as well.
   await hours(48);
+  assert.ok(!given().includes("before done"));
+  // An emptied store gets back what was learned there.
+  node.LABYRINTH_KV.kv.delete(KEYS.rules);
+  await hours(5);
+  assert.equal(normalizeRules(node.LABYRINTH_KV.doc(KEYS.rules)).bait.length, 2);
+  // Nothing from there counts any more: that was the last round.
+  t.mock.timers.setTime(NOON + 32 * DAY);
+  await hours(4);
   assert.ok(given().includes("before done"));
   asked = [];
   await hours(24);
   assert.equal(asked.filter(([who]) => who === "home").length, 0);
   const said = (await readLearned(env)).get(1);
-  assert.deepEqual([said.traps, said.names, said.networks], [1, 1, 1]);
+  assert.deepEqual([said.traps, said.names, said.networks], [1, 1, 0], "the network of a month ago counts no more");
   const page = drawAccounts(await readAccounts(env, Date.now()), { learned: await readLearned(env), row: (...parts) => parts.join(""), hidden: () => "", here: "/settings", card: (a, b) => b, ago: () => "today" });
-  assert.match(page, /It has learned 1 traps?, 1 names? and 1 networks?/);
-  assert.equal(node.LABYRINTH_KV.puts.length < 200, true, `${node.LABYRINTH_KV.puts.length} writes in three days`);
+  assert.match(page, /It has learned 1 traps?, 1 names? and 0 networks?/);
+  assert.equal(node.LABYRINTH_KV.puts.length < 300, true, `${node.LABYRINTH_KV.puts.length} writes in four days`);
+  // One more site that moves there has a time before of its own.
+  await env.LABYRINTH_KV.put(KEYS.sites, JSON.stringify({ ...SITES, sites: [...SITES.sites, { host: "later.test", name: "Later", at: 9 }] }));
+  assert.equal(await changeAccount(env, "accountsave", new URLSearchParams({ id: "1", name: "Second", sites: "madeup.test later.test", daily: "1000" }), Date.now()), "");
+  forget();
+  asked = [];
+  await hours(4);
+  assert.ok(!given().includes("before done"));
+  assert.ok(asked.some(([who, q]) => who === "home" && q.includes("'later.test'")));
+});
+
+test("one of the three that fails holds up neither of the others", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: NOON });
+  const env = home();
+  const pair = await freshPair();
+  await connect(env, pair.open);
+  const node = { LABYRINTH_ROLE: "node", LABYRINTH_LINK: `${pair.open}.${pair.secret}@lab.test`, LABYRINTH_DB: d1(), LABYRINTH_KV: kvOf(), CF_ACCOUNT_ID: "node", LABYRINTH_AE_TOKEN: "t" };
+  mocked(t, env);
+  const there = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", async (url, init) => (String(url).endsWith("/node/learned") && init.body.includes("paths") ? new Response("", { status: 503 }) : there(url, init)));
+  for (let i = 0; i < 4 * 60; i++) {
+    await nodeScheduled(node, Date.now());
+    t.mock.timers.tick(MIN);
+  }
+  const names = node.LABYRINTH_DB.db.prepare("SELECT name FROM link WHERE name LIKE 'before %'").all().map((r) => r.name);
+  assert.ok(names.includes("before pacing") && names.includes("before networks") && !names.includes("before paths"));
+});
+
+test("a name under a site that is a site of its own stays out, and what can't be read is not guessed", async (t) => {
+  const env = home();
+  await env.LABYRINTH_KV.put(KEYS.sites, JSON.stringify({ ...SITES, sites: [...SITES.sites, { host: "docs.madeup.test", name: "Docs", at: 9 }] }));
+  await env.LABYRINTH_KV.put(KEYS.mine, JSON.stringify({ v: 1, on: true, nets: { "198.51.100.9": sec(NOON) } }));
+  const pair = await freshPair();
+  await connect(env, pair.open);
+  mocked(t, env);
+  const ask = async (turn) => {
+    const body = JSON.stringify({ what: "networks" }), url = new URL("https://lab.test/node/learned");
+    const headers = { [HEADER]: await signed(pair, { door: "learned", at: sec(turn), turn, body }), "content-length": String(body.length) };
+    return (await atDoor(new Request(url, { method: "POST", headers, body }), env, url, turn)).status;
+  };
+  assert.equal(await ask(NOON + 1000), 200);
+  assert.ok(asked[0][1].includes("'api.madeup.test'") && !asked[0][1].includes("docs.madeup.test"));
+  assert.ok(asked[0][1].includes("198.51.100.9"), "the owner's own address is left out");
+  asked = [];
+  const get = env.LABYRINTH_KV.get;
+  env.LABYRINTH_KV.get = async (key, how) => { if (key === KEYS.mine) throw new Error("limit exceeded"); return get.call(env.LABYRINTH_KV, key, how); };
+  assert.equal(await ask(NOON + 2000), 503);
+  assert.equal(asked.length, 0);
+  // A call too many costs no row of the accounts.
+  env.LABYRINTH_KV.get = get;
+  for (let i = 3; i <= HANDED.perDay; i++) await ask(NOON + i * 1000);
+  const turnOf = () => env.LABYRINTH_DB.db.prepare("SELECT turn FROM accounts").get().turn;
+  const before = turnOf();
+  assert.equal(await ask(NOON + 60000), 429);
+  assert.equal(turnOf(), before);
+});
+
+test("the largest handover stays small to work out", () => {
+  const paths = new Set(Array.from({ length: 2 * HANDED.paths }, (_, i) => `/made-up-${i % 50}/page-${i}`));
+  const tools = Array.from({ length: HANDED.tools }, (_, i) => ({ sig: i.toString(16).padStart(12, "0"), stack: "", ua: `made up tool ${i}` }));
+  const rules = { v: 1, bait: Array.from({ length: 250 }, (_, i) => ({ path: `/made-up-${i}/`, prefix: true, target: "Other" })), labels: Array.from({ length: 200 }, (_, i) => ({ ua: `tool ${i * 7}`, name: `T${i}` })), dismissed: [baitId("/made-up-1/page-1"), baitId("/elsewhere")] };
+  const cut = cutLearned({ rules, decisions: null }, paths, tools);
+  assert.deepEqual(cut.rules.bait.map((b) => b.path), Array.from({ length: 50 }, (_, i) => `/made-up-${i}/`));
+  assert.deepEqual(cut.rules.dismissed, [baitId("/made-up-1/page-1")]);
+  let best = Infinity;
+  for (let i = 0; i < 15; i++) { const at = performance.now(); cutLearned({ rules, decisions: null }, paths, tools); best = Math.min(best, performance.now() - at); }
+  console.log("cutLearned, ms:", best.toFixed(1));
 });
 
 test("an account may ask a few times a day, and only for one of the three", async (t) => {
