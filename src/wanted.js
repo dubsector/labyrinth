@@ -9,7 +9,7 @@
 import { esc, page, htmlResponse, secure, heading, freshNonce, views, VIEWS_CSS } from "./shell.js";
 import { sql, canQuery, readDoc, readDocForChange, writeDoc, withoutIgnored, isIgnored, datasetOf, dashboardPages, KEYS } from "./store.js";
 import { card, note, table, cell, numCell, when, fmt, duration, REPORT_CSS, REPORT_JS } from "./report.js";
-import { gangName, GANGS_CSS, normalizeGangs, nowOf } from "./gangs.js";
+import { gangBy, gangName, GANGS_CSS, normalizeGangs, nowOf } from "./gangs.js";
 import { normalizeKnown, readKnown } from "./known.js";
 import { normalizeRules, applyAction } from "./rules.js";
 import { networkOf } from "./budget.js";
@@ -208,7 +208,8 @@ export async function noteWanted(env, { now = Date.now() } = {}) {
     readDoc(env, KEYS.rules),
     readDoc(env, KEYS.sites),
   ]);
-  const { gangs } = normalizeGangs(gangsDoc);
+  const campaigns = normalizeGangs(gangsDoc);
+  const { gangs } = campaigns;
   const verdicts = new Map();
   for (const b of normalizeKnown(knownDoc).bots) if (b.role !== "network") for (const [ip, [verdict]] of Object.entries(b.ips)) verdicts.set(ip, verdict);
   const dismissed = new Set(normalizeRules(rulesDoc).dismissed);
@@ -228,9 +229,13 @@ export async function noteWanted(env, { now = Date.now() } = {}) {
       )
     : [];
   const found = rank({ acts, rows: rows.map((r) => ({ ...r, room: Number(r.inside) ? roomFor(r.kind, r.portal) : "" })), gangs, skip }, seconds);
-  const joined = (ip) => gangs.find((g) => Object.hasOwn(g.members, ip));
-  const doc = merge(await readDocForChange(env, KEYS.wanted), found, seconds, ({ id, ip }) =>
-    dismissed.has(decisionOf(id)) ? "You took it off the list" : ip && joined(ip) ? `Is part of ${gangName(joined(ip))} now` : ip && verdicts.get(ip) === "real" ? "Turned out to be a known service" : ""
+  // The campaign that one is part of now, when it was none of its own or had another number.
+  const joined = ({ gang, ip }) => {
+    const now = gang ? gangBy(campaigns, gang) : gangs.find((g) => Object.hasOwn(g.members, ip));
+    return now && now.id !== gang ? now : null;
+  };
+  const doc = merge(await readDocForChange(env, KEYS.wanted), found, seconds, ({ id, gang, ip }) =>
+    dismissed.has(decisionOf(id)) ? "You took it off the list" : joined({ gang, ip }) ? `Is part of ${gangName(joined({ gang, ip }))} now` : ip && verdicts.get(ip) === "real" ? "Turned out to be a known service" : ""
   );
   await writeDoc(env, KEYS.wanted, doc);
   return `${doc.list.length} on the list, from ${acts.length} and ${rows.length} rows`;

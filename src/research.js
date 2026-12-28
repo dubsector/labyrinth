@@ -133,14 +133,16 @@ export function patternsFrom(suggestions) {
 // A page is only ever opened when a search or a page before it led there: an address that a
 // scanner sent is no reason to open anything, and its host is ruled out altogether.
 const HOSTS = /(?:https?:\/\/|\+|mailto:[^@\s]*@|\bwww\.)?((?:[a-z0-9-]+\.)+[a-z]{2,})/gi;
+// What Labyrinth writes about a bot is no source for who the bot is.
+const OURS = "github.com/dubsector/labyrinth";
 const PUBLIC = /(^|\.)(github\.com|gitlab\.com|codeberg\.org|sourceforge\.net|pypi\.org|npmjs\.com)$/;
 export function toolsFor(patterns) {
   const many = Math.max(1, patterns.length);
   const said = patterns.flatMap((p) => [p.user_agent, ...(p.user_agents_seen || [])]).filter((ua) => typeof ua === "string").join(" ");
   const never = [...new Set([...said.matchAll(HOSTS)].map((m) => m[1].toLowerCase()))].filter((host) => !PUBLIC.test(host)).slice(0, 20);
   return [
-    { type: "web_search_20260318", name: "web_search", max_uses: Math.min(MAX_SEARCHES, 3 + 2 * many) },
-    { type: "web_fetch_20260318", name: "web_fetch", max_uses: Math.min(MAX_PAGES, 1 + many), max_content_tokens: 12000, url_sources: { user_input: { type: "none" } }, ...(never.length ? { blocked_domains: never } : {}) },
+    { type: "web_search_20260318", name: "web_search", max_uses: Math.min(MAX_SEARCHES, 3 + 2 * many), blocked_domains: [OURS] },
+    { type: "web_fetch_20260318", name: "web_fetch", max_uses: Math.min(MAX_PAGES, 1 + many), max_content_tokens: 12000, url_sources: { user_input: { type: "none" } }, blocked_domains: [OURS, ...never] },
   ];
 }
 

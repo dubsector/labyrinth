@@ -16,7 +16,7 @@ import { cisaDates } from "./cisa.js";
 import { esc, page, htmlResponse, secure, heading, freshNonce } from "./shell.js";
 import { sql, canQuery, readDoc, withoutIgnored, datasetOf, dashboardPages, KEYS } from "./store.js";
 import { card, note, table, cell, numCell, when, fmt, duration, addressCell, REPORT_CSS, REPORT_JS } from "./report.js";
-import { GANGS_CSS, normalizeGangs, gangName } from "./gangs.js";
+import { gangBy, GANGS_CSS, normalizeGangs, gangName } from "./gangs.js";
 import { marksOf, readBadges } from "./badges.js";
 import { switchesOf } from "./outside.js";
 
@@ -414,19 +414,20 @@ export async function payloads(request, env, ctx) {
     failure = await judge(env, String(ctx.form.get("id") || ""), ctx.form.get("word")).catch(() => "That could not be saved just now. Try again in a moment.");
     if (!failure) return new Response(null, { status: 303, headers: { location: `${ctx.base}/payloads`, "cache-control": "no-store", "x-robots-tag": "noindex" } });
   }
-  const [rows, sources, senders, gangs, badges, unknown, switches] = await Promise.all([
+  const [rows, sources, senders, campaigns, badges, unknown, switches] = await Promise.all([
     readPayloads(env),
     readSources(env),
     canQuery(env) ? sql(env, sendersQuery(env)).catch(() => ((failure = "How often each was sent could not be read just now."), [])) : [],
-    readDoc(env, KEYS.gangs).then((doc) => normalizeGangs(doc).gangs, () => []),
+    readDoc(env, KEYS.gangs).then(normalizeGangs, () => normalizeGangs(null)),
     readBadges(env).catch(() => null),
     readDoc(env, KEYS.unknown).catch(() => null),
     readDoc(env, KEYS.outside).catch(() => null),
   ]);
+  const { gangs } = campaigns;
   const asking = Boolean(env.LABYRINTH_CLAUDE_KEY) && switchesOf(switches).unknown;
   const dates = await cisaDates(env, switchesOf(switches, env));
   // Of one campaign only, from its row on the Campaigns page.
-  const one = ctx.url && ctx.url.searchParams.has("campaign") ? gangs.find((g) => String(g.id) === ctx.url.searchParams.get("campaign")) || null : undefined;
+  const one = ctx.url && ctx.url.searchParams.has("campaign") ? gangBy(campaigns, Number(ctx.url.searchParams.get("campaign"))) : undefined;
   let groups = groupPayloads(rows, senders);
   if (one) groups = groups.filter((g) => [...g.ips.keys()].some((ip) => Object.hasOwn(one.members, ip)));
   // Which of them came back. The page is there without it.

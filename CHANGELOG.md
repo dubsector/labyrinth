@@ -11,6 +11,14 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
+## Dashboard 0.103.0 (dashboard-v0.103.0)
+
+- Fixed: on the Most wanted page, a campaign that became part of another one was said to have been passed by others. Now it says which campaign it is part of.
+- A link to such a campaign, and its block list, lead to the one it is part of now. Before, they led nowhere.
+- Claude no longer reads Labyrinth's own pages on GitHub when it looks something up. An example in the release notes is no source for who a bot is.
+
+Sites need to do nothing.
+
 ## Dashboard 0.102.0 (dashboard-v0.102.0)
 
 - New under Settings, Users: **View as another role**. An owner sees every page the way a Viewer or an Analyst has it, and every button works as it does for them, until they go back. The server decides it, so it is a real test of what a role may do. Only an owner can start it, it can only take rights away, and it ends when you sign out. What you press meanwhile still counts, and the change log says when it began and ended.

@@ -78,6 +78,9 @@ test("a gang shows its addresses, and an address its gang", async () => {
   assert.match(gang.asked[0], /index1 IN \('192\.0\.2\.7', '198\.51\.100\.7'\)/);
   assert.equal(gang.outside.length, 0);
   for (const part of ["Night owls", "Its addresses", "/bot?ip=198.51.100.7"]) assert.ok(gang.html.includes(part), part);
+  // A number that became part of this one still leads here.
+  const old = await open("?campaign=2", { docs: { [KEYS.gangs]: { ...docs[KEYS.gangs], into: { 2: 4 } } }, people: [who("192.0.2.7"), who("198.51.100.7")] });
+  assert.deepEqual([old.status, old.html.includes("Night owls")], [200, true]);
   assert.match((await open("?ip=192.0.2.7", { docs })).html, /\/bot\?campaign=4">Night owls/);
 });
 
