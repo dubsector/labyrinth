@@ -16,8 +16,13 @@ export function grouped(n) {
   return whole.replace(/\B(?=(\d{3})+$)/g, ",") + (rest ? `.${rest}` : "");
 }
 
+// Characters nobody sees that turn the text around or hide in it, so that a name a bot sent
+// can't look like another one.
+const UNSEEN = /[\u200b\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
+// For the value of a field that is sent back: as it is, or a rule made from it would never fit.
+export const escField = (value) => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 export function esc(value) {
-  const s = String(value === undefined || value === null ? "" : value);
+  const s = String(value === undefined || value === null ? "" : value).replace(UNSEEN, "");
   if (!UNSAFE.test(s)) return s;
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
