@@ -37,6 +37,9 @@ export function onDashboardHost(env, hostname) {
 // only traps and records, which is also what a Worker with no role does.
 export const isDashboardRole = (env) => String((env && env.LABYRINTH_ROLE) || "").trim().toLowerCase() === "dashboard";
 
+// One in another Cloudflare account, which sends its records to the dashboard (node.js).
+export const isNodeRole = (env) => String((env && env.LABYRINTH_ROLE) || "").trim().toLowerCase() === "node";
+
 // A path without its one trailing slash, so "/lab/" is "/lab"; "/" stays as it
 // is. Written without a pattern on purpose: the path is whatever a scanner
 // sent, and a pattern for "the slashes at the end" takes quadratic time on a
@@ -168,11 +171,24 @@ export function isIgnored(env, ip) {
 // The Sites page's test hits are saved under this instead of an address, and
 // left out with the owner's own.
 export const CHECK_IP = "labyrinth-check";
+//
+// Records of other accounts (accounts.js) are left out as well, unless the caller asks for
+// them: LABYRINTH_ACCOUNT is "home" once there are any, "all", or the number of one. It is
+// not set where no account was ever connected, and the question is then as it always was.
+const accountIs = (which) => (!which || which === "all" ? "" : which === "home" || which === "only" ? " AND double10 < 2" : ` AND floor(double10 / 2) = ${Math.floor(Number(which))}`);
+export const ofAccount = (env, which) => (env && env.LABYRINTH_ACCOUNT ? { ...env, LABYRINTH_ACCOUNT: which } : env);
+// For what fills in a gap: the account that is looked at, and this one when it is all of them.
+export const oneOf = (env) => accountIs(env && env.LABYRINTH_ACCOUNT && (env.LABYRINTH_ACCOUNT === "all" ? "home" : env.LABYRINTH_ACCOUNT));
+export const onlyHere = (env) => accountIs(env && env.LABYRINTH_ACCOUNT && "home");
+// When it happened: a record from another account says how late it came (link.js).
+export const ARRIVED = "toUnixTimestamp(timestamp)";
+export const happened = (env) => (env && env.LABYRINTH_ACCOUNT ? `(${ARRIVED} - floor(double17 / 1024))` : ARRIVED);
 export function withoutIgnored(env, now = Date.now()) {
   const list = [...ignoredIps({ LABYRINTH_IGNORE_IPS: env && env.LABYRINTH_IGNORE_IPS }), CHECK_IP];
   const mine = env && env.LABYRINTH_MINE && env.LABYRINTH_MINE.on ? Object.entries(env.LABYRINTH_MINE.nets) : [];
   const tests = (env && env.LABYRINTH_MINE && env.LABYRINTH_MINE.tests) || [];
   return (
+    accountIs(env && env.LABYRINTH_ACCOUNT) +
     ` AND index1 NOT IN (${list.map((ip) => `'${ip}'`).join(", ")})` +
     mine
       .map(([net, seen]) => {

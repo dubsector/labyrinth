@@ -16,6 +16,7 @@
 // Everything here except the numbers was chosen by whoever was scanning (paths,
 // user agents) or comes from a registry (network names), so every value goes
 // through esc() on its way into the page.
+import { ARRIVED } from "./store.js";
 import { placeName } from "./planted.js";
 import { esc, grouped, SEG_CSS } from "./shell.js";
 import { EXPORT_LIB, TABLE_JS, tableTools } from "./tables.js";
@@ -120,7 +121,7 @@ const fromOf = (dataset, range, site, except) => `FROM ${dataset} WHERE timestam
 
 // except is a ready-made piece of WHERE clause from the caller (the owner's
 // own addresses to leave out), or nothing.
-function queries(dataset, range, site, except, only = null, busiest = FOLD_LIMIT, now = 0) {
+function queries(dataset, range, site, except, only = null, busiest = FOLD_LIMIT, now = 0, time = ARRIVED) {
   const these = only ? ` AND index1 IN (${only.map((ip) => `'${ip}'`).join(", ")})` : "";
   const recent = fromOf(dataset, range, "", except + these);
   const here = hereOf(site);
@@ -140,16 +141,16 @@ function queries(dataset, range, site, except, only = null, busiest = FOLD_LIMIT
       `SELECT ${n}, ${ms}, count(DISTINCT index1) AS ips, SUM(double3 * _sample_interval) AS stayed, ` +
       `sumIf(_sample_interval, double2 > 0) AS timed ${from} LIMIT 1`,
     // What the numbers on top are held against, and what each address lost, then and now.
-    was: `SELECT blob5 AS asn, blob6 AS org, blob7 AS country, ${n}, ${ms}, count(DISTINCT index1) AS ips, min(toUnixTimestamp(timestamp)) AS began ${earlier} GROUP BY asn, org, country ORDER BY n DESC LIMIT 2000`,
+    was: `SELECT blob5 AS asn, blob6 AS org, blob7 AS country, ${n}, ${ms}, count(DISTINCT index1) AS ips, min(${time}) AS began ${earlier} GROUP BY asn, org, country ORDER BY n DESC LIMIT 2000`,
     each:
-      `SELECT index1 AS ip, sum(if(toUnixTimestamp(timestamp) > ${since}, double2, double2 * 0) * _sample_interval) AS held, ` +
-      `sum(if(toUnixTimestamp(timestamp) > ${since}, double2 * 0, double2) * _sample_interval) AS before ${twice}${except}${here} AND double2 > 0 GROUP BY ip LIMIT ${EACH_LIMIT}`,
+      `SELECT index1 AS ip, sum(if(${time} > ${since}, double2, double2 * 0) * _sample_interval) AS held, ` +
+      `sum(if(${time} > ${since}, double2 * 0, double2) * _sample_interval) AS before ${twice}${except}${here} AND double2 > 0 GROUP BY ip LIMIT ${EACH_LIMIT}`,
     // The versions of the maze that these probes met, and since when.
-    versions: `SELECT blob16 AS v, min(toUnixTimestamp(timestamp)) AS t ${from} GROUP BY v ORDER BY t LIMIT 300`,
+    versions: `SELECT blob16 AS v, min(${time}) AS t ${from} GROUP BY v ORDER BY t LIMIT 300`,
     // Probes stored before the network was recorded, by address (see backfill()).
     blank: `SELECT index1 AS ip, ${n}, ${ms} ${from} AND blob5 = '' GROUP BY ip ORDER BY n DESC LIMIT ${FOLD_LIMIT}`,
     sites: `SELECT blob9 AS k, ${n} ${recent} GROUP BY k ORDER BY n DESC LIMIT 30`,
-    time: `SELECT intDiv(toUInt32(timestamp), ${range.bucket}) * ${range.bucket} AS t, ${n}, ${ms} ${from} GROUP BY t ORDER BY t LIMIT 1000`,
+    time: `SELECT intDiv(toUInt32(${time === ARRIVED ? "timestamp" : time}), ${range.bucket}) * ${range.bucket} AS t, ${n}, ${ms} ${from}${time === ARRIVED ? "" : ` AND ${time} > ${now - range.days * DAY}`} GROUP BY t ORDER BY t LIMIT 1000`,
     networks: `SELECT blob5 AS asn, blob6 AS org, ${n}, ${ms} ${from} GROUP BY asn, org ORDER BY n DESC LIMIT ${FOLD_LIMIT}`,
     countries: `SELECT blob7 AS k, ${n} ${from} GROUP BY k ORDER BY n DESC LIMIT 300`,
     paths: `SELECT blob1 AS k, blob2 AS kind, ${n} ${from} GROUP BY k, kind ORDER BY n DESC LIMIT ${FOLD_LIMIT}`,
@@ -168,23 +169,23 @@ function queries(dataset, range, site, except, only = null, busiest = FOLD_LIMIT
     // One row per IP, as long as the IP stays on one network.
     sources:
       `SELECT index1 AS ip, blob5 AS asn, blob6 AS org, blob7 AS country, ${n}, ${ms}, count(DISTINCT blob1) AS paths, ` +
-      `min(toUnixTimestamp(timestamp)) AS first, max(toUnixTimestamp(timestamp)) AS last ` +
+      `min(${time}) AS first, max(${time}) AS last ` +
       `${from} GROUP BY ip, asn, org, country ORDER BY n DESC LIMIT ${busiest}`,
     // Lures (lures.js): how many addresses were shown a note, and who came
     // back through a lure. double6 is the lure, double7 says how (record.js).
     noted: `SELECT count(DISTINCT index1) AS ips ${from} AND blob18 != '' LIMIT 1`,
     followed:
       `SELECT index1 AS ip, blob3 AS tool, blob4 AS ua, blob12 AS sig, blob13 AS stack, blob5 AS asn, blob6 AS org, double6 AS lure, double7 AS flags, blob19 AS token, ${n}, ` +
-      `max(toUnixTimestamp(timestamp)) AS last ${from} AND double6 > 0 GROUP BY ip, tool, ua, sig, stack, asn, org, lure, flags, token ORDER BY last DESC LIMIT 100`,
+      `max(${time}) AS last ${from} AND double6 > 0 GROUP BY ip, tool, ua, sig, stack, asn, org, lure, flags, token ORDER BY last DESC LIMIT 100`,
     // Which planted keys came back, by where they had been lying (planted.js).
     keys: `SELECT double14 AS place, count(DISTINCT index1) AS ips ${from} AND double14 > 0 GROUP BY place ORDER BY ips DESC LIMIT 20`,
     // Who each note was first shown to, to tell where one that was handed on
     // came from. A note's token is the same for a whole network and week.
     issued:
-      `SELECT blob18 AS issued, blob5 AS asn, blob6 AS org, min(toUnixTimestamp(timestamp)) AS first ${from} AND blob18 != '' ` +
+      `SELECT blob18 AS issued, blob5 AS asn, blob6 AS org, min(${time}) AS first ${from} AND blob18 != '' ` +
       `GROUP BY issued, asn, org ORDER BY first DESC LIMIT ${FOLD_LIMIT}`,
     recent:
-      `SELECT toUnixTimestamp(timestamp) AS t, index1 AS ip, blob1 AS path, blob2 AS kind, blob3 AS tool, ` +
+      `SELECT ${time} AS t, index1 AS ip, blob1 AS path, blob2 AS kind, blob3 AS tool, ` +
       `blob4 AS ua, blob5 AS asn, blob6 AS org, blob7 AS country, blob8 AS city, double2 AS ms, ` +
       `blob9 AS site, blob11 AS pace, blob12 AS sig, blob13 AS stack, double4 AS planned ` +
       `${from} ORDER BY t DESC LIMIT ${RECENT_LIMIT}`,
@@ -544,7 +545,7 @@ const sourceTable = (rows, file, bot, marks, cut, called, stepAt, triedIn) =>
 // (see fillNetworks in daily.js) and that answer is used here.
 const ADDRESS = /^[0-9a-f:.]{3,45}$/;
 const LOOKUP_WAIT = 700;
-async function backfill(run, dataset, results, lookedUp, lookup) {
+async function backfill(run, dataset, results, lookedUp, lookup, own) {
   const blank = (r) => !text(r.asn) && ADDRESS.test(text(r.ip));
   const wanted = new Set();
   const listed = [results.recent, results.sources].filter(Boolean).map((r) => r.rows);
@@ -556,7 +557,7 @@ async function backfill(run, dataset, results, lookedUp, lookup) {
   try {
     known = await run(
       `SELECT index1 AS ip, blob5 AS asn, blob6 AS org, blob7 AS country, blob8 AS city, SUM(_sample_interval) AS n FROM ${dataset} ` +
-        `WHERE timestamp > NOW() - INTERVAL '90' DAY AND blob5 != '' AND index1 IN (${[...wanted].slice(0, 400).map((ip) => `'${ip}'`).join(", ")}) ` +
+        `WHERE timestamp > NOW() - INTERVAL '90' DAY AND blob5 != '' AND index1 IN (${[...wanted].slice(0, 400).map((ip) => `'${ip}'`).join(", ")})${own} ` +
         `GROUP BY ip, asn, org, country, city ORDER BY n DESC LIMIT 1000`
     );
   } catch {
@@ -633,7 +634,7 @@ function foundOnce(name, look) {
 // of one piece, and returns the answers: { key, range, site, results }, where
 // results holds { rows, error? } under each query's name. A question that
 // fails leaves its own card saying so; the rest of the page is still drawn.
-export async function collect(run, { dataset, range: wanted, site: wantedSite, except = "", networks, lookup, piece = "", only = "", rules = null, kits = null, verdicts = null, signs = {}, remember = false, now = Math.floor(Date.now() / 1000) }) {
+export async function collect(run, { dataset, range: wanted, site: wantedSite, except = "", own = "", time = ARRIVED, networks, lookup, piece = "", only = "", rules = null, kits = null, verdicts = null, signs = {}, remember = false, now = Math.floor(Date.now() / 1000) }) {
   const key = Object.hasOwn(RANGES, wanted || "") ? wanted : DEFAULT_RANGE;
   const range = RANGES[key];
   const site = SITE.test(wantedSite || "") ? oneSite(wantedSite) : "";
@@ -661,14 +662,14 @@ export async function collect(run, { dataset, range: wanted, site: wantedSite, e
     picked = { ...pick, ...(await (remember ? foundOnce(JSON.stringify([from, pick.of, pick.name]), look) : look())) };
     except += picked.where;
   }
-  const all = queries(dataset, range, site, except, null, piece === "busiest" ? SOURCE_LIMIT + 1 : FOLD_LIMIT, now);
+  const all = queries(dataset, range, site, except, null, piece === "busiest" ? SOURCE_LIMIT + 1 : FOLD_LIMIT, now, time);
   await Promise.all(answer(all, part ? part.ask : Object.keys(all)));
   if (part && part.then) {
     const ips = [...new Set(results[part.by].rows.map((r) => text(r.ip)).filter((ip) => ADDRESS.test(ip)))];
-    if (ips.length) await Promise.all(answer(queries(dataset, range, site, except, ips, FOLD_LIMIT, now), part.then));
+    if (ips.length) await Promise.all(answer(queries(dataset, range, site, except, ips, FOLD_LIMIT, now, time), part.then));
     else for (const name of part.then) results[name] = { rows: [] };
   }
-  if (part ? piece !== "who" : results.blank.rows.length) await backfill(run, dataset, results, networks, lookup);
+  if (part ? piece !== "who" : results.blank.rows.length) await backfill(run, dataset, results, networks, lookup, own);
   return { key, range, site, results, picked };
 }
 
@@ -709,11 +710,11 @@ export function newVersions(rows, bucket) {
 
 // The raw data, for research: every stored row in the range, not the few
 // hundred the tables above list. The links go to the export page (export.js).
-function rawCard(exportBase, key, range, site) {
+function rawCard(exportBase, key, range, site, account = "") {
   const row = (what, label, about) => {
     const ranged = what === "probes" || what === "misses";
-    const href = `${exportBase}?what=${what}${ranged ? `&amp;range=${key}${site ? `&amp;site=${encodeURIComponent(site)}` : ""}` : ""}`;
-    const file = `labyrinth-${what}${ranged ? `-${key}${site ? `-${site}` : ""}` : ""}`;
+    const href = `${exportBase}?what=${what}${ranged ? `&amp;range=${key}${site ? `&amp;site=${encodeURIComponent(site)}` : ""}${account ? `&amp;account=${account}` : ""}` : ""}`;
+    const file = `labyrinth-${what}${ranged ? `-${key}${site ? `-${site}` : ""}${account ? `-account-${account}` : ""}` : ""}`;
     return (
       `<div class="raw"><div class="what"><b>${label}</b><span>${about}</span></div>` +
       // No download attribute: the answer says itself that it is a file to keep,
@@ -761,7 +762,7 @@ function newsPart(news) {
 // page's own address, exportBase the export page's (leave it out and the raw
 // data card is left out), rules the owner's learned names (optional), and now
 // the time the page is drawn for, in unix seconds.
-export function render({ key, range, site, results, picked = null }, { base, botPage = "", livePage = "", marks = null, verdicts = null, exportBase, rules, names = new Map(), listed = null, hiding, kits = null, news = null, signs = {}, now = Math.floor(Date.now() / 1000), piece = "" }) {
+export function render({ key, range, site, results, picked = null }, { base, botPage = "", livePage = "", marks = null, verdicts = null, exportBase, rules, names = new Map(), listed = null, hiding, kits = null, news = null, signs = {}, account = "", now = Math.floor(Date.now() / 1000), piece = "" }) {
   const file = `${key}${site ? `-${site}` : ""}`;
   // Whether this answer draws what belongs to that piece.
   const draws = (name) => !piece || piece === name;
@@ -785,7 +786,7 @@ export function render({ key, range, site, results, picked = null }, { base, bot
   // The address of this page with something about it changed, and rows that lead to the
   // page for the bots behind their name.
   const link = (rangeKey, siteName, hide = hiding, only = picked && pickValue(picked.of, picked.name)) =>
-    `${base}?range=${rangeKey}${siteName ? `&amp;site=${encodeURIComponent(siteName)}` : ""}${hide ? "&amp;known=hide" : ""}${only ? `&amp;only=${encodeURIComponent(only)}` : ""}`;
+    `${base}?range=${rangeKey}${siteName ? `&amp;site=${encodeURIComponent(siteName)}` : ""}${hide ? "&amp;known=hide" : ""}${only ? `&amp;only=${encodeURIComponent(only)}` : ""}${account ? `&amp;account=${account}` : ""}`;
   const linked = (of, rows) => rows.map((r) => (pickValue(of, r.label) ? { ...r, href: link(key, site, hiding, pickValue(of, r.label)) } : r));
 
   const whatFor = () =>
@@ -962,7 +963,7 @@ export function render({ key, range, site, results, picked = null }, { base, bot
     later("who", "visitors", "", visited, "full") +
     later("latest", "latest", "Latest probes", latest, "full") +
     later("busiest", "busiest", "Busiest IPs", busiest, "full") +
-    (exportBase ? rawCard(exportBase, key, range, site) : "") +
+    (exportBase ? rawCard(exportBase, key, range, site, account) : "") +
     `</div><div id="tip" hidden></div>`
   );
 }
@@ -1093,8 +1094,10 @@ const KEEP = 60000;
 // Each page's content as nodes, by address. Only copies are ever put on screen.
 const pages = new Map();
 const wrap = document.querySelector(".wrap");
-const picks = () => (wrap ? [...wrap.querySelectorAll(".filters nav a")] : []);
-const PICK = ".filters nav a, .rows .lbl a";
+const picks = () => (wrap ? [...wrap.querySelectorAll(PICKED)] : []);
+// Not the choice of an account: that is a page of its own.
+const PICKED = ".filters nav:not([aria-label=Account]) a";
+const PICK = PICKED + ", .rows .lbl a";
 const nodesOf = (text) => new DOMParser().parseFromString(text, "text/html");
 async function textAt(href) {
   const res = await fetch(href, { credentials: "same-origin" });
@@ -1144,6 +1147,8 @@ let asked = 0;
 const remember = (href) => {
   const at = new URL(href, location.href);
   at.searchParams.delete("only");
+  at.searchParams.delete("account");
+  if (!at.search) return;
   document.cookie = "labyrinth_view=" + encodeURIComponent(at.search.slice(1)) + "; Path=" + at.pathname + "; Max-Age=31536000; Secure; SameSite=Lax";
 };
 async function go(href, push, quietly, fromList) {
@@ -1178,7 +1183,7 @@ async function go(href, push, quietly, fromList) {
 }
 if (picks().length) {
   // The address says what is shown, also where the last choice was taken up.
-  if (!location.search) {
+  if (![...new URLSearchParams(location.search).keys()].some((name) => name !== "account")) {
     const shown = wrap.querySelector('.filters nav[aria-label="Time range"] a[aria-current]');
     if (shown) history.replaceState(null, "", shown.href);
   } else remember(location.href);
@@ -1196,7 +1201,7 @@ if (picks().length) {
   let resting = 0;
   wrap.addEventListener("pointerover", (e) => {
     clearTimeout(resting);
-    const link = e.target.closest(".filters nav a");
+    const link = e.target.closest(PICKED);
     if (link) resting = setTimeout(() => pageAt(link.href).catch(() => {}), 120);
   });
   addEventListener("popstate", () => go(location.href, false));

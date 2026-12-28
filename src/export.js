@@ -188,6 +188,10 @@ export function addressRows({ gangs, known, badges, returning }, leaveOut = () =
 }
 
 // The guide itself, as rows like any other export.
+const ACCOUNT_ROWS = [
+  ...["probes", "misses"].map((file) => ({ file, column: "account", meaning: "The number of the Cloudflare account it is from. 0 is the one of the dashboard." })),
+  { file: "probes", column: "seconds_late", meaning: "How many seconds after it was recorded it arrived here. time is when it arrived, so take these off." },
+];
 export const columnRows = () =>
   Object.entries(ABOUT).flatMap(([file, about]) => (COLUMNS[file] ? COLUMNS[file].map(([, name]) => name) : ADDRESSES).map((column) => ({ file, column, meaning: about[column] })));
 
@@ -196,6 +200,11 @@ export const columnRows = () =>
 // leaves the address out unless its owner asked for it.
 export const columnsOf = (what, { addresses = true } = {}) =>
   COLUMNS[what].filter(([column]) => addresses || column !== "index1").map(([column, name]) => `${column} AS ${name}`).join(", ");
+// With other accounts connected, two columns hold a second thing (link.js). Here they are
+// taken apart again, and each line says which account it is from and how late it came.
+const SHARED = { "double10 AS unknown_name": "double10 - 2 * floor(double10 / 2) AS unknown_name", "double17 AS lookup_ms": "double17 - 1024 * floor(double17 / 1024) AS lookup_ms" };
+const takenApart = (columns, what) =>
+  `${columns.replace(/double1[07] AS \w+/g, (c) => SHARED[c] || c)}, floor(double10 / 2) AS account${what === "probes" ? ", floor(double17 / 1024) AS seconds_late" : ""}`;
 
 // The one query an export sends, and the name of the file it becomes, or
 // { error } when what was asked for is not on the short lists above. Nothing
@@ -216,10 +225,10 @@ export function exportQuery(env, { what, range, site }) {
   const dataset = what === "probes" ? datasetOf(env) : missesOf(env);
   return {
     text:
-      `SELECT ${columnsOf(what)} FROM ${dataset} ` +
+      `SELECT ${env.LABYRINTH_ACCOUNT ? takenApart(columnsOf(what), what) : columnsOf(what)} FROM ${dataset} ` +
       `WHERE timestamp > NOW() - INTERVAL '${RANGES[range].days}' DAY${withoutIgnored(env)}` +
       `${quoted ? ` AND ${SITE_COLUMN[what]} IN (${quoted})` : ""} ORDER BY time FORMAT JSONEachRow`,
-    file: `labyrinth-${what}-${range}${quoted ? `-${oneSite(site)}` : ""}-${new Date().toISOString().slice(0, 10)}.ndjson`,
+    file: `labyrinth-${what}-${range}${quoted ? `-${oneSite(site)}` : ""}${env.LABYRINTH_ACCOUNT ? `-account-${env.LABYRINTH_ACCOUNT}` : ""}-${new Date().toISOString().slice(0, 10)}.ndjson`,
   };
 }
 
@@ -340,7 +349,7 @@ export async function exportPage(request, env, ctx) {
   const what = asked.get("what");
   if (/^experiment-/.test(what || "")) return researchPage(request, env, asked, (ctx.session && ctx.session.role) || "owner");
   if (what === "addresses" || what === "columns") {
-    let rows = columnRows();
+    let rows = [...columnRows(), ...(env.LABYRINTH_ACCOUNT ? ACCOUNT_ROWS : [])];
     if (what === "addresses") {
       const [gangs, known, badges, returning] = await Promise.all(["gangs", "known", "badges", "returning"].map((name) => (name === "badges" ? readBadges(env) : readDoc(env, KEYS[name]))));
       rows = addressRows({ gangs, known, badges, returning }, (ip) => isIgnored(env, ip));

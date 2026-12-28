@@ -98,7 +98,7 @@ async function known(env) {
     asking = now;
     try {
       const { at, docs: [doc, usage] } = await nearAt(env, [KEYS.maze, KEYS.usage]);
-      held = { kv, at: Date.now(), read: at, doc: normalizeMaze(doc), usage };
+      held = { kv, at: Date.now(), read: at, fetched: doc ? doc.fetched : 0, doc: normalizeMaze(doc), usage };
     } catch (err) {
       console.log("labyrinth", "could not read what the maze learned:", String(err && err.message));
       held = { ...held, kv, at: Date.now() };
@@ -106,6 +106,10 @@ async function known(env) {
   }
   return held;
 }
+
+// In another account (node.js) the plan is a copy, and `fetched` is when the dashboard gave
+// it. A new one begins 20 minutes after it is made, so an older copy may not be in force.
+const FETCHED_MS = 19 * 60 * 1000;
 
 // ---- one visitor ---------------------------------------------------------------------
 
@@ -118,8 +122,8 @@ async function known(env) {
 //   host: the name that was asked. One that is on a list of dangerous sites, or under one that is, has no line that Claude
 //     wrote, and nothing is written down of it, as it had no chance of one either
 export async function trialsOf(env, { ip, can, host = "", now = Date.now() }) {
-  const { doc, read } = await known(env);
-  const fresh = Date.now() - read <= TRIALS.maxAgeMs;
+  const { doc, read, fetched } = await known(env);
+  const fresh = Date.now() - read <= TRIALS.maxAgeMs && !(fetched && Date.now() - fetched > FETCHED_MS);
   const isListed = Object.keys(doc.flagged).some((name) => host === name || host.endsWith(`.${name}`));
   const made = new Map();
   return (part, its = null) => {

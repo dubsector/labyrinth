@@ -12,6 +12,7 @@
 // seconds. That is one request and one query, or none while the last answer is fresh:
 // 240 requests an hour of the 100,000 a day. The first answer goes back an hour, the ones
 // after it only as far as what is new, so that a burst has room.
+import { accountNav } from "./accounts.js";
 import { sql, canQuery, readDoc, withoutIgnored, datasetOf, KEYS } from "./store.js";
 import { page, htmlResponse, secure, heading, freshNonce, MINOTAUR } from "./shell.js";
 import { afterFor } from "./classify.js";
@@ -22,7 +23,7 @@ import { readSpot } from "./distance.js";
 import { GATES, LAND } from "./gates.js";
 import { COASTS, BORDERS, OPEN, LANDS, middleOf } from "./lands.js";
 
-export const LIVE = { every: 15, kept: 10, rows: 300, back: 3600, over: 180, behind: 90, idle: 1800, arcs: 40, lines: 30, trail: 600, trails: 80 };
+export const LIVE = { every: 15, kept: 10, rows: 300, back: 3600, over: 180, behind: 90, away: 210, idle: 1800, arcs: 40, lines: 30, trail: 600, trails: 80 };
 
 // What they were after, in the words of the Activity page, with the color for the dark and
 // the one for daylight. Whatever is not here has the last one. Green is Labyrinth's own.
@@ -97,21 +98,31 @@ async function again(name, seconds, make, now) {
   return answer;
 }
 
+// A probe of another account arrives a second or two after it happened (soon.js) and has its
+// own time. One that came with the round of every minute is too late for that, and those come
+// many at once: each is shown the same while later, one after another as they were there.
+export function inStep(r) {
+  if (!(Number(r.tag) >= 2)) return r;
+  const late = Math.floor(Number(r.late) / 1024);
+  return { ...r, t: Number(r.t) - late + (late > 20 ? LIVE.away : 0) };
+}
+
 //   after: the newest probe that the page knows, in seconds, or 0. Some turn up late, so an
 //          answer goes back a while before that. In steps, for pages that share a query.
 export async function newest(env, now = Date.now(), after = 0) {
-  const since = Math.floor(now / 1000) - LIVE.back, begin = Math.max(since, after > 0 ? Math.floor((after - LIVE.over) / 30) * 30 : 0);
+  const since = Math.floor(now / 1000) - LIVE.back, many = Boolean(env.LABYRINTH_ACCOUNT);
+  const begin = Math.max(since, after > 0 ? Math.floor((after - LIVE.over - (many ? LIVE.away : 0)) / 30) * 30 : 0);
   // Whom to leave out can change from one minute to the next, so it is a part of the name.
   const others = withoutIgnored(env, now);
   const from = `FROM ${datasetOf(env)} WHERE toUnixTimestamp(timestamp) >= `;
   const [bots, hour] = await Promise.all([
     again(`bots ${begin === since ? 0 : begin} ${others}`, LIVE.kept, async () => {
       const [rows, rules, decisions] = await Promise.all([
-        sql(env, `SELECT toUnixTimestamp(timestamp) AS t, index1 AS ip, blob1 AS path, blob2 AS kind, blob5 AS asn, blob7 AS country, blob8 AS city, double1 AS spot, double2 AS ms, double3 AS stayed ${from}${begin}${others} ORDER BY t DESC LIMIT ${LIVE.rows}`),
+        sql(env, `SELECT toUnixTimestamp(timestamp) AS t, index1 AS ip, blob1 AS path, blob2 AS kind, blob5 AS asn, blob7 AS country, blob8 AS city, double1 AS spot, double2 AS ms, double3 AS stayed${many ? ", double10 AS tag, double17 AS late" : ""} ${from}${begin}${others} ORDER BY t DESC LIMIT ${LIVE.rows}`),
         readDoc(env, KEYS.rules),
         readDoc(env, KEYS.decisions),
       ]);
-      return drawnFrom(rows, afterFor(withDecisions(normalizeRules(rules), decisions)));
+      return drawnFrom(many ? rows.map(inStep) : rows, afterFor(withDecisions(normalizeRules(rules), decisions)));
     }, now),
     again(`hour ${others}`, 60, async () => {
       const [r = {}] = await sql(env, `SELECT sum(_sample_interval) AS n, sum(double2 * _sample_interval) AS ms ${from}${since}${others}`);
@@ -153,9 +164,9 @@ const LIVE_CSS =
   `@media (max-width:640px){.tiles.four{grid-template-columns:repeat(2,minmax(0,1fr))}.tiles.four .tile:last-child{grid-column:1/-1}.come .held{grid-row:3;grid-column:2;text-align:left}.come .held b{display:inline;font-size:14px;margin-right:.4em}.live{gap:.75rem}}`;
 
 const tile = (title, id, says, cls = "") => `<section class="card tile${cls}"><h2>${title}</h2><div class="big" id="${id}">-</div><p class="note">${says}</p></section>`;
-export function drawLive() {
+export function drawLive(many = false) {
   return (
-    `<p class="lead">Bots as they walk into the Labyrinth. A dot is where a bot's address is registered, which is often a data center and not where a person sits. A green diamond is a gate: the Cloudflare data center that caught it.</p>` +
+    `<p class="lead">Bots as they walk into the Labyrinth. A dot is where a bot's address is registered, which is often a data center and not where a person sits. A green diamond is a gate: the Cloudflare data center that caught it.${many ? " Bots on another account come in the same way. When there are too many at once, some come a few minutes later." : ""}</p>` +
     `<div class="tiles four">` +
     tile("Stuck", "n-now", "Addresses waiting for an answer, as it was a minute and a half ago. A long wait is only known near its end, so there can be more.", " hero") +
     tile("In the last hour", "n-hour", "Trapped requests.") +
@@ -172,8 +183,8 @@ export function drawLive() {
 }
 export async function live(request, env, { session, base, pages }) {
   const nonce = freshNonce();
-  const has = { ask: pages.liveNew, bot: pages.bot, home: pages.live, ...LIVE, gates: GATES, land: LAND, coasts: COASTS, borders: BORDERS, open: OPEN, lands: LANDS, names: KINDS.map(([name]) => name), mark: MINOTAUR.flatMap((row, y) => row.map(([a, b]) => [a, y, b - a + 1])) };
-  return htmlResponse(page("Labyrinth: live", heading(session, base, "live") + drawLive(), { app: base, css: REPORT_CSS + LIVE_CSS, script: `const HAS = ${JSON.stringify(has).replace(/</g, "\\u003c")};${LIVE_JS}`, nonce }), 200, [secure(nonce, true)]);
+  const has = { ask: pages.liveNew + (env.LABYRINTH_ACCOUNT ? `?account=${env.LABYRINTH_ACCOUNT}` : ""), bot: pages.bot, home: pages.live, ...LIVE, gates: GATES, land: LAND, coasts: COASTS, borders: BORDERS, open: OPEN, lands: LANDS, names: KINDS.map(([name]) => name), mark: MINOTAUR.flatMap((row, y) => row.map(([a, b]) => [a, y, b - a + 1])) };
+  return htmlResponse(page("Labyrinth: live", heading(session, base, "live") + accountNav(env, pages.live) + drawLive(Boolean(env.LABYRINTH_ACCOUNT)), { app: base, css: REPORT_CSS + LIVE_CSS, script: `const HAS = ${JSON.stringify(has).replace(/</g, "\\u003c")};${LIVE_JS}`, nonce }), 200, [secure(nonce, true)]);
 }
 
 // Runs in the browser. What a scanner sent only ever goes in through textContent.
@@ -965,7 +976,7 @@ async function ask() {
   busy = true;
   asked = Date.now();
   try {
-    const res = await fetch(HAS.ask + (newest ? "?after=" + newest : ""), { credentials: "same-origin", signal: AbortSignal.timeout(HAS.every * 1000), headers: { accept: "application/json" } });
+    const res = await fetch(HAS.ask + (newest ? (HAS.ask.includes("?") ? "&" : "?") + "after=" + newest : ""), { credentials: "same-origin", signal: AbortSignal.timeout(HAS.every * 1000), headers: { accept: "application/json" } });
     if (res.status === 401 || res.status === 403) over = "Your session has ended. Reload the page to sign in again.";
     else if (!res.ok) wrong = "The dashboard has no answer just now. Trying again.";
     else take(await res.json());

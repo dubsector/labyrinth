@@ -7,7 +7,7 @@
 // made of our own words, an address, times, a number and paths from the list below. Sites
 // with a fake company are left out altogether, and so is every bot that was on one.
 import { esc, page, htmlResponse, secure, heading, freshNonce, views, VIEWS_CSS } from "./shell.js";
-import { sql, canQuery, readDoc, readDocForChange, writeDoc, withoutIgnored, datasetOf, missesOf, dashboardPages, KEYS } from "./store.js";
+import { sql, canQuery, readDoc, readDocForChange, writeDoc, withoutIgnored, datasetOf, missesOf, dashboardPages, KEYS, onlyHere } from "./store.js";
 import { card, note, table, cell, numCell, when, fmt, REPORT_CSS, REPORT_JS } from "./report.js";
 import { GANGS_CSS } from "./gangs.js";
 import { isCrawler, serviceFor } from "./classify.js";
@@ -145,7 +145,7 @@ export async function readReports(env, now = Math.floor(Date.now() / 1000)) {
         `WHERE ${t} > ${now - REPORTS.days * DAY}${withoutIgnored(env)} AND blob5 IN (${quoted(HOSTS.flatMap(([, list]) => list))}) AND double6 = 0 AND blob19 = '' AND double14 = 0 AND blob1 IN (${quoted(PLAIN)}) ` +
         `GROUP BY ip, asn, ua, site, path ORDER BY last DESC LIMIT ${REPORTS.rows}`
     ),
-    sent.length ? sql(env, `SELECT index1 AS ip, max(${t}) AS last FROM ${datasetOf(env)} WHERE index1 IN (${quoted(sent.map((s) => s.ip))}) GROUP BY ip LIMIT ${REPORTS.kept}`) : [],
+    sent.length ? sql(env, `SELECT index1 AS ip, max(${t}) AS last FROM ${datasetOf(env)} WHERE index1 IN (${quoted(sent.map((s) => s.ip))})${onlyHere(env)} GROUP BY ip LIMIT ${REPORTS.kept}`) : [],
   ]);
   const known = normalizeKnown(knownDoc).bots.flatMap((b) => Object.keys(b.ips));
   let bots = findBots(rows, new Set([...known, ...sent.map((s) => s.ip)]), out);
@@ -153,7 +153,7 @@ export async function readReports(env, now = Math.floor(Date.now() / 1000)) {
     // Where else each of them was, for as long as anything is kept, also where nothing
     // answered. One that was ever at a fake company is not reported.
     const these = quoted(bots.map((b) => b.ip));
-    const been = await Promise.all([[datasetOf(env), "blob9"], [missesOf(env), "blob8"]].map(([from, site]) => sql(env, `SELECT index1 AS ip, ${site} AS site, count() AS n FROM ${from} WHERE index1 IN (${these}) GROUP BY ip, site LIMIT ${REPORTS.rows}`)));
+    const been = await Promise.all([[datasetOf(env), "blob9"], [missesOf(env), "blob8"]].map(([from, site]) => sql(env, `SELECT index1 AS ip, ${site} AS site, count() AS n FROM ${from} WHERE index1 IN (${these})${onlyHere(env)} GROUP BY ip, site LIMIT ${REPORTS.rows}`)));
     // More than fit: one could be missing.
     if (been.some((list) => list.length >= REPORTS.rows)) throw new Error("too many to tell apart");
     const there = new Set(been.flat().filter((r) => out(r.site)).map((r) => r.ip));

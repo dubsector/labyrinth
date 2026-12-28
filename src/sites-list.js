@@ -82,6 +82,7 @@ const cleanLabel = (value) => String(value || "").replace(/[\u0000-\u001f\u007f\
 export function normalizeSites(doc) {
   // gone: sites taken off the list. What they recorded would put them back on
   // it by their address, so that they are gone has to be remembered.
+  /** @type {{ v: number, sites: any[], gone: string[] }} */
   const out = { v: 1, sites: [], gone: [] };
   if (!doc || typeof doc !== "object" || doc.v !== 1 || !Array.isArray(doc.sites)) return out;
   const seen = new Set();

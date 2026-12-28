@@ -6,7 +6,7 @@
 import { BREAK_IN, BROWSER, DRIVEN, SCRIPT, SWEEP, TOOK_PAGES, aimOf, browserIn, dressOf, isLogin, reachOf, wornIn } from "./aims.js";
 import { esc, page, htmlResponse, secure, heading, freshNonce, BUSY_JS } from "./shell.js";
 import { mayBe, mayOpen, mayPress } from "./people.js";
-import { sql, canQuery, readDoc, readDocForChange, withoutIgnored, isIgnored, ignoredIps, datasetOf, KEYS } from "./store.js";
+import { ARRIVED, happened, sql, canQuery, readDoc, readDocForChange, withoutIgnored, isIgnored, ignoredIps, datasetOf, KEYS, ofAccount } from "./store.js";
 import { card, note, table, cell, numCell, when, fmt, duration, trapName, lureText, addressCell, badges, REPORT_CSS, REPORT_JS } from "./report.js";
 import { targetFor, afterFor, wantedAs, UNSAID, shownAs, isScript } from "./classify.js";
 import { providerFor } from "./providers.js";
@@ -46,22 +46,22 @@ const num = (v) => Number(v) || 0;
 
 // Every address has been checked to be nothing but an address, so it is safe
 // in a query.
-export async function collectBot(run, { ips, dataset, except = "", alone = false }) {
+export async function collectBot(run, { ips, dataset, except = "", alone = false, time = ARRIVED }) {
   const list = ips.filter((ip) => ADDRESS.test(ip) && numberOf(ip)).map((ip) => `'${ip}'`);
   if (!list.length) return { steps: [], who: [], did: [], totals: {}, origins: [], twins: [], handed: [] };
   const recent = `FROM ${dataset} WHERE timestamp > NOW() - INTERVAL '${DAYS}' DAY`;
   const from = `${recent} AND index1 IN (${list.join(", ")})${except}`;
   const n = "sum(_sample_interval) AS n, sum(double2 * _sample_interval) AS ms";
-  const seen = "min(toUnixTimestamp(timestamp)) AS first, max(toUnixTimestamp(timestamp)) AS last";
+  const seen = `min(${time}) AS first, max(${time}) AS last`;
   const [[totals = {}], who, did, steps] = await Promise.all([
     run(`SELECT ${n}, sum(double3 * _sample_interval) AS stayed, sumIf(_sample_interval, double2 > 0) AS timed, max(double2) AS longest, ${seen} ${from} LIMIT 1`),
     run(
       `SELECT index1 AS ip, blob3 AS tool, blob4 AS ua, blob12 AS sig, blob13 AS stack, blob14 AS headers, blob15 AS transport, blob5 AS asn, blob6 AS org, blob7 AS country, blob8 AS city, ${n}, ${seen} ` +
         `${from} GROUP BY ip, tool, ua, sig, stack, headers, transport, asn, org, country, city ORDER BY n DESC LIMIT ${BOT_LIMITS.groups}`
     ),
-    run(`SELECT blob1 AS path, blob2 AS kind, max(double6) AS lure, max(double3) AS stayed, max(double2) AS longest, ${n}, max(toUnixTimestamp(timestamp)) AS last ${from} GROUP BY path, kind ORDER BY ms DESC LIMIT ${BOT_LIMITS.groups}`),
+    run(`SELECT blob1 AS path, blob2 AS kind, max(double6) AS lure, max(double3) AS stayed, max(double2) AS longest, ${n}, max(${time}) AS last ${from} GROUP BY path, kind ORDER BY ms DESC LIMIT ${BOT_LIMITS.groups}`),
     run(
-      `SELECT toUnixTimestamp(timestamp) AS t, index1 AS ip, blob1 AS path, blob2 AS kind, double2 AS ms, double3 AS stayed, blob9 AS site, blob20 AS sent, ` +
+      `SELECT ${time} AS t, index1 AS ip, blob1 AS path, blob2 AS kind, double2 AS ms, double3 AS stayed, blob9 AS site, blob20 AS sent, ` +
         `double6 AS lure, double7 AS flags, blob19 AS token, double13 AS net, double14 AS used, double15 AS from_net, double16 AS tests, double19 AS far, double20 AS payload ${from} ORDER BY t DESC LIMIT ${BOT_LIMITS.steps}`
     ),
   ]);
@@ -74,11 +74,11 @@ export async function collectBot(run, { ips, dataset, except = "", alone = false
   const [origins, twins, handed] = await Promise.all([
 
     tokens.length
-      ? run(`SELECT blob18 AS token, index1 AS ip, min(toUnixTimestamp(timestamp)) AS first ${recent} AND blob18 IN (${tokens.map((t) => `'${t}'`).join(", ")})${except} GROUP BY token, ip ORDER BY first LIMIT 200`).catch(() => [])
+      ? run(`SELECT blob18 AS token, index1 AS ip, min(${time}) AS first ${recent} AND blob18 IN (${tokens.map((t) => `'${t}'`).join(", ")})${except} GROUP BY token, ip ORDER BY first LIMIT 200`).catch(() => [])
       : [],
     HEX.test(sig) ? run(`SELECT index1 AS ip, sum(_sample_interval) AS n ${recent} AND blob12 = '${sig}' AND index1 NOT IN (${list.join(", ")})${except} GROUP BY ip ORDER BY n DESC LIMIT ${BOT_LIMITS.twins}`).catch(() => []) : [],
     // Who was shown the planted keys it used, and when.
-    keys ? run(`SELECT toUnixTimestamp(timestamp) AS t, double12 AS place, double13 AS net, blob9 AS site, blob5 AS asn, blob6 AS org ${recent} AND ${keys}${except} ORDER BY t DESC LIMIT ${BOT_LIMITS.steps}`).catch(() => []) : [],
+    keys ? run(`SELECT ${time} AS t, double12 AS place, double13 AS net, blob9 AS site, blob5 AS asn, blob6 AS org ${recent} AND ${keys}${except} ORDER BY t DESC LIMIT ${BOT_LIMITS.steps}`).catch(() => []) : [],
   ]);
   return { steps, who, did, totals, origins, handed, twins: twins.map((r) => text(r.ip)).filter((other) => ADDRESS.test(other)) };
 }
@@ -363,7 +363,7 @@ export async function factsNow(env, ip, { host, hosts = [] }) {
   if (!canQuery(env) || !ADDRESS.test(ip) || !numberOf(ip) || isIgnored(env, ip)) return null;
   const [docs, data, held, named] = await Promise.all([
     Promise.all([KEYS.gangs, KEYS.known, KEYS.rules, KEYS.decisions, KEYS.sites, KEYS.badges, KEYS.outside, KEYS.others, KEYS.networks, KEYS.names].map((key) => docOf(env, key))),
-    collectBot((query) => sql(env, query), { ips: [ip], dataset: datasetOf(env), except: withoutIgnored(env) }),
+    collectBot((query) => sql(env, query), { ips: [ip], dataset: datasetOf(env), time: happened(env), except: withoutIgnored(env) }),
     answersHeld(env, ip),
     hosts.length || env.LABYRINTH_LOOKUP_OFF ? hosts : hostNames(ip).catch(() => []),
   ]);
@@ -598,7 +598,7 @@ async function peek(env, ip) {
   if (!ADDRESS.test(ip) || !numberOf(ip) || isIgnored(env, ip) || !canQuery(env)) return piece("Nothing to show.", 404);
   try {
     const [data, held, gangsDoc, knownDoc, rulesDoc, decisions, worn, switches, others, networks] = await Promise.all([
-      collectBot((query) => sql(env, query), { ips: [ip], dataset: datasetOf(env), except: withoutIgnored(env), alone: true }),
+      collectBot((query) => sql(env, query), { ips: [ip], dataset: datasetOf(env), time: happened(env), except: withoutIgnored(env), alone: true }),
       answersHeld(env, ip),
       ...[KEYS.gangs, KEYS.known, KEYS.rules, KEYS.decisions, KEYS.badges, KEYS.outside, KEYS.others, KEYS.networks].map((key) => docOf(env, key)),
     ]);
@@ -624,7 +624,7 @@ async function peek(env, ip) {
 export async function scoresFor(env, ips) {
   const list = ips.filter((ip) => ADDRESS.test(ip) && numberOf(ip) && !isIgnored(env, ip));
   const [each, held, gangsDoc, knownDoc, rulesDoc, decisions, worn, switches, others, networks] = await Promise.all([
-    collectEach((query) => sql(env, query), { ips: list, dataset: datasetOf(env), except: withoutIgnored(env) }),
+    collectEach((query) => sql(env, query), { ips: list, dataset: datasetOf(env), time: happened(env), except: withoutIgnored(env) }),
     answersHeld(env, list),
     ...[KEYS.gangs, KEYS.known, KEYS.rules, KEYS.decisions, KEYS.badges, KEYS.outside, KEYS.others, KEYS.networks].map((key) => docOf(env, key)),
   ]);
@@ -732,7 +732,7 @@ export async function bot(request, env, ctx) {
   try {
     const [data, hosts, held] = await Promise.all([
 
-      collectBot((query) => sql(env, query), { ips: gang ? Object.keys(gang.members) : [ip], dataset: datasetOf(env), except: withoutIgnored(env) }),
+      collectBot((query) => sql(env, query), { ips: gang ? Object.keys(gang.members) : [ip], dataset: datasetOf(env), time: happened(env), except: withoutIgnored(env) }),
       gang || env.LABYRINTH_LOOKUP_OFF ? null : hostNames(ip).catch(() => null),
       gang ? {} : answersHeld(env, ip),
     ]);
@@ -748,7 +748,12 @@ export async function bot(request, env, ctx) {
     const sharing = sharingOn(switches, normalizeShares(sharesDoc));
     fillWho(data.who, networksDoc, !gang && on.abuse && outside.said ? outside.said.abuse : null);
     nameTesters(data.who, gangsDoc);
-    if (act === "share" && sharing && !gang && num(data.totals.n)) {
+    if (act === "share" && sharing && !gang && env.LABYRINTH_ACCOUNT) {
+      // Only what this account recorded itself is ever shown to others.
+      const facts = await factsNow(ofAccount(env, "home"), ip, { host: url.hostname, hosts: hosts || [] });
+      unshared = facts ? await shareBot(env, facts, ctx.form.get("days"), { email: ctx.session.email }).catch(() => "The link could not be saved just now. Try again in a moment.") : "Only visits to sites of this account can be shared, and there are none from this address.";
+      if (!unshared) return again("&done=shared");
+    } else if (act === "share" && sharing && !gang && num(data.totals.n)) {
       const words = await wordsOf(env, { sites, steps: data.steps, host: url.hostname, email: ctx.session.email });
       unshared = await shareBot(env, factsToShare(data, { ip, known, inGang, rules, words, worn, outside, hosts, whatItIs: foundOf(namesDoc, rulesDoc) }), ctx.form.get("days"), { email: ctx.session.email }).catch(() => "The link could not be saved just now. Try again in a moment.");
       if (!unshared) return again("&done=shared");

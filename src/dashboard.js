@@ -49,7 +49,7 @@
 
 import { noteOwner } from "./mine.js";
 import { esc, page, plain, htmlResponse, secure, heading } from "./shell.js";
-import { sql, canQuery, readDoc, withoutIgnored, datasetOf, dashboardBase, dashboardPages, trimSlash, KEYS } from "./store.js";
+import { sql, canQuery, readDoc, withoutIgnored, datasetOf, dashboardBase, dashboardPages, trimSlash, KEYS, ofAccount, oneOf, happened } from "./store.js";
 import { normalizeRules } from "./rules.js";
 import { withDecisions } from "./decide.js";
 import { newerVersion } from "./update.js";
@@ -394,7 +394,13 @@ export async function dashboard(request, env, ctx = null) {
       // one that says nothing about it counts as one that did not ask.
       const now = Number(claims.auth_time) * 1000 >= Number(stash.began) - AGAIN.before;
       if (stash.again) return !now ? notAgain() : await goOn(email, stash.again, device);
-      return await enter(email, stash.next, device, now ? Date.now() : 0);
+      // Signing in with nothing but a one-time code is enough to come in, but not for what
+      // asks again: that takes the passkey. Not looked at above, where the login has just
+      // asked for it, and still names how its own session began. One that does not say how is
+      // believed. More than a code, such as a password and one, is fine.
+      const ways = [claims.amr || []].flat();
+      const onlyCode = ways.length > 0 && ways.every((way) => way === "otp");
+      return await enter(email, stash.next, device, now && !onlyCode ? Date.now() : 0);
     } catch (err) {
       return htmlResponse(plain(`Sign-in failed: ${err.message}. `, `<a href="${HOME}">Try again</a>.`), 502);
     }
@@ -548,7 +554,21 @@ export async function dashboard(request, env, ctx = null) {
     // Nothing to show yet, so the way to get there instead.
     if (name === "home" && own.bare) return new Response(null, { status: 302, headers: { location: pages.setup, "cache-control": "no-store", "x-robots-tag": "noindex" } });
   }
-  const answer = await entry.show(request, env, { url, session: { ...session, role, as: as && { role: as, token }, name: who.name, elsewhere: owner && elsewhere ? token : "", newer, danger, low, wrong, ...own }, token, base: BASE, home: HOME, pages, form });
+  // Which account's records the page shows, where there is more than one (accounts.js).
+  let shown = env;
+  let picked = "";
+  if (env.LABYRINTH_ACCOUNT) {
+    const { SHOWN, CHOICE, chosenAccount } = await import("./accounts.js");
+    if (name && SHOWN.includes(name)) {
+      const asked = url.searchParams.get("account");
+      // The page of a bot is reached from everywhere, so it shows all of them.
+      const which = chosenAccount(env, asked ?? (name === "bot" ? "" : readCookie(request, CHOICE) || ""));
+      shown = ofAccount(env, which);
+      if (asked !== null && ["home", "live"].includes(name) && !url.searchParams.has("piece") && !env.LABYRINTH_ACCOUNTS_UNREAD) picked = setCookie(CHOICE, which, 90 * 86400, BASE);
+    }
+  }
+  const answer = await entry.show(request, shown, { url, session: { ...session, role, as: as && { role: as, token }, name: who.name, elsewhere: owner && elsewhere ? token : "", newer, danger, low, wrong, ...own }, token, base: BASE, home: HOME, pages, form });
+  if (picked) answer.headers.append("set-cookie", picked);
   // The app's description and its icons, and no other file: Chrome loads them as the page would.
   const policy = answer.headers.get("content-security-policy") || "";
   if (policy.includes("img-src data:")) answer.headers.set("content-security-policy", policy.replace("img-src data:", `manifest-src ${url.origin}${pages.app}; img-src data: ${ICONS.map((name) => url.origin + pages[name]).join(" ")}`));
@@ -651,10 +671,11 @@ async function activity(request, env, { url, session, base, home, pages }) {
   const kits = top && !byTool ? null : new Map([...kitOf(gangsDoc && gangsDoc.kits, rules)].map(([ip, kit]) => [ip, kitName(kit, rules)]));
   const head = !top ? "" : heading(session, base, "home", { learn: mayBe(session.role, "owner") ? forOwner(inbox, rules, { research: Boolean(env.LABYRINTH_CLAUDE_KEY), paths: looked }).total : 0 });
 
+  // Not for the records of another account: the answers are kept for everybody.
   // Addresses recorded without a network are looked up at the public registry
   // as the page is drawn, and remembered, unless that has been switched off.
   const lookup =
-    env.LABYRINTH_LOOKUP_OFF || !env.LABYRINTH_KV
+    env.LABYRINTH_LOOKUP_OFF || !env.LABYRINTH_KV || (env.LABYRINTH_ACCOUNT && env.LABYRINTH_ACCOUNT !== "home")
       ? null
       : async (ips) => {
           const { lookupNetworks, rememberNetworks } = await import("./daily.js");
@@ -669,7 +690,7 @@ async function activity(request, env, { url, session, base, home, pages }) {
   const hiding = chosen.get("known") === "hide";
   // A site that was taken off the list since is no choice any more.
   const site = chosen !== url.searchParams && (/** @type {any[]} */ (normalizeSites(sites).gone)).includes(chosen.get("site")) ? "" : chosen.get("site");
-  const body = head + (await report((text) => sql(env, text), { dataset: datasetOf(env), base: home, botPage: pages.bot, livePage: pages.live, marks: marksOf(badges), verdicts: verdictsOf(knownBots), exportBase: mayOpen(session.role, "export") ? pages.export : "", range: chosen.get("range"), site, rules, names: siteNames(sites), listed: normalizeSites(sites), except: withoutIgnored(env) + (hiding ? withoutKnown(knownBots) : ""), hiding, only: chosen.get("only") || "", networks, lookup, remember: true, piece, kits, news: piece === "who" ? normalizeNews(newsDoc) : null, testers: (rows) => nameTesters(rows, gangsDoc), signs: top && !byTool ? {} : normalizeGangs(gangsDoc).signs }));
+  const body = head + (top ? (await import("./accounts.js")).accountNav(env, home) : "") + (await report((text) => sql(env, text), { dataset: datasetOf(env), base: home, botPage: pages.bot, livePage: pages.live, marks: marksOf(badges), verdicts: verdictsOf(knownBots), exportBase: mayOpen(session.role, "export") ? pages.export : "", range: chosen.get("range"), site, rules, names: siteNames(sites), listed: normalizeSites(sites), own: oneOf(env), time: happened(env), account: env.LABYRINTH_ACCOUNT || "", except: withoutIgnored(env) + (hiding ? withoutKnown(knownBots) : ""), hiding, only: chosen.get("only") || "", networks, lookup, remember: true, piece, kits, news: piece === "who" ? normalizeNews(newsDoc) : null, testers: (rows) => nameTesters(rows, gangsDoc), signs: top && !byTool ? {} : normalizeGangs(gangsDoc).signs }));
   // How long the page took to draw, nearly all of it waiting for answers.
   console.log("labyrinth", "activity drawn:", JSON.stringify({ piece, range: chosen.get("range") || "", ms: Date.now() - started }));
   if (!top) return htmlResponse(body, 200, [secure(randB64url(16))]);

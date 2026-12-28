@@ -7,6 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { withAccounts } from "../../src/accounts.js";
 import { dashboard } from "../../src/dashboard.js";
 import { forgetMakers } from "../../src/known.js";
 import { forgetLive } from "../../src/live.js";
@@ -108,10 +109,12 @@ function settings(text) {
     id, skeleton: id, first: NOW - 50, last: NOW, kind: "script", head: `${text} http://made-up.test/${text}`, got: 500, body: id === 5 ? [...Buffer.from(text)] : null, host: text, port: 1, path: text, ids: "5,7", ip, n: 3, at: NOW,
     meta: JSON.stringify({ start: text, length: 900, odd: [text], pair: [text, text], inner: { text, how: [text], more: true }, fetches: ["load", "call", "test", "inside", "cloud", "address"].map((role) => ({ host: text, port: 0, path: text, role })) }),
   });
+  const account = { id: 1, name: text, open: "a", version: text, day: "2026-01-15", sites: JSON.stringify([text, "far.test"]), gone: 0, daily: 9, added: NOW, heard: NOW, turn: 1, taken: 1, dropped: 1, probes: 1, misses: 1, calls: 1, asked: 1, recent: "" };
   const team = (query) => {
     if (/FROM signins/.test(query)) return [{ at: NOW, email: text, ip: text, country: text, browser: text, refused: text }];
     if (/FROM changes/.test(query)) return [{ at: NOW, who: text, what: text }];
     if (/FROM people ORDER/.test(query)) return [{ email: text, role: "viewer", added: 1, by: text, seen: NOW * 1000, name: text }];
+    if (/FROM accounts\b/.test(query)) return [account];
     if (/email, name FROM people/.test(query)) return [{ email: text, name: text }];
     return /FROM (people|ended)/.test(query) ? [] : null;
   };
@@ -135,7 +138,7 @@ async function drawn(address, text, numbers, form = null) {
   // Nothing may be left of the drawing before: what is remembered for a minute goes by the
   // name of the dataset too, so each has its own.
   for (const forget of [forgetLive, forgetPayloads, forgetMakers]) forget();
-  const env = { ...settings(text), LABYRINTH_DATASET: `drawing_${++drawings}` };
+  const env = await withAccounts({ ...settings(text), LABYRINTH_DATASET: `drawing_${++drawings}` });
   const [real, clock] = [globalThis.fetch, Date.now];
   Date.now = () => NOW * 1000;
   globalThis.fetch = async (url, init) => {
@@ -190,9 +193,9 @@ const LEADS = /^(\/(?!\/)|[?#]|https:\/\/[a-z0-9.-]+(\/|$)|data:image\/)/;
 
 // What each page is asked for, by its name in dashboardPages(), and how many of the signs
 // have to be there at least, over all three texts. TEXT stands for the text.
-const SETTINGS = ["appearance", "tables", "signin", "health", "lookups", "claude", "alerts", "sharing", "users", "signins", "changes", "about"];
+const SETTINGS = ["appearance", "tables", "signin", "health", "lookups", "claude", "alerts", "sharing", "users", "signins", "changes", "about", "accounts"];
 const ASKED = [
-  ["home", 3400, "", "?range=30d", "?site=TEXT", "?known=hide", "?only=tool:TEXT", "?only=provider:TEXT"],
+  ["home", 3400, "", "?range=30d", "?site=TEXT", "?known=hide", "?only=tool:TEXT", "?only=provider:TEXT", "?account=1", "?account=TEXT"],
   ["home", 1400, "?piece=who", "?piece=who&only=tool:TEXT"],
   ["home", 950, "?piece=latest"],
   ["home", 380, "?piece=busiest"],
@@ -216,7 +219,7 @@ const ASKED = [
   ["bot", 600, "?campaign=1", "?gang=1"],
   // What shows when the pointer rests on a bot.
   ["bot", 52, `?ip=${ip}&peek=1`],
-  ["settings", 850, ...SETTINGS.map((show) => `?show=${show}`), "?show=TEXT&done=TEXT"],
+  ["settings", 850, ...SETTINGS.map((show) => `?show=${show}`), "?show=accounts&ask=1", "?show=TEXT&done=TEXT"],
   ["setup", 100, ""],
   ["share", 930, `/${SHARED}`],
 ];

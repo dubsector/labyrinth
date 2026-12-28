@@ -62,7 +62,7 @@ async function drawn(address, value, headers = { cookie }) {
   }
 }
 
-const MENU = ["appearance", "tables", "signin", "lookups", "claude", "alerts", "sharing", "users", "signins", "changes", "about"];
+const MENU = ["appearance", "tables", "signin", "lookups", "claude", "alerts", "sharing", "accounts", "users", "signins", "changes", "about"];
 const PAGES = ["", "?range=30d", `?site=${encodeURIComponent(EVIL)}`, "?known=hide", "/learn", `/learn?done=${encodeURIComponent(EVIL)}`, "/campaigns", "/known", "/history", "/sites", `/bot?ip=${ip}`, "/bot?gang=1", `/bot?ip=${encodeURIComponent(EVIL)}`,
   "/payloads", "/payloads?id=5", "/payloads?id=7", "/sites?sure=a.test", "/daedalus", "/daedalus?host=a.test", "/setup", ...MENU.map((show) => `/settings?show=${show}`)];
 

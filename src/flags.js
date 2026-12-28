@@ -11,7 +11,7 @@
 //               is not a business.
 //
 // Only the sites' own names are sent. LABYRINTH_FLAG_CHECK_OFF stops it.
-import { sql, canQuery, readDoc, readDocForChange, writeDoc, datasetOf, KEYS } from "./store.js";
+import { sql, canQuery, readDoc, readDocForChange, writeDoc, datasetOf, KEYS, onlyHere } from "./store.js";
 import { normalizeSites, cleanHost, oneSite, addressOf } from "./sites-list.js";
 
 const HOUR = 3600;
@@ -76,7 +76,7 @@ export async function noteFlags(env, { now = Date.now() } = {}) {
   const hosts = new Map(list.sites.map((s) => [s.host, new Set([addressOf(s)])]));
   if (canQuery(env)) {
     try {
-      for (const row of await sql(env, `SELECT blob9 AS host, count() AS n FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '30' DAY AND blob9 != '' GROUP BY host ORDER BY n DESC LIMIT 30`)) {
+      for (const row of await sql(env, `SELECT blob9 AS host, count() AS n FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '30' DAY AND blob9 != ''${onlyHere(env)} GROUP BY host ORDER BY n DESC LIMIT 30`)) {
         const host = cleanHost(row.host);
         const site = oneSite(host);
         if (host && !list.gone.includes(site)) hosts.set(site, (hosts.get(site) || new Set()).add(host));

@@ -1,6 +1,6 @@
 {
   "name": "@dubsector/labyrinth",
-  "version": "0.50.0",
+  "version": "0.51.0",
   "description": "A trap for web scanners that wastes their time, measures it, and learns how to waste more.",
   "license": "GPL-3.0-only",
   "type": "module",
@@ -17,6 +17,9 @@
     "src",
     "worker.js",
     "tools/install.mjs",
+    "tools/account-key.mjs",
+    "examples/account-wrangler.toml",
+    "examples/front-worker.js",
     "labyrinth-dashboard"
   ],
   "scripts": {
