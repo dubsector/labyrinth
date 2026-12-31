@@ -11,6 +11,12 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
+## Dashboard 0.107.1 (dashboard-v0.107.1)
+
+- It carries Maze 0.52.0, so sites have nothing to do.
+- Fixed: once a made-up company had enough visitors, the job behind "through the maze" failed with "SQL 422: SQL was excessively long", and the Maze page kept its last numbers. Long lists of addresses are now asked for in several queries. Nothing was lost: the records were all there, and the next run counts them.
+- The same for two other places that would have failed the same way later: what the members of campaigns did, and where bots of several accounts were seen.
+
 ## Dashboard 0.107.0 (dashboard-v0.107.0)
 
 - It carries Maze 0.52.0, so sites have nothing to do.

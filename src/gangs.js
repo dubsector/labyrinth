@@ -33,7 +33,7 @@
 // The groups are kept in one document. One keeps its number and its name as
 // members come and go; two that turn out to be one become the older one.
 import { esc, page, htmlResponse, secure, heading, freshNonce, views, VIEWS_CSS } from "./shell.js";
-import { ARRIVED, COPY_IDS, happened, isTogether, madeFrom, readShown, shownKey, wholeOf, sql as ask, canQuery, readDoc, readDocForChange, writeDoc, withoutIgnored, datasetOf, missesOf, dashboardPages, KEYS } from "./store.js";
+import { ARRIVED, COPY_IDS, addressLists, happened, isTogether, madeFrom, readShown, shownKey, wholeOf, sql as ask, canQuery, readDoc, readDocForChange, writeDoc, withoutIgnored, datasetOf, missesOf, dashboardPages, KEYS } from "./store.js";
 import { addressCell, bigTile, card, note, table, cell, numCell, when, fmt, duration, REPORT_CSS, REPORT_JS } from "./report.js";
 import { marksOf, readBadges } from "./badges.js";
 import { networkOf } from "./budget.js";
@@ -738,9 +738,7 @@ export function mergeGangs(before, found, rows, rules, now) {
 
 // What each of these addresses did, counted over the whole window.
 async function sumsFor(env, ips, { from, n, did }) {
-  const parts = [];
-  for (let i = 0; i < ips.length; i += 800) parts.push(ips.slice(i, i + 800));
-  return (await Promise.all(parts.map((some) => sql(env, `SELECT index1 AS ip, ${n}, ${did} ${from} AND index1 IN (${some.map((ip) => `'${ip}'`).join(", ")}) GROUP BY ip LIMIT 800`)))).flat();
+  return (await Promise.all(addressLists(ips).map((list) => sql(env, `SELECT index1 AS ip, ${n}, ${did} ${from} AND index1 IN (${list}) GROUP BY ip LIMIT 800`)))).flat();
 }
 
 // The addresses to look at, the newest first, as far as their paths fit in the rows there
