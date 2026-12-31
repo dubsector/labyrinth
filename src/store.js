@@ -80,6 +80,25 @@ export async function sql(env, text) {
   return (await res.json()).data || [];
 }
 
+// The database refuses a query of more than 10,000 characters, and that is only some five
+// hundred addresses. A longer list is asked for in several queries: these are the lists, each
+// ready to be put between brackets, with room left for the rest of the query.
+export const LIST_SIZE = 7000;
+export function addressLists(ips, size = LIST_SIZE) {
+  const lists = [];
+  let last = "";
+  for (const ip of ips) {
+    const next = `'${ip}'`;
+    if (last && last.length + next.length + 2 > size) {
+      lists.push(last);
+      last = "";
+    }
+    last += last ? `, ${next}` : next;
+  }
+  if (last) lists.push(last);
+  return lists;
+}
+
 // The same request for a caller that wants the answer as it arrives, not as
 // rows: resolves to the SQL API's own response, unread. The text has to end
 // in its own FORMAT. This is what lets an export of any size pass through the

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { ROOMS, WAY, addUp, aheadIn, companiesIn, drawWay, hostsSql, lastWords, noteWay, normalizeWay, partsOf, roomFor, roomsOn, verdictOf, way } from "../src/way.js";
 import { placeName } from "../src/planted.js";
-import { KEYS } from "../src/store.js";
+import { KEYS, LIST_SIZE, addressLists } from "../src/store.js";
 import { PLACES } from "../src/places.js";
 import { normalizeBoard } from "../src/trials.js";
 
@@ -162,5 +162,40 @@ test("who was sent on by a redirect, and who came by it, is one line, and only w
     globalThis.fetch = real;
     console.log = log;
   }
+});
+// The database refuses a query of more than 10,000 characters.
+test("many visitors are asked for in several queries, none too long, and the latest rows of all are kept", async () => {
+  const real = globalThis.fetch;
+  const log = console.log;
+  const many = Array.from({ length: WAY.visitors }, (_, i) => `2001:db8:${(4096 + i).toString(16)}:aaaa:bbbb:cccc:dddd:eeee`);
+  const lists = [];
+  globalThis.fetch = async (url, { body }) => {
+    if (body.length > 10000) return new Response("SQL was excessively long", { status: 422 });
+    if (/AS sent/.test(body)) {
+      const ips = [...body.matchAll(/'(2001:[0-9a-f:]+)'/g)].map((m) => m[1]);
+      lists.push(ips);
+      return Response.json({ data: ips.flatMap((ip) => ["env", "rest"].map((kind) => ({ ip, kind, sent: "", bot: "", first: NOW - 90, last: NOW - 60 + many.indexOf(ip) / 10, ms: 1, shown: 0 }))) });
+    }
+    if (/AS kinds/.test(body)) return Response.json({ data: many.map((ip) => ({ ip, kinds: 2 })) });
+    return Response.json({ data: [] });
+  };
+  console.log = () => {};
+  try {
+    const stored = new Map([[KEYS.sites, JSON.stringify({ v: 1, sites: [{ host: "company.example", daedalus: 1 }] })]]);
+    const said = await noteWay(envWith(stored), { now: NOW * 1000 });
+    assert.ok(lists.length > 1);
+    assert.deepEqual(lists.flat().sort(), [...many].sort());
+    assert.equal(said, `${WAY.visitors} visitors, ${WAY.visitors} went on to a second module, from ${2 * WAY.visitors} rows`);
+  } finally {
+    globalThis.fetch = real;
+    console.log = log;
+  }
+});
+test("lists of addresses fit, hold each one once, and none makes no list", () => {
+  const ips = Array.from({ length: 2000 }, (_, i) => `10.0.${i >> 8}.${i & 255}`);
+  const lists = addressLists(ips);
+  assert.ok(lists.every((list) => list.length <= LIST_SIZE));
+  assert.deepEqual(lists.join(", ").split(", "), ips.map((ip) => `'${ip}'`));
+  assert.deepEqual(addressLists([]), []);
 });
 test("it looks at two weeks", () => assert.equal(WAY.days, 14));
