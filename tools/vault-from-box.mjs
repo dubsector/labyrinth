@@ -31,6 +31,8 @@ async function main() {
   if (!box || !/^https:\/\//.test(at || "") || !config || !dashboard) throw new Error("node tools/vault-from-box.mjs --box wrangler.box.private.toml --at https://labyrinth-box.<you>.workers.dev --config wrangler.vault.private.toml --dashboard wrangler.private.toml");
   const listed = wrangler(["secret", "list", "--config", config]);
   if (listed.status === 0 && /LABYRINTH_VAULT_SECRET/.test(listed.stdout)) throw new Error("The new vault has its keys already, so nothing was changed");
+  // One that was never deployed has no list yet, and that is as it should be.
+  if (listed.status !== 0 && !/10007|does not exist|not found/i.test(`${listed.stdout}${listed.stderr}`)) throw new Error("It could not be seen whether the new vault has its keys already, so nothing was changed. Is wrangler signed in? Try again");
   const once = await makePair();
   give(box, { LABYRINTH_BOX_HANDOVER: once.public });
   try {

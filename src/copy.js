@@ -143,13 +143,15 @@ export const mayBeRead = ({ made, bait, caught, plant }, kind, attack = false) =
 // whole: what wholeOf() in cut.js gave. how: { url, method, headers, json, made, bait, caught,
 // plant: { place, weeks } }. number and markOf make a number and a short mark of a text with a key of
 // the vault; without a vault there is none, and nothing that comes from the text is made of it.
+// stands: whether it was sent to a page that is there (standing.js).
 // Returns { copy, hot }. hot: whether the vault may open the row by itself.
 /** @param {any} whole @param {any} how @param {{ number?: ((text: string) => Promise<number>) | null, markOf?: ((text: string) => Promise<string>) | null }} [keys] */
 export async function copyOf(whole, how, { number = null, markOf = null } = {}) {
   const { url, headers, made = false, plant = null } = how;
   const { meta } = whole;
   const { kind, said, core } = refined(whole);
-  const hot = mayBeRead(how, kind, Boolean(how.attack));
+  // On a page that is really there a real person may send the like of an attack.
+  const hot = how.stands && !made ? false : mayBeRead(how, kind, Boolean(how.attack));
   const open = Boolean(made);
   // Its owner wants to read all that is sent to this site. That changes who can open the row,
   // and nothing of what this copy tells.

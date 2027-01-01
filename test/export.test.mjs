@@ -217,7 +217,7 @@ test("the export page sends one fixed query and hands the answer straight on", a
     misses.text,
     "SELECT timestamp AS time, index1 AS ip, blob8 AS site, blob1 AS path, blob2 AS method, blob3 AS bot_kind, blob4 AS user_agent, blob5 AS asn, " +
       "blob6 AS as_organization, blob7 AS country, blob9 AS client_signature, blob10 AS stack_signature, blob11 AS says_crawler, blob12 AS trap_version, blob13 AS near_lure, " +
-      "double2 AS header_values, _sample_interval AS sample_interval FROM my_misses WHERE timestamp > NOW() - INTERVAL '1' DAY AND index1 NOT IN ('labyrinth-check') AND blob8 IN ('example.com', 'www.example.com') ORDER BY time FORMAT JSONEachRow"
+      "double2 AS header_values, double3 AS payload, _sample_interval AS sample_interval FROM my_misses WHERE timestamp > NOW() - INTERVAL '1' DAY AND index1 NOT IN ('labyrinth-check') AND blob8 IN ('example.com', 'www.example.com') ORDER BY time FORMAT JSONEachRow"
   );
   assert.match(exportQuery({ LABYRINTH_DATASET: "x; DROP" }, { what: "probes", range: "90d" }).text, / FROM labyrinth WHERE timestamp > NOW\(\) - INTERVAL '90' DAY AND index1 NOT IN \('labyrinth-check'\) ORDER BY /);
   for (const range of Object.keys(RANGES)) assert.ok(exportQuery({}, { what: "probes", range }).text.endsWith("FORMAT JSONEachRow"));

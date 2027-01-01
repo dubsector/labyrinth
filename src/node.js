@@ -81,12 +81,13 @@ async function send(env, link, kind, now) {
   return rows.length;
 }
 
-async function sendPayloads(env, push, now) {
-  const held = await noted(env, "payloads");
-  const done = await (await import("./node-payloads.js")).sendCopies(env, push, { last: held ? Number(held.at) : 0, id: held ? Number(held.body) || 0 : 0 }, now);
-  if (!done) return 0;
-  await note(env, "payloads", done.last, String(done.id));
-  return done.sent;
+async function sendPayloads(env, push, now, missed = false) {
+  const name = missed ? "payloads missed" : "payloads";
+  const held = await noted(env, name);
+  const done = await (await import("./node-payloads.js")).sendCopies(env, push, { last: held ? Number(held.at) : 0, id: held ? Number(held.body) || 0 : 0 }, now, missed);
+  if (!done) return { sent: 0, all: true };
+  await note(env, name, done.last, String(done.id));
+  return done;
 }
 
 const NAME = /^labyrinth\/(sites|maze|rules|company\/[a-z0-9.-]{4,100})$/;
@@ -208,7 +209,16 @@ export async function nodeScheduled(env, now = Date.now()) {
     if (status !== 200) throw new Error(`the dashboard answered ${status} ${String(said.error || "").slice(0, 20)}`);
   };
   await step("the vault", async () => (await import("./node-payloads.js")).sendLines(env, pushed(3), now));
-  if (minute % 3 === 1) await step("payloads", () => sendPayloads(env, pushed(4), now));
+  // Those that no trap caught wait until the others are through.
+  if (minute % 3 === 1) {
+    let through = false;
+    await step("payloads", async () => {
+      const { sent, all } = await sendPayloads(env, pushed(4), now);
+      through = all;
+      return sent;
+    });
+    if (through) await step("payloads that no trap caught", async () => (await sendPayloads(env, pushed(5), now, true)).sent);
+  }
   if (minute % 60 === 24) await step("allowance", async () => (await import("./usage.js")).noteUsage(env, { now }));
   if (minute % 1440 === 187) {
     await step("old visitors", async () => (await import("./memory.js")).clearOld(env, Math.floor(now / 1000)));

@@ -79,7 +79,7 @@ async function caughtBy(env) {
   const trapped = await sql(env, `SELECT index1 AS ip, count(DISTINCT blob1) AS traps FROM ${datasetOf(env)} WHERE ${since(env, WINDOW_DAYS)} GROUP BY ip ORDER BY traps DESC LIMIT ${MOST_CAUGHT}`);
   const ips = trapped.filter((r) => Number(r.traps) >= 2 && ADDRESS.test(String(r.ip))).map((r) => `'${r.ip}'`);
   if (!ips.length) return new Map();
-  const rows = await sql(env, `SELECT blob1 AS path, count(DISTINCT index1) AS caught FROM ${missesOf(env)} WHERE ${since(env, WINDOW_DAYS)} AND blob2 = 'GET' AND index1 IN (${ips.join(", ")}) GROUP BY path ORDER BY caught DESC LIMIT 1000`);
+  const rows = await sql(env, `SELECT blob1 AS path, count(DISTINCT index1) AS caught FROM ${missesOf(env)} WHERE ${since(env, WINDOW_DAYS)} AND blob2 = 'GET' AND blob13 NOT IN ('shut', 'there') AND index1 IN (${ips.join(", ")}) GROUP BY path ORDER BY caught DESC LIMIT 1000`);
   const out = new Map();
   for (const r of rows) {
     const path = String(r.path).toLowerCase();
@@ -193,7 +193,7 @@ const steps = {
     const rules = await allRules(work);
     // In the misses dataset blob1 is the path, blob2 the method, blob3 the kind
     // of client, and blob11 is "1" when it says it is a search or AI crawler.
-    const missed = `FROM ${missesOf(env)} WHERE ${since(env, WINDOW_DAYS)} AND blob2 = 'GET'`;
+    const missed = `FROM ${missesOf(env)} WHERE ${since(env, WINDOW_DAYS)} AND blob2 = 'GET' AND blob13 NOT IN ('shut', 'there')`;
     const [caught, rows, crawled] = await Promise.all([
       caughtBy(env),
       sql(
