@@ -98,11 +98,27 @@ const MENU = [
   ["options-general.php", "Settings", []],
 ];
 
+// The small drawing in front of each, in the order of MENU. Our own, and not those of WordPress:
+// shapes of 20 by 20, filled with the color of the text.
+const DRAWN = [
+  "M10 3a8 8 0 0 0-8 8c0 2.2.8 4.2 2.2 5.7h11.6A8 8 0 0 0 10 3zm-1.2 9.3 4.7-5.2-3 6.3a1.3 1.3 0 1 1-1.7-1.1z",
+  "M12.5 2 18 7.5l-2 .9-3 3 .2 3.2-1.4 1.4-3.5-3.5L3 17.8 2.2 17l5.3-5.3L4 8.2l1.4-1.4 3.2.2 3-3z",
+  "M2 4h16v12H2zm2 2v6.5l3.5-3.8 3 3.3 2-2 3.5 3.5V6zm8.5.7a1.3 1.3 0 1 1 0 2.6 1.3 1.3 0 0 1 0-2.6z",
+  "M4 2h8l4 4v12H4zm2 2v12h8V7h-3V4zm1.5 5h5v1.3h-5zm0 2.8h5v1.3h-5z",
+  "M3 3h14v10.5H9.5L5.5 17v-3.5H3z",
+  "M16.8 2.2 18 3.4l-6.8 8.2-2.6-2.6zM7.6 10l2.5 2.5c0 3-2.3 4.8-7.6 4.8 1.7-1.2 1.5-2.3 1.8-4 .3-1.9 1.5-3.1 3.3-3.3z",
+  "M6 2h1.8v4h4.4V2H14v4h1.5v3.5a5.5 5.5 0 0 1-4.5 5.4V18H9v-3.1a5.5 5.5 0 0 1-4.5-5.4V6H6z",
+  "M10 3a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7zM3 17c0-3.5 3-5.5 7-5.5s7 2 7 5.5z",
+  "M13.2 2.3a4.5 4.5 0 0 0-5.4 5.9L2.5 13.5a2.1 2.1 0 0 0 0 3l1 1a2.1 2.1 0 0 0 3 0l5.3-5.3a4.5 4.5 0 0 0 5.9-5.4L15 9.5 11.8 8.2 10.5 5z",
+  "M3 4.2h14v1.6H3zm0 5h14v1.6H3zm0 5h14v1.6H3zM6 3h2v4H6zm6 5h2v4h-2zm-5 5h2v4H7z",
+];
+const drawn = (i) => `<div class="wp-menu-image" aria-hidden="true"><svg viewBox="0 0 20 20" width="20" height="20"><path fill="currentColor" fill-rule="evenodd" d="${DRAWN[i]}"/></svg></div>`;
+
 export const adminStyles = () =>
   [
     'html{background:#f0f0f1}body{margin:0;color:#3c434a;font:13px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Oxygen-Sans,Ubuntu,Cantarell,"Helvetica Neue",sans-serif}a{color:#2271b1}a:hover{color:#135e96}*{box-sizing:border-box}',
     "#wpadminbar{position:fixed;top:0;left:0;right:0;height:32px;background:#1d2327;color:#f0f0f1;z-index:9;line-height:32px;padding:0 10px}#wpadminbar a{color:#f0f0f1;text-decoration:none;margin-right:16px}#wpadminbar .last{float:right;margin:0}",
-    "#adminmenu{position:absolute;top:32px;left:0;width:160px;margin:12px 0;padding:0;list-style:none}#adminmenuback{position:fixed;top:0;bottom:0;left:0;width:160px;background:#1d2327}#adminmenu li{margin:0}#adminmenu>li>a{display:block;color:#f0f0f1;text-decoration:none;font-size:14px;line-height:1.3;padding:8px 8px 8px 14px}",
+    "#adminmenu{position:absolute;top:32px;left:0;width:160px;margin:12px 0;padding:0;list-style:none}#adminmenuback{position:fixed;top:0;bottom:0;left:0;width:160px;background:#1d2327}#adminmenu li{margin:0}#adminmenu>li>a{display:block;color:#f0f0f1;text-decoration:none;font-size:14px;line-height:18px;padding:8px 8px 8px 36px;position:relative}.wp-menu-image{position:absolute;left:8px;top:7px;height:20px;opacity:.7}#adminmenu .current .wp-menu-image,#adminmenu a:hover .wp-menu-image{opacity:1}",
     "#adminmenu>li.current>a{background:#2271b1;color:#fff}#adminmenu ul{list-style:none;margin:0;padding:7px 0 8px;background:#2c3338}#adminmenu ul a{display:block;color:#c3c4c7;color:rgba(240,246,252,.7);text-decoration:none;padding:5px 14px}#adminmenu ul .current a{color:#fff;font-weight:600}",
     "#wpcontent{margin-left:160px;padding:42px 20px 60px}h1{font-size:23px;font-weight:400;margin:0;padding:9px 0 4px;line-height:1.3;display:inline-block}.page-title-action,.button{display:inline-block;text-decoration:none;font-size:13px;line-height:2.15;min-height:30px;padding:0 10px;border:1px solid #2271b1;border-radius:3px;background:#f6f7f7;color:#2271b1;margin-left:4px;vertical-align:middle}.button-primary{background:#2271b1;color:#fff}.button-primary:hover{color:#fff}",
     ".notice{background:#fff;border:1px solid #c3c4c7;border-left:4px solid #72aee6;box-shadow:0 1px 1px rgba(0,0,0,.04);margin:5px 0 15px;padding:1px 12px}.notice p{margin:.5em 0;padding:2px}.notice-success{border-left-color:#00a32a}.notice-warning{border-left-color:#dba617}",
@@ -126,7 +142,7 @@ const frame = (its, host, user, at, title, body) => {
 <div id="wpwrap">
 <div id="adminmenuback"></div>
 <ul id="adminmenu">
-${MENU.map((item) => `<li class="menu-top${inside(item) ? " current" : ""}"><a href="${item[0]}">${item[1]}</a>${inside(item) && item[2].length ? `<ul class="wp-submenu">${item[2].map(([a, name]) => `<li${a === page ? ' class="current"' : ""}><a href="${a}">${name}</a></li>`).join("")}</ul>` : ""}</li>`).join("\n")}
+${MENU.map((item, i) => `<li class="menu-top${inside(item) ? " current" : ""}"><a href="${item[0]}">${drawn(i)}<div class="wp-menu-name">${item[1]}</div></a>${inside(item) && item[2].length ? `<ul class="wp-submenu">${item[2].map(([a, name]) => `<li${a === page ? ' class="current"' : ""}><a href="${a}">${name}</a></li>`).join("")}</ul>` : ""}</li>`).join("\n")}
 </ul>
 <div id="wpcontent">
 <div id="wpadminbar"><a class="last" href="https://${host}/wp-admin/profile.php">Howdy, ${escapeHtml(user.name)}</a><a href="https://${host}/">${escapeHtml(world.name)}</a><a href="update-core.php">${its.plugins.length} updates</a><a href="post-new.php">+ New</a></div>
