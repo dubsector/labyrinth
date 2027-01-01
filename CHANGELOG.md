@@ -11,6 +11,15 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
+## Maze 0.57.1 (trap-v0.57.1) and Dashboard 0.112.1 (dashboard-v0.112.1)
+
+Only if you have connected another account:
+
+- Fixed: bots that ask very often were counted too low there. Cloudflare then stores only some of their visits, each with the number it stands for, and that number did not come along. Now it does, and your dashboard counts them all.
+- It can use up at most half of a day's limits for that, so one loud address never takes the place of the others. After that each record counts once, as before.
+
+Sites of your main account have nothing to do. Update the dashboard and the Worker of the other account, in any order: until both are new, all is counted as before.
+
 ## Maze 0.57.0 (trap-v0.57.0) and Dashboard 0.112.0 (dashboard-v0.112.0)
 
 If you have the vault, two more kinds of what bots send are kept:
