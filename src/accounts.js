@@ -225,9 +225,9 @@ const SECONDS = 15;
 
 // { rows, starts }: visits that ended just now, and those that began and are still going on.
 // The starts are only for the room behind the Live page (room.js) and are not saved.
-// The number, the limits and the counting are one
-// statement, so calls at the same moment can't get past any of them together. One that is
-// refused loses nothing: the round of every minute brings its records.
+// The number, the limits and the counting are one statement, so calls at the same moment
+// can't get past any of them together. One that is refused loses nothing: the round of
+// every minute brings its records.
 async function atOnce(env, account, { rows, starts = [] }, turn, now) {
   if (!Array.isArray(rows) || !Array.isArray(starts) || !(rows.length + starts.length) || rows.length + starts.length > LINK.rows) return answer(400, { error: "form" });
   if (!env.LABYRINTH_AE) return answer(503, { error: "later" });

@@ -556,7 +556,7 @@ function hooks(request, env, ctx, rules, policy, said, sent = null) {
       const url = new URL(request.url);
       const made = isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname);
       // The Live page hears of it now, and again when it is over (beside.js). Never the bot.
-      const node = isNodeRole(env), number = freshNumber();
+      const node = isNodeRole(env), number = node ? freshNumber() : 0;
       if (!head && ctx && typeof ctx.waitUntil === "function" && (node || hasRoom(env))) {
         const told = () => {
           const point = pointOf({ ...hit, made, heldMs: undefined }, request, c), most = Math.max(0, Number(hit.delayMs) || 0);

@@ -59,10 +59,7 @@ export async function tellRoom(env, visits, wait = BESIDE.wait) {
 
 // Its number: 40 bits by chance, with the number of the account in front.
 const WIDE = 2 ** 40;
-export function freshNumber() {
-  const [a, b] = crypto.getRandomValues(new Uint32Array(2));
-  return (a % 256) * 2 ** 32 + b;
-}
+export const freshNumber = () => parseInt([...crypto.getRandomValues(new Uint8Array(5))].map((byte) => byte.toString(16).padStart(2, "0")).join(""), 16);
 export const isNumber = (n) => Number.isInteger(n) && n >= 0 && n < WIDE;
 
 // A visit as the room keeps it, out of its record (record.js).
