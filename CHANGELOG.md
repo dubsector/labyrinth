@@ -11,6 +11,12 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
+## Maze 0.58.1 (trap-v0.58.1) and Dashboard 0.113.1 (dashboard-v0.113.1)
+
+- Fixed: the old blog of a made-up company is also asked for its posts and writers at the front page of the company (`/?p=9`, `/?author=1`). Where the Maze serves the whole company, its website answered there instead.
+
+Only for a made-up company with "Old blog" on: update the Worker that serves it. Other sites have nothing to do.
+
 ## Maze 0.58.0 (trap-v0.58.0) and Dashboard 0.113.0 (dashboard-v0.113.0)
 
 If you have a company that is all made up (Daedalus mode), it can now have an old blog that it forgot: a WordPress some years behind.
