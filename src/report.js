@@ -110,6 +110,8 @@ export function duration(ms) {
 }
 // A time that is none (a damaged document) must not cost the whole page.
 const utc = (t) => (Math.abs(t) < 8e12 ? new Date(t * 1000).toISOString().slice(0, 16).replace("T", " ") : "?");
+// A whole day is one of UTC everywhere, so it is never switched: "Dec 18".
+export const dayOf = (t) => (Math.abs(t) < 8e12 ? new Date(t * 1000).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric" }) : "?");
 // Shown in UTC, then switched to the reader's own time zone by the script.
 export const when = (t, style) => `<time data-t="${Number(t)}"${style ? ` data-style="${style}"` : ""}>${utc(t)}</time>`;
 
@@ -262,9 +264,10 @@ export function timeline(rows, range, now, what = PROBES, marks = new Map()) {
   if (!points.some((p) => p.n)) return empty;
   const max = what.max(Math.max(...points.map((p) => p.n)));
   const style = range.bucket < DAY ? "hour" : "day";
-  const label = (t) => (style === "day" ? utc(t).slice(0, 10) : when(t, style));
+  const label = (t) => (style === "day" ? dayOf(t) : when(t, style));
   // Under the axis there is only room for the day and the hour.
-  const tick = (t) => (style === "day" ? utc(t).slice(0, 10) : when(t, "tick"));
+  const tick = (t) => (style === "day" ? dayOf(t) : when(t, "tick"));
+  const middle = points.length >> 1;
   // The one column worth a label of its own is the tallest.
   const peak = points.reduce((best, p) => (p.n > best.n ? p : best));
   return (
@@ -279,7 +282,7 @@ export function timeline(rows, range, now, what = PROBES, marks = new Map()) {
           `</div>`
       )
       .join("") +
-    `</div></div><div class="xaxis"><span>${tick(points[0].t)}</span><span>${tick(points[points.length >> 1].t)}</span>` +
+    `</div></div><div class="xaxis"><span>${tick(points[0].t)}</span><span class="mid" style="left:${(((middle + 0.5) / points.length) * 100).toFixed(1)}%">${tick(points[middle].t)}</span>` +
     `<span>${tick(points[points.length - 1].t)}</span></div>` +
     `<details><summary>Show as a table</summary>` +
     table(
@@ -489,7 +492,7 @@ function luresCard(noted, followed, issued, keys, rules, file, bot, marks, verdi
   return (
     `<p class="lead"><b>${fmt(readers)}</b> of ${fmt(shown)} ${shown === 1 ? "bot" : "bots"} followed a written hint.</p>` +
     (used.length ? `<p class="lead">Planted keys that were used, by where they lay: ${used.map((r) => `${esc(placeName(r.place))} <b>${fmt(r.ips)}</b>`).join(", ")}.</p>` : "") +
-    (people ? `<p class="lead"><b>A person probably looked.</b> ${fmt(people)} ${people === 1 ? "address" : "addresses"} opened a planted address in what looks like an ordinary browser.</p>` : "") +
+    (people ? `<p class="lead"><b>A person probably looked.</b> ${fmt(people)} ${people === 1 ? "bot" : "bots"} opened a planted link in what looks like an ordinary browser.</p>` : "") +
     (rows.length
       ? table(
           "lures",
@@ -726,14 +729,13 @@ function rawCard(exportBase, key, range, site, account = "") {
   };
   return card(
     "Raw data, for research",
-    `<p class="lead">Every row recorded in the last ${range.label}${site ? ` on ${esc(site)}` : ""}, with every column, not only what the lists above show. The last two are not tied to a range or a site.</p>` +
-      row("probes", "Probes", "one row per trapped request") +
-      row("misses", "Misses", "one row per request that found nothing, trapped or not") +
-      row("addresses", "Addresses", "campaign, known bot, Tor, Spamhaus and returning, one row per address, to join to the probes by ip") +
-      row("columns", "Column guide", "what every column in these files means") +
+    `<p class="lead">Every row recorded in the last ${range.label}${site ? ` on ${esc(site)}` : ""}, with every column. CSV opens in a spreadsheet, NDJSON is for programs.</p>` +
+      row("probes", "Probes", "One row per trapped request.") +
+      row("misses", "Misses", "One row per request that found nothing, trapped or not.") +
+      row("addresses", "Addresses", "One row per address: its campaign, known bot, Tor, Spamhaus, and whether it came back. For all sites and times.") +
+      row("columns", "Column guide", "What every column in these files means.") +
       note(
-        `NDJSON is one JSON object per line and comes straight from Analytics Engine. CSV is made from it in your browser, with cells that a spreadsheet could run as a formula made harmless. ` +
-          `When Analytics Engine has been sampling, a row stands for <code>sample_interval</code> requests.`
+        "In the CSV, cells that a spreadsheet could run as a formula are made harmless."
       ),
     "full"
   );
@@ -833,7 +835,7 @@ export function render({ key, range, site, results, picked = null }, { base, bot
       "New and returning (IPs)",
       guarded(results.seen, () => `<p class="peak"><b>${percent(had, labels.length)}</b> had been here before</p>` +
         bars(linked("back", BACK.map(([label, , about]) => ({ label, about, n: labels.filter((one) => one === label).length })).filter((r) => r.n))) +
-        note(`Before the last ${range.label}. A bot that comes back from another IP counts as new.`))
+        note(`Compared with the time before the last ${range.label}. A bot that returns from another IP counts as new.`))
     );
   };
   const topPaths = () => named("paths", "Top paths", guarded(results.paths, (rows) => bars(linked("path", topRows(fold(rows, (r) => r.k).slice(0, 12).map((r) => ({ k: r.label, n: r.n }))))) || empty));
@@ -955,11 +957,8 @@ export function render({ key, range, site, results, picked = null }, { base, bot
     later("who", "after", "What they were after", whatFor) +
     later("who", "tools", "Tools", tools) +
     later("who", "far", "How far they got (IPs)", howFar) +
-    // Two short ones above each other, in the room of one.
-    '<div class="grid">' +
     card("Countries", guarded(results.countries, () => bars(linked("country", topRows(countries.slice(0, 12)))) || empty)) +
     (range.days < 90 ? later("latest", "back", "New and returning (IPs)", cameBack) : "") +
-    "</div>" +
     later("who", "paths", "Top paths", topPaths) +
     later("who", "visitors", "", visited, "full") +
     later("latest", "latest", "Latest probes", latest, "full") +
@@ -1019,7 +1018,7 @@ export const REPORT_CSS =
   `.row .n{min-width:3.2em;text-align:right;font-variant-numeric:tabular-nums}` +
   `.row .lbl a{color:inherit;text-decoration:none}.row .lbl a:hover{color:var(--link);text-decoration:underline}` +
   // Probes over time: thin columns with a gap between them, on two hairlines.
-  `.peak{color:var(--dim);margin:0 0 1rem}.peak b{color:var(--text);font-weight:600}` +
+  `.btn.rest{display:none}.peak{color:var(--dim);margin:0 0 1rem}.peak b{color:var(--text);font-weight:600}` +
   `.plot{display:flex;gap:.6rem;height:200px}.ticks{display:flex;flex-direction:column;justify-content:space-between;` +
   `text-align:right;color:var(--dim);font-size:14px;line-height:1;font-variant-numeric:tabular-nums}` +
   `.cols{flex:1;min-width:0;display:flex;border-bottom:1px solid var(--edge);` +
@@ -1027,25 +1026,25 @@ export const REPORT_CSS =
   `.col{flex:1;min-width:0;display:flex;align-items:flex-end;justify-content:center;padding:0 1px}` +
   `.col>span{width:100%;max-width:24px;min-height:2px;background:var(--mark);border-radius:3px 3px 0 0}` +
   `.col.new{background:linear-gradient(var(--dim),var(--dim)) 0 0/1px 1rem no-repeat}.col:hover{background-color:var(--hover)}.col:hover>span{background:var(--link)}` +
-  `.xaxis{display:flex;justify-content:space-between;gap:.5rem;white-space:nowrap;color:var(--dim);font-size:14px;margin:.5rem 0 .5rem 2.2rem}` +
+  `.xaxis .mid{position:absolute;transform:translateX(-50%)}.xaxis{position:relative;display:flex;justify-content:space-between;gap:.5rem;white-space:nowrap;color:var(--dim);font-size:14px;margin:.5rem 0 .5rem 2.2rem}` +
   `summary{display:inline-flex;align-items:center;min-height:40px;cursor:pointer;color:var(--link)}details[open] summary{margin-bottom:.5rem}` +
   `details .scroll{max-height:max(360px,50vh)}` +
   `#tip{position:fixed;z-index:2;pointer-events:none;background:var(--raised);border:1px solid var(--edge);border-radius:4px;padding:.4rem .6rem;color:var(--dim)}` +
   `#tip b{display:block;color:var(--text)}` +
-  `.lead{margin:0 0 .5rem}.raw{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem;padding:.75rem 0;border-top:1px solid var(--line)}` +
+  `.lead{margin:0 0 1.25rem}.card .lead{margin-bottom:.5rem}.raw{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem;padding:.75rem 0;border-top:1px solid var(--line)}` +
   `.raw .what{flex:1 1 16rem;min-width:0}.raw .what b{display:block;font-weight:600}.raw .what span,.raw .status{color:var(--dim);font-size:15px}.raw .status{flex-basis:100%}.raw .status:empty{display:none}` +
-  `.card h2.next{margin-top:1.75rem}.ip{display:inline-flex;align-items:baseline;gap:.2rem .9rem}.ip .badge{margin:0}.badge.sure{color:var(--green);border-color:var(--green)}.badge.false{color:var(--bad);border-color:var(--bad)}.badge{display:inline-block;margin-left:.35rem;padding:0 .45em;border:1px solid var(--warn);border-radius:4px;line-height:1.45;color:var(--warn);font-size:.85em;white-space:nowrap}` +
+  `.card h2.next{margin-top:1.75rem}.ip{display:inline-flex;flex-wrap:wrap;align-items:baseline;gap:.2rem .9rem}.ip .badge{margin:0}.badge.sure{color:var(--green);border-color:var(--green)}.badge.false{color:var(--bad);border-color:var(--bad)}.badge{display:inline-block;margin-left:.35rem;padding:0 .45em;border:1px solid var(--warn);border-radius:4px;line-height:1.45;color:var(--warn);font-size:.85em;white-space:nowrap}` +
   `td details summary{display:list-item;min-height:24px;cursor:pointer;color:var(--dim)}td details[open] summary{margin:0}tr.open td,tr.more td{background:var(--raised)}` +
   `code{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:0 .3em}` +
-  // From a laptop on: what is long is cut, and there in full when pointed at (tables.js); a
-  // badge goes under its address. On a big screen also four boxes beside each other, and
+  // A badge goes under its address. From a laptop on: what is long is cut, and there in
+  // full when pointed at (tables.js). On a big screen also four boxes beside each other, and
   // the lists closer together, so that what is left over goes to the user agent.
-  `@media (min-width:641px){td.clip{max-width:13rem;overflow:hidden;text-overflow:ellipsis}#recent td .ip,#sources td .ip,#lures td .ip{flex-wrap:wrap;max-width:11rem}#recent td .ip a,#sources td .ip a,#lures td .ip a{max-width:100%;overflow:hidden;text-overflow:ellipsis}}` +
+  `@media (min-width:641px){td.clip{max-width:13rem;overflow:hidden;text-overflow:ellipsis}#recent td .ip,#sources td .ip,#lures td .ip{max-width:11rem}}#recent td .ip,#sources td .ip,#lures td .ip{flex-wrap:wrap}#recent td .ip a,#sources td .ip a,#lures td .ip a{max-width:100%;overflow:hidden;text-overflow:ellipsis}` +
   `@media (min-width:1700px){.grid{grid-template-columns:repeat(auto-fit,minmax(520px,1fr))}#recent td,#recent th button,#sources td,#sources th button,#lures td,#lures th button{padding-left:.6rem;padding-right:.6rem}` +
   `#recent td:last-child,#lures td:last-child{width:100%;max-width:0;min-width:9rem}#recent th:last-child,#lures th:last-child{min-width:9rem}}` +
-  `@media (max-width:1100px){.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}.hero{grid-column:1/-1}}` +
-  `@media (max-width:640px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem}.grid{gap:.75rem}.big{font-size:1.6rem}.hero .big{font-size:3rem}` +
-  `.seg{flex:1 1 100%}.seg a{flex:1 1 auto;justify-content:center;padding:0 .6rem}.plot{height:160px}.rows{grid-template-columns:fit-content(60%) minmax(2.5rem,1fr) auto}}`;
+  `.tiles.four{grid-template-columns:2fr 1fr 1fr 1fr}@media (max-width:1100px){.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}.hero{grid-column:1/-1}.tiles.four{grid-template-columns:repeat(3,minmax(0,1fr))}}` +
+  `@media (max-width:640px){.tiles,.tiles.four{grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem}.tiles.four .tile:last-child{grid-column:1/-1}.grid{gap:.75rem}.big{font-size:1.6rem}.hero .big{font-size:3rem}` +
+  `.seg{flex:1 1 100%}.seg a{flex:1 1 auto;justify-content:center;padding:0 .6rem}.plot{height:160px}.rows{grid-template-columns:fit-content(60%) minmax(2.5rem,1fr) auto}.rows.many:not(.all) .row:nth-child(n+7){display:none}.btn.rest{display:inline-flex;margin-top:.5rem}#sources{font-size:14px}#recent td .ip,#sources td .ip,#lures td .ip{max-width:8.5rem}#sources td,#sources th button{padding-left:.45rem;padding-right:.45rem}}`;
 
 // Runs in the browser, after the table script from tables.js. Text from the
 // page only ever goes back in through textContent, so nothing a scanner sent
@@ -1068,6 +1067,17 @@ for (const el of document.querySelectorAll("time[data-t]")) {
   el.textContent = show(Number(el.dataset.t), el.dataset.style);
 }
 
+// A phone shows the first six bars of a long list, and the rest when asked.
+for (const rows of document.querySelectorAll(".rows:not(.many)")) {
+  if (rows.children.length < 9) continue;
+  rows.classList.add("many");
+  const rest = document.createElement("button");
+  rest.type = "button";
+  rest.className = "btn rest";
+  rest.textContent = "Show all " + rows.children.length;
+  rest.addEventListener("click", () => { rows.classList.add("all"); rest.remove(); });
+  rows.after(rest);
+}
 const tip = document.getElementById("tip");
 for (const cols of document.querySelectorAll(".cols")) {
   cols.addEventListener("pointermove", (e) => {
@@ -1078,7 +1088,7 @@ for (const cols of document.querySelectorAll(".cols")) {
     const strong = document.createElement("b");
     strong.textContent = col.dataset.say || n.toLocaleString() + (n === 1 ? " probe" : " probes");
     tip.replaceChildren(strong, col.dataset.style === "day"
-      ? new Date(t * 1000).toISOString().slice(0, 10) + " UTC" : show(t, "hour"), col.dataset.new ? ", new: " + col.dataset.new : "");
+      ? new Date(t * 1000).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric" }) + " UTC" : show(t, "hour"), col.dataset.new ? ", new: " + col.dataset.new : "");
     tip.hidden = false;
     tip.style.left = Math.max(8, Math.min(e.clientX + 12, innerWidth - tip.offsetWidth - 8)) + "px";
     tip.style.top = Math.max(8, e.clientY - tip.offsetHeight - 10) + "px";

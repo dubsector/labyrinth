@@ -970,7 +970,7 @@ export function drawGangs(doc, { here, token, bot = "", marks = null, naming = t
     cells.more = `<div><dl class="facts">${lines.filter(([, html]) => html).map(([name, html]) => `<dt>${name}</dt><dd>${html}</dd>`).join("")}</dl></div>`;
     return cells;
   };
-  const looked = at ? ` Last looked at ${when(at)}.` : "";
+  const looked = at ? ` Last looked at ${when(at, "minute")}.` : "";
   return (
     lead +
     (gangs.length || kits.length ? tiles : "") +
@@ -986,9 +986,9 @@ export function drawGangs(doc, { here, token, bot = "", marks = null, naming = t
               { name: "Now", desc: true },
               { name: "How sure" },
               { name: "Got to", desc: true },
-              { name: "Kit" },
+              { name: "Kit", spare: 1 },
               { name: "Addresses", num: true },
-              { name: "Last day", key: "Probes in the last day", num: true },
+              { name: "Last day", key: "Probes in the last day", num: true, spare: 2 },
               { name: "Time wasted", key: "Time wasted (ms)", num: true },
               { name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true, sorted: true },
             ],
@@ -1015,7 +1015,7 @@ export function drawGangs(doc, { here, token, bot = "", marks = null, naming = t
                 { name: "Networks", num: true },
                 { name: "Campaigns using it", wide: true },
                 { name: "Days seen", num: true },
-                { name: "First seen", key: "First seen (UTC)", x: "t", desc: true },
+                { name: "First seen", key: "First seen (UTC)", x: "t", desc: true, spare: 1 },
                 { name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true, sorted: true },
               ],
               kits.map(kitRow)
@@ -1047,7 +1047,7 @@ export function drawGangs(doc, { here, token, bot = "", marks = null, naming = t
                 numCell(t.probes),
                 { html: duration(t.ms), sort: t.ms },
                 cell(t.ua ? `The same headers and connection, as ${t.ua}` : "Browser names nobody has, from a public list"),
-                { html: when(t.last), sort: t.last },
+                { html: when(t.last, "minute"), sort: t.last },
               ])
             ),
           "full"

@@ -394,7 +394,7 @@ export function drawPayloads(groups, { here = "", token = "", unknown = {}, bot 
       numCell(g.n || g.all.length),
       numCell(ips.length || 1),
       { html: back, sort: back === "–" ? "" : again.length },
-      { html: when(g.last), sort: g.last },
+      { html: when(g.last, "minute"), sort: g.last },
     ];
     cells.more = `<div><dl class="facts">${lines.filter(([, html]) => html).map(([name, html]) => `<dt>${name}</dt><dd>${html}</dd>`).join("")}</dl></div>`;
     return cells;
@@ -468,8 +468,8 @@ export function drawSources(sources, senders) {
       { html: `<code>${esc(whole)}</code>`, wide: true },
       numCell(sent.reduce((n, one) => n + num(one.n), 0) || 1),
       numCell(new Set(sent.map((one) => String(one.ip))).size || 1),
-      { html: when(s.first), sort: s.first },
-      { html: when(last), sort: last },
+      { html: when(s.first, "minute"), sort: s.first },
+      { html: when(last, "minute"), sort: last },
     ];
   });
   return `<div class="grid">${card(

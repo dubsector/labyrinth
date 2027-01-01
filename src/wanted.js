@@ -258,7 +258,7 @@ export async function noteWanted(env, { now = Date.now() } = {}) {
 export function drawWanted(value, { here, token, bot = "", base = "", may = {}, off = new Set(), gangs = null, accounts = () => "", now = Math.floor(Date.now() / 1000) }) {
   const doc = normalizeWanted(value);
   const list = doc.list.filter((e) => !off.has(decisionOf(e.id))).slice(0, WANTED.shown);
-  const looked = doc.at ? ` Last worked out ${when(doc.at)}.` : "";
+  const looked = doc.at ? ` Last worked out ${when(doc.at, "minute")}.` : "";
   const lead = `<p class="lead">The ${WANTED.shown === list.length ? "ten " : ""}most dangerous visitors of the last ${WANTED.days} days, and why each one is on the list. The points are for what it did here, not for how loud it was.</p>`;
   // The number on its own page. A campaign's is kept with it. An address's is worked out
   // when somebody looks, so the page asks for it (SCORES_JS): it is never another one.
@@ -275,7 +275,7 @@ export function drawWanted(value, { here, token, bot = "", base = "", may = {}, 
     card(
       `Wanted · No. ${i + 1}`,
       `<div class="big">${esc(nameOf(e))}${isNew(movement(e.id, i + 1, doc.weeks, now))}</div><p>${esc(what(e))}.</p>` +
-        `<dl class="facts"><dt>Wanted for</dt><dd>${e.reasons.map(esc).join("<br>")}</dd><dt>Points</dt><dd>${e.danger}</dd><dt>Threat score</dt><dd>${scoreOf(e, e.gang ? " of 100, the highest among its addresses" : " of 100")}</dd><dt>Time lost here</dt><dd>${duration(e.ms)}</dd><dt>Last seen</dt><dd>${when(e.last, "minute")}, ${nowOf(e, now).toLowerCase()}</dd></dl>` +
+        `<dl class="facts"><dt>Wanted for</dt><dd>${e.reasons.map(esc).join("<br>")}</dd><dt>Points</dt><dd>${e.danger}</dd><dt>Threat score</dt><dd>${scoreOf(e, e.gang ? " of 100, the highest among its addresses" : " of 100")}</dd><dt>Time wasted</dt><dd>${duration(e.ms)}</dd><dt>Last seen</dt><dd>${when(e.last, "minute")}, ${nowOf(e, now).toLowerCase()}</dd></dl>` +
         `<p class="line">${buttons(e)}</p>`,
       "poster"
     );
@@ -306,7 +306,7 @@ export function drawWanted(value, { here, token, bot = "", base = "", may = {}, 
         table(
           "wanted",
           "most-wanted",
-          [{ name: "No.", num: true, sorted: "ascending" }, { name: "Who" }, { name: "This week", desc: true, spare: 2 }, { name: "Points", num: true }, { name: "Threat score", num: true }, { name: "Wanted for", wide: true }, { name: "Now", desc: true }, { name: "Time lost", key: "Time lost (ms)", num: true, spare: 1 }],
+          [{ name: "No.", num: true, sorted: "ascending" }, { name: "Who" }, { name: "This week", desc: true, spare: 2 }, { name: "Points", num: true }, { name: "Threat score", num: true }, { name: "Wanted for", wide: true }, { name: "Now", desc: true }, { name: "Time wasted", key: "Time wasted (ms)", num: true, spare: 1 }],
           list.map(row)
         ) + note(`A campaign counts as one entry. Verified crawlers, known services and your own addresses are never on the list. An address may be a hacked or a shared machine, so this says what was done from it, not who sits there. The threat score is the one on its own page, of 100. A campaign has the highest one among its addresses.${looked}`),
         "full"
@@ -318,14 +318,14 @@ export function drawWanted(value, { here, token, bot = "", base = "", may = {}, 
     `</div><div class="grid last">` +
     card(
       "What gives points",
-      table("points", "points", [{ name: "What it did" }, { name: "Counts up to", num: true, sorted: true }], POINTS.map(([, name, most]) => [cell(name), numCell(most)])) +
+      table("points", "points", [{ name: "What it did", wide: true }, { name: "Up to", num: true, sorted: true }], POINTS.map(([, name, most]) => [cell(name), numCell(most)])) +
         note("It fades: what happened this week counts in full, last week two thirds, the week before a third, and older things a sixth. Being loud alone gives 5 at most. The points only put this list in order. How bad an address looks overall, also by what others say about it, is its threat score."),
       doc.gone.length ? "" : "full"
     ) +
     (doc.gone.length
       ? card(
           "Fell off the list this week",
-          table("gone", "fell-off", [{ name: "Who" }, { name: "Was No.", num: true }, { name: "Why it left" }, { name: "When", key: "When (UTC)", x: "t", desc: true, sorted: true }], doc.gone.map((e) => [{ html: named(e), sort: nameOf(e) }, numCell(e.was), cell(e.why), { html: when(e.at), sort: e.at }]))
+          table("gone", "fell-off", [{ name: "Who" }, { name: "Was No.", num: true }, { name: "Why it left" }, { name: "When", key: "When (UTC)", x: "t", desc: true, sorted: true }], doc.gone.map((e) => [{ html: named(e), sort: nameOf(e) }, numCell(e.was), cell(e.why), { html: when(e.at, "minute"), sort: e.at }]))
         )
       : "") +
     `</div>`
@@ -360,7 +360,7 @@ next();
 export const WANTED_JS = REPORT_JS + SCORES_JS;
 export const WANTED_CSS =
   `.posters{margin:0 0 1.25rem}.last{margin:1.25rem 0 0}.poster{display:flex;flex-direction:column}.poster .big{font-size:1.6rem;white-space:normal;overflow-wrap:anywhere;margin:0 0 .5rem}.poster .big .badge{font-size:.55em;vertical-align:middle}.poster .line{flex-wrap:wrap;margin-top:auto}` +
-  `#wanted td .sub{margin:0;font-size:14px}`;
+  `#wanted td .sub{margin:0;font-size:14px}.scroll:has(#wanted){max-height:none}`;
 
 export async function wanted(request, env, ctx) {
   const pages = dashboardPages(ctx.base);

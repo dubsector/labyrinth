@@ -145,7 +145,7 @@ const BASE_CSS =
   `td.wide{white-space:normal;overflow-wrap:anywhere;min-width:14rem}` +
   // Long text on one line, so that every row is as high as the next. The rest
   // of it is in the cell's title.
-  `td.line{max-width:30rem;overflow:hidden;text-overflow:ellipsis}` +
+  `td.line{max-width:30rem;overflow:hidden;text-overflow:ellipsis}:where(.card) ul{margin:.25rem 0 .75rem;padding-left:1.2rem}:where(.card) ul li{margin:.25rem 0}` +
   `th button{display:flex;align-items:center;width:100%;min-height:40px;padding:0 .9rem;color:var(--dim);background:none;border:0;cursor:pointer;white-space:nowrap}` +
   `th.num button{justify-content:flex-end}th button:hover,th[aria-sort] button{color:var(--text)}` +
   `th[aria-sort=ascending] button::after{content:"\\2191";margin-left:.4em;color:var(--green)}th[aria-sort=descending] button::after{content:"\\2193";margin-left:.4em;color:var(--green)}` +
@@ -159,8 +159,8 @@ const BASE_CSS =
   `.plain h1{font-size:1.3rem;letter-spacing:.04em;color:var(--green);margin:.75rem 0 1rem}.plain p{margin:0}.plain a{display:inline-block;padding:.65rem .15rem}.plain a.btn{display:inline-flex;padding:0 .9rem}.plain .act{margin:1.25rem 0 .5rem}` +
   // A big screen shows more of a list: as many rows as fit under the bar and the
   // filter, and more of what is cut to one line.
-  `@media (min-width:1100px){.scroll{max-height:max(600px,100vh - 11rem)}}@media (min-width:1700px){td.line{max-width:27vw}}` +
-  `@media (max-width:640px){.edge{display:none}.tools{position:relative}.tools .columns{position:static}.columns>div{right:auto;left:0;top:auto;margin-top:.4rem}.tools .columns>div{max-width:100%}.columns label{min-height:40px}body{padding-top:.5rem}.top{margin-bottom:1.25rem}.tabs{order:3;flex-basis:100%}.who{flex:1 1 100%;flex-wrap:nowrap;justify-content:flex-start;font-size:14px;margin:0}.who .me{flex:1 1 auto;min-width:0}.who .pre{display:none}.who span{flex:none}.card{padding:1rem}th,td{padding:.5rem .7rem}th button{padding:0 .7rem}}` +
+  `@media (max-width:1500px){.who .pre{display:none}}@media (min-width:1100px){.scroll{max-height:max(600px,100vh - 11rem)}}@media (min-width:1700px){td.line{max-width:27vw}}` +
+  `@media (max-width:640px){.edge{display:none}.tools{position:relative}.tools .shown:first-child{flex-basis:100%}.tools .columns{position:static}.columns>div{right:auto;left:0;top:auto;margin-top:.4rem}.tools .columns>div{max-width:100%}.columns label{min-height:40px}body{padding-top:.5rem}.top{margin-bottom:1.25rem}.tabs{order:3;flex-basis:100%}.who{flex:1 1 100%;flex-wrap:nowrap;justify-content:flex-start;font-size:14px;margin:0}.who .me{flex:1 1 auto;min-width:0}.who .pre{display:none}.who span{flex:none}.card{padding:1rem}th,td{padding:.5rem .7rem}th button{padding:0 .7rem}}` +
   `@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}`;
 
 // The typeface of daylight, and of an owner who picked it on the Settings page: Inter
@@ -187,7 +187,7 @@ function typeface({ theme, font }, pages) {
 // anything the trap sends.
 // Under every page of the dashboard and under a shared one, never on what
 // anybody can reach. A shared page must not tell GitHub its own address.
-const FOOT_CSS = `.foot{margin:2.5rem 0 .5rem;text-align:center;color:var(--green)}.foot a{color:var(--green)}.foot span{letter-spacing:.08em}.foot a{margin-left:1.25rem}`;
+const FOOT_CSS = `.foot{margin:2.5rem 0 .5rem;text-align:center;color:var(--green)}.foot a{color:var(--green)}.foot span{letter-spacing:.08em}.foot a{margin-left:1.25rem}@media (max-width:640px){.foot a{margin-left:0}}`;
 const FOOT = `<footer class="foot"><span>Those who dare enter the Labyrinth.</span> <a href="https://github.com/dubsector/labyrinth" target="_blank" rel="noopener noreferrer">GitHub</a></footer>`;
 
 // options: { css, script, nonce, about, app } - about is what a chat app shows of a
@@ -300,7 +300,7 @@ export function heading(session, base, current, counts = {}) {
       ? `<p class="newer">${session.low >= 1 ? "<b>Today's free Cloudflare requests are used up.</b> Labyrinth catches nothing more until midnight UTC." : `<b>Over ${Math.floor(session.low * 100)}% of today's free Cloudflare requests are gone.</b> When they run out, Labyrinth stops until midnight UTC.`} <a href="${pages.sites}">See the Sites page</a></p>`
       : "") +
     (session.wrong && !session.refused
-      ? `<p class="newer"><b>${session.wrong === 1 ? "Something stopped working." : `${session.wrong} things stopped working.`}</b> Bots are still being trapped and recorded. <a href="${pages.settings}?show=health">See what it is</a></p>`
+      ? `<p class="newer"><b>${session.wrong === 1 ? "Something stopped working." : `${session.wrong} things stopped working.`}</b> Bots are still being trapped and recorded. <a href="${pages.settings}?show=health">See what ${session.wrong === 1 ? "it is" : "they are"}</a></p>`
       : "") +
     // Only signing in adds an address to those that are left out (mine.js).
     (session.elsewhere

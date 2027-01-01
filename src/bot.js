@@ -464,7 +464,7 @@ export function drawModel(m, { gang = null, look = () => "", share = "", names =
   const line =
     `${esc(whoItIs(m, gang))}. ` +
     `It lost <b class="big-word">${duration(totals.ms)}</b> here over ${times(num(totals.n), "request", "requests")} in ${cut ? "at least " : ""}${times(visits.length, "visit", "visits")}` +
-    `${after.some(wantedAs) ? `, mostly after ${esc(wantedAs(after.find(wantedAs)))}` : ""}.` +
+    `${after.some(wantedAs) ? `, most often after ${esc(wantedAs(after.find(wantedAs)))}` : ""}.` +
     (person ? ` <span class="person">A person probably looked too.</span>` : "");
 
   const others = Array.isArray(twins) ? twins.length : num(twins);
@@ -476,7 +476,7 @@ export function drawModel(m, { gang = null, look = () => "", share = "", names =
     ["Went after", few(after, 4)],
     ["Held longest by", few(m.traps)],
     [gang ? "How far they got" : "How far it got", m.reach ? howFar(m.reach, m.back, gang) : ""],
-    ["Goes for", m.aim ? goesFor(m.aim) : ""],
+    ["Focus", m.aim ? goesFor(m.aim) : ""],
     ["Looks like", looksLike(clients, m.dress, person)],
     ["Known by", esc(m.byWhat || "")],
     ["Sent", m.sentKinds && m.sentKinds.length ? `${m.sentKinds.map(([kind, n]) => `${esc(kind)}${n > 1 ? ` (${fmt(n)})` : ""}`).join(", ")}${home ? `. <a href="${home === "/" ? "" : home}/payloads">Payloads</a>` : ""}` : ""],
@@ -536,7 +536,7 @@ export function drawModel(m, { gang = null, look = () => "", share = "", names =
 
   return (
     `<div class="whois"><h2>${gang ? esc(gangName(gang)) : `<span class="m">${esc(ip)}</span>`}${badges(mark)}</h2>${shared ? "" : `<div class="ways">${share}<a href="${gang ? gangsPage : home}">${gang ? "All campaigns" : "Back to Activity"}</a></div>`}</div>` +
-    `<p class="card sum">${line}</p><div class="grid two">` +
+    `<p class="card sum">${line}</p>${shared ? `<p class="lead">This address did this, and whoever owns it may not know: the computer may be hacked, or shared by many. Paths that would give away a trap are not shown.</p>` : ""}<div class="grid two">` +
     card("What Labyrinth saw", saw) +
     card(gang ? "Who and where" : "Threat score", panel) +
     `</div><div class="grid">` +
@@ -545,7 +545,7 @@ export function drawModel(m, { gang = null, look = () => "", share = "", names =
     (older.length ? card("Earlier visits", older.map((v, i) => visitCard(v, i + 1)).join(""), "full") : "") +
     `</div>` +
     note(
-      `${shared ? `Last updated ${when(shared.updated)}. This page keeps itself up to date until ${when(shared.until)}, when the link stops. This address did this, and whoever owns it may not know: the computer may be hacked, or shared by many. ` : ""}${!gang && said ? "Reports by AbuseIPDB and open ports by Shodan, where shown. " : ""}${(worn || shared) && !gang ? "Tor exits as listed by the Tor Project, criminal networks by The Spamhaus Project. " : ""}From the last ${DAYS} days. A pause of more than half an hour starts a new visit.` +
+      `${shared ? `Last updated ${when(shared.updated)}. This page keeps itself up to date until ${when(shared.until)}, when the link stops. ` : ""}${!gang && said ? "Reports by AbuseIPDB and open ports by Shodan, where shown. " : ""}${(worn || shared) && !gang ? "Tor exits as listed by the Tor Project, criminal networks by The Spamhaus Project. " : ""}From the last ${DAYS} days. A pause of more than half an hour starts a new visit.` +
         (cut || visits.length > BOT_LIMITS.visits ? ` Only the latest ${fmt(BOT_LIMITS.steps)} steps and ${BOT_LIMITS.visits} visits are listed; the numbers above count everything.` : "")
     )
   );
@@ -574,9 +574,11 @@ export const BOT_CSS =
   `.faint{color:var(--dim)}` +
   `.whois{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.25rem 1.5rem}.whois .badge{margin:0;font-size:.9rem}.whois h2{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .75rem;font-size:1.6rem;margin:0 0 .75rem;color:var(--green);overflow-wrap:anywhere}` +
   `.sum{margin:0 0 1.25rem;font-size:1.1rem}.big-word{color:var(--green)}.person{color:var(--warn)}.fake{color:var(--bad);font-weight:600}` +
-  `.two{grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));margin-bottom:1.25rem}.facts{display:grid;grid-template-columns:minmax(8rem,auto) 1fr;gap:.45rem 1.25rem;margin:0}.facts dt{color:var(--dim)}.facts dd{margin:0;min-width:0;overflow-wrap:anywhere}` +
+  `.two{grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));align-items:start;margin-bottom:1.25rem}.facts{display:grid;grid-template-columns:minmax(8rem,auto) 1fr;gap:.45rem 1.25rem;margin:0}.facts dt{color:var(--dim)}.facts dd{margin:0;min-width:0;overflow-wrap:anywhere}` +
   `.look{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem .75rem;margin:0;font-size:.95rem;color:var(--dim)}.look button.again{min-height:32px;padding:0;border:0;background:none;color:var(--link);text-decoration:underline;text-underline-offset:.2em;font:inherit;cursor:pointer}` +
-  `.visit{border-top:1px solid var(--line)}.visit:first-of-type{border-top:0}`;
+  `.visit{border-top:1px solid var(--line)}.visit:first-of-type{border-top:0}.visit summary{display:list-item;padding:.5rem 0}` +
+  // On a phone each fact is under its name, and how bad it is comes first.
+  `@media (max-width:640px){.facts{grid-template-columns:minmax(0,1fr);gap:0}.facts dd{margin:0 0 .6rem}.sum+.two>.card:last-child{order:-1}}`;
 
 // The services that are switched on, and the lists that are compared here.
 // What was answered when it arrived, unless something newer is kept.

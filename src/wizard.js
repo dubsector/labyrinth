@@ -417,7 +417,7 @@ async function preview(env, d, path, here) {
 
 // What a company has, in the words of the page, one switch for each (features.js).
 const FEATURES = [
-  ["website", "Website", (d, made) => `${made ? `${Object.keys(made.pages).length} pages` : "Pages"} about the company`],
+  ["website", "Website", "The pages about the company"],
   ["portal", "Customer portal", "Orders, invoices and a key behind a sign-in"],
   ["api", "API", "Answers programs that ask for orders and invoices"],
   ["signin", "Staff sign-in", "For employees, with mail and files behind it"],
@@ -507,7 +507,7 @@ export function draw(env, { host, d, site, doors = [], typed = () => "", open = 
     ? ""
     : `<div id="features" class="features"><p>Features. One switch each. A feature that is off answers "not found".</p>` +
       (site && site.minotaur && !site.api ? `<p><b class="wait">The API is off on the Sites page.</b> Until it is on again, only the website and the files answer.</p>` : "") +
-      `<h4>On the domain</h4><dl class="facts parts">${FEATURES.map(([id, name, about]) => turn(id, name, typeof about === "function" ? about(d, made) : about)).join("")}</dl>` +
+      `<h4>On the domain</h4><dl class="facts parts">${FEATURES.map(([id, name, about]) => turn(id, name, about)).join("")}</dl>` +
       `<h4>Need an address of their own</h4><dl class="facts parts">${NAMED.map(([id, name, about]) => (added.has(id) ? turn(id, name, `${about}. Has ${id}.${esc(d.host)}`) : without(id, name, about))).join("")}</dl></div>`;
 
   const says = d
@@ -563,8 +563,8 @@ export function draw(env, { host, d, site, doors = [], typed = () => "", open = 
           fact("Look", "", esc(lookOf(story))) +
           fact("Site", "", `${story.site === "full" ? "Full" : "Small"}: ${made.titles.length} pages. ${cap(few(made.titles.slice(0, 7), made.titles.length))}`) +
           (story.site === "full" ? fact("History", "", `Founded ${story.founded}, version ${story.releases.at(-1).version}, ${story.releases.length} releases, ${story.incidents.length} past incidents`) : "") +
-          `</dl><div class="acts">${[["people", "New people"], ["products", `New ${thingsOf(d.kind)}`], ["look", "New look"]].filter(([what]) => !d.given || (what === "look" && !d.given.look)).map(([what, label]) => form(button("draw", label), { what })).join("")}${changes}<a class="btn" href="${esc(`${here}?host=${encodeURIComponent(d.host)}&page=/`)}" target="_blank" rel="noopener">Open the pages</a></div>${more}${features}` +
-          `<p>The pages open here, behind your sign-in. They are not on the domain yet.</p><div class="acts">${form(button("keep", "Keep this one", true))}</div>`
+          `</dl><div class="acts">${[["people", "New people"], ["products", `New ${thingsOf(d.kind)}`], ["look", "New look"]].filter(([what]) => !d.given || (what === "look" && !d.given.look)).map(([what, label]) => form(button("draw", label), { what })).join("")}${changes}<a class="btn" href="${esc(`${here}?host=${encodeURIComponent(d.host)}&page=/`)}" target="_blank" rel="noopener">Open the pages</a></div>${more}` +
+          `<p>The pages open here, behind your sign-in. They are not on the domain yet.</p><div class="acts">${form(button("keep", "Keep this one", true))}</div>${features}`
         : "",
     () =>
       `<p>Bots do not read this file. Someone about to report the site might, so it says plainly what the site is.</p>` +
@@ -639,7 +639,7 @@ const CSS =
   `.tickbox{display:flex;align-items:center;gap:.6rem;min-height:40px;margin-top:.6rem;cursor:pointer}.tickbox input{flex:none;width:1.1rem;height:1.1rem;min-height:0!important;margin:0;accent-color:var(--green)}.step p.passed{color:var(--link)}` +
   `.beware{margin:.9rem 0 0;padding:.6rem .9rem;border:1px solid var(--warn);border-left-width:3px;border-radius:4px}` +
   `.features{padding-bottom:.5rem}.features h4{margin:1.1rem 0 .4rem;font-size:12.5px;font-weight:400;text-transform:uppercase;letter-spacing:.05em;color:var(--dim)}.daedalus .features .facts{margin:0}` +
-  `.switch.wait{color:var(--warn);display:flex;justify-content:center;white-space:nowrap}.daedalus .almost .acts{display:flex;flex-wrap:wrap;gap:.6rem}.almost p{margin:0 0 .5rem}.almost ol{margin:0;padding-left:1.3rem}.almost li{margin:.3rem 0}.almost form{margin:.75rem 0 1rem}.almost form p{margin:.6rem 0 0}.daedalus div.step{display:block}.daedalus .parts div{align-items:center;min-height:40px}.parts .line{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem .75rem}.step input.wide{width:100%}.daedalus h2.split{align-items:center}.daedalus h2 .line{display:flex;align-items:center;gap:.6rem}${SWITCH_CSS}${MARK_CSS}.daedalus h2 .mino .logo{width:3rem;height:3rem}`;
+  `.switch.wait{color:var(--warn);display:flex;justify-content:center;white-space:nowrap}.daedalus .almost .acts{display:flex;flex-wrap:wrap;gap:.6rem}.almost p{margin:0 0 .5rem}.almost ol{margin:0;padding-left:1.3rem}.almost li{margin:.3rem 0}.almost form{margin:.75rem 0 1rem}.almost form p{margin:.6rem 0 0}.daedalus div.step{display:block}.daedalus .parts div{align-items:center;min-height:40px}.parts .line{display:grid;grid-template-columns:3.5rem 6.5rem minmax(0,1fr);align-items:center;gap:.25rem .75rem}.parts .line .quieter{grid-column:3}@media (max-width:640px){.parts .line{grid-template-columns:3.5rem minmax(0,1fr)}.parts .line .quieter{grid-column:1/-1}}.daedalus .step p>code:only-child,.daedalus .step dd>code:only-child{display:block;width:fit-content}.step input.wide{width:100%}.daedalus h2.split{align-items:center}.daedalus h2 .line{display:flex;align-items:center;gap:.6rem}${SWITCH_CSS}${MARK_CSS}.daedalus h2 .mino .logo{width:3rem;height:3rem}`;
 
 // Runs in the browser. "Check again" first asks the domain itself, both with and
 // without www: only a request from outside shows whether the route is there.

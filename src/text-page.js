@@ -31,15 +31,15 @@ function read(text) {
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const isDay = (day) => /^\d{4}-(0[1-9]|1[0-2])-\d\d$/.test(String(day));
 const secondsOf = (day) => Date.parse(`${day}T00:00:00Z`) / 1000;
-// "21 to 27 December", "28 December to 3 January", for the week that begins with that Monday.
+// "December 21 to 27", "December 28 to January 3", for the week that begins with that Monday.
 export function weekInWords(monday) {
   if (!isDay(monday)) return "that week";
   const [from, to] = [0, 6].map((days) => new Date((secondsOf(monday) + days * DAY) * 1000));
-  const said = (day) => `${day.getUTCDate()} ${MONTHS[day.getUTCMonth()]}`;
-  return from.getUTCMonth() === to.getUTCMonth() ? `${from.getUTCDate()} to ${said(to)}` : `${said(from)} to ${said(to)}`;
+  const said = (day) => `${MONTHS[day.getUTCMonth()]} ${day.getUTCDate()}`;
+  return from.getUTCMonth() === to.getUTCMonth() ? `${said(from)} to ${to.getUTCDate()}` : `${said(from)} to ${said(to)}`;
 }
 
-const dayInWords = (day) => (isDay(day) ? `${Number(day.slice(8))} ${MONTHS[Number(day.slice(5, 7)) - 1].slice(0, 3)}` : "–");
+const dayInWords = (day) => (isDay(day) ? `${MONTHS[Number(day.slice(5, 7)) - 1].slice(0, 3)} ${Number(day.slice(8))}` : "–");
 
 // ---- the lines -------------------------------------------------------------------
 
@@ -250,8 +250,8 @@ export function notesCard({ texts }, ctx) {
 }
 
 export const TEXTS_CSS =
-  `.claude h3{margin:1.25rem 0 .4rem;font-size:14px;font-weight:600}.claude ul{margin:.25rem 0 .75rem;padding-left:1.2rem}.claude li{margin:.25rem 0}.claude>p:not(.note,.empty){max-width:62rem;margin:0 0 .75rem}td.state{white-space:normal;min-width:9.5rem}#lines td.wide{min-width:20rem}` +
-  `.words-of{max-width:52rem}.said{margin:0;font-size:1.25rem;line-height:1.4;font-weight:600}.words-of .by{margin:1rem 0 0;color:var(--dim);font-size:15px}.older{border-top:1px solid var(--line)}.older:first-of-type{margin-top:1rem}.older summary{white-space:normal}.older .words-of{padding-bottom:1rem}.older h3:first-child{margin-top:.25rem}` +
+  `.claude h3{margin:1.25rem 0 .4rem;font-size:14px;font-weight:600}.claude>p:not(.note,.empty){max-width:62rem;margin:0 0 .75rem}td.state{white-space:normal;min-width:9.5rem}#lines td.wide{min-width:20rem}` +
+  `.words-of{max-width:52rem}.said{margin:0;font-size:1.25rem;line-height:1.4;font-weight:600}.words-of .by{margin:1rem 0 0;color:var(--dim);font-size:15px}.older{border-top:1px solid var(--line)}.older:first-of-type{margin-top:1rem}.older summary{white-space:normal;padding:.5rem 0}.older .words-of{padding-bottom:1rem}.older h3:first-child{margin-top:.25rem}` +
   `.drafts li{margin:.6rem 0}.drafts q{display:block;color:var(--dim)}.drafts small{display:block;color:var(--dim)}.claude .scroll:has(.two-kinds){width:fit-content;max-width:100%}.two-kinds{width:auto}.two-kinds th[scope]{color:var(--text);background:none}`;
 
 // ---- what the page has to read ---------------------------------------------------

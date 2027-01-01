@@ -172,8 +172,8 @@ export async function liveRoom(request, env, { url, session, token }) {
 const LIVE_CSS =
   // Each theme says whether it is a dark one (color-scheme in shell.js), and the colors follow.
   `:root{--land:light-dark(#a3b496,#3f7355);--sea:light-dark(#fdfbf4,#0f1513);--shore:light-dark(#c9c4b4,#1f3a2a);--border:light-dark(#8b9c7f,#35634a);--country:light-dark(#5b6156,#8fa99a);${KINDS.map(([, dark, light], i) => `--k${i}:light-dark(${light},${dark})`).join(";")}}` +
-  `.tiles.four{grid-template-columns:2fr 1fr 1fr 1fr}.btn[hidden]{display:none}.round{position:relative}.round .zoom{position:absolute;right:0;top:0;display:grid;gap:.4rem}.round .zoom .btn{min-width:2.6rem;margin:0;padding:.35rem .6rem;text-align:center}.round .zoom .btn[aria-disabled=true]{opacity:.5;cursor:default}#globe{cursor:grab;touch-action:pan-y;user-select:none;border-radius:12px}#globe:focus-visible{outline:2px solid var(--green);outline-offset:4px}#globe.held{cursor:grabbing}#globe.over{cursor:pointer}.live{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:1.25rem;align-items:start}` +
-  `.lead{margin:0 0 1.25rem}.round{width:min(100%,680px);margin:0 auto}#globe{display:block;width:100%;aspect-ratio:1}` +
+  `.btn[hidden]{display:none}.round{position:relative}.round .zoom{position:absolute;right:0;top:0;display:grid;gap:.4rem}.round .zoom .btn{min-width:2.6rem;margin:0;padding:.35rem .6rem;text-align:center}.round .zoom .btn[aria-disabled=true]{opacity:.5;cursor:default}#globe{cursor:grab;touch-action:pan-y;user-select:none;border-radius:12px}#globe:focus-visible{outline:2px solid var(--green);outline-offset:4px}#globe.held{cursor:grabbing}#globe.over{cursor:pointer}.live{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:1.25rem;align-items:start}` +
+  `.round{width:min(100%,680px);margin:0 auto}#globe{display:block;width:100%;aspect-ratio:1}` +
   `.key{display:flex;flex-wrap:wrap;gap:.35rem 1.1rem;margin:.75rem 0 0;padding:0;list-style:none;font-size:14px;color:var(--dim)}.key b{color:var(--text);font-weight:600;margin-left:.35em}` +
   `.spot{display:inline-block;flex:none;width:.7em;height:.7em;border-radius:50%;margin-right:.45em}.spot.gate{border-radius:0;transform:rotate(45deg) scale(.8);background:var(--green)}${KINDS.map((_, i) => `.k${i}{background:var(--k${i})}`).join("")}` +
   `.asks{display:flex;gap:.75rem;align-items:center;justify-content:space-between;margin:0 0 .75rem;color:var(--dim);font-size:15px}.asks .on{color:var(--green)}` +
@@ -181,27 +181,26 @@ const LIVE_CSS =
   `.come .one{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:.1rem .9rem;padding:.55rem .4rem;color:inherit;text-decoration:none}.come a.one:hover{background:var(--raised)}` +
   `.come .t{grid-row:1/3;color:var(--hint);font-size:14px;white-space:nowrap;font-variant-numeric:tabular-nums;padding-top:.1rem}.come .addr{grid-column:2;font-weight:600;overflow-wrap:anywhere}.come .addr small{font-weight:400;font-size:14px;color:var(--dim);margin-left:.2em;overflow-wrap:break-word}` +
   `.come .what{grid-column:2;color:var(--dim);font-size:14px;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5}.come .held{grid-row:1/3;grid-column:3;text-align:right;white-space:nowrap;font-size:14px;color:var(--dim)}.come .held b{display:block;color:var(--dim);font-size:16px;font-variant-numeric:tabular-nums}.come .stuck .held b{color:var(--green)}` +
-  `.fresh{animation:fresh .6s ease-out}@keyframes fresh{from{background:var(--raised);opacity:0}}` +
-  `@media (max-width:1100px){.tiles.four{grid-template-columns:repeat(3,minmax(0,1fr))}}` +
+  `.come a .at{color:var(--link);text-decoration:underline;text-underline-offset:.2em}.come small .gate{white-space:nowrap}#more{display:none}.come:not(:has(li:nth-child(11)))+#more{display:none!important}.fresh{animation:fresh .6s ease-out}@keyframes fresh{from{background:var(--raised);opacity:0}}` +
   `@media (max-width:1000px){.live{grid-template-columns:minmax(0,1fr)}.come{max-height:none}.round{width:min(100%,440px)}}` +
-  `@media (max-width:640px){.tiles.four{grid-template-columns:repeat(2,minmax(0,1fr))}.tiles.four .tile:last-child{grid-column:1/-1}.come .held{grid-row:3;grid-column:2;text-align:left}.come .held b{display:inline;font-size:14px;margin-right:.4em}.live{gap:.75rem}}`;
+  `@media (max-width:640px){.come .one{grid-template-columns:minmax(0,1fr) auto}.come .t{grid-row:1;grid-column:1}.come .held{grid-row:1;grid-column:2}.come .addr,.come .what{grid-column:1/-1}.come .held b{display:inline;font-size:14px;margin-right:.4em}.come:not(.all) li:nth-child(n+11){display:none}#more{display:inline-flex;margin-top:.75rem}.live{gap:.75rem}}`;
 
 const tile = (title, id, says, cls = "") => `<section class="card tile${cls}"><h2>${title}</h2><div class="big" id="${id}">-</div><p class="note" id="${id}-says">${says}</p></section>`;
 export function drawLive(many = false) {
   return (
-    `<p class="lead">Bots as they walk into the Labyrinth. A dot is where a bot's address is registered, which is often a data center and not where a person sits. A green diamond is a gate: the Cloudflare data center that caught it.${many ? " Bots on another account come in the same way. When there are too many at once, some come a few minutes later." : ""}</p>` +
+    `<p class="lead">Bots as they walk into the Labyrinth. A dot is where a bot's address is registered, often a data center. A green diamond is a gate: the Cloudflare data center that caught it.${many ? " Bots on another account come in the same way. When there are too many at once, some come a few minutes later." : ""}</p>` +
     `<div class="tiles four">` +
-    tile("Stuck", "n-now", "Addresses waiting for an answer, as it was a minute and a half ago. A long wait is only known near its end, so there can be more.", " hero") +
-    tile("In the last hour", "n-hour", "Trapped requests.") +
+    tile("Stuck", "n-now", "Bots waiting for an answer, a minute and a half ago. There can be more: a long wait only shows near its end.", " hero") +
+    tile("Probes", "n-hour", "In the last hour.") +
     tile("Time wasted", "n-ms", "In the last hour.") +
-    tile("Gates busy", "n-gates", "Data centers holding one of them.") +
+    tile("Gates busy", "n-gates", "Data centers holding a bot right now.") +
     `</div><div class="live"><section class="card"><h2>Where they come from</h2>` +
     `<div class="round"><canvas id="globe" width="1280" height="1280" tabindex="0" role="application" aria-label="A globe. Colored arcs lead from where each bot's address is registered, through the gate that caught it, to a round maze below the Labyrinth mark. The list next to it says the same in words. The arrow keys turn it, plus and minus zoom, and 0 brings it back."></canvas>` +
     `<div class="zoom"><button type="button" class="btn" id="closer" aria-label="Zoom in" title="Zoom in">+</button><button type="button" class="btn" id="farther" aria-label="Zoom out" title="Zoom out" aria-disabled="true">&minus;</button><button type="button" class="btn" id="back" hidden>Reset</button></div></div>` +
-    `<p class="note">Drag the globe to turn it, and zoom with the buttons. After a click on it, the mouse wheel zooms too. A bot has one line for each kind of thing it asks for at once. The more of them wait for an answer, the thicker the line. The dots run up and into the maze while a bot looks around, signs in or breaks in, and out of it and down to the bot while it takes something, such as a file or data. A bot that has left leaves a faint line, which fades away over ${LIVE.trail / 60} minutes.</p>` +
+    `<p class="note">Drag the globe to turn it. Each line is a bot: a thicker one means more requests waiting, and a faint one that it has left. The dots run into the maze while a bot looks around, and out of it while it takes something.</p>` +
     `<ul class="key" id="key" aria-label="What the colors say">${KINDS.map(([name], i) => `<li><i class="spot k${i}"></i>${name}<b></b></li>`).join("")}<li><i class="spot gate"></i>Gate</li></ul></section>` +
     `<section class="card"><h2>Latest visits</h2><div class="asks"><span id="state" role="status">Asking for the newest bots</span><button type="button" class="btn" id="pause">Pause</button></div>` +
-    `<ol class="come" id="come"></ol><p class="empty" id="none" hidden>No bot in the last hour.</p></section></div>`
+    `<ol class="come" id="come"></ol><button type="button" class="btn" id="more">Show more</button><p class="empty" id="none" hidden>No bot in the last hour.</p></section></div>`
   );
 }
 export async function live(request, env, { session, base, pages }) {
@@ -242,9 +241,11 @@ function lineOf(b) {
   if (one.tagName === "A") one.href = pageOf(b);
   li.append(one);
   add("span", "t", new Date(b.from).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }), one);
-  const who = add("span", "addr", b.ip, one);
+  const who = add("span", "addr", "", one);
+  add("span", "at", b.ip, who);
   who.append(" ");
-  add("small", "", [[b.city, b.cc].filter(Boolean).join(", "), b.gate && "gate " + gates.get(b.gate).name].filter(Boolean).join(" \u00b7 "), who);
+  const from = [b.city, b.cc].filter(Boolean).join(", "), place = add("small", "", from, who);
+  if (b.gate) add("span", "gate", (from ? " \u00b7 " : "") + "gate " + gates.get(b.gate).name, place);
   const held = add("span", "held", "", one);
   b.count = add("b", "", "", held);
   b.said = add("span", "", "", held);
@@ -1021,7 +1022,7 @@ function tell() {
   button.textContent = running() || document.hidden ? "Pause" : "Go on";
   button.hidden = Boolean(over);
   $("state").className = running() && (live || !wrong) ? "on" : "";
-  say("n-now-says", live ? "Addresses waiting for an answer right now." : NOW);
+  say("n-now-says", live ? "Bots waiting for an answer right now." : NOW);
   say("state", over || (paused ? "Paused. Nothing is asked for." : idle() ? "Stopped after " + HAS.idle / 60 + " minutes without a click." : live ? "Live, as it happens" + (wrong ? ". The numbers of the last hour are not there just now." : "") : wrong || BEHIND));
 }
 const NOW = $("n-now-says").textContent;
@@ -1227,6 +1228,7 @@ function goOn() {
   tell();
 }
 $("pause").addEventListener("click", () => { paused = running(); paused ? (clearTimeout(timer), hush(), tell()) : goOn(); });
+$("more").addEventListener("click", () => { $("come").classList.add("all"); $("more").remove(); });
 for (const what of ["pointerdown", "keydown"]) addEventListener(what, (e) => { if (e.target === $("pause")) return; const was = idle(); touched = Date.now(); if (was) goOn(); });
 // Coming back to the tab counts as a click.
 document.addEventListener("visibilitychange", () => { if (document.hidden) (clearTimeout(timer), hush()); else if (!paused && !over) goOn(); });
