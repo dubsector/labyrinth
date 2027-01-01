@@ -68,7 +68,7 @@ import { PARTS, PLACES, ROWLESS, WAYS, placeOf } from "./places.js";
 import { TEXTS, chanceOfText, dayNo, safeText, sharesIn, textFor } from "./texts.js";
 
 export const TRIALS = {
-  atOnce: 3, turnDays: 3, //                              places that run at once; days until a place goes by its own visitors
+  atOnce: 3, //                                           places that run at once
   asItWas: 0.1, research: 2, researchMost: 3, //          of 10; the first is PATIENCE.holdout
   floor: 0.1, best: 0.7, half: 14, windowDays: 89, //     shares; days
   least: 30, prior: 30, kinds: 40,
@@ -602,11 +602,11 @@ function likenessOf(place, dropped, sums) {
 const RULES = Object.fromEntries(Object.entries(TRIALS).filter(([, value]) => typeof value === "number"));
 const MEASURE = "time in the whole maze on the visitor's first day with the part, at most 10 minutes";
 
-// How many visitors a day count at a place: its own, once it has run for a few days, as many who come to a module never see
+// How many visitors a day count at a place: its own, once it has run for a day, as many who come to a module never see
 // what is tried there. Before that it is what comes to it, or to its part.
 function rateOf(entry, perDay, day) {
   const days = entry && ["running", "paused"].includes(entry.state) && entry.since ? dayNo(day) - dayNo(entry.since) + 1 - entry.held : 0;
-  return { own: days >= TRIALS.turnDays, rate: days >= TRIALS.turnDays ? entry.visitors / days : perDay };
+  return days > 0 ? entry.visitors / days : perDay;
 }
 
 // Which places may run: TRIALS.atOnce of them, those with the most visitors. Each visitor is dealt a choice at every place apart from
@@ -615,13 +615,12 @@ function rateOf(entry, perDay, day) {
 //   entries   { key: entry } of the day before
 //   perDay    { key: new visitors a day }, as judge() wants it
 //   day       the day the sums go up to
-// Returns a Set of keys. One that runs is never stopped for another: it only is where more run than may, and then those go last that
-// have not shown yet how many come. A paused one goes on, and a new one starts, when there is room and enough visitors come.
+// Returns a Set of keys. One that runs is never stopped for another: it only is where more run than may. A paused one goes on, and a new one starts, when there is room and enough visitors come.
 export function turnsOf(entries, perDay, day) {
   const state = (key) => (Object.hasOwn(entries, key) ? entries[key].state : "");
-  const all = WAYS.map((place) => ({ place, key: place.key, ...rateOf(entries[place.key], perDay[place.key] || 0, day) }));
+  const all = WAYS.map((place) => ({ place, key: place.key, rate: rateOf(entries[place.key], perDay[place.key] || 0, day) }));
   const most = (a, b) => b.rate - a.rate;
-  const runs = all.filter(({ key }) => state(key) === "running").sort((a, b) => Number(b.own) - Number(a.own) || most(a, b));
+  const runs = all.filter(({ key }) => state(key) === "running").sort(most);
   const turns = new Set(runs.slice(0, TRIALS.atOnce).map(({ key }) => key));
   // In a part that tries one thing after the other, one that is paused is still the one whose turn it is.
   const isFree = ({ part, busy, key }) => busy || !placesOf(part).some((one) => one.key !== key && (turns.has(one.key) || ["running", "paused"].includes(state(one.key))));
