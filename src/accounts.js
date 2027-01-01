@@ -10,7 +10,7 @@
 // and not a report.
 import { isDashboardRole, onDashboardHost, dashboardBase, KEYS, isTogether, normalizeMine, ofAccount, readDoc, readDocForChange } from "./store.js";
 import { esc } from "./shell.js";
-import { DOORS, HEADER, KINDS, LEARNED, LINK, PUBLIC, belongsTo, isRecent, isSigned, readHeader, takeRecord } from "./link.js";
+import { DOORS, HEADER, KINDS, LEARNED, LINK, PUBLIC, belongsTo, isRecent, isSigned, readHeader, takeRecord, timesOf, visitsOf } from "./link.js";
 import { sealOf } from "./check.js";
 import { cleanHost, normalizeSites } from "./sites-list.js";
 
@@ -83,7 +83,7 @@ export async function forMaze(env) {
 
 // The pages that show records can show all of them or those of one account. What was
 // chosen last holds for all these pages, in a cookie.
-export const SHOWN = ["home", "live", "liveNew", "liveRoom", "bot", "export", "gangs", "known", "wanted", "history"];
+export const SHOWN = ["home", "live", "liveNew", "liveRoom", "bot", "export", "gangs", "known", "wanted", "history", "payloads"];
 export const CHOICE = "labyrinth_account";
 export function chosenAccount(env, asked) {
   if (!env.LABYRINTH_ACCOUNT) return "";
@@ -132,6 +132,8 @@ export async function changeAccount(env, act, form, now = Date.now()) {
     await forget();
     return "";
   }
+  // Where its vault is read (account-payloads.js).
+  if (act === "window") return its.gone ? "There is no such account." : (await import("./account-payloads.js")).setAddress(env, its, form.get("window"), all);
   const open = String(form.get("open") || "").trim().toLowerCase();
   if (act !== "accountsave") {
     if (!PUBLIC.test(open)) return "That is not a public key. It has 64 characters, and the tool shows it first.";
@@ -222,7 +224,8 @@ const TODAY = (column, day) => `(CASE WHEN day = ${day} THEN ${column} ELSE 0 EN
 const SECONDS = 15;
 
 // { rows, starts }: visits that ended just now, and those that began and are still going on.
-// The starts are only for the room behind the Live page (room.js) and are not saved. The number, the limits and the counting are one
+// The starts are only for the room behind the Live page (room.js) and are not saved.
+// The number, the limits and the counting are one
 // statement, so calls at the same moment can't get past any of them together. One that is
 // refused loses nothing: the round of every minute brings its records.
 async function atOnce(env, account, { rows, starts = [] }, turn, now) {
@@ -262,28 +265,58 @@ async function onLive(env, account, rows, starts, now) {
 // The place it has got to is kept here and moves on before anything is saved, in one
 // step. So one that breaks off in the middle costs its records but never doubles them.
 async function push(env, account, { kind, from, to, rows }, turn, now) {
+  if ((kind === "payloads" || kind === "opened") && Array.isArray(rows) && rows.length) return pushOther(env, account, kind, rows, turn, now);
   if (typeof kind !== "string" || !Object.hasOwn(KINDS, kind) || !Array.isArray(rows) || rows.length > LINK.rows) return answer(400, { error: "form" });
   const seconds = Math.floor(now / 1000);
   if (!Number.isInteger(from) || !Number.isInteger(to) || to <= from || to > seconds) return answer(400, { error: "form" });
   const store = kind === "probes" ? env.LABYRINTH_AE : env.LABYRINTH_MISS_AE;
   if (!store) return answer(503, { error: "later" });
-  const good = rows.map((row) => (row && row.t >= from && row.t < to ? takeRecord(kind, row, { account: account.id, sites: account.sites, now }) : null)).filter(Boolean);
+  const good = [], counts = [];
+  for (const row of rows) {
+    const record = row && row.t >= from && row.t < to ? takeRecord(kind, row, { account: account.id, sites: account.sites, now }) : null;
+    if (record) good.push(record), counts.push(visitsOf(row));
+  }
   const today = dayOf(now);
   const all = await readAccounts(env, now);
   const { taken } = all.find((a) => a.id === account.id) || { taken: 0 };
   const together = all.reduce((sum, a) => sum + a.taken, 0);
   const room = Math.max(0, Math.min(good.length, account.daily - taken, ACCOUNTS.all - together));
+  // One that stands for many visits is saved as often. Only the first half of a day's limits is
+  // for that, so that one loud address never takes the place of all the others.
+  const extra = Math.floor(Math.min(account.daily / 2 - taken, ACCOUNTS.all / 2 - together)) - room;
+  const times = timesOf(counts.slice(0, room), Math.min(LINK.visits, room + Math.max(0, extra)));
+  const visits = times.reduce((sum, n) => sum + n, 0);
   const column = kind === "probes" ? "probes" : "misses";
   const { meta } = await run(
     env,
     `UPDATE accounts SET ${column} = ?1, heard = ?2, turn = ?3, day = ?4, taken = ${TODAY("taken", "?4")} + ?5, dropped = ${TODAY("dropped", "?4")} + ?6, calls = ${TODAY("calls", "?4")}, rounds = ${TODAY("rounds", "?4")} + 1 WHERE id = ?7 AND ${column} = ?8 AND turn < ?3 AND open = ?9 AND gone = 0 AND day <= ?4 ` +
       `AND (?5 = 0 OR (${TODAY("taken", "?4")} + ?5 <= daily AND (SELECT sum(${TODAY("taken", "?4")}) FROM accounts) + ?5 <= ?10)) ` +
       `AND ${TODAY("rounds", "?4")} < ?11 AND (SELECT sum(${TODAY("rounds", "?4")}) FROM accounts) < ?12`,
-    to, seconds, turn, today, room, rows.length - room, account.id, from, account.open, ACCOUNTS.all, ACCOUNTS.rounds, ACCOUNTS.allRounds
+    to, seconds, turn, today, visits, rows.length - room, account.id, from, account.open, ACCOUNTS.all, ACCOUNTS.rounds, ACCOUNTS.allRounds
   );
   if (!meta || meta.changes !== 1) return account[column] === from ? answer(429, { error: "often" }) : answer(409, { error: "place", at: account[column] });
-  for (const record of good.slice(0, room)) store.writeDataPoint(record);
-  return answer(200, { at: to, taken: room });
+  times.forEach((n, at) => {
+    for (let i = 0; i < n; i++) store.writeDataPoint(good[at]);
+  });
+  return answer(200, { at: to, taken: visits });
+}
+
+// What bots sent there, cleaned, and what its vault says (account-payloads.js). Both count
+// among its records, and a call that is refused loses nothing.
+async function pushOther(env, account, kind, rows, turn, now) {
+  const count = async (good, bad) => {
+    const { meta } = await run(
+      env,
+      `UPDATE accounts SET heard = ?1, turn = ?2, day = ?3, taken = ${TODAY("taken", "?3")} + ?4, dropped = ${TODAY("dropped", "?3")} + ?5, calls = ${TODAY("calls", "?3")}, rounds = ${TODAY("rounds", "?3")} + 1 WHERE id = ?6 AND turn < ?2 AND open = ?7 AND gone = 0 AND day <= ?3 ` +
+        `AND ${TODAY("taken", "?3")} + ?4 <= daily AND (SELECT sum(${TODAY("taken", "?3")}) FROM accounts) + ?4 <= ?8 AND ${TODAY("rounds", "?3")} < ?9 AND (SELECT sum(${TODAY("rounds", "?3")}) FROM accounts) < ?10`,
+      Math.floor(now / 1000), turn, dayOf(now), good, bad, account.id, account.open, ACCOUNTS.all, ACCOUNTS.rounds, ACCOUNTS.allRounds
+    );
+    return Boolean(meta && meta.changes === 1);
+  };
+  const { takeCopies, takeLines } = await import("./account-payloads.js");
+  const { status, said, strange = 0 } = kind === "payloads" ? await takeCopies(env, account, rows, now, count) : await takeLines(env, account, rows, now, count);
+  if (strange) await import("./account-alerts.js").then(({ tellOpened }) => tellOpened(env, account, now)).catch((err) => console.log("labyrinth", `account ${account.id}, a message:`, String(err && err.message)));
+  return answer(status, said);
 }
 
 // What the other account needs to know, and nothing about anybody else (handed.js). Once a

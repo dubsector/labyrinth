@@ -1,12 +1,12 @@
-// A box of its own for a test: a database in memory, real keys, and the binding by which
+// A vault of its own for a test: a database in memory, real keys, and the binding by which
 // the traps put things in. Nothing here reads it other than its owner can.
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { add, forgetBox } from "../../src/box.js";
+import { add, forgetVault } from "../../src/vault.js";
 import { unframed } from "../../src/frame.js";
 import { openAsOwner } from "../../src/seal.js";
 import { setupMark } from "../../src/passkey.js";
-import { makeAll } from "../../tools/box-keys.mjs";
+import { makeAll } from "../../tools/vault-keys.mjs";
 
 export function d1() {
   const db = new DatabaseSync(":memory:");
@@ -20,33 +20,33 @@ export function d1() {
 }
 
 export const OWNER = "owner@example.com";
-export const WINDOW = "https://box.example.workers.dev";
-// When the setup key of every box here was made (NOW in the tests).
+export const WINDOW = "https://vault.example.workers.dev";
+// When the setup key of every vault here was made (NOW in the tests).
 export const SETUP_AT = Date.UTC(2026, 11, 28, 12) / 1000;
 let keys = null;
 export const keysMade = () => (keys ||= makeAll());
 
-// { env, binding, sign, own, raw }: the settings of the box, what a trap is bound to, the
+// { env, binding, sign, own, raw }: the settings of the vault, what a trap is bound to, the
 // dashboard's key for tickets, the owner's own key, and raw() to read every row with that.
-export async function boxFor(more = {}) {
-  forgetBox();
+export async function vaultFor(more = {}) {
+  forgetVault();
   const made = await keysMade();
-  const env = { ...made.box, LABYRINTH_BOX_SETUP: await setupMark(made.setup, false, SETUP_AT), LABYRINTH_BOX_DB: d1(), LABYRINTH_BOX_OWNER: OWNER, ...more };
+  const env = { ...made.vault, LABYRINTH_VAULT_SETUP: await setupMark(made.setup, false, SETUP_AT), LABYRINTH_VAULT_DB: d1(), LABYRINTH_VAULT_OWNER: OWNER, ...more };
   const jobs = [];
   const ctx = { waitUntil: (work) => jobs.push(work) };
   const binding = { fetch: (url, init) => add.fetch(new Request(url, init), env, ctx) };
   const raw = async () => {
-    if (!env.LABYRINTH_BOX_DB.db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'rows'").get()) return [];
-    const rows = env.LABYRINTH_BOX_DB.db.prepare("SELECT * FROM rows ORDER BY first, id").all();
+    if (!env.LABYRINTH_VAULT_DB.db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'rows'").get()) return [];
+    const rows = env.LABYRINTH_VAULT_DB.db.prepare("SELECT * FROM rows ORDER BY first, id").all();
     return Promise.all(rows.map(async (row) => {
       const { meta, body } = unframed(await openAsOwner({ sealed: row.sealed, owner: row.owner }, made.owner, String(row.id)));
       return { ...row, url: meta.url, head: meta.head, length: meta.length, body, text: `${meta.head}\n\n${new TextDecoder().decode(body)}`, hot: Boolean(row.box) };
     }));
   };
-  return { env, ctx, jobs, binding, sign: made.dashboard.LABYRINTH_BOX_SIGN, own: made.owner, saved: made.saved, setup: made.setup, raw };
+  return { env, ctx, jobs, binding, sign: made.dashboard.LABYRINTH_VAULT_SIGN, own: made.owner, saved: made.saved, setup: made.setup, raw };
 }
 
-// A phone or a security key, as the browser on the page of the box has it. make() and use()
+// A phone or a security key, as the browser on the page of the vault has it. make() and use()
 // give the fields of the form. twist: what to change, for one that does not play by the rules.
 const b64 = (bytes) => Buffer.from(bytes).toString("base64url");
 export function authenticator(alg = -7) {

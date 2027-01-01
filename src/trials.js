@@ -41,10 +41,10 @@
 //       places: { "old.wait": entry, ... },
 //       tiles: { mix: { n, from, to } | null, was: { n, from, to } | null, running, won, dropped, visitors } }
 //     entry: {
-//       state: "quiet" | "taken" | "waiting" | "running" | "won" | "ended",
+//       state: "quiet" | "taken" | "waiting" | "running" | "paused" | "won" | "ended",
 //       ending: "" | "same" | "unclear" | "fewer",   only with "ended"
 //       since: day,            the first day that counts for the verdict, "" while it does not run
-//       held: 0,               how many days since then everybody got it as it was, by an "Off" or "Put back". They do not count
+//       held: 0,               how many days since then everybody got it as it was, by an "Off" or "Put back", or as it was paused. They do not count
 //       looks: 3,              weekly looks so far
 //       lead: 2 | null,        the choice that is ahead, and once it won, the winner
 //       sure: 0.87 | null,     how likely the lead is the best, 0 to 1
@@ -68,6 +68,7 @@ import { PARTS, PLACES, ROWLESS, WAYS, placeOf } from "./places.js";
 import { TEXTS, chanceOfText, dayNo, safeText, sharesIn, textFor } from "./texts.js";
 
 export const TRIALS = {
+  atOnce: 3, //                                           places that run at once
   asItWas: 0.1, research: 2, researchMost: 3, //          of 10; the first is PATIENCE.holdout
   floor: 0.1, best: 0.7, half: 14, windowDays: 89, //     shares; days
   least: 30, prior: 30, kinds: 40,
@@ -368,7 +369,7 @@ export function normalizePlan(value) {
   };
 }
 
-const STATES = ["quiet", "taken", "waiting", "running", "won", "ended"];
+const STATES = ["quiet", "taken", "waiting", "running", "paused", "won", "ended"];
 const dayOr = (value) => (isDay(value) ? value : null);
 const amount = (value) => number(value, 0, 1e15, 0);
 const range = (value) => number(its(value).from, -1e6, 1e6, null) !== null && number(value.to, -1e6, 1e6, null) !== null;
@@ -400,6 +401,7 @@ export function normalizeBoard(value) {
 // ---- scores, verdicts and the next plan -------------------------------------------------------
 //
 // In what order the daily work calls these, for every place in the order of WAYS. None of them knows a slot, but for sureOf():
+//   0. turnsOf() says, once for all places, which of them may run
 //   1. judge() gives the entry and what is to be written into the log
 //   2. listsFor() gives entry.next, from the chances (chancesAt) for everybody and for each kind of bot
 //   3. gainOf() and tileOf() give the numbers for the page
@@ -542,10 +544,12 @@ export function sharesFrom(chances, alive) {
 //   kinds     { "Nmap": chances }, only kinds of which TRIALS.least visitors saw every living choice
 //   crowds    names of the kinds of bot in a new crowd, from crowdOf(): their shares go halfway back to even for this day,
 //             and those of "*" in a part without a row
-// Running: by the chances. Won and taken: 1 for the winner. Quiet, waiting and ended: 1 for choice 0.
+// Running: by the chances. Won and taken: 1 for the winner. Quiet, waiting and ended: 1 for choice 0. null for a paused one, which is
+// left out of the plan: then the research group gets it as it was, too, and nobody is counted.
 export function listsFor(place, entry, { count, chances = null, kinds = {}, crowds = [] }) {
   const one = placeOf(place);
   const only = (winner) => ({ "*": Array.from({ length: count }, (_, c) => (c === winner ? 1 : 0)) });
+  if (entry.state === "paused") return null;
   if (entry.state === "won" || entry.state === "taken") return only(entry.lead);
   if (entry.state !== "running") return only(0);
   const alive = livingOf(one, count, entry.dropped);
@@ -598,6 +602,35 @@ function likenessOf(place, dropped, sums) {
 const RULES = Object.fromEntries(Object.entries(TRIALS).filter(([, value]) => typeof value === "number"));
 const MEASURE = "time in the whole maze on the visitor's first day with the part, at most 10 minutes";
 
+// How many visitors a day count at a place: its own, once it has run for a day, as many who come to a module never see
+// what is tried there. Before that it is what comes to it, or to its part.
+function rateOf(entry, perDay, day) {
+  const days = entry && ["running", "paused"].includes(entry.state) && entry.since ? dayNo(day) - dayNo(entry.since) + 1 - entry.held : 0;
+  return days > 0 ? entry.visitors / days : perDay;
+}
+
+// Which places may run: TRIALS.atOnce of them, those with the most visitors. Each visitor is dealt a choice at every place apart from
+// the others, so fewer places bring no more visitors to one. But a place that two come to in a day has no answer in
+// TRIALS.endDays, and until then it only makes the time in the whole maze more uneven for all others.
+//   entries   { key: entry } of the day before
+//   perDay    { key: new visitors a day }, as judge() wants it
+//   day       the day the sums go up to
+// Returns a Set of keys. One that runs is never stopped for another: it only is where more run than may. A paused one goes on, and a new one starts, when there is room and enough visitors come.
+export function turnsOf(entries, perDay, day) {
+  const state = (key) => (Object.hasOwn(entries, key) ? entries[key].state : "");
+  const all = WAYS.map((place) => ({ place, key: place.key, rate: rateOf(entries[place.key], perDay[place.key] || 0, day) }));
+  const most = (a, b) => b.rate - a.rate;
+  const runs = all.filter(({ key }) => state(key) === "running").sort(most);
+  const turns = new Set(runs.slice(0, TRIALS.atOnce).map(({ key }) => key));
+  // In a part that tries one thing after the other, one that is paused is still the one whose turn it is.
+  const isFree = ({ part, busy, key }) => busy || !placesOf(part).some((one) => one.key !== key && (turns.has(one.key) || ["running", "paused"].includes(state(one.key))));
+  for (const { place, key, rate } of all.filter(({ key }) => ["", "quiet", "taken", "waiting", "paused"].includes(state(key))).sort(most)) {
+    if (turns.size >= TRIALS.atOnce) break;
+    if (rate >= TRIALS.quiet && isFree(place)) turns.add(key);
+  }
+  return turns;
+}
+
 // How a place stands after one more day.
 //   before   its entry on the board of the day before, or null
 //   facts    { place: key,
@@ -609,7 +642,9 @@ const MEASURE = "time in the whole maze on the visitor's first day with the part
 //              perDay,         new visitors a day over the last 14 days: at the place, or at the part before it has days of its own
 //              passed,         how many days since the scores before these
 //              others,         { key: entry } of all places: those of today where they are judged already, else those of the day before
-//              pinned }        put back by the owner: it is given back as it was
+//              pinned,         put back by the owner: it is given back as it was
+//              turn }          whether it may run, from turnsOf(). One that runs and may not any more is paused: it keeps what was
+//                              counted, and goes on from there
 // Returns { entry, events }.
 //   entry    as on the board, whole, but for next, gain, cv, visitors and choices, which the daily work fills in.
 //            lead and sure are new every day, null while a living choice has fewer than TRIALS.least visitors. Verdicts only
@@ -621,12 +656,12 @@ const MEASURE = "time in the whole maze on the visitor's first day with the part
 //            from choice 0, and once that is sure the place ends as "fewer", as its own seconds would win every time.
 //            Without a research group nothing is decided, and it stays as it is
 //   events   [{ place, what, choice, numbers }], for the log. what: "started", "won", "confirmed", "unconfirmed", "open", "dropped",
-//            "ended", "taken" or "uneven". choice: a number or null. numbers: an object of plain numbers and texts.
+//            "ended", "taken", "paused", "resumed" or "uneven". choice: a number or null. numbers: an object of plain numbers and texts.
 //            All other lines of the log ("share", "crowd", "new", "back", "switch", "research", "gap") are not from here
 //
 // Too few visitors only keep a place from starting. One that runs goes on when they become fewer, or a place near
 // the limit would start anew every few days and never learn anything.
-export function judge(before, { place: key, day, next, count, sums, perDay, passed = 1, others = {}, pinned = false }) {
+export function judge(before, { place: key, day, next, count, sums, perDay, passed = 1, others = {}, pinned = false, turn = true }) {
   const place = placeOf(key);
   const events = [];
   const say = (what, choice = null, numbers = {}) => events.push({ place: key, what, choice, numbers });
@@ -643,7 +678,7 @@ export function judge(before, { place: key, day, next, count, sums, perDay, pass
       if (!before || before.state !== "taken" || before.from !== from.key || before.lead !== lead) say("taken", lead, { from: from.key });
       return blank("taken", { lead, from: from.key });
     }
-    if (!place.busy && placesOf(place.part).some(runs)) return blank("waiting");
+    if (!turn || (!place.busy && placesOf(place.part).some(runs))) return blank("waiting");
     const prints = Array.from({ length: count }, (_, c) => printOf(place.part, place.id, c)).join(", ");
     say("started", null, { since: next, count, prints, measure: MEASURE, ...RULES });
     return blank("running", { since: next });
@@ -652,6 +687,17 @@ export function judge(before, { place: key, day, next, count, sums, perDay, pass
   // Nobody learns anything on those days, so they are not counted.
   if (pinned) return { entry: before ? { ...before, held: before.since ? before.held + passed : 0 } : blank("waiting"), events };
   if (!before || ["quiet", "taken", "waiting"].includes(before.state)) return { entry: start(), events };
+  // Those days everybody got it as it was. What comes of the day on which it goes on is looked at on the next one.
+  if (before.state === "paused") {
+    const entry = { ...before, perDay, held: before.held + passed };
+    if (!turn) return { entry, events };
+    say("resumed", null, { since: next, visitors: before.visitors });
+    return { entry: { ...entry, state: "running" }, events };
+  }
+  if (before.state === "running" && !turn) {
+    say("paused", null, { visitors: before.visitors });
+    return { entry: { ...before, perDay, state: "paused" }, events };
+  }
   const won = before.state === "won";
   // A new choice starts it again, but a winner is not given up for one that too few visitors would see. The rest is
   // an entry that was damaged.

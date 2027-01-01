@@ -31,6 +31,9 @@ import { answersHeld } from "./arrive.js";
 import { normalizeOutside, switchesOf, askingOf, lookUp } from "./outside.js";
 import { findIn, onIpsum } from "./ipsum.js";
 
+// The number of what was sent, of this account only: in another one it means something else.
+const PAYLOAD = "if(double10 < 2, double20, 0) AS payload";
+
 const ADDRESS = /^[0-9a-f:.]{3,45}$/;
 const TOKEN = /^[0-9a-f]{20}$/;
 const HEX = /^[0-9a-f]{16}$/;
@@ -62,7 +65,7 @@ export async function collectBot(run, { ips, dataset, except = "", alone = false
     run(`SELECT blob1 AS path, blob2 AS kind, max(double6) AS lure, max(double3) AS stayed, max(double2) AS longest, ${n}, max(${time}) AS last ${from} GROUP BY path, kind ORDER BY ms DESC LIMIT ${BOT_LIMITS.groups}`),
     run(
       `SELECT ${time} AS t, index1 AS ip, blob1 AS path, blob2 AS kind, double2 AS ms, double3 AS stayed, blob9 AS site, blob20 AS sent, ` +
-        `double6 AS lure, double7 AS flags, blob19 AS token, double13 AS net, double14 AS used, double15 AS from_net, double16 AS tests, double19 AS far, double20 AS payload ${from} ORDER BY t DESC LIMIT ${BOT_LIMITS.steps}`
+        `double6 AS lure, double7 AS flags, blob19 AS token, double13 AS net, double14 AS used, double15 AS from_net, double16 AS tests, double19 AS far, ${PAYLOAD} ${from} ORDER BY t DESC LIMIT ${BOT_LIMITS.steps}`
     ),
   ]);
   for (const s of steps) s.from = num(s.from_net);
@@ -99,7 +102,7 @@ export async function collectEach(run, { ips, dataset, except = "" }) {
     run(`SELECT index1 AS ip, ${n}, ${last} ${from} GROUP BY ip LIMIT ${list.length}`),
     run(`SELECT index1 AS ip, blob3 AS tool, blob4 AS ua, blob12 AS sig, blob13 AS stack, blob14 AS headers, blob15 AS transport, blob5 AS asn, blob6 AS org, ${n} ${from} GROUP BY ip, tool, ua, sig, stack, headers, transport, asn, org ORDER BY n DESC LIMIT ${groups}`),
     run(`SELECT index1 AS ip, blob1 AS path, blob2 AS kind, max(double3) AS stayed, max(double2) AS longest, sum(double2 * _sample_interval) AS ms, ${n}, ${last} ${from} GROUP BY ip, path, kind ORDER BY ms DESC LIMIT ${groups}`),
-    run(`SELECT toUnixTimestamp(timestamp) AS t, index1 AS ip, blob1 AS path, blob2 AS kind, blob9 AS site, blob20 AS sent, double6 AS lure, double7 AS flags, double20 AS payload ${from} ORDER BY t DESC LIMIT ${steps}`),
+    run(`SELECT toUnixTimestamp(timestamp) AS t, index1 AS ip, blob1 AS path, blob2 AS kind, blob9 AS site, blob20 AS sent, double6 AS lure, double7 AS flags, ${PAYLOAD} ${from} ORDER BY t DESC LIMIT ${steps}`),
   ]);
   const out = new Map();
   for (const r of answers[0]) if (num(r.n)) out.set(text(r.ip), { totals: r, who: [], did: [], steps: [] });

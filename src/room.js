@@ -19,7 +19,7 @@
 //   inside   visits at the same time, theirs of all other accounts, each of one of those
 //   open     how long a page may stay connected before it has to show its session again
 //   slack    how long after its latest end a visit whose end was never told is dropped
-export const ROOM = { name: "live", day: 80000, one: 15000, others: 40000, many: 100, inside: 500, theirs: 300, each: 200, pages: 20, open: 600000, slack: 30000, longest: 3600000, rules: 300000, own: 30000, body: 200000 };
+export const ROOM = { name: "live", day: 80000, one: 30000, others: 40000, many: 100, inside: 500, theirs: 300, each: 200, pages: 20, open: 600000, slack: 30000, longest: 3600000, rules: 300000, own: 30000, body: 200000 };
 // Why a page's connection was ended: its time is up, it may not listen any more, or it is off.
 export const ENDS = { again: 4001, out: 4003, off: 4004 };
 

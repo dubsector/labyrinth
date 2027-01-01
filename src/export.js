@@ -88,6 +88,7 @@ const COLUMNS = {
     ["blob12", "trap_version"],
     ["blob13", "near_lure"],
     ["double2", "header_values"],
+    ["double3", "payload"],
     ["_sample_interval", "sample_interval"],
   ],
 };
@@ -109,7 +110,7 @@ const PROBE = {
   country: "Two-letter country of the address, by Cloudflare.",
   city: "City of the address, by Cloudflare.",
   bot_kind: "Kind of bot it was taken for. The pacing learns for each kind.",
-  pacing: "How the answer was paced: a way for folders and one for files, or say: and the way it was worded, or lead: a page that leads on to others, quick at first and slower with every one that was read to the end, or deep: an answer worth waiting for, held as long as this bot stays. The rest is chosen by a hash of the address, so it stays the same for one client.",
+  pacing: "How the answer was paced: a way for folders and one for files, or say: and the way it was worded, or lead: a page that leads on to others, quick at first and slower with every one that was read to the end, or deep: an answer worth waiting for, held as long as this bot stays, or step: a no or the way to somewhere else, held as long as this bot has waited before. The rest is chosen by a hash of the address, so it stays the same for one client.",
   client_signature: "Hash of the header names and user agent. The same program tends to give the same one.",
   stack_signature: "Hash of the TLS and HTTP details. It does not depend on what the client says it is.",
   header_names: "Names of the headers sent, in alphabetical order, without their values.",

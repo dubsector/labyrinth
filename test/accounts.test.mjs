@@ -4,10 +4,10 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { withLabyrinth, forget } from "../src/index.js";
-import { HEADER, KINDS, LINK, belongsTo, freshPair, isAddress, readLink, signed, takeRecord } from "../src/link.js";
+import { HEADER, KINDS, LINK, belongsTo, freshPair, isAddress, readLink, signed, takeRecord, timesOf, visitsOf } from "../src/link.js";
 import { ACCOUNTS, accountNav, changeAccount, chosenAccount, forMaze, readAccounts, withAccounts } from "../src/accounts.js";
 import { cutFor } from "../src/handed.js";
-import { cutRows, nodeScheduled } from "../src/node.js";
+import { cutRows, cutVisits, nodeScheduled } from "../src/node.js";
 import { drawAccounts, stateOf } from "../src/accounts-page.js";
 import { KEYS, ofAccount, onlyHere, withoutIgnored } from "../src/store.js";
 import { mayPress } from "../src/people.js";
@@ -111,7 +111,7 @@ test("a record is marked by the dashboard, and says how late it came", () => {
   const taken = takeRecord("probes", probe(sec(NOON) - 90, { d: { 9: 1 } }), its);
   assert.equal(taken.doubles[9], 7);
   assert.equal(taken.doubles[16], 3 + 1024 * 90);
-  assert.equal(taken.doubles[19], 0, "no number of something that is not here");
+  assert.equal(taken.doubles[19], 77, "which payload of that account it was");
   const miss = { t: sec(NOON) - 90, i: "2001:db8::1", b: ["/old-page", "GET", "", "", "", "", "", "madeup.test", "", "", "", TRAP_VERSION, ""], d: [1, 5] };
   assert.deepEqual(takeRecord("misses", miss, its).doubles, [1, 5, 0, 0, 0, 0, 0, 0, 0, 6]);
 });
@@ -217,7 +217,7 @@ test("both ends together: settings come down, records go up, each once", async (
     }
     const [, table, from, to] = /FROM (\w+) WHERE toUnixTimestamp\(timestamp\) >= (\d+) AND toUnixTimestamp\(timestamp\) < (\d+)/.exec(init.body);
     const rows = saved[table].filter((r) => (table !== "labyrinth" || r.d[9] < 2) && r.t >= Number(from) && r.t < Number(to)).sort((a, b) => a.t - b.t).slice(0, LINK.rows + 1);
-    return Response.json({ data: rows.map((r) => ({ t: String(r.t), index1: r.i, ...Object.fromEntries(r.b.map((v, i) => [`blob${i + 1}`, v])), ...Object.fromEntries(r.d.map((v, i) => [`double${i + 1}`, v])) })) });
+    return Response.json({ data: rows.map((r) => ({ t: String(r.t), index1: r.i, n: String(r.n || 1), ...Object.fromEntries(r.b.map((v, i) => [`blob${i + 1}`, v])), ...Object.fromEntries(r.d.map((v, i) => [`double${i + 1}`, v])) })) });
   });
   const run = async (minutes) => {
     for (let i = 0; i < minutes; i++) {
@@ -245,6 +245,11 @@ test("both ends together: settings come down, records go up, each once", async (
   assert.ok(Math.floor(late.doubles[16] / 1024) >= 3 * 3600 && late.doubles[16] % 1024 === 3);
   const [account] = await readAccounts(env, Date.now());
   assert.equal(account.version, TRAP_VERSION);
+  // One that stands for seven visits there counts as seven here.
+  saved.labyrinth.push({ ...probe(sec(Date.now()), { b: { 0: "/loud" } }), n: 7 });
+  await run(6);
+  assert.equal(paths().filter((path) => path === "/loud").length, 7);
+  assert.equal((await readAccounts(env, Date.now()))[0].taken, 258);
   assert.deepEqual(node.LABYRINTH_KV.seen.keys.filter((key) => key !== KEYS.job), [KEYS.sites, KEYS.rules], "stored only when something changed");
 });
 
@@ -253,6 +258,41 @@ test("rows are cut between two seconds", () => {
   assert.deepEqual(cutRows(rows([1, 2, 3]), 9, 3), { rows: rows([1, 2, 3]), next: 9 });
   assert.deepEqual(cutRows(rows([1, 2, 3, 3]), 9, 3), { rows: rows([1, 2]), next: 3 });
   assert.deepEqual(cutRows(rows([4, 4, 4, 4]), 9, 3), { rows: rows([4, 4, 4]), next: 5 });
+});
+
+test("a record that stands for many visits is counted as often, within the limits", async () => {
+  assert.deepEqual([undefined, 0, 1, 1.5, "9", -3, 7, 1e9].map((n) => visitsOf({ n })), [1, 1, 1, 1, 1, 1, 7, LINK.visits]);
+  assert.deepEqual(timesOf([1, 5, 1], 240), [1, 5, 1]);
+  const shared = timesOf([1, 200, 200, 1], 104);
+  assert.deepEqual(shared, [1, 51, 51, 1]);
+  assert.deepEqual(timesOf([3, 3], 1), [1, 1], "never less than once");
+  // Whole seconds only, and always at least the first one.
+  const rows = (list) => list.map(([t, n]) => ({ t, n }));
+  assert.deepEqual(cutVisits({ rows: rows([[1, 4], [2, 4], [3, 4]]), next: 9 }, 12), { rows: rows([[1, 4], [2, 4], [3, 4]]), next: 9 });
+  assert.deepEqual(cutVisits({ rows: rows([[1, 4], [2, 4], [2, 5], [3, 1]]), next: 9 }, 12), { rows: rows([[1, 4]]), next: 2 });
+  assert.deepEqual(cutVisits({ rows: rows([[1, 9], [1, 9], [1, 1], [2, 1]]), next: 9 }, 12), { rows: rows([[1, 9], [1, 9], [1, 1]]), next: 2 });
+  assert.deepEqual(cutVisits({ rows: rows([[1, 9], [1, 9]]), next: 9 }, 12), { rows: rows([[1, 9], [1, 9]]), next: 9 });
+  const env = home();
+  const pair = await freshPair();
+  await connect(env, pair.open);
+  const t = sec(NOON) - 300, to = sec(NOON) - 120;
+  const send = (from, until, list) => ask(env, pair, "push", { kind: "probes", from, to: until, rows: list });
+  const loud = (n, path, at = t) => ({ ...probe(at, { b: { 0: path } }), n });
+  assert.equal((await send(0, to, [loud(5, "/five"), loud(1, "/one"), loud("x", "/odd")])).said.taken, 7);
+  const count = (path) => env.LABYRINTH_AE.rows.filter((r) => r.blobs[0] === path).length;
+  assert.deepEqual(["/five", "/one", "/odd"].map(count), [5, 1, 1]);
+  // More than one run of a Worker may save.
+  now.at += MIN;
+  assert.equal((await send(to, to + 60, [loud(1e6, "/a", to), loud(1e6, "/b", to)])).said.taken, LINK.visits);
+  now.at += MIN;
+  assert.equal((await send(to + 60, to + 120, [loud(1e6, "/c", to + 60)])).said.taken, LINK.visits);
+  // Half of the thousand a day is for that: 487 are gone, so 13 are left, and then each counts once.
+  now.at += MIN;
+  assert.equal((await send(to + 120, to + 180, [loud(200, "/d", to + 120)])).said.taken, 13);
+  now.at += MIN;
+  assert.equal((await send(to + 180, to + 240, [loud(200, "/e", to + 180), loud(1, "/f", to + 180)])).said.taken, 2);
+  assert.equal((await readAccounts(env, now.at))[0].taken, 502);
+  assert.equal(env.LABYRINTH_AE.rows.length, 502);
 });
 
 test("only an owner may press anything there, and what is wrong is said", async () => {

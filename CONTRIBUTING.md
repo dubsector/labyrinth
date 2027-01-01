@@ -7,7 +7,7 @@ A security hole goes to [SECURITY.md](SECURITY.md), not into an issue.
 
 ## Running it
 
-You need Node 24 or later. There is nothing to install and no account to have.
+You need Node 24.18 or later. There is nothing to install and no account to have.
 
 ```
 npm test          every test, about a minute
@@ -22,12 +22,15 @@ All three run on every pull request.
 ## What a change has to keep
 
 1. **The site comes first.** Labyrinth only acts on what the site has answered
-   with a 404. If anything in here fails, the visitor gets the site's own answer.
+   with a 404. What a page refused with a 405 may be kept, and the answer stays the
+   site's own. If anything in here fails, the visitor gets the site's own answer.
 2. **Nothing it sends does harm.** No decompression bombs, nothing that runs, no
    real secrets, no links to other people's sites.
-3. **What a bot sends is kept in the box and nowhere else.** The box (`src/box.js`)
+3. **What a bot sends is kept in the vault and nowhere else.** The vault (`src/vault.js`)
    locks it. Records, logs and the dashboard's database get the cleaned copy that
-   `src/copy.js` makes, and not a word more.
+   `src/copy.js` makes, and not a
+   word more. The dashboard may ask for the text of one, for its owner and as plain text,
+   and keeps it nowhere (`src/vault-show.js`).
 4. **Everything a bot sends is hostile.** It is escaped where it is shown, and
    never becomes part of a query.
 5. **It fits the free plan.** 10 ms of processor time and 50 outside requests a run.

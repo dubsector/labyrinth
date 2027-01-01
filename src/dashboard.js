@@ -567,7 +567,7 @@ export async function dashboard(request, env, ctx = null) {
       // The page of a bot is reached from everywhere, so it shows all of them.
       const which = chosenAccount(env, asked ?? (name === "bot" ? "" : readCookie(request, CHOICE) || ""));
       shown = ofAccount(env, which);
-      if (asked !== null && ["home", "live", "gangs", "known", "wanted", "history"].includes(name) && !url.searchParams.has("piece") && !env.LABYRINTH_ACCOUNTS_UNREAD) picked = setCookie(CHOICE, which, 90 * 86400, BASE);
+      if (asked !== null && ["home", "live", "gangs", "known", "wanted", "history", "payloads"].includes(name) && !url.searchParams.has("piece") && !env.LABYRINTH_ACCOUNTS_UNREAD) picked = setCookie(CHOICE, which, 90 * 86400, BASE);
     }
   }
   const answer = await entry.show(request, shown, { url, session: { ...session, role, as: as && { role: as, token }, name: who.name, elsewhere: owner && elsewhere ? token : "", newer, danger, low, wrong, ...own }, token, base: BASE, home: HOME, pages, form });

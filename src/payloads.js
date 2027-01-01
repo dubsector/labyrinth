@@ -2,14 +2,16 @@
 // different request that carried something, and the page that shows them. attacks.js says
 // which kind it is and explain.js what it means.
 //
-// The request itself goes to the box (box.js), over a binding that can only put things
-// in, and nothing here can read it back. Its owner opens one there with a ticket from
-// this page (box-link.js). Without a box, or when it does not answer, only the copy is
+// The request itself goes to the vault (vault.js), over a binding that can only put things
+// in. Its owner reads on this page what a trap caught: the vault gives the text of one at a
+// time (vault-show.js), and it is neither kept here nor made part of a page. One that a real
+// person might have sent is opened in the vault, with a ticket from here (vault-link.js). Without a vault, or when it does not answer, only the copy is
 // kept. What was sent is never written down open.
 //
 // The copies are in D1, which every site's Worker writes to itself. How often
 // each was sent, when and by whom is not kept with it: every recorded hit
 // carries the number of its payload (double20 in record.js).
+import { accountNav } from "./accounts.js";
 import { KINDS } from "./attacks.js";
 import { COPIES, isEndless, putCopy } from "./copies.js";
 import { cleanCopy, copyOf, defang } from "./copy.js";
@@ -18,7 +20,7 @@ import { told, WOULD } from "./explain.js";
 import { gather, levelOf, rankOf, sentence, talkOf } from "./plain.js";
 import { cisaDates } from "./cisa.js";
 import { esc, page, plain, htmlResponse, secure, heading, freshNonce } from "./shell.js";
-import { sql, canQuery, readDoc, withoutIgnored, datasetOf, dashboardPages, KEYS } from "./store.js";
+import { sql, canQuery, readDoc, withoutIgnored, datasetOf, missesOf, dashboardPages, KEYS } from "./store.js";
 import { card, note, table, cell, numCell, when, fmt, duration, addressCell, REPORT_CSS, REPORT_JS } from "./report.js";
 import { gangBy, GANGS_CSS, normalizeGangs, gangName } from "./gangs.js";
 import { marksOf, readBadges } from "./badges.js";
@@ -28,33 +30,33 @@ import { switchesOf } from "./outside.js";
 
 const DAY = 86400;
 // bytes: the most that all copies may take, half of what a free database holds.
-// perDay, perMinute: for attacks, and for those of which there is no end, where there is
-// no box to say so.
-export const PAYLOADS = { perDay: [2000, 500], perMinute: [300, 30], days: 90, bytes: 250e6, again: DAY / 4, remember: 2000, shown: 200, senders: 5000, back: 400, wait: 8000 };
+// perDay, perMinute: for attacks, for those of which there is no end, and for what no trap
+// caught, where there is no vault to say so.
+export const PAYLOADS = { perDay: [2000, 500, 1000], perMinute: [300, 30, 60], days: 90, bytes: 250e6, again: DAY / 4, remember: 2000, shown: 200, variants: 50, senders: 5000, back: 400, wait: 8000 };
 
 // ---- keeping ----------------------------------------------------------------
 
-const fresh = () => ({ seen: new Map(), full: [0, 0], minute: 0, inMinute: [0, 0], tables: false, since: 0 });
+const fresh = () => ({ seen: new Map(), full: [0, 0, 0], minute: 0, inMinute: [0, 0, 0], tables: false, since: 0, sinceMissed: 0 });
 let held = fresh();
 export const forgetPayloads = () => void (held = fresh());
 
-// Hands a request to the box, whole. Gives what add() there answers, or null.
-async function toBox(env, request, url, how, seconds) {
+// Hands a request to the vault, whole. Gives what add() there answers, or null.
+async function toVault(env, request, url, how, seconds) {
   const { framed } = await import("./frame.js");
-  const { sent, family = "", attack = false, made = false, bait = false, caught = false, plant = null } = how;
-  const meta = { v: 1, at: seconds, method: request.method, url: url.href.slice(0, 16000), headers: [...request.headers], family, attack: Boolean(attack), length: sent ? sent.length : 0, made, bait, caught, plant };
-  const res = await env.LABYRINTH_BOX.fetch("https://box/", { method: "POST", body: framed(meta, (sent && sent.bytes) || new Uint8Array(0)), signal: AbortSignal.timeout(PAYLOADS.wait) });
+  const { sent, family = "", attack = false, made = false, bait = false, caught = false, plant = null, all = false, missed = false, stands = false } = how;
+  const meta = { v: 1, at: seconds, method: request.method, url: url.href.slice(0, 16000), headers: [...request.headers], family, attack: Boolean(attack), length: sent ? sent.length : 0, made, bait, caught, plant, all, missed, stands };
+  const res = await env.LABYRINTH_VAULT.fetch("https://vault/", { method: "POST", body: framed(meta, (sent && sent.bytes) || new Uint8Array(0)), signal: AbortSignal.timeout(PAYLOADS.wait) });
   if (res.status === 204) return null;
-  if (!res.ok) throw new Error(`the box answered ${res.status}`);
+  if (!res.ok) throw new Error(`the vault answered ${res.status}`);
   const got = await res.json();
-  return { copy: cleanCopy(got.copy), endless: got.endless ? 1 : 0, full: got.full === true, since: num(got.since) };
+  return { copy: cleanCopy(got.copy), endless: [0, 1, 2].includes(got.endless) ? got.endless : 1, full: got.full === true, since: num(got.since), sinceMissed: num(got.sinceMissed === undefined ? got.since : got.sinceMissed) };
 }
-// The copy alone, for where there is no box.
+// The copy alone, for where there is no vault.
 async function without(request, url, how) {
   const whole = await wholeOf(request, url, how);
   if (!whole) return null;
   const { copy } = await copyOf(whole, { url, method: request.method, headers: request.headers, json: how.sent ? how.sent.json : undefined, ...how, attack: Boolean(how.attack) });
-  return { copy, endless: isEndless(copy.kind, whole.typed), full: false, since: 0 };
+  return { copy, endless: isEndless(copy.kind, whole.typed, how.missed), full: false, since: 0, sinceMissed: 0 };
 }
 
 // Keeps what a request carried, if it carried something, and gives its number
@@ -62,6 +64,9 @@ async function without(request, url, how) {
 //   sent, family, attack     as wholeOf() in cut.js takes them
 //   made, bait, caught       whether the host is all made up, the address a trap's own, and
 //                            the sender one that was caught before (copy.js)
+//   all                      whether the owner wants to read everything of this site
+//   missed                   whether no trap caught it
+//   stands                   whether it was sent to a page that is there (standing.js)
 //   plant                    { place, weeks, value } of a planted password that is in it
 export async function keepPayload(env, request, how = {}, now = Date.now()) {
   const url = new URL(request.url);
@@ -69,20 +74,21 @@ export async function keepPayload(env, request, how = {}, now = Date.now()) {
   const mine = held;
   const seconds = Math.floor(now / 1000);
   let got;
-  let boxed = Boolean(env.LABYRINTH_BOX);
-  if (boxed) {
+  let locked = Boolean(env.LABYRINTH_VAULT);
+  if (locked) {
     try {
-      got = await toBox(env, request, url, how, seconds);
+      got = await toVault(env, request, url, how, seconds);
     } catch (err) {
-      console.log("labyrinth", "the box did not take a payload:", err instanceof Error ? err.name : "error");
-      boxed = false;
+      console.log("labyrinth", "the vault did not take a payload:", err instanceof Error ? err.name : "error");
+      locked = false;
     }
   }
-  if (!boxed) got = await without(request, url, how);
+  if (!locked) got = await without(request, url, how);
   if (!got || !got.copy.id) return 0;
   const { copy, endless } = got;
   const today = seconds - (seconds % DAY);
-  if (seconds - (mine.seen.get(copy.id) || 0) < PAYLOADS.again || mine.full[endless] === today) return copy.id;
+  const known = endless === 2 ? -copy.id : copy.id;
+  if (seconds - (mine.seen.get(known) || 0) < PAYLOADS.again || mine.full[endless] === today) return copy.id;
   const db = env.LABYRINTH_DB;
   if (!mine.tables) {
     await db.batch(COPIES.map((text) => db.prepare(text)));
@@ -90,42 +96,46 @@ export async function keepPayload(env, request, how = {}, now = Date.now()) {
   }
   let { full } = got;
   // Whoever sends a lot of different things is counted and no more, once the day's or the
-  // minute's are used up. The box counts for itself.
-  if (!boxed) {
+  // minute's are used up. The vault counts for itself.
+  if (!locked) {
     const minute = Math.floor(seconds / 60);
-    if (mine.minute !== minute) Object.assign(mine, { minute, inMinute: [0, 0] });
+    if (mine.minute !== minute) Object.assign(mine, { minute, inMinute: [0, 0, 0] });
     if (mine.inMinute[endless]++ >= PAYLOADS.perMinute[endless]) return copy.id;
-    const { n } = await db.prepare("SELECT count(*) AS n FROM payloads WHERE endless = ? AND first >= ?").bind(endless, today).first();
+    const { n } = await db.prepare("SELECT count(*) AS n FROM payloads WHERE account = 0 AND endless = ? AND first >= ?").bind(endless, today).first();
     full = n >= PAYLOADS.perDay[endless];
   }
   await putCopy(db, copy, { first: seconds, last: seconds, endless, full, again: PAYLOADS.again }).run();
-  if (full && !boxed && !(await db.prepare("SELECT 1 AS is_there FROM payloads WHERE account = 0 AND id = ?").bind(copy.id).first())) {
+  if (full && !locked && !(await db.prepare("SELECT 1 AS is_there FROM payloads WHERE account = 0 AND id = ?").bind(copy.id).first())) {
     mine.full[endless] = today;
     return copy.id;
   }
-  // What the box has dropped is dropped here too.
-  if (got.since > mine.since) {
-    await db.prepare("DELETE FROM payloads WHERE endless IN (0, 1) AND last < ? AND account = 0 AND sealed > 0").bind(got.since).run();
-    mine.since = got.since;
+  // What the vault has dropped is dropped here too.
+  if (got.since > mine.since || got.sinceMissed > mine.sinceMissed) {
+    const drop = (which, since) => db.prepare(`DELETE FROM payloads WHERE endless IN (${which}) AND last < ? AND account = 0 AND sealed > 0`).bind(since);
+    await db.batch([drop("0, 1", got.since), drop("2", got.sinceMissed)]);
+    Object.assign(mine, { since: got.since, sinceMissed: got.sinceMissed });
   }
   if (mine.seen.size >= PAYLOADS.remember) mine.seen.clear();
-  mine.seen.set(copy.id, seconds);
+  mine.seen.set(known, seconds);
   return copy.id;
 }
 
 // Once a day, those nobody has sent for a while, and the oldest of the rest once all
-// of them take too much room (hourly run in index.js).
+// of them take too much room (hourly run in index.js). What no trap caught goes first then,
+// as in the vault.
 export async function dropOldPayloads(env, { now = Date.now() } = {}) {
   if (!env.LABYRINTH_DB) return "no database";
   if (new Date(now).getUTCHours() !== 3) return "not now";
   const db = env.LABYRINTH_DB;
   const drop = (query, value) => db.prepare(query).bind(value).run().then((done) => done.meta.changes);
   const before = Math.floor(now / 1000) - PAYLOADS.days * DAY;
-  // Those from before there was a box (moved.js), for as long as they are here.
+  // Those from before there was a vault (moved.js), for as long as they are here.
   await drop("DELETE FROM requests WHERE last < ?", before).catch(() => 0);
   try {
+    // When there is no room for all, those of other accounts go before this one's, and of both
+    // what no trap caught goes first.
     const old = await drop("DELETE FROM payloads WHERE last < ?", before);
-    const over = await drop("DELETE FROM payloads WHERE (account, id) IN (SELECT account, id FROM (SELECT account, id, sum(length(copy) + 150) OVER (ORDER BY last DESC, id) AS so_far FROM payloads) WHERE so_far > ?)", PAYLOADS.bytes);
+    const over = await drop("DELETE FROM payloads WHERE (account, id) IN (SELECT account, id FROM (SELECT account, id, sum(length(copy) + 150) OVER (ORDER BY endless = 2, account > 0, last DESC, id) AS so_far FROM payloads) WHERE so_far > ?)", PAYLOADS.bytes);
     return `${old + over} old ones dropped`;
   } catch {
     return "nothing kept yet";
@@ -150,11 +160,12 @@ function readRow(row) {
 export const numbersOf = (row) => [row.id, row.was].filter(Boolean);
 
 const COLUMNS = "account, id, skeleton, first, last, kind, sealed, was, copy";
-export async function readPayloads(env, { ids = null, limit = PAYLOADS.shown } = {}) {
+// accounts: of which, 0 is this one. The others are for the page only (account-payloads.js).
+export async function readPayloads(env, { ids = null, limit = PAYLOADS.shown, missed = true, accounts = [0] } = {}) {
   if (!env.LABYRINTH_DB) return [];
   const some = (where, ...values) => env.LABYRINTH_DB.prepare(`SELECT ${COLUMNS} FROM payloads WHERE ${where}`).bind(...values).all();
   const asked = ids && JSON.stringify(ids.slice(0, 200));
-  const queries = ids ? [some("account = 0 AND id IN (SELECT value FROM json_each(?))", asked), some("was > 0 AND was IN (SELECT value FROM json_each(?))", asked)] : [0, 1].map((endless) => some("endless = ? ORDER BY last DESC LIMIT ?", endless, limit));
+  const queries = ids ? [some("account = 0 AND id IN (SELECT value FROM json_each(?))", asked), some("account = 0 AND was > 0 AND was IN (SELECT value FROM json_each(?))", asked)] : accounts.flatMap((account) => (missed ? [0, 1, 2] : [0, 1]).map((endless) => some("account = ? AND endless = ? ORDER BY last DESC LIMIT ?", account, endless, limit)));
   // No table yet means that nothing was kept.
   const found = await Promise.all(queries).catch(() => []);
   return found.flatMap(({ results = [] }) => results).map(readRow).filter(Boolean);
@@ -162,53 +173,64 @@ export async function readPayloads(env, { ids = null, limit = PAYLOADS.shown } =
 
 // Every address that attacks tell a machine to download from, the latest first. The
 // database takes them out of the newest attacks, so no copy is read here.
-export async function readSources(env, { limit = 300 } = {}) {
+export async function readSources(env, { limit = 300, accounts = [0] } = {}) {
   if (!env.LABYRINTH_DB) return [];
   const { results = [] } = await env.LABYRINTH_DB.prepare(
-    "SELECT json_extract(f.value, '$.host') AS host, json_extract(f.value, '$.port') AS port, json_extract(f.value, '$.path') AS path, min(r.first) AS first, max(r.last) AS last, group_concat(DISTINCT r.id || ',' || r.was) AS ids " +
-      "FROM (SELECT id, was, first, last, kind, copy FROM payloads WHERE endless = 0 ORDER BY last DESC LIMIT 5000) r, json_each(r.copy, '$.fetches') f WHERE json_extract(f.value, '$.role') = 'load' OR (r.kind = 'fetch' AND json_extract(f.value, '$.role') = 'call') GROUP BY 1, 2, 3 ORDER BY last DESC LIMIT ?"
-  ).bind(limit).all().catch(() => ({}));
-  return results.map((r) => ({ host: String(r.host), port: num(r.port), path: String(r.path || ""), first: num(r.first), last: num(r.last), ids: String(r.ids || "").split(",").map(num).filter(Boolean) }));
+    "SELECT json_extract(f.value, '$.host') AS host, json_extract(f.value, '$.port') AS port, json_extract(f.value, '$.path') AS path, min(r.first) AS first, max(r.last) AS last, group_concat(DISTINCT r.id || ',' || r.was) AS ids, r.account AS account " +
+      "FROM (SELECT account, id, was, first, last, kind, copy FROM payloads WHERE endless IN (0, 2) AND account IN (SELECT value FROM json_each(?)) ORDER BY last DESC LIMIT 5000) r, json_each(r.copy, '$.fetches') f WHERE json_extract(f.value, '$.role') = 'load' OR (r.kind = 'fetch' AND json_extract(f.value, '$.role') = 'call') GROUP BY 1, 2, 3, r.account ORDER BY last DESC LIMIT ?"
+  ).bind(JSON.stringify(accounts), limit).all().catch(() => ({}));
+  return results.map((r) => ({ account: num(r.account), host: String(r.host), port: num(r.port), path: String(r.path || ""), first: num(r.first), last: num(r.last), ids: String(r.ids || "").split(",").map(num).filter(Boolean) }));
 }
 
 // The attacks that were new after a time, the oldest of them first.
 export async function readNewer(env, after, limit = 40) {
   if (!env.LABYRINTH_DB) return [];
-  const { results = [] } = await env.LABYRINTH_DB.prepare(`SELECT ${COLUMNS} FROM payloads WHERE endless = 0 AND first > ? ORDER BY first LIMIT ?`).bind(after, limit).all().catch(() => ({}));
+  const { results = [] } = await env.LABYRINTH_DB.prepare(`SELECT ${COLUMNS} FROM payloads WHERE account = 0 AND endless = 0 AND first > ? ORDER BY first LIMIT ?`).bind(after, limit).all().catch(() => ({}));
   return results.map(readRow).filter(Boolean);
 }
 
 // The kind that most of the attacks new after a time were, or "".
 export async function mostSince(env, after) {
-  const row = env.LABYRINTH_DB && (await env.LABYRINTH_DB.prepare("SELECT kind, count(*) AS n FROM payloads WHERE endless = 0 AND first > ? GROUP BY kind ORDER BY n DESC LIMIT 1").bind(after).first().catch(() => null));
+  const row = env.LABYRINTH_DB && (await env.LABYRINTH_DB.prepare("SELECT kind, count(*) AS n FROM payloads WHERE account = 0 AND endless = 0 AND first > ? GROUP BY kind ORDER BY n DESC LIMIT 1").bind(after).first().catch(() => null));
   return row && Object.hasOwn(KINDS, row.kind) ? KINDS[row.kind].name : "";
 }
 
 // Who sent which, how often and at what cost.
 export const sendersQuery = (env, limit = PAYLOADS.senders) =>
-  `SELECT double20 AS id, index1 AS ip, sum(_sample_interval) AS n, sum(double2 * _sample_interval) AS ms, min(toUnixTimestamp(timestamp)) AS first, max(toUnixTimestamp(timestamp)) AS last ` +
-  `FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${PAYLOADS.days}' DAY AND double20 > 0${withoutIgnored(env)} GROUP BY id, ip ORDER BY last DESC LIMIT ${limit}`;
+  `SELECT double20 AS id, floor(double10 / 2) AS account, index1 AS ip, sum(_sample_interval) AS n, sum(double2 * _sample_interval) AS ms, min(toUnixTimestamp(timestamp)) AS first, max(toUnixTimestamp(timestamp)) AS last ` +
+  `FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${PAYLOADS.days}' DAY AND double20 > 0${withoutIgnored(env)} GROUP BY id, account, ip ORDER BY last DESC LIMIT ${limit}`;
+// A number means something only together with its account.
+const keyOf = (account, id) => `${num(account)}:${num(id)}`;
+// The same for what no trap caught.
+export const missedQuery = (env, limit = PAYLOADS.senders) =>
+  `SELECT double3 AS id, floor(double10 / 2) AS account, index1 AS ip, sum(_sample_interval) AS n, sum(_sample_interval) AS missed, min(toUnixTimestamp(timestamp)) AS first, max(toUnixTimestamp(timestamp)) AS last ` +
+  `FROM ${missesOf(env)} WHERE timestamp > NOW() - INTERVAL '${PAYLOADS.days}' DAY AND double3 > 0${withoutIgnored(env)} GROUP BY id, account, ip ORDER BY last DESC LIMIT ${limit}`;
 
 // Those with the same skeleton as one, the newest of them standing for all.
 export function groupPayloads(rows, senders) {
   const by = new Map();
   for (const s of senders) {
-    const id = num(s.id);
+    const id = keyOf(s.account, s.id);
     if (!by.has(id)) by.set(id, []);
     by.get(id).push(s);
   }
   const groups = new Map();
   for (const row of [...rows].sort((a, b) => b.last - a.last)) {
-    const g = groups.get(row.skeleton) || { ...row, variants: 0, n: 0, ms: 0, ips: new Map(), sentAt: new Map(), fetches: [], ids: [], tried: new Map() };
-    groups.set(row.skeleton, g);
+    const g = groups.get(keyOf(row.account, row.skeleton)) || { ...row, variants: 0, n: 0, missed: 0, ms: 0, ips: new Map(), sentAt: new Map(), fetches: [], ids: [], here: [], own: 0, tried: new Map() };
+    groups.set(keyOf(row.account, row.skeleton), g);
     g.variants++;
     g.first = Math.min(g.first, row.first);
     if (!g.ids.includes(row.id)) g.ids.push(row.id);
+    // Of this account, as the vault of another one cannot be asked. here: what can be read
+    // on this page. own: one that takes its owner's key.
+    if (!row.account && row.sealed && (row.hot || row.read)) g.here.push({ id: row.id, last: row.last });
+    else if (!row.account && row.sealed) g.own ||= row.id;
     g.before ||= row.before;
     for (const one of row.secrets) g.tried.set(`${row.user || ""}\n${one.in}\n${one.mark || one.shown || one.band || one.length}`, { ...one, user: row.user || "" });
     for (const f of row.fetches) if (!g.fetches.some((had) => had.host === f.host && had.path === f.path)) g.fetches.push(f);
-    for (const s of numbersOf(row).flatMap((id) => by.get(id) || [])) {
+    for (const s of numbersOf(row).flatMap((id) => by.get(keyOf(row.account, id)) || [])) {
       g.n += num(s.n);
+      g.missed += num(s.missed);
       g.ms += num(s.ms);
       g.last = Math.max(g.last, num(s.last));
       g.ips.set(String(s.ip), (g.ips.get(String(s.ip)) || 0) + num(s.n));
@@ -233,7 +255,37 @@ const DOES = { load: "to download a program", call: "to be called back", test: "
 // What was cut out of an address says how long it was.
 const lengths = (n) => (n === 1 ? "1 character" : `${fmt(n)} characters`);
 
-export const PAYLOADS_CSS = `.facts code{overflow-wrap:anywhere}.facts form{display:inline}`;
+export const PAYLOADS_CSS = `.doors{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem;margin:0 0 1rem}.doors form{display:inline}.facts code{overflow-wrap:anywhere}.facts form{display:inline}.sent pre{margin:0;padding:.6rem .75rem;max-height:28rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border:1px solid var(--line);border-radius:4px;font-size:.9em}.sent p{margin:.5rem 0 0;display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .75rem}.sent button:disabled{opacity:.45;cursor:default}`;
+
+// Runs in the browser. It asks for what was sent when its row is opened, and puts it in as
+// text and never as part of the page.
+export const SENT_JS = `
+for (const at of document.querySelectorAll(".sent[data-ids]")) {
+  const row = at.closest("tr").previousElementSibling, details = row && row.querySelector("details");
+  if (!details) continue;
+  const ids = at.dataset.ids.split(" "), pre = at.querySelector("pre"), which = at.querySelector("span"), [newer, older] = at.querySelectorAll("button"), had = new Map();
+  let i = 0;
+  const show = async () => {
+    const id = ids[i];
+    if (which) { which.textContent = (i + 1) + " of " + ids.length + ", the latest first"; newer.disabled = i === 0; older.disabled = i === ids.length - 1; }
+    if (!had.has(id)) {
+      pre.textContent = "Loading";
+      let said = "It could not be read just now. Close the row and open it again.";
+      try {
+        const res = await fetch(location.pathname + "?sent=" + id, { credentials: "same-origin", redirect: "manual", cache: "no-store" });
+        if (res.type === "opaqueredirect") said = "You are signed out. Reload the page.";
+        else if ((res.headers.get("content-type") || "").startsWith("text/plain")) said = await res.text();
+        if (res.ok) had.set(id, said);
+      } catch {}
+      if (ids[i] !== id) return;
+      pre.textContent = said;
+    } else pre.textContent = had.get(id);
+    pre.scrollTop = 0;
+  };
+  details.addEventListener("toggle", () => { if (details.open) show(); });
+  if (details.open) show();
+  if (which) { newer.addEventListener("click", () => { i--; show(); }); older.addEventListener("click", () => { i++; show(); }); }
+}`;
 
 const GUESSED = { steered: "The text tried to steer the lookup. Nothing it led to is kept.", nothing: "Claude looked it up and found nothing certain." };
 // What Claude made of one that nothing here explains (unknown.js).
@@ -266,9 +318,10 @@ function triedLine(one) {
 }
 
 // groups: of groupPayloads. seen: when each address was last at a trap, or null when that
-// could not be read. open: whether the reader may go to the box.
-export function drawPayloads(groups, { here = "", token = "", unknown = {}, bot = "", marks = null, gangs = [], asking = false, whyOpen = () => "", dates = null, seen = null, now = Date.now(), open = false } = {}) {
-  const intro = `<p class="lead">What bots sent, the worst first. The same thing sent to many addresses is one row. Nothing was run. What they really sent is locked in the box, and this page only knows what kind of thing it was. Press a row to read it.</p>`;
+// could not be read. open: whether the reader may go to the vault. reads: whether this page
+// can show what a trap caught.
+export function drawPayloads(groups, { here = "", token = "", unknown = {}, bot = "", marks = null, gangs = [], asking = false, whyOpen = () => "", dates = null, seen = null, now = Date.now(), open = false, reads = false, others = new Map() } = {}) {
+  const intro = `<p class="lead">What bots sent, the worst first. The same thing sent to many addresses is one row. Nothing was run. ${reads ? "Press a row to read what was sent. What is locked for your own key opens only in the vault." : "What they really sent is locked in the vault, and this page only knows what kind of thing it was. Press a row to read it."}</p>`;
   const where = new Map(gangs.flatMap((g) => Object.keys(g.members).map((ip) => [ip, g])));
   const known = groups.map((g) => ({ ...g, it: told(g, dates) }));
   const place = (g) => `<code>${esc(shownSafely(`${g.host}${g.path}`))}</code>`;
@@ -291,10 +344,22 @@ export function drawPayloads(groups, { here = "", token = "", unknown = {}, bot 
     const clients = [...new Set(g.all.map((one) => one.said && one.said.client).filter(Boolean))];
     const names = (list) => list.map((name) => `<code>${esc(name)}</code>`).join(" ");
     const ids = [...new Set(g.all.flatMap((one) => one.ids))];
-    const button = open && g.sealed ? ` <form method="post" action="${here}" target="_blank"><input type="hidden" name="token" value="${esc(token)}"><input type="hidden" name="do" value="open"><input type="hidden" name="id" value="${g.id}"><button type="submit" class="quiet">Open the box</button></form>` : "";
+    // What was sent, the latest first, and the way to the vault for what is only there.
+    const ready = reads ? [...new Map(g.all.flatMap((one) => one.here).sort((a, b) => b.last - a.last).map((one) => [one.id, one])).keys()].slice(0, PAYLOADS.variants) : [];
+    const own = (g.all.find((one) => one.own) || {}).own;
+    const inVault = ready.length ? own : g.sealed && g.id;
+    // Another account has a vault of its own, and reading is done there (account-payloads.js).
+    const other = g.account ? others.get(g.account) || { name: `Account ${g.account}`, address: "" } : null;
+    const button = other && !other.address ? (open ? ` To read it, give the address of that vault in Settings, Accounts.` : "") : open && inVault ? ` <form method="post" action="${here}" target="_blank"><input type="hidden" name="token" value="${esc(token)}"><input type="hidden" name="do" value="open"><input type="hidden" name="id" value="${inVault}">${other ? `<input type="hidden" name="account" value="${g.account}">` : ""}<button type="submit" class="quiet">${other ? `Open the vault of ${esc(other.name)}` : others.size ? "Open the main vault" : "Open the vault"}</button></form>` : "";
+    const size = g.length ? `${fmt(g.length)} bytes and its headers` : "Only a request, with its headers";
+    const sent = ready.length
+      ? `<div class="sent" data-ids="${ready.join(" ")}"><pre tabindex="0" aria-label="What was sent">Loading</pre>${ready.length > 1 ? `<p><button type="button" class="btn">Newer</button><button type="button" class="btn">Older</button><span class="faint" role="status"></span></p>` : ""}</div>${own ? `Others like it might be from a real person, and are only in the vault.${button}` : ""}`
+      : g.sealed ? `${size}, locked in the vault${other ? ` of ${esc(other.name)}` : ""}.${g.hot || g.read ? "" : " A real person might have sent it, so it is not shown here. The vault asks for its passkey, and for your own key as well."}${button}` : "Not kept. Only what is on this page is known of it.";
     const lines = [
       ["What it is", esc(it.is)],
-      ...(it.goes || (g.said && g.said.looks) ? [] : guessLines(said, { here, token, id: unknown[guess.skeleton] ? guess.skeleton : guess.before, why: whyOpen(guess, said, asking) })),
+      ["What was sent", sent],
+      ["Account", other ? esc(other.name) : ""],
+      ...(other || it.goes || (g.said && g.said.looks) || (g.missed && g.missed >= g.n) ? [] : guessLines(said, { here, token, id: unknown[guess.skeleton] ? guess.skeleton : guess.before, why: whyOpen(guess, said, asking) })),
       ["Would have done", esc(it.did)],
       ["Calls itself", clients.slice(0, 5).map((name) => `<code>${esc(shownSafely(name))}</code>`).join(" ")],
       ["What it said, in order", g.said ? inOrder.slice(0, 20).map((one) => `${when(one.first)} ${esc(shownSafely(`${one.said.did}${one.said.name ? ` ${one.said.name}` : ""}`))}, at ${place(one)}`).join("<br>") + (inOrder.length > 20 ? `<br><span class="faint">and ${fmt(inOrder.length - 20)} more</span>` : "") : ""],
@@ -303,7 +368,6 @@ export function drawPayloads(groups, { here = "", token = "", unknown = {}, bot 
       ["CVE", it.cves.length ? `${it.cves.length > 1 ? "One of " : ""}${it.cves.map((id) => `<code>${id}</code>`).join(" ")}` : level === "Attack" ? "None matched. No number is shown without a match." : ""],
       ["How serious", it.serious ? esc(it.serious) : level === "Attack" ? "Not rated" : ""],
       ["Used in real attacks", it.since ? `Yes, on CISA's list since ${esc(it.since)}` : it.cves.length ? "Not on CISA's list" : ""],
-      ["What was sent", g.sealed ? `${g.length ? `${fmt(g.length)} bytes and its headers` : "Only a request, with its headers"}, locked in the box.${g.hot ? "" : " A real person might have sent it, so it takes your own key as well."}${button}` : "Not kept. Only what is on this page is known of it."],
       ["Sent to", `<code>${esc(g.method)}</code> ${place(g)}`],
       ["Also sent to", !g.said && g.all.length > 1 ? g.all.slice(1, 13).map(place).join("<br>") + (g.all.length > 13 ? `<br><span class="faint">and ${fmt(g.all.length - 13)} more</span>` : "") : ""],
       ["In the address", g.query.map(([name, n]) => `<code>${esc(name)}</code> with ${lengths(n)}`).join(", ")],
@@ -313,7 +377,7 @@ export function drawPayloads(groups, { here = "", token = "", unknown = {}, bot 
       ["File", g.file ? `${esc(g.file.is)}, ${fmt(g.length)} bytes${g.file.print ? `. SHA-256 <code>${esc(g.file.print)}</code>` : ""}` : ""],
       ["Hidden part", g.inner.length ? `It was wrapped up as ${esc(g.inner.join(", then "))}` : ""],
       ["Points to", g.fetches.slice(0, 8).map((f) => `<code>${esc(shownSafely(f.host))}${f.port ? `:${f.port}` : ""}${esc(shownSafely(f.path))}</code> ${DOES[f.role]}`).join("<br>") + (g.fetches.length > 8 ? `<br><span class="faint">and ${fmt(g.fetches.length - 8)} more</span>` : "")],
-      ["Here", `Nothing was run.${g.ms ? ` It got a slow answer that says nothing, and lost ${duration(g.ms)}.` : ""}`],
+      ["Here", `Nothing was run.${g.ms ? ` It got a slow answer that says nothing, and lost ${duration(g.ms)}.` : ""}${g.missed ? ` ${g.missed < g.n ? `${fmt(g.missed)} of ${fmt(g.n)} times no` : "No"} trap caught it, and it got the answer of the site itself.` : ""}`],
       ["Variants", ids.length > g.all.length ? `${fmt(ids.length)} that differ only in ${tried.length > 1 ? "the name and password" : "addresses, numbers or random names"}` : ""],
       ["Technique", `${esc(kind.name)}, ${esc(kind.attck)} in MITRE ATT&amp;CK`],
       ["First seen", when(g.first)],
@@ -355,21 +419,49 @@ export function drawPayloads(groups, { here = "", token = "", unknown = {}, bot 
               { name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true },
             ],
             gather(known).map(row)
-          ) + note(`A CVE is the public number of a known hole. It is only shown when the payload matches the exploit for it. How serious a hole is comes from the U.S. National Vulnerability Database or from the maker's own notice, and which are used in real attacks from the U.S. agency CISA. In an address, {24} stands for 24 characters that may be somebody's own, and the same unknown password always has the same sign. Kept for ${PAYLOADS.days} days after it was last sent, the oldest for less once there is no room. Of one request, the first 64 KB are kept.`),
+          ) + note(`A CVE is the public number of a known hole. It is only shown when the payload matches the exploit for it. How serious a hole is comes from the U.S. National Vulnerability Database or from the maker's own notice, and which are used in real attacks from the U.S. agency CISA. In an address, {24} stands for 24 characters that may be somebody's own, and the same unknown password always has the same sign. Kept for ${PAYLOADS.days} days after it was last sent, the oldest for less once there is no room. Of one request, the first 64 KB are kept. Of what no trap caught, up to ${fmt(PAYLOADS.perDay[2])} different ones a day.`),
           "full"
         )
       : card("Nothing yet", `<p>As soon as a bot sends an attack, it is here. Older visits were recorded without one.</p>`, "full")) +
     `</div>`
   );
 }
-const guessOf = (unknown, one) => unknown[one.skeleton] || (one.before && unknown[one.before]) || undefined;
+const guessOf = (unknown, one) => one.account ? undefined : unknown[one.skeleton] || (one.before && unknown[one.before]) || undefined;
+// The way to a vault: only a ticket opens it. places: { id, account, name } with the payload
+// the ticket is for. At the top of the page are the vaults of other accounts, as nothing of
+// theirs is read on the page. What the page can't show of this account has its button on its
+// own row, and passkeys are also made from Settings, Accounts.
+export const doorTo = ({ id, account, name }, { here, token, quiet = false }) =>
+  `<form method="post" action="${here}" target="_blank"><input type="hidden" name="token" value="${esc(token)}"><input type="hidden" name="do" value="open"><input type="hidden" name="id" value="${id}">${account ? `<input type="hidden" name="account" value="${account}">` : ""}<button type="submit" class="${quiet ? "quiet" : "btn"}">${account ? `Vault of ${esc(name)}` : "Main vault"}</button></form>`;
+export function drawDoors(places, { here, token }) {
+  const theirs = places.filter((p) => p.account);
+  return theirs.length ? `<div class="doors"><span>What came to another account is read in the vault of that account.</span>${theirs.map((p) => doorTo(p, { here, token })).join("")}</div>` : "";
+}
+// The newest payload of each vault, for a way to it from the settings.
+export async function newestOf(env) {
+  const { results = [] } = await env.LABYRINTH_DB.prepare("SELECT account, max(id) AS id FROM payloads WHERE sealed > 0 GROUP BY account").all().catch(() => ({}));
+  return new Map(results.map((one) => [num(one.account), num(one.id)]));
+}
+// For each vault one that it can show: the newest that is only there, or else the newest.
+export function doorsOf(rows, accounts) {
+  return accounts.flatMap(({ account, name }) => {
+    const all = rows.filter((row) => row.account === account && row.sealed).sort((a, b) => b.last - a.last);
+    const one = (!account && all.find((row) => !(row.hot || row.read))) || all.find((row) => row.hot || row.read) || all[0];
+    return one ? [{ id: one.id, account, name }] : [];
+  });
+}
+
 // Where the malware comes from, on a card of its own.
 export function drawSources(sources, senders) {
   if (!sources.length) return "";
   const by = new Map();
-  for (const s of senders) (by.get(num(s.id)) || by.set(num(s.id), []).get(num(s.id))).push(s);
+  for (const s of senders) {
+    const key = keyOf(s.account, s.id);
+    if (!by.has(key)) by.set(key, []);
+    by.get(key).push(s);
+  }
   const rows = sources.map((s) => {
-    const sent = s.ids.flatMap((id) => by.get(id) || []);
+    const sent = s.ids.flatMap((id) => by.get(keyOf(s.account, id)) || []);
     const whole = shownSafely(`${s.host}${s.port ? `:${s.port}` : ""}${s.path}`);
     const last = Math.max(s.last, ...sent.map((one) => num(one.last)));
     return [
@@ -388,39 +480,84 @@ export function drawSources(sources, senders) {
   )}</div>`;
 }
 
-// The way to the box for one of them: a page with a ticket, which the browser hands over
-// (box-link.js). The box is told nothing by this Worker, and tells it nothing back here.
-async function toTheBox(env, ctx, id) {
-  const { giveTicket, windowOf } = await import("./box-link.js");
+// The way to the vault for one of them: a page with a ticket, which the browser hands over
+// (vault-link.js). The vault is told nothing by this Worker, and tells it nothing back here.
+async function toTheVault(env, ctx, id) {
+  if (Number(ctx.form.get("account"))) return toAnother(env, ctx, id, Number(ctx.form.get("account")));
+  const { giveTicket, windowOf } = await import("./vault-link.js");
   const back = `<a href="${ctx.base}/payloads">Back to all of them</a>`;
-  if (!windowOf(env)) return htmlResponse(plain("The dashboard does not know where the box is, or has no key for its tickets. ", back), 503);
+  if (!windowOf(env)) return htmlResponse(plain("The dashboard does not know where the vault is, or has no key for its tickets. ", back), 503);
   const { results = [] } = await env.LABYRINTH_DB.prepare("SELECT id FROM payloads WHERE account = 0 AND sealed > 0 AND (id = ?1 OR skeleton = (SELECT skeleton FROM payloads WHERE account = 0 AND id = ?1)) ORDER BY id = ?1 DESC, last DESC LIMIT 50").bind(id).all().catch(() => ({}));
-  if (!results.length || num(results[0].id) !== id) return htmlResponse(plain("That one is not in the box. ", back), 404);
+  if (!results.length || num(results[0].id) !== id) return htmlResponse(plain("That one is not in the vault. ", back), 404);
   const { to, ticket } = await giveTicket(env, { ids: results.map((r) => num(r.id)), who: String(ctx.session.email).toLowerCase() });
+  return handOver(env, ctx, to, ticket);
+}
+// The same with the vault of another account.
+async function toAnother(env, ctx, id, number) {
+  const back = `<a href="${ctx.base}/payloads">Back to all of them</a>`;
+  const account = (env.LABYRINTH_ACCOUNTS || []).find((a) => a.id === number && !a.gone);
+  if (!account) return htmlResponse(plain("That account is not connected. ", back), 404);
+  const { bad, to, ticket } = await (await import("./account-payloads.js")).ticketFor(env, account, id, String(ctx.session.email).toLowerCase());
+  return bad ? htmlResponse(plain(`${bad} `, back), 404) : handOver(env, ctx, to, ticket);
+}
+async function handOver(env, ctx, to, ticket) {
+  const back = `<a href="${ctx.base}/payloads">Back to all of them</a>`;
   await noteChange(env, ctx.session.email, saidOf("payloads", ctx.form));
   const nonce = freshNonce();
-  const form = `</p><form id="go" method="post" action="${esc(to)}/ticket"><input type="hidden" name="ticket" value="${esc(ticket)}"><p><button type="submit" class="go">Go to the box</button></p></form><script nonce="${nonce}">document.getElementById("go").submit()</script><p>${back}`;
-  return htmlResponse(plain("The box is on an address of its own, and asks for the passkey you made for it. This ticket is good for one minute.", form), 200, [secure(nonce, false, to)]);
+  const form = `</p><form id="go" method="post" action="${esc(to)}/ticket"><input type="hidden" name="ticket" value="${esc(ticket)}"><p><button type="submit" class="go">Go to the vault</button></p></form><script nonce="${nonce}">document.getElementById("go").submit()</script><p>${back}`;
+  return htmlResponse(plain("The vault is on an address of its own, and asks for the passkey you made for it. This ticket is good for one minute.", form), 200, [secure(nonce, false, to)]);
+}
+
+// The text of one that a trap caught, for its owner and nobody else. It is an answer of its
+// own that no browser takes for a page.
+const NOT_SHOWN = { 403: "A real person might have sent this one, so it is only in the vault.", 404: "That one is not in the vault, or not any more.", 429: "That is enough for one hour. Try again later, or open it in the vault." };
+async function sentText(request, env, ctx, id) {
+  const say = (status, text) =>
+    new Response(text, { status, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "content-security-policy": "default-src 'none'; sandbox; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", "x-content-type-options": "nosniff", "x-robots-tag": "noindex", "referrer-policy": "no-referrer", "cross-origin-resource-policy": "same-origin" } });
+  if (!mayBe(ctx.session.role, "owner")) return say(403, "Only an owner can read what was sent.");
+  // Only this page asks for it, or an owner who typed the address.
+  if (!["same-origin", "none", null].includes(request.headers.get("sec-fetch-site"))) return say(403, "That request did not come from this page.");
+  if (!env.LABYRINTH_VAULT_SHOW) return say(503, "The dashboard cannot read from the vault.");
+  if (!Number.isSafeInteger(id) || id < 1) return say(404, NOT_SHOWN[404]);
+  const res = await env.LABYRINTH_VAULT_SHOW.fetch(`https://vault/?id=${id}`, { signal: AbortSignal.timeout(PAYLOADS.wait) }).catch(() => null);
+  if (!res || !res.ok) return say(res && NOT_SHOWN[res.status] ? res.status : 502, (res && NOT_SHOWN[res.status]) || "The vault did not answer. Try again in a moment.");
+  await noteChange(env, ctx.session.email, "read what bots sent, on the Payloads page", { once: 3600 });
+  return say(200, await res.text());
 }
 
 export async function payloads(request, env, ctx) {
-  if (ctx.form && ctx.form.get("do") === "open") return toTheBox(env, ctx, Number(ctx.form.get("id")));
+  if (!ctx.form && ctx.url && ctx.url.searchParams.has("sent")) return sentText(request, env, ctx, Number(ctx.url.searchParams.get("sent")));
+  if (ctx.form && ctx.form.get("do") === "open") return toTheVault(env, ctx, Number(ctx.form.get("id")));
   let failure = "";
-  const { judge, normalizeUnknown, whyOpen } = await import("./unknown.js");
+  const [{ judge, normalizeUnknown, whyOpen }, { windowOf }] = await Promise.all([import("./unknown.js"), import("./vault-link.js")]);
   if (ctx.form) {
     failure = await judge(env, String(ctx.form.get("id") || ""), ctx.form.get("word")).catch(() => "That could not be saved just now. Try again in a moment.");
     if (!failure) return new Response(null, { status: 303, headers: { location: `${ctx.base}/payloads`, "cache-control": "no-store", "x-robots-tag": "noindex" } });
   }
+  // Those of the account that is looked at, or of all of them.
+  const which = env.LABYRINTH_ACCOUNT || "home";
+  const connected = env.LABYRINTH_ACCOUNTS || [];
+  const accounts = which === "all" ? [0, ...connected.map((a) => a.id)] : [Number(which) || 0];
+  const apart = accounts.some(Boolean) && env.LABYRINTH_DB;
+  const others = apart ? await import("./account-payloads.js").then(({ readVaults }) => readVaults(env)).catch(() => new Map()).then((vaults) => new Map(connected.map((a) => [a.id, { name: a.name, address: a.gone ? "" : (vaults.get(a.id) || {}).address || "" }]))) : new Map();
   const [rows, sources, senders, campaigns, badges, unknown, switches] = await Promise.all([
-    readPayloads(env),
-    readSources(env),
-    canQuery(env) ? sql(env, sendersQuery(env)).catch(() => ((failure = "How often each was sent could not be read just now."), [])) : [],
+    readPayloads(env, { accounts }),
+    readSources(env, { accounts }),
+    canQuery(env)
+      ? Promise.all([
+          sql(env, sendersQuery(env)).catch(() => ((failure = "How often each was sent could not be read just now."), [])),
+          // Without any there is no such list yet.
+          env.LABYRINTH_MISS_AE ? sql(env, missedQuery(env)).catch(() => []) : [],
+        ]).then((all) => all.flat())
+      : [],
     readDoc(env, KEYS.gangs).then(normalizeGangs, () => normalizeGangs(null)),
     readBadges(env).catch(() => null),
     readDoc(env, KEYS.unknown).catch(() => null),
     readDoc(env, KEYS.outside).catch(() => null),
   ]);
   const { gangs } = campaigns;
+  const owner = mayBe(ctx.session.role, "owner");
+  const reads = owner && Boolean(env.LABYRINTH_VAULT_SHOW);
   const asking = Boolean(env.LABYRINTH_CLAUDE_KEY) && switchesOf(switches).unknown;
   const dates = await cisaDates(env, switchesOf(switches, env));
   // Of one campaign only, from its row on the Campaigns page.
@@ -432,10 +569,12 @@ export async function payloads(request, env, ctx) {
   const seen = ips.length ? await sql(env, againQuery(env, ips)).then((found) => new Map(found.map((r) => [String(r.ip), num(r.last)])), () => null) : null;
   const body =
     heading(ctx.session, ctx.base, "payloads") +
+    accountNav(env, `${ctx.base}/payloads`) +
     (failure ? `<p class="flash">${failure}</p>` : "") +
     (one === undefined ? "" : `<p class="flash">${one ? `Only what ${esc(gangName(one))} sent, as far as it was kept.` : "That campaign is not on the list any more, so this is everything."} <a href="${ctx.base}/payloads">Show everything</a></p>`) +
-    (env.LABYRINTH_DB ? drawPayloads(groups, { here: `${ctx.base}/payloads`, token: ctx.token, unknown: normalizeUnknown(unknown, Date.now()).seen, bot: dashboardPages(ctx.base).bot, marks: badges && marksOf(badges), gangs, asking, whyOpen, dates, seen, open: mayBe(ctx.session.role, "owner") }) + (one ? "" : drawSources(sources, senders)) : card("Not set up", `<p>Bind a D1 database as <code>LABYRINTH_DB</code>, and what bots send is kept there.</p>`, "full")) +
+    (owner ? drawDoors(doorsOf(rows, [...others].filter(([, its]) => its.address).map(([account, { name }]) => ({ account, name }))), { here: `${ctx.base}/payloads`, token: ctx.token }) : "") +
+    (env.LABYRINTH_DB ? drawPayloads(groups, { here: `${ctx.base}/payloads`, token: ctx.token, unknown: normalizeUnknown(unknown, Date.now()).seen, bot: dashboardPages(ctx.base).bot, marks: badges && marksOf(badges), gangs, asking, whyOpen, dates, seen, open: owner, reads, others }) + (one ? "" : drawSources(sources, senders)) : card("Not set up", `<p>Bind a D1 database as <code>LABYRINTH_DB</code>, and what bots send is kept there.</p>`, "full")) +
     `<div id="tip" hidden></div>`;
   const nonce = freshNonce();
-  return htmlResponse(page("Labyrinth: payloads", body, { app: ctx.base, css: REPORT_CSS + GANGS_CSS + PAYLOADS_CSS, script: REPORT_JS, nonce }), 200, [secure(nonce)]);
+  return htmlResponse(page("Labyrinth: payloads", body, { app: ctx.base, css: REPORT_CSS + GANGS_CSS + PAYLOADS_CSS, script: REPORT_JS + (reads ? SENT_JS : ""), nonce }), 200, [secure(nonce, reads)]);
 }

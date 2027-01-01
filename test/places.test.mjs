@@ -46,6 +46,7 @@ const FROZEN = {
   "backup.line": ["6f2bdf3b408744fe"],
   "ci.line": ["6f2bdf3b408744fe"],
   "front.wait": ["c97a42e398532b19", "5bfde1b0b16165dd"],
+  "blog.wait": ["eb18b13cf1606c03", "79a577b2eb5a1a5e"],
 };
 
 test("no choice was changed, renumbered or taken out", () => {

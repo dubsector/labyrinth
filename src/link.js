@@ -21,6 +21,9 @@ export const LINK = {
   rows: 100,
   record: 4096,
   bytes: 256000,
+  // Visits that the records of one call may stand for. Cloudflare takes 250 points from one
+  // run of a Worker, and each visit becomes one.
+  visits: 240,
   // The least time between two calls of an account, in seconds. It calls once a minute.
   // Records wait this many seconds, until all of the same second have been saved.
   settle: 120,
@@ -77,14 +80,25 @@ const NUMBER = /^\d*$/;
 const SENT = /^[A-Za-z0-9_/ ,.():|-]*$/;
 const NAMES = /^[!#$%&'*+.^_`|~0-9a-z,-]*$/i;
 const LAND = /^[A-Z0-9]*$/;
+// before: how many numbers a record had until Maze 0.57.0, where there are more now.
 export const KINDS = {
   probes: {
     host: 8,
     texts: [[200, PATH], [20, WORD], [40], [400], [12, NUMBER], [120], [4, LAND], [80], [100], [80], [20, WORD], [16, HEX], [16, HEX], [400, NAMES], [40, SENT], [20, WORD], [200, /^[A-Z0-9,]*$/], [20, HEX], [20, HEX], [403, SENT]],
     numbers: [1e10, 1e10, 1, 1e10, 1e6, 1000, 15, 7, 65535, 1, 2 ** 32, 65535, 65535, 65535, 65535, 2 ** 42, 1000, 65535, 1e10, 2 ** 48],
   },
-  misses: { host: 7, texts: [[200, PATH], [12, WORD], [80], [400], [12, NUMBER], [120], [4, LAND], [100], [16, HEX], [16, HEX], [1, NUMBER], [20, WORD], [6, WORD]], numbers: [1, 2 ** 32] },
+  misses: { host: 7, texts: [[200, PATH], [12, WORD], [80], [400], [12, NUMBER], [120], [4, LAND], [100], [16, HEX], [16, HEX], [1, NUMBER], [20, WORD], [6, WORD]], numbers: [1, 2 ** 32, 2 ** 48], before: 2 },
 };
+// How many visits a record stands for. When one address comes very often, Cloudflare stores
+// only some of its visits, each with this number. An older Maze does not send it.
+export const visitsOf = (row) => (row && Number.isInteger(row.n) && row.n > 1 ? Math.min(row.n, LINK.visits) : 1);
+// How often each record is saved here: as often as it says, as long as all of them together
+// stay within `most`. Otherwise each gets its part of what there is, and never less than once.
+export function timesOf(counts, most) {
+  const more = counts.reduce((sum, n) => sum + n - 1, 0);
+  const room = Math.max(0, most - counts.length);
+  return more <= room ? counts : counts.map((n) => 1 + Math.floor(((n - 1) * room) / more));
+}
 const V4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
 export function isAddress(ip) {
   if (ip === "unknown") return true;
@@ -108,7 +122,7 @@ const HIDDEN = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u20
 export function takeRecord(kind, row, { account, sites, now }) {
   const shape = KINDS[kind];
   if (!row || typeof row !== "object" || !Array.isArray(row.b) || !Array.isArray(row.d) || typeof row.i !== "string") return null;
-  if (row.b.length !== shape.texts.length || row.d.length !== shape.numbers.length || !Number.isInteger(row.t)) return null;
+  if (row.b.length !== shape.texts.length || ![shape.numbers.length, shape.before].includes(row.d.length) || !Number.isInteger(row.t)) return null;
   const late = Math.floor(now / 1000) - row.t;
   if (late < 0 || late > LINK.back) return null;
   if (!row.d.every((n, at) => Number.isInteger(n) && n >= 0 && n <= shape.numbers[at])) return null;
@@ -121,8 +135,6 @@ export function takeRecord(kind, row, { account, sites, now }) {
   doubles[9] += 2 * account;
   if (kind === "probes") {
     doubles[16] += 1024 * late;
-    // The number of what it sent, whole. That stays in the account it was sent to.
-    doubles[19] = 0;
   }
   return { indexes: [row.i], blobs, doubles };
 }

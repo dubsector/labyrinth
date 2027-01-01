@@ -98,7 +98,7 @@ import { onwardDecoy, sentFrom, withFrom } from "./onward.js";
 import { viteDecoy } from "./vite.js";
 import { mapDecoy, readInMap } from "./portal-map.js";
 import { askDecoy } from "./ask.js";
-import { moreDecoy } from "./more-names.js";
+import { moreDecoy, settingsDecoy } from "./more-names.js";
 import { shellDecoy } from "./command-line.js";
 import { isFolder, isLeftover, isNamed, isOn, leftoverDecoy } from "./leftovers.js";
 import { isRepository, repositoryDecoy } from "./repository.js";
@@ -633,7 +633,7 @@ export function labyrinth(request, options = {}) {
   // Not from a page of the site itself, which may only look like it.
   const ownPage = /^same-(origin|site)$/i.test(request.headers.get("sec-fetch-site") || "");
   // An address in the import box is no attack to be recognized either. In the portal only
-  // for who is signed in, as nobody else gets to the box.
+  // for who is signed in, as nobody else gets to the vault.
   const boxed = options.maze && options.maze.part === "import" && !options.maze.closed && (isPortal(pathname) ? inPortal(request, options.api, options.home || url.hostname, options.now || Date.now()) : !isOff("api"));
   const attack = via || ownPage || boxed ? "" : exploitOf(request, url);
   if (attack) return serve(request, url, exploitDecoy(attack), options, { planting });
@@ -664,6 +664,7 @@ export function labyrinth(request, options = {}) {
     // A module whose code is only loaded where it is asked for (maze.js).
     if (visit && visit.code && visit.code.answer) {
       const made = visit.code.answer(request, url, visit, { secret, host: (options.home || url.hostname).toLowerCase().replace(/^www\./, ""), names: options.names || {}, part: options.part, planting });
+      if (made && made.none) return null;
       if (made) return serve(request, url, made.decoy, options, { via: made.via, planting });
     }
     // A name that sends on to the door of a module (onward.js).
@@ -723,6 +724,11 @@ export function labyrinth(request, options = {}) {
       if (made && typeof made.body === "string" && has("portal")) made.body = `${JSON.stringify({ ...JSON.parse(made.body), portal: { path: "/portal", ...customerLogin(secret, home, tag, options.now || Date.now()) } }, null, 2)}\n`;
       return serve(request, url, made, options, { planting });
     }
+    // More settings files where the copies and the builds lie. What is bait already, by the list or by what was learned, stays what it is.
+    if (FILED.has(options.part) && !(custom !== null && custom(pathname)) && !isBait(pathname, patterns, url.hostname)) {
+      const settings = settingsDecoy(pathname, home);
+      if (settings) return serve(request, url, settings, options, { planting });
+    }
   }
   // The made-up company, on a site with Minotaur mode on.
   const host = url.hostname;
@@ -756,6 +762,15 @@ export function labyrinth(request, options = {}) {
   const shownUs = !via && planting && typeof lures.marked === "function" ? presented(request) : "";
   return serve(request, url, decoy, options, { steps, via: via || (shownUs ? lures.marked(shownUs, planting.who) : null), planting, unknown: as === "word" });
 }
+
+// The names of a made-up company with an API whose answers wait for a bot as its files do. Bots ask for dozens of files, and each
+// takes as long as the bot has shown that it waits. On these names they mostly ask for one or two things, which went out at once
+// or nearly so: the first page, a list, a no, or the way to somewhere else.
+const WAITING_NAMES = new Set(["api", "backup", "ci"]);
+// Those of them where settings files of all kinds are there (settingsDecoy() in more-names.js).
+const FILED = new Set(["backup", "ci"]);
+// "quick" for what would go out at once, "lead" for a page that leads on, else "". Being over the limit of the day stays quick.
+const followsOn = (decoy, { part, api, wild }, status) => (!(wild === true && api && world.story && WAITING_NAMES.has(part)) || status === 304 || status === 429 || decoy.plain ? "" : decoy.quick ? "quick" : decoy.leads === undefined ? "" : "lead");
 
 // Send a decoy, whoever made it: ask whether it may go out, settle how long it
 // takes, report it, and trickle it. What a request that sent something gets
@@ -807,10 +822,13 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
   };
   // What a server says in passing has nothing on it that a page has.
   if (decoy.plain) delete headers["x-robots-tag"];
+  // A page with nothing on it of what a visitor sent, that says no more of itself than its program would (blog.js).
+  if (decoy.bare && headers["last-modified"] === "") delete headers["last-modified"];
+  if (decoy.bare) for (const name of ["x-robots-tag", "x-content-type-options"]) if (!Object.hasOwn(decoy.headers || {}, name)) delete headers[name];
   if (!decoy.type) delete headers["content-type"];
   // A decoy that is a page may never run or load anything, whatever a path
   // managed to put into it.
-  if (decoy.plain);
+  if (decoy.plain || decoy.bare);
   else if (decoy.type === HTML && decoy.form) headers["content-security-policy"] = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; sandbox allow-forms";
   else if (decoy.type === HTML) headers["content-security-policy"] = `default-src 'none'; ${decoy.styled ? "style-src 'unsafe-inline'; " : ""}sandbox`;
   // The two parts that such a page names (reading.js), and nothing else.
@@ -832,6 +850,7 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
   const sent = () => {
     const all = new Headers(headers);
     for (const offer of decoy.offers || []) all.append("www-authenticate", offer);
+    for (const cookie of decoy.cookies || []) all.append("set-cookie", cookie);
     return all;
   };
 
@@ -858,7 +877,7 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
     try {
       // A page that leads on to others says how far in it is (a number), or
       // that it counts from what this bot has been given (true).
-      const chosen = pace({ kind: kind === "index" ? "door" : decoy.leads === undefined ? "file" : "lead", steps: decoy.leads === undefined ? steps : decoy.leads, tool, path: pathname, via, slow: Boolean(decoy.slow), long: Boolean(decoy.long), ...(first && { about: valueOf("front", "wait", first.choice.wait) }) });
+      const chosen = pace({ kind: kind === "index" ? "door" : decoy.leads === undefined ? "file" : "lead", steps: decoy.leads === undefined ? steps : decoy.leads, tool, path: pathname, via, slow: Boolean(decoy.slow), long: Boolean(decoy.long), follows: followsOn(decoy, options, status), ...(first && { about: valueOf("front", "wait", first.choice.wait) }) });
       if (chosen && Number(chosen.delayMs) > 0) {
         delayMs = Number(chosen.delayMs);
         paced = chosen;
@@ -875,6 +894,14 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
   if (decoy.quick) {
     delayMs = Math.min(delayMs, QUICK_MS);
     if (paced) paced = { ...paced, tag: "" };
+  }
+  // Nothing is sent before it is over where it would have been quick: many go by the status alone and hang up once they have that.
+  // What is learned of the bot goes by what it would have taken, so that no page elsewhere gets longer by it.
+  if (paced && paced.shown > delayMs) {
+    const late = Boolean(decoy.quick);
+    paced = { ...paced, meant: paced.meant || delayMs, most: paced.shownMost, ...(late && { tag: "step:a" }) };
+    delayMs = paced.shown;
+    if (late) decoy = { ...decoy, quick: false, late: true };
   }
   // What was meant is what is learned from. What it takes is another matter.
   let meantMs = decoy.late ? Math.min(delayMs, LATE_MS) : delayMs;

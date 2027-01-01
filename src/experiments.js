@@ -48,7 +48,8 @@ export function standingOf(place, entry, pinned = 0, research = TRIALS.research)
   return {
     quiet: { word: "Too few visitors", tone: "off", order: 6, about: `Fewer than ${TRIALS.quiet} new visitors a day come here. That is too few to learn from, so it stays as it was. Only the research group gets every way.` },
     taken: { word: "Taken over", tone: "good", order: 1, about: `Too few visitors come here to learn from them. So the maze uses what won somewhere else${from ? `: ${esc(placeInWords(from.key))}` : ""}.` },
-    waiting: { word: "Waits its turn", tone: "off", order: 5, about: `${esc(PARTS[place.part].name)} tries one thing after the other, and something else comes first.` },
+    waiting: { word: "Waits its turn", tone: "off", order: 5, about: `Only ${TRIALS.atOnce} things are tried at a time, and in some modules one after the other. Something else comes first.` },
+    paused: { word: "Paused", tone: "off", order: 4, about: `Only ${TRIALS.atOnce} things are tried at a time, those that the most visitors come to. Until there is room again, everybody gets this as it was. What was counted is kept, and it goes on from there.` },
     running: early
       ? { word: "Too early", tone: "", order: 2, about: `At least one way was seen by fewer than ${leastAt(place)} visitors. Nothing ${place.door ? "wins" : "is decided"} before that.` }
       : entry.sure >= TRIALS.leaning
@@ -87,7 +88,7 @@ export function expectInWords({ twice, third }) {
 
 // What a line of the log is called.
 const WHAT = {
-  started: "Started", share: "Gave more to", won: "Won", confirmed: "Confirmed", unconfirmed: "Did not hold up", open: "Open again", dropped: "Dropped", ended: "Ended", taken: "Taken over",
+  started: "Started", share: "Gave more to", won: "Won", confirmed: "Confirmed", unconfirmed: "Did not hold up", open: "Open again", dropped: "Dropped", ended: "Ended", taken: "Taken over", paused: "Paused", resumed: "Goes on",
   crowd: "New crowd", new: "New way", back: "Put back", cut: "Too many visitors", switch: "Switched", research: "Research group", uneven: "On hold", gap: "Days missing",
   text: "New line", textlead: "Took the lead", textproved: "Proved better", textout: "Left", textfailed: "Did not pass", textremoved: "Taken out", textpaused: "Rests", textswitch: "Lines that Claude writes",
 };

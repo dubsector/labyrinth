@@ -11,6 +11,149 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
+## Maze 0.59.0 (trap-v0.59.0) and Dashboard 0.114.0 (dashboard-v0.114.0)
+
+Only for a company that is all made up (Daedalus mode), and only if you switch it on:
+
+- New: **Fake break-in**, among the features of the company. It needs the old blog. After 8 to 25 wrong passwords, a number of its own for each installation, the next one for a name that is there seems to work. It then works from any address for 30 days, and you see when somebody comes with a password that another network found.
+- Behind it is a fake administration with posts, plugins, people and settings. Every button says that it is done, and nothing is changed by it. A plugin that somebody sends seems to be installed: where its file should be, its sender finds an empty page, and everybody else nothing.
+- This is the one place where the Maze shows that an attack worked. Nothing that is sent is run, visited, or given to anybody else. You see it on the dashboard (Payloads).
+- **Off until you switch it on**, and then think twice: the domain can get listed as hacked, and somebody may report your Cloudflare account. Use an account where nothing else is.
+
+For that company: update the Worker that serves it, and the dashboard, which has the switch. Other sites have nothing to do.
+
+## Maze 0.58.1 (trap-v0.58.1) and Dashboard 0.113.1 (dashboard-v0.113.1)
+
+- Fixed: the old blog of a made-up company is also asked for its posts and writers at the front page of the company (`/?p=9`, `/?author=1`). Where the Maze serves the whole company, its website answered there instead.
+
+Only for a made-up company with "Old blog" on: update the Worker that serves it. Other sites have nothing to do.
+
+## Maze 0.58.0 (trap-v0.58.0) and Dashboard 0.113.0 (dashboard-v0.113.0)
+
+If you have a company that is all made up (Daedalus mode), it can now have an old blog that it forgot: a WordPress some years behind.
+
+- It has a news page, a sign-in page where no password ever works, the files that such a blog has, and the door for programs that bots use to try many passwords at once. Every wrong password takes a few seconds, and who tries too many is shut out for a day.
+- **Off until you switch it on**: "Old blog" among the features of the company. It is only on the company's main address, and never on a real site. There, all of these addresses answer as before.
+- It looks open to attack, and that is the point. So services that list such sites can list the domain. Switch it on only for a domain where that does not matter.
+- The names and passwords that are tried there can be read on the Payloads page, as all that is sent to a made-up company.
+- Nothing that is sent is run, and no address that somebody names is visited.
+- How long a wrong password takes is a new experiment, and only runs where the blog is on.
+
+Only if you have connected another account:
+
+- Fixed: bots that ask very often were counted too low there. Cloudflare then stores only some of their visits, each with the number it stands for, and that number did not come along. Now it does, and your dashboard counts them all.
+- It can use up at most half of a day's limits for that, so one loud address never takes the place of the others. After that each record counts once, as before.
+
+Update the dashboard first, then the Worker of a made-up company or of another account. Other sites have nothing to do.
+
+## Maze 0.57.0 (trap-v0.57.0) and Dashboard 0.112.0 (dashboard-v0.112.0)
+
+If you have the vault, two more kinds of what bots send are kept:
+
+- **What is sent where no trap catches it**: to a page that is not there, or to one that does not take what was sent (405). Until now only the path was written down.
+- **Known attacks on pages that are really there.** Off until you switch it on, site by site: **Pages** on the Sites page.
+
+Whoever sent it gets the site's own answer, as before, and the site gets the request as before. All of it happens after the answer.
+
+Where no trap catches it:
+
+- A known attack, a planted password and all that is sent to a made-up company can be read on the Payloads page. Anything else on a real site might be from a real person, so it is locked for your own key, unless **Argus** is on for that site.
+- A long key after the "?" of an address counts as something that was sent, at a trap too. What search engines and mails put on a link does not.
+- The Payloads page says when no trap caught it. The records of missing pages have a new column at the end, with the number of the payload, and the export has it too.
+
+On pages that are really there:
+
+- Only what has the marks of a known attack is kept: in the address, or in text, a form or JSON. Uploads are never read, and nothing is written down of any other visit.
+- It leaves alone where people sign in or pay, and where other services call. You can change that list for each site, and also empty it.
+- A real person may send something that looks like an attack. So these are locked for your own key, unless **Argus** is on for that site.
+
+For both:
+
+- Never read: what is over 64 KB, and what another service signed, such as a payment service.
+- At most 1,000 different ones a day are kept, with a count of their own. When the vault is full, the oldest of these go first, so they never take room from what the traps catch.
+- They send no alerts, and Claude looks none of them up.
+- **With other accounts**: what no trap caught there is on your Payloads page too, as the cleaned copy, and what was really sent stays in the vault of that account. It has a limit of its own, 1,000 a day for one account and 2,000 for all of them, so it never takes the place of what their traps catch. It waits until that has come through.
+
+Also:
+
+- On the names of the backups and the builds of a made-up company, many more settings files are there, with plain made-up values and as slow as any other bait file. Nothing is planted in them. On all other names and sites they stay not found.
+- The top of the Payloads page shows only the vaults of other accounts, as nothing of theirs is read on the page. A payload of this account that is locked has the button to its vault on its own row, and **Settings, Accounts** has a way to each vault, to add or replace a passkey.
+- A vault says which one it is, and on a first visit why it asks for a passkey. `LABYRINTH_VAULT_NAME` in its settings gives it a name.
+- Fixed: the change log said that Minotaur mode or Argus was switched on when only the question about it was opened.
+- Fixed: a payload that you opened with your own key stays out of the dashboard for as long as it is kept, not for 400 days.
+- `tools/vault-from-box.mjs` stops when it cannot see whether the new vault has its keys already.
+
+**Update the vault first**, then the dashboard, then the sites, and last the Workers of other accounts, there again the vault first. Switch **Pages** on only after the vault: an older one would show what this one locks.
+A site that calls the trap by hand has to pass `ctx` on for this: `labyrinthMiss(request, env, ctx)`. With `withLabyrinth()` there is nothing to do.
+
+## Dashboard 0.111.1 (dashboard-v0.111.1)
+
+- It carries Maze 0.56.0, so sites have nothing to do.
+- **Settings, Health** no longer takes a quiet day on a small site for a fault. It goes by how many different
+  addresses usually come, not by how much they ask for: a busy site is looked at after one day without
+  any, a small one after some days.
+
+## Maze 0.56.0 (trap-v0.56.0) and Dashboard 0.111.0 (dashboard-v0.111.0)
+
+- **The Payloads page shows what bots sent to the sites of your other accounts too.** Each is a row like any other, with its account, how often it came and from whom. At the top you choose one account or all of them.
+- **To read one, its button leads to the vault of that account.** What was really sent never leaves that account, and your dashboard cannot ask for it. In the window one passkey is good for ten minutes, and **Newer** and **Older** go from one to the next.
+- **A button at the top of the Payloads page always leads to the vault.** That is where you make your passkeys. Until now only a row with a locked payload had one.
+- **Settings, Accounts** has a place for the address of each vault. Changing it takes a new sign-in and stands in the change log. What that vault says was opened stands there as well, and an opening that your dashboard gave no ticket for goes to your phone.
+- Other accounts are not trusted with this either. What they send is cleaned again, goes to no lookup and never to Claude, has a limit of its own a day, and makes room first when there is not enough for all. They can delete nothing here.
+
+With one account, only the button is new. For a vault in another account, `wrangler.vault.toml` has the steps, and `tools/vault-keys.mjs` takes `--check` with the key that Settings, Accounts shows.
+
+## Maze 0.55.0 (trap-v0.55.0) and Dashboard 0.110.0 (dashboard-v0.110.0)
+
+- **Experiments: three at a time.** The maze tries three places at once, those with the most visitors. The others say **Paused**: everybody gets them as they were, what they counted is kept, and the next one goes on when there is room.
+- On the names of the API, the backups and the builds of a made-up company, the first page, lists, a no and being sent on now take as long as a bot has already waited for a file, up to a minute. They went out at once or nearly so before. A bot that has not shown that it waits gets them as before, and so does the tenth of networks that is always left as it was. In the records the new waits of answers that were quick have `step:a` as their pacing.
+- Claude looks up the name of a bot once bots on three networks go by it. What a single one calls itself is mostly its own invention, and nothing was found about it. The browsers of phones are no names to ask about any more.
+
+## Maze 0.54.0 (trap-v0.54.0) and Dashboard 0.109.0 (dashboard-v0.109.0)
+
+- **An account of its own learns by itself.** One that traps for some of your sites learns from its own records: how long to hold which kind of bot, clear new traps, clear names for tools, and networks that come back. It keeps that in its own store, asks nobody outside and never Claude, and changes nothing on your other sites. A pause on the **Learning** page holds in every account.
+- **A site that moves keeps what it taught.** Your dashboard hands the account the sums behind what was learned, from the records of the account's own sites alone, for as long as they would count.
+- **Settings, Accounts** says how many traps, names and networks an account has learned.
+- New messages in **Settings, Alerts**, both off until you turn them on: another account has gone quiet, or a marked password was used there. There are at most two a day for one account and six for all.
+- A dashboard takes up to 8 accounts now. It was 10.
+- The package that an install downloads comes without the tests. Nothing needs them there, and a virus scanner may take their samples for the real thing. A clone with git still has them.
+
+Only the Workers of other accounts need the new Maze. With one account, nothing changes.
+
+## Dashboard 0.108.1 (dashboard-v0.108.1)
+
+- It carries Maze 0.53.0, so sites have nothing to do.
+- **Show all** on the Sites page is called **Argus** now, after the giant with a hundred eyes. Only the name is new: where it was on, it stays on.
+
+## Maze 0.53.0 (trap-v0.53.0) and Dashboard 0.108.0 (dashboard-v0.108.0)
+
+- **What a bot sent is on the Payloads page itself.** Press a row, and an owner reads it as it came, passwords included, as plain text. Nobody else gets it: no Viewer or Analyst, no shared page, no alert, not the feed and not Claude. The dashboard asks the vault for one at a time, at most 300 an hour, and keeps none of it. Until now it had no way to ask, so whoever gets in as an owner can now read these without the passkey of the vault.
+- What a real person might have sent stays locked, and only your own key opens it, in the vault.
+- New on **Sites**: **Show all**. For a site where you want to read everything, nothing is locked for your own key any more. It is off until you turn it on, and counts for what comes in from then on.
+- "The box" is now called **the vault**, in all texts, settings, secrets, files and names.
+- A trapped visit with a long key or a mail address in its path, and nothing else, now goes into the vault whole. Before, only its length was kept, and the rest was nowhere. Everywhere outside the vault it is still only a length. Files that are asked for by a number made of their contents, as in a code folder or a registry, are left out. Visits that no trap caught are not kept, as before, and most paths with a key in them are such.
+- The key tools of the vault need Node 24.18 or newer, and now say so before they do anything.
+
+New here: `wrangler.vault.toml` has the steps, and the end of `wrangler.toml` the two bindings of the dashboard.
+
+**If you have set up the box**, it goes on working until all of it is in the vault, and nothing in it is deleted. Your own key stays the same. The passkeys belong to the old address, so you make new ones.
+
+1. Make the new database with `wrangler d1 create labyrinth-vault`. Copy `wrangler.vault.toml` to `wrangler.vault.private.toml` and fill it in as you did for the box. Leave `LABYRINTH_TOLD` in it. Switch on `LABYRINTH_VAULT_OLD_DB`, with the id of the box's database, and the cron.
+2. In `wrangler.box.private.toml` set `main = "from-box.js"` and deploy it. The box goes on taking things in. Its window is closed from now on.
+3. Run `node tools/vault-from-box.mjs` as it says at its top. It brings the secrets over.
+4. Deploy the vault. When its log says "all of them are here", twice in a row, go on.
+5. In the settings of the dashboard and of each site, change `LABYRINTH_BOX` to `LABYRINTH_VAULT` and `labyrinth-box` to `labyrinth-vault`. For the dashboard, set `LABYRINTH_VAULT_URL` to the address of the vault and add `LABYRINTH_VAULT_SHOW`. Deploy the dashboard first, then the sites. One that you forget goes on putting things into the box, so change it before step 6.
+6. Wait until the log says "all of them are here" once more after the last site. Then take the old database and the cron out of the vault's settings and deploy it again.
+7. Run `node tools/vault-keys.mjs` with `--passkey`, open a payload in the vault, and make your passkeys.
+
+Leave the Worker and the database of the box where they are for some weeks. They take in nothing any more.
+
+## Dashboard 0.107.1 (dashboard-v0.107.1)
+
+- It carries Maze 0.52.0, so sites have nothing to do.
+- Fixed: once a made-up company had enough visitors, the job behind "through the maze" failed with "SQL 422: SQL was excessively long", and the Maze page kept its last numbers. Long lists of addresses are now asked for in several queries. Nothing was lost: the records were all there, and the next run counts them.
+- The same for two other places that would have failed the same way later: what the members of campaigns did, and where bots of several accounts were seen.
+
 ## Dashboard 0.107.0 (dashboard-v0.107.0)
 
 - It carries Maze 0.52.0, so sites have nothing to do.
@@ -23,7 +166,7 @@ With one account the pages stay as they were.
 
 ## Maze 0.52.0 (trap-v0.52.0) and Dashboard 0.106.0 (dashboard-v0.106.0)
 
-- New: the box. What bots send is kept whole in a Worker and a database of its own, and every single one is locked. Sites can only put things in. The dashboard cannot read it, and has no key.
+- New: the box. What bots send is kept whole in a Worker and a database of its own, and every single one is locked. Sites can only put things in. The dashboard cannot read it, and has no key (from Dashboard 0.108.0 on, its owner can read there what a trap caught).
 - What a real person might have sent is locked so that only a key you keep yourself opens it, and that key is on no server. Everything else opens in the box's own window, with a ticket from the dashboard and a passkey made for the box alone. It is shown as plain text, and there is no download.
 - Two kinds of lock are used together, one of them made to hold against quantum computers. Where Cloudflare does not offer that one yet, the other is used alone.
 - The Payloads page shows a cleaned copy: what kind of attack it was, where it went, what the fields were called and how long everything was. Planted passwords are still recognized, on every site. Other passwords are shown on a made-up host, and on a real site only where everybody guesses them. The same unknown password always has the same sign.

@@ -12,7 +12,7 @@ import { normalizeGangs } from "./gangs.js";
 import { normalizeKnown } from "./known.js";
 import { normalizeWanted } from "./wanted.js";
 import { cleanHost, normalizeSites, oneSite } from "./sites-list.js";
-import { boxNow, sickBox } from "./moved.js";
+import { vaultNow, sickVault } from "./moved.js";
 import { CHECKS, askRuns } from "./runs.js";
 
 const HOUR = 3600;
@@ -23,11 +23,12 @@ const times = (n, one, many) => `${fmt(n)} ${n === 1 ? one : many}`;
 
 // Numbers of the pages, and how few of them can go to nothing without being wrong.
 const LEVELS = { campaigns: ["Campaigns", 3], known: ["Known bots", 3], wanted: ["Most wanted", 3] };
-// late: seconds a run may come late. quiet: how many bots a site has to have trapped in the
-// week before for none in a day to be odd. accept: days after which a lower number is
+// late: seconds a run may come late. quiet: how many different addresses should have come to
+// a site since its last one, going by the week before, for that to be odd. One address that
+// asks for a lot says nothing about the days after it. accept: days after which a lower number is
 // simply what it is now.
 // note: how long a text is kept.
-export const HEALTH = { late: 900, quiet: 140, accept: 3, note: 200 };
+export const HEALTH = { late: 900, quiet: 30, accept: 3, note: 200 };
 
 // ---- looking ----------------------------------------------------------------
 
@@ -109,11 +110,16 @@ function lookAt({ gangs, known, wanted, rows, gone, before }, now) {
   for (const r of rows || []) {
     const host = oneSite(cleanHost(r.site));
     if (!host || gone.includes(host)) continue;
-    const s = by.get(host) || { host, day: 0, week: 0 };
-    by.set(host, { host, day: s.day + num(r.day), week: s.week + num(r.week) });
+    const s = by.get(host) || { host, day: 0, week: 0, who: 0, last: 0 };
+    by.set(host, { host, day: s.day + num(r.day), week: s.week + num(r.week), who: s.who + num(r.who), last: Math.max(s.last, num(r.last)) });
   }
   const sites = [...by.values()].sort((a, b) => b.day - a.day || b.week - a.week).slice(0, 40);
-  for (const s of sites) if (!s.day && s.week >= HEALTH.quiet) sick.push({ id: `site:${s.host}`, title: `Nothing was trapped on ${s.host} for a day`, about: `It was ${fmt(s.week / 7)} a day in the week before. Look whether its route in Cloudflare is still there.`, since: (before.open.find((p) => p.id === `site:${s.host}`) || { since: now }).since });
+  for (const s of sites) {
+    // `who` came in what is left of eight days without the silent ones.
+    const silent = (now - s.last) / DAY;
+    if (s.day || silent < 1 || silent >= 8 || (s.who / (8 - silent)) * silent < HEALTH.quiet) continue;
+    sick.push({ id: `site:${s.host}`, title: `Nothing was trapped on ${s.host} for ${times(Math.floor(silent), "day", "days")}`, about: `${times(s.who, "address", "different addresses")} came in the days before. Look whether its route in Cloudflare is still there.`, since: (before.open.find((p) => p.id === `site:${s.host}`) || { since: now }).since });
+  }
   return { levels, sites: rows ? sites : before.sites, sick };
 }
 
@@ -124,18 +130,18 @@ const withoutMoved = (env, rows, listed) => rows && rows.filter((r) => !((env &&
 export async function noteHealth(env, { now = Date.now() } = {}) {
   if (!env.LABYRINTH_KV || !env.LABYRINTH_DB) return "no database, skipped";
   const at = Math.floor(now / 1000);
-  const [stored, gangs, known, wanted, sitesDoc, runs, rows, box] = await Promise.all([
+  const [stored, gangs, known, wanted, sitesDoc, runs, rows, vault] = await Promise.all([
     ...[KEYS.health, KEYS.gangs, KEYS.known, KEYS.wanted, KEYS.sites].map((key) => readDoc(env, key)),
     readRuns(env),
-    canQuery(env) ? sql(env, `SELECT blob9 AS site, sum(if(toUnixTimestamp(timestamp) > ${at - DAY}, 1, 0) * _sample_interval) AS day, sum(if(toUnixTimestamp(timestamp) > ${at - DAY}, 0, 1) * _sample_interval) AS week FROM ${datasetOf(env)} WHERE toUnixTimestamp(timestamp) > ${at - 8 * DAY}${withoutIgnored(env)} GROUP BY site ORDER BY week DESC LIMIT 200`).catch(() => null) : null,
-    boxNow(env, at).catch(() => null),
+    canQuery(env) ? sql(env, `SELECT blob9 AS site, sum(if(toUnixTimestamp(timestamp) > ${at - DAY}, 1, 0) * _sample_interval) AS day, sum(if(toUnixTimestamp(timestamp) > ${at - DAY}, 0, 1) * _sample_interval) AS week, count(DISTINCT index1) AS who, max(toUnixTimestamp(timestamp)) AS last FROM ${datasetOf(env)} WHERE toUnixTimestamp(timestamp) > ${at - 8 * DAY}${withoutIgnored(env)} GROUP BY site ORDER BY week DESC LIMIT 200`).catch(() => null) : null,
+    vaultNow(env, at).catch(() => null),
   ]);
   const shape = (doc) => JSON.stringify([doc.open.map((p) => p.id), doc.levels, doc.sites.map((s) => s.host)]);
   const before = normalizeHealth(stored), was = shape(before);
   // What moved to another account runs out here in the weeks after, and that is no fault.
   if ((env.LABYRINTH_ACCOUNTS || []).some((a) => !a.gone && at - a.added < 35 * DAY)) before.levels = {};
   const { levels, sites, sick } = lookAt({ gangs, known, wanted, rows: withoutMoved(env, rows, normalizeSites(sitesDoc).sites.map((s) => s.host)), gone: normalizeSites(sitesDoc).gone, before }, at);
-  const open = [...sickRuns(runs, at), ...sickBox(box), ...sick];
+  const open = [...sickRuns(runs, at), ...sickVault(vault), ...sick];
   const next = normalizeHealth({ at, levels, sites, open });
   if (!stored || was !== shape(next) || at - before.at >= DAY / 4) await writeDoc(env, KEYS.health, next);
   return open.length ? `${open.length} wrong: ${open.map((p) => p.title).join(", ")}` : `all well, ${runs.size} looked at`;

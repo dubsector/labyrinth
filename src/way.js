@@ -8,7 +8,7 @@
 // Counting over everybody is left to the database. Only those who came to more
 // than one place are looked at one by one.
 import { esc, page, htmlResponse, secure, heading, freshNonce, views, VIEWS_CSS } from "./shell.js";
-import { readSole, sql, canQuery, readDoc, writeDoc, withoutIgnored, datasetOf, KEYS } from "./store.js";
+import { readSole, sql, canQuery, readDoc, writeDoc, withoutIgnored, datasetOf, addressLists, KEYS } from "./store.js";
 import { bars, bigTile, card, note, table, cell, longCell, numCell, when, fmt, duration, REPORT_CSS, REPORT_JS } from "./report.js";
 import { normalizeSites } from "./sites-list.js";
 import { companyKey } from "./daedalus.js";
@@ -50,6 +50,7 @@ export const ROOMS = {
   vite: { name: "Development server", kinds: ["vite"], places: [30], on: VITE_NAMES },
   shell: { name: "Command line", kinds: ["shell"], places: [22], on: "old" },
   cloud: { name: "Cloud keys", kinds: ["cloud"], places: [25, 26], on: "backup" },
+  blog: { name: "Old blog", kinds: ["blog"] },
   mail: { name: "Mail", kinds: ["mail"], on: "mail" },
   docs: { name: "Docs", kinds: ["trail"], on: "docs" },
   backup: { name: "Backups", kinds: ["store"], places: [16], on: "backup" },
@@ -225,9 +226,11 @@ export async function noteWay(env, { now = Date.now() } = {}) {
   const kits = kitsIn(doc.kits).map((k) => ({ name: kitName(k), ips: Object.keys(k.members) }));
   const far = busy.filter((r) => count(r.kinds) > 1).map((r) => String(r.ip));
   const ips = [...new Set([...far, ...gangs.flatMap((g) => g.ips)])].filter((ip) => ADDRESS.test(ip)).slice(0, 2 * WAY.visitors);
-  const rows = ips.length
-    ? await sql(env, `SELECT index1 AS ip, blob2 AS kind, blob20 AS sent, blob10 AS bot, min(${t}) AS first, max(${t}) AS last, sum(double2 * _sample_interval) AS ms, max(double12) AS shown ${from} AND index1 IN (${ips.map((ip) => `'${ip}'`).join(", ")}) GROUP BY ip, kind, sent, bot ORDER BY last DESC LIMIT ${WAY.rows}`)
-    : [];
+  const found = await Promise.all(
+    addressLists(ips).map((list) => sql(env, `SELECT index1 AS ip, blob2 AS kind, blob20 AS sent, blob10 AS bot, min(${t}) AS first, max(${t}) AS last, sum(double2 * _sample_interval) AS ms, max(double12) AS shown ${from} AND index1 IN (${list}) GROUP BY ip, kind, sent, bot ORDER BY last DESC LIMIT ${WAY.rows}`))
+  );
+  // The latest of them all, as if it had been one question.
+  const rows = found.length > 1 ? found.flat().sort((a, b) => count(b.last) - count(a.last)).slice(0, WAY.rows) : found.flat();
   // Only where a company has names that send on.
   const led = stories.some(([, story]) => !isOffIn(story, "onward"))
     ? await sql(env, `SELECT if(blob2 = 'onward', 1, 0) AS leaving, count(DISTINCT index1) AS v ${from} AND (blob2 = 'onward' OR blob20 LIKE '%${BY_REDIRECT}%') GROUP BY leaving LIMIT 2`).catch((err) => void console.log("labyrinth", "way: who was sent on could not be counted:", String(err && err.message)) || null)

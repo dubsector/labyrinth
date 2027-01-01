@@ -164,7 +164,7 @@ export function whyOpen(g, one, on) {
 }
 
 const explained = (g) => told(g).goes !== "";
-// Guesses from before there was a box go by the number it had then.
+// Guesses from before there was a vault go by the number it had then.
 const hadOne = (doc, g) => doc.seen[g.skeleton] || (g.before && doc.seen[g.before]) || null;
 // Hourly run in index.js.
 export async function noteUnknown(env, { now = Date.now(), send } = {}) {
@@ -177,7 +177,7 @@ export async function noteUnknown(env, { now = Date.now(), send } = {}) {
   const room = await roomFor(env, "attacks", now);
   if (!room.fit) return `${room.full} Skipped`;
 
-  const [rows, senders] = await Promise.all([readPayloads(env, { limit: 100 }), sql(env, sendersQuery(env, 1000))]);
+  const [rows, senders] = await Promise.all([readPayloads(env, { limit: 100, missed: false }), sql(env, sendersQuery(env, 1000))]);
   const waits = (one) => !one || ((one.state === "asking" || one.state === "failed") && num(one.tries) < UNKNOWN_LIMITS.tries);
   const open = groupPayloads(rows, senders).filter((g) => !PLAIN.has(g.kind) && !inTheBox(g) && !alone(g) && !few(g) && waits(hadOne(doc, g)));
   const asked = [];

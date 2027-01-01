@@ -1,0 +1,86 @@
+# The vault (src/vault.js): a Worker of its own that keeps what bots sent, locked. Copy this
+# to wrangler.vault.private.toml, which git leaves alone, and fill in the database there.
+# The key tools need Node 24.18 or newer on your computer: `node -v` says which one you have.
+#
+#   1. Deploy the dashboard first: the vault tells it who opened what.
+#   2. wrangler d1 create labyrinth-vault, and put its id below.
+#   3. node tools/vault-keys.mjs --config wrangler.vault.private.toml --dashboard wrangler.private.toml
+#      The setup key it shows is good for an hour. For a new one, run it with --passkey.
+#   4. wrangler deploy --config wrangler.vault.private.toml
+#   5. Give the dashboard's Worker, and every site's Worker with Labyrinth in it, the
+#      binding at the end of wrangler.toml, and deploy them again.
+#
+# With a dashboard that has payloads already, leave it as it is until they are moved, so
+# that its page always has all of them. Start with step 2, with the part for old payloads
+# below switched on and LABYRINTH_TOLD switched off. It does not start before
+# LABYRINTH_VAULT_MADE_UP is filled in. When the log of the vault says "all of them are in the
+# vault", with the same number twice, update the dashboard and the sites, and deploy the vault
+# once more with LABYRINTH_TOLD in it. Those that came in meanwhile are moved within an hour.
+#
+# Moving writes about nine rows for each payload, and an account may write 100,000 a day,
+# so it stops at 4,000 payloads a day and goes on the next. Look at the rows written in the
+# first hour. When all are in the vault, take the part for old payloads out again: with it
+# the vault can read the whole database of the dashboard.
+name = "labyrinth-vault"
+main = "vault.js"
+compatibility_date = "2026-07-01"
+# The second is for the lock that a quantum computer cannot open (src/seal.js). Without
+# it the other lock is used alone.
+compatibility_flags = ["enable_request_signal", "webcrypto_modern_algorithms"]
+# For the vault of another Cloudflare account, which sends its records to your dashboard:
+# deploy it there, with that account's own database and the number that Settings, Accounts
+# shows as LABYRINTH_VAULT_ACCOUNT below. Make its keys with the line from there (--check).
+# LABYRINTH_TOLD is then the Labyrinth Worker of that same account, which passes it on.
+#
+# The window has to be on another domain than the dashboard. No route, and no custom domain.
+workers_dev = true
+preview_urls = false
+
+[vars]
+# Who may read, by the mail address they sign in to the dashboard with.
+LABYRINTH_VAULT_OWNER = "you@example.com"
+# Only for a vault in another account than the dashboard's.
+# LABYRINTH_VAULT_ACCOUNT = "1"
+# What its own pages call it: "the vault of Example". Without it they go by the number.
+# LABYRINTH_VAULT_NAME = "Example"
+# Before old payloads are moved in: the hosts that are all made up, as in
+# LABYRINTH_COMPANY_HOSTS, or "none". What was sent to any other host is locked for you
+# alone, and that cannot be done over, so nothing is moved while this is empty.
+LABYRINTH_VAULT_MADE_UP = ""
+# Only for those old payloads: other hosts of which you want to read everything on the
+# dashboard, with commas between them. For what comes in from now on, Argus mode
+# on the Sites page says it.
+LABYRINTH_VAULT_SHOW_ALL = ""
+
+[[d1_databases]]
+binding = "LABYRINTH_VAULT_DB"
+database_name = "labyrinth-vault"
+database_id = "your-vault-database-id"
+
+# What was opened is told to the dashboard, over a binding that can only tell.
+[[services]]
+binding = "LABYRINTH_TOLD"
+service = "labyrinth-example"
+entrypoint = "told"
+
+# Only while payloads from before the vault are moved in. Take both out again when
+# Settings, Health on the dashboard says that all of them are in it.
+# [[d1_databases]]
+# binding = "LABYRINTH_OLD_DB"
+# database_name = "labyrinth-history"
+# database_id = "your-d1-database-id"
+# [triggers]
+# crons = ["* * * * *"]
+# Only while a vault that was called "the box" is copied into this one, with the same cron
+# (CHANGELOG.md, Maze 0.53.0).
+# [[d1_databases]]
+# binding = "LABYRINTH_VAULT_OLD_DB"
+# database_name = "labyrinth-box"
+# database_id = "your-older-database-id"
+
+[observability]
+enabled = true
+# Cloudflare's own log line of a call has the whole address in it.
+[observability.logs]
+enabled = true
+invocation_logs = false

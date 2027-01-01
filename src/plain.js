@@ -154,11 +154,12 @@ export function gather(groups) {
     const { it, said } = g;
     // One that says something in that language never joins one that does not.
     const talk = said ? `${said.method} ${said.name}` : "";
-    const key =
+    // Nor one of this account one of another.
+    const key = (g.account ? `${g.account}\n` : "") + (
       said && said.looks ? `mcp ${said.by}`
       : it.outcome === "other" ? `${g.skeleton}`
       : SAME.has(it.outcome) && EMPTY.has(g.kind) ? [g.kind, it.goes, it.outcome, it.title, talk].join("\n")
-      : [g.kind, it.goes, it.outcome, talk, g.same].join("\n");
+      : [g.kind, it.goes, it.outcome, talk, g.same].join("\n"));
     const had = out.get(key);
     if (!had) {
       out.set(key, { ...g, ips: new Map(g.ips), sentAt: new Map(g.sentAt), tried: new Map(g.tried), fetches: [...g.fetches], all: [g] });

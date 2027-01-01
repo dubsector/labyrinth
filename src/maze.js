@@ -14,7 +14,7 @@ import { IMPORT_PER_DAY, IMPORT_WAYS, importAt } from "./fetch-box.js";
 import { showsKey } from "./api.js";
 import { KEYS } from "./store.js";
 import { nearAt } from "./near.js";
-import { MEMORY, whoIs, visitsOf, noteVisit, noteWord, dayOf, forgetVisits } from "./memory.js";
+import { MEMORY, whoIs, visitsOf, noteVisit, noteWord, foundAt, noteFound, dayOf, forgetVisits } from "./memory.js";
 import { LINE_WAYS } from "./line.js";
 import { OLD_PER_DAY, OLD_WAYS, leftAt } from "./old.js";
 import { SHELL_COMMANDS, SHELL_WAYS, shellAt } from "./command-line.js";
@@ -40,13 +40,46 @@ export function cloudAt(pathname, part, request) {
   return part === "backup" && (STORE.test(pathname) || isSigned(request)) ? "store" : "";
 }
 
+// What the old blog has (blog.js), on the domain itself: its sign-in page and what that is
+// made of, its door for programs, and all that lies behind the sign-in.
+const BLOG = {
+  "/wp-login.php": "login", "/xmlrpc.php": "programs", "/wp-admin": "folder", "/wp-admin/load-styles.php": "styles", "/wp-admin/admin-ajax.php": "ajax",
+  "/wp-admin/images/wordpress-logo.svg": "logo", "/wp-includes/images/yes.svg": "yes", "/wp-includes/images/visibility.svg": "visibility",
+  "/wp-admin/install.php": "installed", "/wp-admin/setup-config.php": "setup", "/news": "news", "/news/": "news", "/readme.html": "readme", "/license.txt": "license", "/wp-includes/": "shut", "/index.php": "index", "/wp-cron.php": "empty", "/wp-load.php": "empty", "/wp-blog-header.php": "empty", "/wp-comments-post.php": "comment", "/wp-trackback.php": "trackback", "/wp-signup.php": "signup", "/wp-includes/wlwmanifest.xml": "writer", "/wp-content/themes/twentytwentyone/style.css": "theme",
+};
+const BLOG_ASKS = /^\?(?:(?:author|p)=\d{1,9}|feed=(?:rss2?|feed|atom)|rest_route=\/[\w/.%-]{0,120})$/i;
+// `search`: what was asked of the front page, the old way.
+export function blogAt(pathname, search = "") {
+  if (pathname === "/") return BLOG_ASKS.test(search) ? "asked" : "";
+  if (Object.hasOwn(BLOG, pathname)) return BLOG[pathname];
+  // What is hidden there was never the blog's, and has its own answer.
+  if (/^\/wp-(?:includes|content\/(?:plugins|themes))\/[^.]/.test(pathname) && !pathname.includes("/.")) {
+    if (/^\/wp-content\/plugins\/[a-z0-9-]{2,60}\/[\w./-]{0,120}$/.test(pathname)) return "plugin";
+    return pathname.startsWith("/wp-includes/") ? "core" : /^\/wp-content\/themes\/twentytwentyone\/$/.test(pathname) ? "silence" : "nothing";
+  }
+  if (/^\/wp-sitemap(?:-posts-post-1|-users-1)?\.xml$/.test(pathname)) return "sitemap";
+  if (/^\/20\d\d\/[01]\d\/[a-z0-9-]{3,70}\/$/.test(pathname)) return "post";
+  if (/^\/wp-content\/uploads\/(?:20\d\d\/(?:[01]\d\/)?)?$/.test(pathname)) return "uploads";
+  if (/^\/wp-content\/uploads\/20\d\d\/[01]\d\/[a-z-]{3,40}\.pdf$/.test(pathname)) return "paper";
+  if (/^\/(?:news\/)?feed\/?$/.test(pathname)) return "feed";
+  if (/^\/wp-json(?:\/|$)/.test(pathname)) return "json";
+  if (/^\/author\/[a-z]{2,20}\/$/.test(pathname)) return "author";
+  if (/^\/wp-content\/(?:plugins\/|themes\/)?$/.test(pathname)) return "silence";
+  if (pathname === "/wp-content/debug.log") return "log";
+  if (/^\/wp-config\.php(?:\.(?:bak|old|save|orig|txt)|~)$/.test(pathname)) return "config";
+  if (/^\/wp-admin\/(?:php_?info|info|test)\.php$/.test(pathname)) return "nothing";
+  if (!pathname.startsWith("/wp-admin/")) return "";
+  return /^\/wp-admin\/(?:[\w-]{1,60}\/){0,4}(?:[\w-]{1,60}\.php)?$/.test(pathname) ? "admin" : "nothing";
+}
+
 // By the name of its switch: which addresses it has, how many ways it had before there were
 // places (places.js), which rows from then still go by, and how many
 // answers a visitor gets in a day where that is less than all of them together.
 // `part` is for one that has a name of its own (parts.js), or several, and `load` for one whose code is
 // only loaded when it is asked for: it gives { answer }, which trap.js calls. `together` is
 // for one that a visitor goes through with more than one program: they count as one. `moved`
-// says that this was not so before 0.47.0 (memory.js).
+// says that this was not so before 0.47.0 (memory.js). `apart`: its requests are counted by themselves,
+// as whoever guesses passwords would else use up all that a visitor has for the others.
 export const MODULES = {
   line: { at: (pathname) => /^\/(?:portal\/export|api\/v1\/(?:export\/invoices\.csv|queue))(?:\/[1-9]\d{3})?\/?$/.test(pathname), variants: LINE_WAYS.length },
   old: { part: "old", at: leftAt, variants: OLD_WAYS.length, perDay: OLD_PER_DAY, together: true, moved: true },
@@ -61,6 +94,7 @@ export const MODULES = {
   // The lists only for whoever shows a key, right or wrong: all others get the API's own answer.
   renew: { at: (pathname, part, request) => /^\/api\/v1\/(?:orders|invoices|keys\/renew)\/?$/.test(pathname) && (/renew/.test(pathname) || (request !== null && showsKey(request))), variants: 3, perDay: 100, together: true, load: () => import("./renew.js") },
   import: { at: importAt, variants: IMPORT_WAYS.length, perDay: IMPORT_PER_DAY, together: true },
+  blog: { part: "main", at: (pathname, part, request) => blogAt(pathname, pathname === "/" && request ? new URL(request.url).search : "") !== "", variants: 2, perDay: 450, together: true, apart: true, load: () => import("./blog.js") },
   assist: { at: (pathname) => /^\/portal\/(?:assist|tickets(?:\/[1-9]\d{0,7})?)\/?$/.test(pathname), variants: 3, perDay: 50, together: true, load: () => import("./assist.js") },
 };
 export const MAZE = Object.keys(MODULES);
@@ -148,7 +182,7 @@ function withoutLines(part, given) {
 // (places.js). `variant` is one of the two, for modules with a single place and for the tag.
 // `texts` are the lines that Claude wrote, as choose() gives them. The command line has those of the old server, as
 // it shows the front page of that one as a file.
-export async function openMaze(env, { part, secret, host, ip, client, bot = "", trials = null, now = Date.now() }) {
+export async function openMaze(env, { part, secret, host, ip, client, bot = "", trials = null, guesses = false, now = Date.now() }) {
   const seconds = Math.floor(now / 1000);
   const { together, moved, variants } = MODULES[part];
   const who = whoIs(secret, host, ip, together ? {} : client);
@@ -156,13 +190,16 @@ export async function openMaze(env, { part, secret, host, ip, client, bot = "", 
   const net = network ? whoIs(secret, "network", network) : "";
   // The command line shows the front page of the old server as a file, so it has to know what its visitor has there. That lies under the
   // name for all programs, and is not counted here.
-  const [{ usage }, rows] = await Promise.all([known(env), visitsOf(env, who, moved ? whoIs(secret, host, ip, client) : part === "shell" ? whoIs(secret, host, ip) : "", net)]);
+  // What opened the old blog for anybody, for who tries a password there (blog-admin.js).
+  const blog = guesses && part === "blog" ? whoIs(secret, host, "found") : "";
+  const [found, { usage }, rows] = await Promise.all([blog ? foundAt(env, blog, seconds) : [], known(env), visitsOf(env, who, moved ? whoIs(secret, host, ip, client) : part === "shell" ? whoIs(secret, host, ip) : "", net)]);
   const atOld = rows.get("old") || null;
   if (part === "shell" && atOld && atOld.moved) rows.delete("old");
   const row = rows.get(part) || null;
-  const today = [...rows.values()].reduce((sum, r) => sum + (r.day === dayOf(seconds) ? r.today : 0), 0);
+  const { apart = false } = MODULES[part];
+  const today = [...rows].reduce((sum, [id, r]) => sum + (r.day === dayOf(seconds) && !(MODULES[id] && MODULES[id].apart) ? r.today : 0), 0);
   const here = [...rows.values()].some((r) => r.at > seconds - DAY);
-  const visit = { part, who, now: seconds, row, variant: 0, over: today >= MEMORY.perDay || (row !== null && row.day === dayOf(seconds) && row.today >= (MODULES[part].perDay || Infinity)), closed: !here && shareToday(usage, now) >= FULL_AT, code: null, next: null, choice: {}, on: {}, texts: {}, old: null, group: 0, save: async () => "nothing to save" };
+  const visit = { part, who, now: seconds, row, variant: 0, over: (!apart && today >= MEMORY.perDay) || (row !== null && row.day === dayOf(seconds) && row.today >= (MODULES[part].perDay || Infinity)), closed: !here && shareToday(usage, now) >= FULL_AT, code: null, next: null, choice: {}, on: {}, texts: {}, old: null, group: 0, save: async () => "nothing to save" };
   if (visit.closed) return visit;
   if (MODULES[part].load) visit.code = await MODULES[part].load();
   // What its network has comes first, but for a visitor from before there were places: that one keeps its way.
@@ -173,7 +210,7 @@ export async function openMaze(env, { part, secret, host, ip, client, bot = "", 
   const deal = trials || (await trialsOf(env, { ip, host, now }));
   const { choice, on, texts, old, group, pack } = deal(part, { stored, bot, unseen });
   const isNews = !unseen && old === null && (!shared || shared.variant !== pack || shared.at < seconds - DAY);
-  Object.assign(visit, { choice, on, texts, group, old: old === null || old < variants ? old : 0 });
+  Object.assign(visit, { choice, on, texts, group, found, net, old: old === null || old < variants ? old : 0 });
   // The group that is written down for the network counts there, and not the one of its address: they differ once the owner
   // changed how many are for research, and the page and the file have to say the same.
   if (part === "shell") visit.texts = deal("old", { stored: storedOf(rows.networks.get("old") || null, atOld), bot, unseen }).texts;
@@ -181,5 +218,10 @@ export async function openMaze(env, { part, secret, host, ip, client, bot = "", 
   // Asking on after the end is not counted, or that would make for the next one.
   const stays = () => visit.next.end > 0 && row !== null && JSON.stringify(row.state) === JSON.stringify(visit.next);
   visit.save = () => (visit.next && !stays() ? noteVisit(env, { who, part, bot, variant: pack, state: visit.same ? null : visit.next, now: seconds, had: row, unseen, net: isNews ? net : "" }).then((said) => (visit.word ? noteWord(env, visit.word, seconds).then(() => said) : said)) : "nothing to save");
+  // And one more of those. It works from anywhere as soon as the answer is on its way.
+  if (blog) {
+    const save = visit.save;
+    visit.save = () => (visit.finds ? Promise.all([save(), noteFound(env, blog, visit.finds, seconds)]).then(([said]) => said) : save());
+  }
   return visit;
 }

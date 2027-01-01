@@ -12,10 +12,10 @@
 
 import { exchangeReply, EXCHANGE_SENDS } from "./exchange.js";
 import { partOf } from "./sites-list.js";
-import { isCompanyHost } from "./world.js";
+import { has, isCompanyHost } from "./world.js";
 import { exploitOf, exploitDecoy, SERVER_ACTION } from "./exploits.js";
 import { KINDS, kindIn } from "./attacks.js";
-import { turnWorld } from "./decoys.js";
+import { turnWorld, wordpressDecoy } from "./decoys.js";
 import { valueOf } from "./places.js";
 import { graphqlReply, GRAPHQL_PATHS } from "./graphql.js";
 import { gqlReply } from "./more-names.js";
@@ -62,6 +62,41 @@ function moduleReply(sent, ctx) {
   const made = visit && ["cloud", "circle", "renew"].includes(visit.part) && visit.code && visit.code.answer(ctx.request, ctx.url, visit, { secret: ctx.secret, host: ctx.host.toLowerCase().replace(/^www\./, ""), names: ctx.names, part: partOf(ctx.url.hostname.toLowerCase()), planting: ctx.planting });
   return made ? made.decoy : null;
 }
+// The sign-in page of the old blog and its door for programs (blog.js). Where there is no such
+// blog, both are answered as if this family were not there.
+const sameSite = (request) => /^same-(origin|site)$/i.test(request.headers.get("sec-fetch-site") || "");
+function blogReply(sent, ctx) {
+  const { visit } = ctx;
+  // An attack on what lies behind the sign-in is answered and noted as one, as everywhere else.
+  // Who seems to have broken in is the exception: there it seems to work (blog-admin.js).
+  const its = { secret: ctx.secret, host: ctx.host.toLowerCase().replace(/^www\./, "") };
+  const broken = Boolean(ctx.secret && visit && visit.part === "blog" && visit.code && visit.code.isBroken(ctx.request, ctx.url, visit, its));
+  const attacks = !broken && !/^\/(?:wp-login|xmlrpc)\.php$/.test(ctx.path) && Boolean(exploitOf(ctx.request, ctx.url) || kindIn(sent.text));
+  const made = !attacks && ctx.secret && visit && visit.part === "blog" && visit.code ? visit.code.answer(ctx.request, ctx.url, visit, { ...its, sent }) : null;
+  if (made) return made.decoy || null;
+  // Where the blog is, nothing else may answer for its sign-in page: that other one sometimes says that a password was right.
+  // Under another spelling there is no such page, and when the day's requests run low the blog is being updated.
+  if (ctx.secret && has("blog") && /^\/wp-login\.php$/.test(ctx.path) && partOf(ctx.url.hostname.toLowerCase()) === "main") {
+    if (visit) visit.next = null;
+    return ctx.url.pathname === "/wp-login.php" ? { ...wordpressDecoy("/wp-login.php"), family: "blog", action: "sent something to the blog while it was shut" } : null;
+  }
+  if (visit) visit.next = null;
+  if (ctx.path === "/wp-login.php") {
+    const old = ctx.wild && !sameSite(ctx.request) ? loginReply(sent, ctx) : null;
+    return old && { ...old, family: "login" };
+  }
+  const attack = exploitOf(ctx.request, ctx.url);
+  if (attack) return sameSite(ctx.request) ? null : { ...exploitDecoy(attack), family: "exploit" };
+  const other = elseReply(sent, { ...ctx, visit: null });
+  return other && { ...other, family: other.family || "exploit" };
+}
+// Anything that is sent to a made-up company and that nothing else takes.
+function elseReply(sent, ctx) {
+  const asked = ctx.secret && !ctx.visit ? gqlReply(sent, ctx.path) : null;
+  if (asked) return asked;
+  const kind = kindIn(sent.text);
+  return kind ? exploitDecoy(KINDS[kind].name) : moduleReply(sent, ctx);
+}
 export const FAMILIES = [
   { name: "mcp", path: /^\/(api\/|v1\/)?(mcp|sse)\/?$|^\/mcp\/sse\/?$/, answer: mcpReply },
   // Where a stream from /sse says to send things. The name alone is too
@@ -71,6 +106,9 @@ export const FAMILIES = [
   // `wild`: only on a site where the owner switched Minotaur mode on (see
   // sites-list.js). Anything that could get a site flagged as dangerous
   // belongs behind it.
+  { name: "blog", path: /^\/(?:(?:wp-login|xmlrpc|wp-comments-post|wp-trackback|wp-cron)\.php|wp-admin\/(?:[\w-]{1,60}\.php)?|wp-json(?:\/[\w/.-]{0,120})?)$/, company: true, answer: blogReply },
+  // Where a file should be that somebody seems to have left there.
+  { name: "blog", path: /^\/wp-content\/(?:plugins|themes)\/[\w-]{2,40}\/[\w./-]{1,120}\.php$/, company: true, answer: blogReply },
   { name: "login", path: LOGIN_PATHS, wild: true, answer: loginReply },
   { name: "graphql", path: GRAPHQL_PATHS, answer: graphqlReply },
   // By the name alone, as the list of sites may not be read yet when a copy is made.
@@ -105,12 +143,7 @@ export const FAMILIES = [
     name: "exploit",
     path: /^\//,
     company: true,
-    answer: (sent, ctx) => {
-      const asked = ctx.secret && !ctx.visit ? gqlReply(sent, ctx.path) : null;
-      if (asked) return asked;
-      const kind = kindIn(sent.text);
-      return kind ? exploitDecoy(KINDS[kind].name) : moduleReply(sent, ctx);
-    },
+    answer: elseReply,
   },
 ];
 
@@ -199,9 +232,22 @@ export function takeCopy(request, url, env = {}) {
   return { family, copy: readable ? request.clone() : null, length };
 }
 
+// The same for whatever is sent to an address that no trap has, in case the site has nothing
+// there either: then it goes into the vault (payloads.js). Only where there is one. What does
+// not fit in a payload is not copied, nor what another service signed: that one was given a
+// wrong address, and is no bot.
+export function takeOther(request, url, env = {}) {
+  if (!SENDS.has(request.method) || env.LABYRINTH_OFF || !env.LABYRINTH_VAULT || !env.LABYRINTH_DB || switchedOff(env, url) || isSigned(request)) return null;
+  const said = request.headers.get("content-length");
+  const length = said !== null && /^\d{1,15}$/.test(said) ? Number(said) : -1;
+  return length > 0 && length <= MOST_KEPT && request.body && !request.bodyUsed ? { family: null, copy: request.clone(), length } : null;
+}
+// Whether something that no trap caught may be kept at all.
+export const mayKeep = (request, url, env) => Boolean(env.LABYRINTH_VAULT && env.LABYRINTH_DB) && !switchedOff(env, url) && !isSigned(request);
+
 // The site answered for itself: let go of the copy unread.
 export function dropCopy(taken) {
-  if (taken && taken.copy && taken.copy.body) taken.copy.body.cancel().catch(() => {});
+  if (taken && taken.copy && !taken.sent && taken.copy.body) taken.copy.body.cancel().catch(() => {});
 }
 
 async function firstOf(body, most) {
@@ -228,7 +274,9 @@ async function firstOf(body, most) {
 // there, the first of it, and the answer goes by the path and the headers. `json` is what the body parsed
 // as, or undefined. All of it is hostile text: a family may choose an answer
 // by it and never repeat it.
-export async function readSent(taken, method) {
+// It can be asked for again: no trap may have had an answer to it.
+export const readSent = (taken, method) => (taken.sent ||= readOnce(taken, method));
+async function readOnce(taken, method) {
   const out = { method, read: false, length: taken.length, text: "", bytes: null, json: undefined };
   if (!taken.copy) return out;
   try {
@@ -298,6 +346,7 @@ export async function sentDecoy(taken, request, url, { bait, lures = null, voice
     url,
     request,
     secret,
+    wild,
     host: home,
     manner,
     mail,
