@@ -41,6 +41,9 @@ For both:
 
 Also:
 
+- On the names of the backups and the builds of a made-up company, many more settings files are there, with plain made-up values and as slow as any other bait file. Nothing is planted in them. On all other names and sites they stay not found.
+- The top of the Payloads page shows only the vaults of other accounts, as nothing of theirs is read on the page. A payload of this account that is locked has the button to its vault on its own row, and **Settings, Accounts** has a way to each vault, to add or replace a passkey.
+- A vault says which one it is, and on a first visit why it asks for a passkey. `LABYRINTH_VAULT_NAME` in its settings gives it a name.
 - Fixed: the change log said that Minotaur mode or Argus was switched on when only the question about it was opened.
 - Fixed: a payload that you opened with your own key stays out of the dashboard for as long as it is kept, not for 400 days.
 - `tools/vault-from-box.mjs` stops when it cannot see whether the new vault has its keys already.

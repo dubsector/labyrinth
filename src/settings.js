@@ -167,7 +167,12 @@ export async function settings(request, env, ctx) {
       if (!all) return all;
       const [{ readLearned }, { publicHalf, readVaults }] = await Promise.all([import("./learned.js"), import("./account-payloads.js")]);
       const [learned, vaults] = all.length ? await Promise.all([readLearned(env), readVaults(env, { lines: true }).catch(() => new Map())]) : [new Map(), new Map()];
-      return { all, learned, vaults, half: publicHalf(env) };
+      // A way to each vault, also when nothing on the Payloads page needs one.
+      const [{ doorTo, newestOf }, { windowOf }] = await Promise.all([import("./payloads.js"), import("./vault-link.js")]);
+      const newest = await newestOf(env);
+      const places = [...(windowOf(env) ? [{ account: 0, name: "" }] : []), ...all.filter((a) => !a.gone && (vaults.get(a.id) || {}).address).map((a) => ({ account: a.id, name: a.name }))];
+      const doors = places.filter((p) => newest.has(p.account)).map((p) => doorTo({ ...p, id: newest.get(p.account) }, { here: `${ctx.base}/payloads`, token: ctx.token, quiet: true })).join(" ");
+      return { all, learned, vaults, half: publicHalf(env), doors };
     }),
   ]);
   const state = active && setupState(env, { email: ctx.session.name || ctx.session.email, host: ctx.url.host, active, switches });
@@ -353,7 +358,7 @@ export function drawSettings(env, { show = SECTIONS[0], email = "", mine = { on:
               )) +
         row("The team's own visits", "Leaves out the addresses the owners sign in from, for 30 days after their last visit.", onOff({ do: "mine" }, mine.on, "The team's own visits"))
     ),
-    accounts: () => drawAccounts(accounts && accounts.all, { learned: accounts ? accounts.learned : new Map(), vaults: accounts ? accounts.vaults : new Map(), half: accounts ? accounts.half : "", row, hidden, here, card, ago, ask, typed, address: where }),
+    accounts: () => drawAccounts(accounts && accounts.all, { learned: accounts ? accounts.learned : new Map(), vaults: accounts ? accounts.vaults : new Map(), half: accounts ? accounts.half : "", doors: accounts ? accounts.doors : "", row, hidden, here, card, ago, ask, typed, address: where }),
     changes: () => card(
       "Change log",
       !env.LABYRINTH_DB
