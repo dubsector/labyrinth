@@ -11,6 +11,7 @@
 // The copies are in D1, which every site's Worker writes to itself. How often
 // each was sent, when and by whom is not kept with it: every recorded hit
 // carries the number of its payload (double20 in record.js).
+import { accountNav } from "./accounts.js";
 import { KINDS } from "./attacks.js";
 import { COPIES, isEndless, putCopy } from "./copies.js";
 import { cleanCopy, copyOf, defang } from "./copy.js";
@@ -126,8 +127,9 @@ export async function dropOldPayloads(env, { now = Date.now() } = {}) {
   // Those from before there was a vault (moved.js), for as long as they are here.
   await drop("DELETE FROM requests WHERE last < ?", before).catch(() => 0);
   try {
+    // When there is no room for all, those of other accounts go first.
     const old = await drop("DELETE FROM payloads WHERE last < ?", before);
-    const over = await drop("DELETE FROM payloads WHERE (account, id) IN (SELECT account, id FROM (SELECT account, id, sum(length(copy) + 150) OVER (ORDER BY last DESC, id) AS so_far FROM payloads) WHERE so_far > ?)", PAYLOADS.bytes);
+    const over = await drop("DELETE FROM payloads WHERE (account, id) IN (SELECT account, id FROM (SELECT account, id, sum(length(copy) + 150) OVER (ORDER BY account > 0, last DESC, id) AS so_far FROM payloads) WHERE so_far > ?)", PAYLOADS.bytes);
     return `${old + over} old ones dropped`;
   } catch {
     return "nothing kept yet";
@@ -152,11 +154,12 @@ function readRow(row) {
 export const numbersOf = (row) => [row.id, row.was].filter(Boolean);
 
 const COLUMNS = "account, id, skeleton, first, last, kind, sealed, was, copy";
-export async function readPayloads(env, { ids = null, limit = PAYLOADS.shown } = {}) {
+// accounts: of which, 0 is this one. The others are for the page only (account-payloads.js).
+export async function readPayloads(env, { ids = null, limit = PAYLOADS.shown, accounts = [0] } = {}) {
   if (!env.LABYRINTH_DB) return [];
   const some = (where, ...values) => env.LABYRINTH_DB.prepare(`SELECT ${COLUMNS} FROM payloads WHERE ${where}`).bind(...values).all();
   const asked = ids && JSON.stringify(ids.slice(0, 200));
-  const queries = ids ? [some("account = 0 AND id IN (SELECT value FROM json_each(?))", asked), some("was > 0 AND was IN (SELECT value FROM json_each(?))", asked)] : [0, 1].map((endless) => some("endless = ? ORDER BY last DESC LIMIT ?", endless, limit));
+  const queries = ids ? [some("account = 0 AND id IN (SELECT value FROM json_each(?))", asked), some("account = 0 AND was > 0 AND was IN (SELECT value FROM json_each(?))", asked)] : accounts.flatMap((account) => [0, 1].map((endless) => some("account = ? AND endless = ? ORDER BY last DESC LIMIT ?", account, endless, limit)));
   // No table yet means that nothing was kept.
   const found = await Promise.all(queries).catch(() => []);
   return found.flatMap(({ results = [] }) => results).map(readRow).filter(Boolean);
@@ -164,45 +167,47 @@ export async function readPayloads(env, { ids = null, limit = PAYLOADS.shown } =
 
 // Every address that attacks tell a machine to download from, the latest first. The
 // database takes them out of the newest attacks, so no copy is read here.
-export async function readSources(env, { limit = 300 } = {}) {
+export async function readSources(env, { limit = 300, accounts = [0] } = {}) {
   if (!env.LABYRINTH_DB) return [];
   const { results = [] } = await env.LABYRINTH_DB.prepare(
-    "SELECT json_extract(f.value, '$.host') AS host, json_extract(f.value, '$.port') AS port, json_extract(f.value, '$.path') AS path, min(r.first) AS first, max(r.last) AS last, group_concat(DISTINCT r.id || ',' || r.was) AS ids " +
-      "FROM (SELECT id, was, first, last, kind, copy FROM payloads WHERE endless = 0 ORDER BY last DESC LIMIT 5000) r, json_each(r.copy, '$.fetches') f WHERE json_extract(f.value, '$.role') = 'load' OR (r.kind = 'fetch' AND json_extract(f.value, '$.role') = 'call') GROUP BY 1, 2, 3 ORDER BY last DESC LIMIT ?"
-  ).bind(limit).all().catch(() => ({}));
-  return results.map((r) => ({ host: String(r.host), port: num(r.port), path: String(r.path || ""), first: num(r.first), last: num(r.last), ids: String(r.ids || "").split(",").map(num).filter(Boolean) }));
+    "SELECT json_extract(f.value, '$.host') AS host, json_extract(f.value, '$.port') AS port, json_extract(f.value, '$.path') AS path, min(r.first) AS first, max(r.last) AS last, group_concat(DISTINCT r.id || ',' || r.was) AS ids, r.account AS account " +
+      "FROM (SELECT account, id, was, first, last, kind, copy FROM payloads WHERE endless = 0 AND account IN (SELECT value FROM json_each(?)) ORDER BY last DESC LIMIT 5000) r, json_each(r.copy, '$.fetches') f WHERE json_extract(f.value, '$.role') = 'load' OR (r.kind = 'fetch' AND json_extract(f.value, '$.role') = 'call') GROUP BY 1, 2, 3, r.account ORDER BY last DESC LIMIT ?"
+  ).bind(JSON.stringify(accounts), limit).all().catch(() => ({}));
+  return results.map((r) => ({ account: num(r.account), host: String(r.host), port: num(r.port), path: String(r.path || ""), first: num(r.first), last: num(r.last), ids: String(r.ids || "").split(",").map(num).filter(Boolean) }));
 }
 
 // The attacks that were new after a time, the oldest of them first.
 export async function readNewer(env, after, limit = 40) {
   if (!env.LABYRINTH_DB) return [];
-  const { results = [] } = await env.LABYRINTH_DB.prepare(`SELECT ${COLUMNS} FROM payloads WHERE endless = 0 AND first > ? ORDER BY first LIMIT ?`).bind(after, limit).all().catch(() => ({}));
+  const { results = [] } = await env.LABYRINTH_DB.prepare(`SELECT ${COLUMNS} FROM payloads WHERE account = 0 AND endless = 0 AND first > ? ORDER BY first LIMIT ?`).bind(after, limit).all().catch(() => ({}));
   return results.map(readRow).filter(Boolean);
 }
 
 // The kind that most of the attacks new after a time were, or "".
 export async function mostSince(env, after) {
-  const row = env.LABYRINTH_DB && (await env.LABYRINTH_DB.prepare("SELECT kind, count(*) AS n FROM payloads WHERE endless = 0 AND first > ? GROUP BY kind ORDER BY n DESC LIMIT 1").bind(after).first().catch(() => null));
+  const row = env.LABYRINTH_DB && (await env.LABYRINTH_DB.prepare("SELECT kind, count(*) AS n FROM payloads WHERE account = 0 AND endless = 0 AND first > ? GROUP BY kind ORDER BY n DESC LIMIT 1").bind(after).first().catch(() => null));
   return row && Object.hasOwn(KINDS, row.kind) ? KINDS[row.kind].name : "";
 }
 
 // Who sent which, how often and at what cost.
 export const sendersQuery = (env, limit = PAYLOADS.senders) =>
-  `SELECT double20 AS id, index1 AS ip, sum(_sample_interval) AS n, sum(double2 * _sample_interval) AS ms, min(toUnixTimestamp(timestamp)) AS first, max(toUnixTimestamp(timestamp)) AS last ` +
-  `FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${PAYLOADS.days}' DAY AND double20 > 0${withoutIgnored(env)} GROUP BY id, ip ORDER BY last DESC LIMIT ${limit}`;
+  `SELECT double20 AS id, floor(double10 / 2) AS account, index1 AS ip, sum(_sample_interval) AS n, sum(double2 * _sample_interval) AS ms, min(toUnixTimestamp(timestamp)) AS first, max(toUnixTimestamp(timestamp)) AS last ` +
+  `FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${PAYLOADS.days}' DAY AND double20 > 0${withoutIgnored(env)} GROUP BY id, account, ip ORDER BY last DESC LIMIT ${limit}`;
+// A number means something only together with its account.
+const keyOf = (account, id) => `${num(account)}:${num(id)}`;
 
 // Those with the same skeleton as one, the newest of them standing for all.
 export function groupPayloads(rows, senders) {
   const by = new Map();
   for (const s of senders) {
-    const id = num(s.id);
+    const id = keyOf(s.account, s.id);
     if (!by.has(id)) by.set(id, []);
     by.get(id).push(s);
   }
   const groups = new Map();
   for (const row of [...rows].sort((a, b) => b.last - a.last)) {
-    const g = groups.get(row.skeleton) || { ...row, variants: 0, n: 0, ms: 0, ips: new Map(), sentAt: new Map(), fetches: [], ids: [], here: [], own: 0, tried: new Map() };
-    groups.set(row.skeleton, g);
+    const g = groups.get(keyOf(row.account, row.skeleton)) || { ...row, variants: 0, n: 0, ms: 0, ips: new Map(), sentAt: new Map(), fetches: [], ids: [], here: [], own: 0, tried: new Map() };
+    groups.set(keyOf(row.account, row.skeleton), g);
     g.variants++;
     g.first = Math.min(g.first, row.first);
     if (!g.ids.includes(row.id)) g.ids.push(row.id);
@@ -213,7 +218,7 @@ export function groupPayloads(rows, senders) {
     g.before ||= row.before;
     for (const one of row.secrets) g.tried.set(`${row.user || ""}\n${one.in}\n${one.mark || one.shown || one.band || one.length}`, { ...one, user: row.user || "" });
     for (const f of row.fetches) if (!g.fetches.some((had) => had.host === f.host && had.path === f.path)) g.fetches.push(f);
-    for (const s of numbersOf(row).flatMap((id) => by.get(id) || [])) {
+    for (const s of numbersOf(row).flatMap((id) => by.get(keyOf(row.account, id)) || [])) {
       g.n += num(s.n);
       g.ms += num(s.ms);
       g.last = Math.max(g.last, num(s.last));
@@ -239,7 +244,7 @@ const DOES = { load: "to download a program", call: "to be called back", test: "
 // What was cut out of an address says how long it was.
 const lengths = (n) => (n === 1 ? "1 character" : `${fmt(n)} characters`);
 
-export const PAYLOADS_CSS = `.facts code{overflow-wrap:anywhere}.facts form{display:inline}.sent pre{margin:0;padding:.6rem .75rem;max-height:28rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border:1px solid var(--line);border-radius:4px;font-size:.9em}.sent p{margin:.5rem 0 0;display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .75rem}.sent button:disabled{opacity:.45;cursor:default}`;
+export const PAYLOADS_CSS = `.doors{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem;margin:0 0 1rem}.doors form{display:inline}.facts code{overflow-wrap:anywhere}.facts form{display:inline}.sent pre{margin:0;padding:.6rem .75rem;max-height:28rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border:1px solid var(--line);border-radius:4px;font-size:.9em}.sent p{margin:.5rem 0 0;display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .75rem}.sent button:disabled{opacity:.45;cursor:default}`;
 
 // Runs in the browser. It asks for what was sent when its row is opened, and puts it in as
 // text and never as part of the page.
@@ -304,7 +309,7 @@ function triedLine(one) {
 // groups: of groupPayloads. seen: when each address was last at a trap, or null when that
 // could not be read. open: whether the reader may go to the vault. reads: whether this page
 // can show what a trap caught.
-export function drawPayloads(groups, { here = "", token = "", unknown = {}, bot = "", marks = null, gangs = [], asking = false, whyOpen = () => "", dates = null, seen = null, now = Date.now(), open = false, reads = false } = {}) {
+export function drawPayloads(groups, { here = "", token = "", unknown = {}, bot = "", marks = null, gangs = [], asking = false, whyOpen = () => "", dates = null, seen = null, now = Date.now(), open = false, reads = false, others = new Map() } = {}) {
   const intro = `<p class="lead">What bots sent, the worst first. The same thing sent to many addresses is one row. Nothing was run. ${reads ? "Press a row to read what was sent. What is locked for your own key opens only in the vault." : "What they really sent is locked in the vault, and this page only knows what kind of thing it was. Press a row to read it."}</p>`;
   const where = new Map(gangs.flatMap((g) => Object.keys(g.members).map((ip) => [ip, g])));
   const known = groups.map((g) => ({ ...g, it: told(g, dates) }));
@@ -332,15 +337,18 @@ export function drawPayloads(groups, { here = "", token = "", unknown = {}, bot 
     const ready = reads ? [...new Map(g.all.flatMap((one) => one.here).sort((a, b) => b.last - a.last).map((one) => [one.id, one])).keys()].slice(0, PAYLOADS.variants) : [];
     const own = (g.all.find((one) => one.own) || {}).own;
     const inVault = ready.length ? own : g.sealed && g.id;
-    const button = open && inVault ? ` <form method="post" action="${here}" target="_blank"><input type="hidden" name="token" value="${esc(token)}"><input type="hidden" name="do" value="open"><input type="hidden" name="id" value="${inVault}"><button type="submit" class="quiet">Open the vault</button></form>` : "";
+    // Another account has a vault of its own, and reading is done there (account-payloads.js).
+    const other = g.account ? others.get(g.account) || { name: `Account ${g.account}`, address: "" } : null;
+    const button = other && !other.address ? (open ? ` To read it, give the address of that vault in Settings, Accounts.` : "") : open && inVault ? ` <form method="post" action="${here}" target="_blank"><input type="hidden" name="token" value="${esc(token)}"><input type="hidden" name="do" value="open"><input type="hidden" name="id" value="${inVault}">${other ? `<input type="hidden" name="account" value="${g.account}">` : ""}<button type="submit" class="quiet">Open the vault</button></form>` : "";
     const size = g.length ? `${fmt(g.length)} bytes and its headers` : "Only a request, with its headers";
     const sent = ready.length
       ? `<div class="sent" data-ids="${ready.join(" ")}"><pre tabindex="0" aria-label="What was sent">Loading</pre>${ready.length > 1 ? `<p><button type="button" class="btn">Newer</button><button type="button" class="btn">Older</button><span class="faint" role="status"></span></p>` : ""}</div>${own ? `Others like it might be from a real person, and are only in the vault.${button}` : ""}`
-      : g.sealed ? `${size}, locked in the vault.${g.hot || g.read ? "" : " A real person might have sent it, so it takes your own key as well."}${button}` : "Not kept. Only what is on this page is known of it.";
+      : g.sealed ? `${size}, locked in the vault${other ? ` of ${esc(other.name)}` : ""}.${g.hot || g.read ? "" : " A real person might have sent it, so it takes your own key as well."}${button}` : "Not kept. Only what is on this page is known of it.";
     const lines = [
       ["What it is", esc(it.is)],
       ["What was sent", sent],
-      ...(it.goes || (g.said && g.said.looks) ? [] : guessLines(said, { here, token, id: unknown[guess.skeleton] ? guess.skeleton : guess.before, why: whyOpen(guess, said, asking) })),
+      ["Account", other ? esc(other.name) : ""],
+      ...(other || it.goes || (g.said && g.said.looks) ? [] : guessLines(said, { here, token, id: unknown[guess.skeleton] ? guess.skeleton : guess.before, why: whyOpen(guess, said, asking) })),
       ["Would have done", esc(it.did)],
       ["Calls itself", clients.slice(0, 5).map((name) => `<code>${esc(shownSafely(name))}</code>`).join(" ")],
       ["What it said, in order", g.said ? inOrder.slice(0, 20).map((one) => `${when(one.first)} ${esc(shownSafely(`${one.said.did}${one.said.name ? ` ${one.said.name}` : ""}`))}, at ${place(one)}`).join("<br>") + (inOrder.length > 20 ? `<br><span class="faint">and ${fmt(inOrder.length - 20)} more</span>` : "") : ""],
@@ -407,14 +415,36 @@ export function drawPayloads(groups, { here = "", token = "", unknown = {}, bot 
     `</div>`
   );
 }
-const guessOf = (unknown, one) => unknown[one.skeleton] || (one.before && unknown[one.before]) || undefined;
+const guessOf = (unknown, one) => one.account ? undefined : unknown[one.skeleton] || (one.before && unknown[one.before]) || undefined;
+// The way to each vault that is always there, also when every row can be read on the page:
+// the passkeys are made in the window of the vault, and only a ticket opens it. places: { id,
+// account, name } with the payload the ticket is for.
+export function drawDoors(places, { here, token }) {
+  if (!places.length) return "";
+  const door = ({ id, account, name }) =>
+    `<form method="post" action="${here}" target="_blank"><input type="hidden" name="token" value="${esc(token)}"><input type="hidden" name="do" value="open"><input type="hidden" name="id" value="${id}">${account ? `<input type="hidden" name="account" value="${account}">` : ""}<button type="submit" class="btn">${account ? `Vault of ${esc(name)}` : "Go to the vault"}</button></form>`;
+  return `<div class="doors"><span>Your passkeys are made and used in the vault itself.</span>${places.map(door).join("")}</div>`;
+}
+// For each vault one that it can show: the newest that is only there, or else the newest.
+export function doorsOf(rows, accounts) {
+  return accounts.flatMap(({ account, name }) => {
+    const all = rows.filter((row) => row.account === account && row.sealed).sort((a, b) => b.last - a.last);
+    const one = (!account && all.find((row) => !(row.hot || row.read))) || all.find((row) => row.hot || row.read) || all[0];
+    return one ? [{ id: one.id, account, name }] : [];
+  });
+}
+
 // Where the malware comes from, on a card of its own.
 export function drawSources(sources, senders) {
   if (!sources.length) return "";
   const by = new Map();
-  for (const s of senders) (by.get(num(s.id)) || by.set(num(s.id), []).get(num(s.id))).push(s);
+  for (const s of senders) {
+    const key = keyOf(s.account, s.id);
+    if (!by.has(key)) by.set(key, []);
+    by.get(key).push(s);
+  }
   const rows = sources.map((s) => {
-    const sent = s.ids.flatMap((id) => by.get(id) || []);
+    const sent = s.ids.flatMap((id) => by.get(keyOf(s.account, id)) || []);
     const whole = shownSafely(`${s.host}${s.port ? `:${s.port}` : ""}${s.path}`);
     const last = Math.max(s.last, ...sent.map((one) => num(one.last)));
     return [
@@ -436,12 +466,25 @@ export function drawSources(sources, senders) {
 // The way to the vault for one of them: a page with a ticket, which the browser hands over
 // (vault-link.js). The vault is told nothing by this Worker, and tells it nothing back here.
 async function toTheVault(env, ctx, id) {
+  if (Number(ctx.form.get("account"))) return toAnother(env, ctx, id, Number(ctx.form.get("account")));
   const { giveTicket, windowOf } = await import("./vault-link.js");
   const back = `<a href="${ctx.base}/payloads">Back to all of them</a>`;
   if (!windowOf(env)) return htmlResponse(plain("The dashboard does not know where the vault is, or has no key for its tickets. ", back), 503);
   const { results = [] } = await env.LABYRINTH_DB.prepare("SELECT id FROM payloads WHERE account = 0 AND sealed > 0 AND (id = ?1 OR skeleton = (SELECT skeleton FROM payloads WHERE account = 0 AND id = ?1)) ORDER BY id = ?1 DESC, last DESC LIMIT 50").bind(id).all().catch(() => ({}));
   if (!results.length || num(results[0].id) !== id) return htmlResponse(plain("That one is not in the vault. ", back), 404);
   const { to, ticket } = await giveTicket(env, { ids: results.map((r) => num(r.id)), who: String(ctx.session.email).toLowerCase() });
+  return handOver(env, ctx, to, ticket);
+}
+// The same with the vault of another account.
+async function toAnother(env, ctx, id, number) {
+  const back = `<a href="${ctx.base}/payloads">Back to all of them</a>`;
+  const account = (env.LABYRINTH_ACCOUNTS || []).find((a) => a.id === number && !a.gone);
+  if (!account) return htmlResponse(plain("That account is not connected. ", back), 404);
+  const { bad, to, ticket } = await (await import("./account-payloads.js")).ticketFor(env, account, id, String(ctx.session.email).toLowerCase());
+  return bad ? htmlResponse(plain(`${bad} `, back), 404) : handOver(env, ctx, to, ticket);
+}
+async function handOver(env, ctx, to, ticket) {
+  const back = `<a href="${ctx.base}/payloads">Back to all of them</a>`;
   await noteChange(env, ctx.session.email, saidOf("payloads", ctx.form));
   const nonce = freshNonce();
   const form = `</p><form id="go" method="post" action="${esc(to)}/ticket"><input type="hidden" name="ticket" value="${esc(ticket)}"><p><button type="submit" class="go">Go to the vault</button></p></form><script nonce="${nonce}">document.getElementById("go").submit()</script><p>${back}`;
@@ -469,14 +512,20 @@ export async function payloads(request, env, ctx) {
   if (!ctx.form && ctx.url && ctx.url.searchParams.has("sent")) return sentText(request, env, ctx, Number(ctx.url.searchParams.get("sent")));
   if (ctx.form && ctx.form.get("do") === "open") return toTheVault(env, ctx, Number(ctx.form.get("id")));
   let failure = "";
-  const { judge, normalizeUnknown, whyOpen } = await import("./unknown.js");
+  const [{ judge, normalizeUnknown, whyOpen }, { windowOf }] = await Promise.all([import("./unknown.js"), import("./vault-link.js")]);
   if (ctx.form) {
     failure = await judge(env, String(ctx.form.get("id") || ""), ctx.form.get("word")).catch(() => "That could not be saved just now. Try again in a moment.");
     if (!failure) return new Response(null, { status: 303, headers: { location: `${ctx.base}/payloads`, "cache-control": "no-store", "x-robots-tag": "noindex" } });
   }
+  // Those of the account that is looked at, or of all of them.
+  const which = env.LABYRINTH_ACCOUNT || "home";
+  const connected = env.LABYRINTH_ACCOUNTS || [];
+  const accounts = which === "all" ? [0, ...connected.map((a) => a.id)] : [Number(which) || 0];
+  const apart = accounts.some(Boolean) && env.LABYRINTH_DB;
+  const others = apart ? await import("./account-payloads.js").then(({ readVaults }) => readVaults(env)).catch(() => new Map()).then((vaults) => new Map(connected.map((a) => [a.id, { name: a.name, address: a.gone ? "" : (vaults.get(a.id) || {}).address || "" }]))) : new Map();
   const [rows, sources, senders, campaigns, badges, unknown, switches] = await Promise.all([
-    readPayloads(env),
-    readSources(env),
+    readPayloads(env, { accounts }),
+    readSources(env, { accounts }),
     canQuery(env) ? sql(env, sendersQuery(env)).catch(() => ((failure = "How often each was sent could not be read just now."), [])) : [],
     readDoc(env, KEYS.gangs).then(normalizeGangs, () => normalizeGangs(null)),
     readBadges(env).catch(() => null),
@@ -497,9 +546,11 @@ export async function payloads(request, env, ctx) {
   const seen = ips.length ? await sql(env, againQuery(env, ips)).then((found) => new Map(found.map((r) => [String(r.ip), num(r.last)])), () => null) : null;
   const body =
     heading(ctx.session, ctx.base, "payloads") +
+    accountNav(env, `${ctx.base}/payloads`) +
     (failure ? `<p class="flash">${failure}</p>` : "") +
     (one === undefined ? "" : `<p class="flash">${one ? `Only what ${esc(gangName(one))} sent, as far as it was kept.` : "That campaign is not on the list any more, so this is everything."} <a href="${ctx.base}/payloads">Show everything</a></p>`) +
-    (env.LABYRINTH_DB ? drawPayloads(groups, { here: `${ctx.base}/payloads`, token: ctx.token, unknown: normalizeUnknown(unknown, Date.now()).seen, bot: dashboardPages(ctx.base).bot, marks: badges && marksOf(badges), gangs, asking, whyOpen, dates, seen, open: owner, reads }) + (one ? "" : drawSources(sources, senders)) : card("Not set up", `<p>Bind a D1 database as <code>LABYRINTH_DB</code>, and what bots send is kept there.</p>`, "full")) +
+    (owner ? drawDoors(doorsOf(rows, [...(windowOf(env) ? [{ account: 0, name: "" }] : []), ...[...others].filter(([, its]) => its.address).map(([account, { name }]) => ({ account, name }))]), { here: `${ctx.base}/payloads`, token: ctx.token }) : "") +
+    (env.LABYRINTH_DB ? drawPayloads(groups, { here: `${ctx.base}/payloads`, token: ctx.token, unknown: normalizeUnknown(unknown, Date.now()).seen, bot: dashboardPages(ctx.base).bot, marks: badges && marksOf(badges), gangs, asking, whyOpen, dates, seen, open: owner, reads, others }) + (one ? "" : drawSources(sources, senders)) : card("Not set up", `<p>Bind a D1 database as <code>LABYRINTH_DB</code>, and what bots send is kept there.</p>`, "full")) +
     `<div id="tip" hidden></div>`;
   const nonce = freshNonce();
   return htmlResponse(page("Labyrinth: payloads", body, { app: ctx.base, css: REPORT_CSS + GANGS_CSS + PAYLOADS_CSS, script: REPORT_JS + (reads ? SENT_JS : ""), nonce }), 200, [secure(nonce, reads)]);

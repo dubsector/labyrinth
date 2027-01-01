@@ -121,8 +121,6 @@ export function takeRecord(kind, row, { account, sites, now }) {
   doubles[9] += 2 * account;
   if (kind === "probes") {
     doubles[16] += 1024 * late;
-    // The number of what it sent, whole. That stays in the account it was sent to.
-    doubles[19] = 0;
   }
   return { indexes: [row.i], blobs, doubles };
 }

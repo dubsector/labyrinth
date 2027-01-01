@@ -4,7 +4,8 @@
 // it calls the dashboard: four times to send on what is new, and the fifth to fetch its
 // own switches and experiments, which it stores here under the usual names. Nothing a bot
 // asks for waits for any of it: with the line down the trap goes on with what it had, and
-// up to two days of records are sent when it is back. What bots sent, whole, stays here.
+// up to two days of records are sent when it is back. What bots sent, whole, stays here, and
+// only the cleaned copies go along (node-payloads.js).
 // In a few other minutes of the hour it learns from its own records (before.js).
 import { KEYS, canQuery, datasetOf, missesOf, sql, withoutIgnored, writeDoc } from "./store.js";
 import { HEADER, KINDS, LEARNED, LINK, readLink, signed } from "./link.js";
@@ -78,6 +79,14 @@ async function send(env, link, kind, now) {
   else if (status === 200) await note(env, kind, next);
   else throw new Error(`the dashboard answered ${status} ${String(said.error || "").slice(0, 20)}`);
   return rows.length;
+}
+
+async function sendPayloads(env, push, now) {
+  const held = await noted(env, "payloads");
+  const done = await (await import("./node-payloads.js")).sendCopies(env, push, { last: held ? Number(held.at) : 0, id: held ? Number(held.body) || 0 : 0 }, now);
+  if (!done) return 0;
+  await note(env, "payloads", done.last, String(done.id));
+  return done.sent;
 }
 
 const NAME = /^labyrinth\/(sites|maze|rules|company\/[a-z0-9.-]{4,100})$/;
@@ -192,6 +201,14 @@ export async function nodeScheduled(env, now = Date.now()) {
   await step("records", async () => (more = await send(env, link, "probes", now)));
   if (!more || minute % 5 === 2) await step("misses", () => send(env, link, "misses", now + 1));
   if (minute % 5 === 0 || !(await noted(env, KEYS.sites).catch(() => null))) await step("settings", () => fetchConfig(env, link, now + 2));
+  // What its vault says at once, and the copies of what bots sent every three minutes: most
+  // of the minutes at every fifth are taken by the learning above.
+  const pushed = (by) => async (content) => {
+    const { status, said } = await call(link, "push", content, now + by);
+    if (status !== 200) throw new Error(`the dashboard answered ${status} ${String(said.error || "").slice(0, 20)}`);
+  };
+  await step("the vault", async () => (await import("./node-payloads.js")).sendLines(env, pushed(3), now));
+  if (minute % 3 === 1) await step("payloads", () => sendPayloads(env, pushed(4), now));
   if (minute % 60 === 24) await step("allowance", async () => (await import("./usage.js")).noteUsage(env, { now }));
   if (minute % 1440 === 187) {
     await step("old visitors", async () => (await import("./memory.js")).clearOld(env, Math.floor(now / 1000)));

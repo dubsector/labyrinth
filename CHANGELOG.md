@@ -11,6 +11,16 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
+## Maze 0.56.0 (trap-v0.56.0) and Dashboard 0.111.0 (dashboard-v0.111.0)
+
+- **The Payloads page shows what bots sent to the sites of your other accounts too.** Each is a row like any other, with its account, how often it came and from whom. At the top you choose one account or all of them.
+- **To read one, its button leads to the vault of that account.** What was really sent never leaves that account, and your dashboard cannot ask for it. In the window one passkey is good for ten minutes, and **Newer** and **Older** go from one to the next.
+- **A button at the top of the Payloads page always leads to the vault.** That is where you make your passkeys. Until now only a row with a locked payload had one.
+- **Settings, Accounts** has a place for the address of each vault. Changing it takes a new sign-in and stands in the change log. What that vault says was opened stands there as well, and an opening that your dashboard gave no ticket for goes to your phone.
+- Other accounts are not trusted with this either. What they send is cleaned again, goes to no lookup and never to Claude, has a limit of its own a day, and makes room first when there is not enough for all. They can delete nothing here.
+
+With one account, only the button is new. For a vault in another account, `wrangler.vault.toml` has the steps, and `tools/vault-keys.mjs` takes `--check` with the key that Settings, Accounts shows.
+
 ## Maze 0.55.0 (trap-v0.55.0) and Dashboard 0.110.0 (dashboard-v0.110.0)
 
 - **Experiments: three at a time.** The maze tries three places at once, those with the most visitors. The others say **Paused**: everybody gets them as they were, what they counted is kept, and the next one goes on when there is room.

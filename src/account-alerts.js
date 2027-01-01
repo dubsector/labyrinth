@@ -1,6 +1,6 @@
 // @ts-check
 // Messages to the owner's phone about another account (accounts.js), each kind off until
-// the owner switches it on. They go out after the messages about this account, with a
+// the owner switches it on, but for a vault that was opened without a ticket from here. They go out after the messages about this account, with a
 // count of their own. An account that was taken over can send made-up records, and those
 // must neither use up nor hold back what is told about the sites here.
 //
@@ -30,6 +30,22 @@ async function ask(env, text, ...values) {
   }
 }
 const lasted = (seconds) => (seconds < 5400 ? "an hour" : seconds < 2 * 86400 ? `${Math.round(seconds / 3600)} hours` : `${Math.round(seconds / 86400)} days`);
+
+// Its vault says that somebody was in it, and no ticket was made for that here. Sent
+// whenever alerts are on, out of the same few a day.
+export async function tellOpened(env, account, now = Date.now()) {
+  const { ntfy } = normalizeOptions(await readDoc(env, KEYS.settings));
+  if (!ntfy.on) return "off";
+  const day = new Date(now).toISOString().slice(0, 10);
+  const rows = await ask(env, "SELECT * FROM told_accounts");
+  const today = (r) => (r && r.day === day ? Number(r.sent) : 0);
+  const had = rows.find((r) => Number(r.account) === account.id);
+  if (today(had) >= TELL.each || rows.reduce((sum, r) => sum + today(r), 0) >= TELL.all) return "enough for today";
+  const failed = await sendAlert(env, ntfy, { title: "Labyrinth: a vault was opened without a ticket", message: `The vault of ${account.name} says somebody was in it, and the dashboard gave no ticket for that. If it was not you, change the secrets of that vault now.`, tags: ["rotating_light"], priority: 5, page: "" });
+  if (failed) return `failed: ${failed}`;
+  await ask(env, "INSERT OR REPLACE INTO told_accounts (account, day, sent, quiet, since) VALUES (?, ?, ?, ?, ?)", account.id, day, today(had) + 1, had ? Number(had.quiet) : 0, had ? Number(had.since) : 0);
+  return "sent";
+}
 
 export async function noteAccountAlerts(env, { now = Date.now() } = {}) {
   const accounts = ((env && env.LABYRINTH_ACCOUNTS) || []).filter((a) => !a.gone);

@@ -83,7 +83,7 @@ export async function forMaze(env) {
 
 // The pages that show records can show all of them or those of one account. What was
 // chosen last holds for all these pages, in a cookie.
-export const SHOWN = ["home", "live", "liveNew", "bot", "export", "gangs", "known", "wanted", "history"];
+export const SHOWN = ["home", "live", "liveNew", "bot", "export", "gangs", "known", "wanted", "history", "payloads"];
 export const CHOICE = "labyrinth_account";
 export function chosenAccount(env, asked) {
   if (!env.LABYRINTH_ACCOUNT) return "";
@@ -129,6 +129,8 @@ export async function changeAccount(env, act, form, now = Date.now()) {
     await (await import("./all-accounts.js")).dropCopies(env);
     return "";
   }
+  // Where its vault is read (account-payloads.js).
+  if (act === "window") return its.gone ? "There is no such account." : (await import("./account-payloads.js")).setAddress(env, its, form.get("window"), all);
   const open = String(form.get("open") || "").trim().toLowerCase();
   if (act !== "accountsave") {
     if (!PUBLIC.test(open)) return "That is not a public key. It has 64 characters, and the tool shows it first.";
@@ -245,6 +247,7 @@ async function atOnce(env, account, { rows }, turn, now) {
 // The place it has got to is kept here and moves on before anything is saved, in one
 // step. So one that breaks off in the middle costs its records but never doubles them.
 async function push(env, account, { kind, from, to, rows }, turn, now) {
+  if ((kind === "payloads" || kind === "opened") && Array.isArray(rows) && rows.length) return pushOther(env, account, kind, rows, turn, now);
   if (typeof kind !== "string" || !Object.hasOwn(KINDS, kind) || !Array.isArray(rows) || rows.length > LINK.rows) return answer(400, { error: "form" });
   const seconds = Math.floor(now / 1000);
   if (!Number.isInteger(from) || !Number.isInteger(to) || to <= from || to > seconds) return answer(400, { error: "form" });
@@ -267,6 +270,24 @@ async function push(env, account, { kind, from, to, rows }, turn, now) {
   if (!meta || meta.changes !== 1) return account[column] === from ? answer(429, { error: "often" }) : answer(409, { error: "place", at: account[column] });
   for (const record of good.slice(0, room)) store.writeDataPoint(record);
   return answer(200, { at: to, taken: room });
+}
+
+// What bots sent there, cleaned, and what its vault says (account-payloads.js). Both count
+// among its records, and a call that is refused loses nothing.
+async function pushOther(env, account, kind, rows, turn, now) {
+  const count = async (good, bad) => {
+    const { meta } = await run(
+      env,
+      `UPDATE accounts SET heard = ?1, turn = ?2, day = ?3, taken = ${TODAY("taken", "?3")} + ?4, dropped = ${TODAY("dropped", "?3")} + ?5, calls = ${TODAY("calls", "?3")}, rounds = ${TODAY("rounds", "?3")} + 1 WHERE id = ?6 AND turn < ?2 AND open = ?7 AND gone = 0 AND day <= ?3 ` +
+        `AND ${TODAY("taken", "?3")} + ?4 <= daily AND (SELECT sum(${TODAY("taken", "?3")}) FROM accounts) + ?4 <= ?8 AND ${TODAY("rounds", "?3")} < ?9 AND (SELECT sum(${TODAY("rounds", "?3")}) FROM accounts) < ?10`,
+      Math.floor(now / 1000), turn, dayOf(now), good, bad, account.id, account.open, ACCOUNTS.all, ACCOUNTS.rounds, ACCOUNTS.allRounds
+    );
+    return Boolean(meta && meta.changes === 1);
+  };
+  const { takeCopies, takeLines } = await import("./account-payloads.js");
+  const { status, said, strange = 0 } = kind === "payloads" ? await takeCopies(env, account, rows, now, count) : await takeLines(env, account, rows, now, count);
+  if (strange) await import("./account-alerts.js").then(({ tellOpened }) => tellOpened(env, account, now)).catch((err) => console.log("labyrinth", `account ${account.id}, a message:`, String(err && err.message)));
+  return answer(status, said);
 }
 
 // What the other account needs to know, and nothing about anybody else (handed.js). Once a

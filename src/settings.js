@@ -61,7 +61,7 @@ const menuFor = (role) => (mayBe(role || "owner", "owner") ? MENU : MENU.slice(0
 const SECTIONS = MENU.flatMap(([, list]) => list.map(([id]) => id));
 // Where the switch that was just pressed is, to come back to.
 const ASKS_CLAUDE = ["names", "unknown", "paths", "texts", "note"];
-const AT = { font: "appearance", theme: "appearance", mine: "users", add: "users", role: "users", remove: "users", others: "signin", here: "signin", look: "lookups", claude: "claude", feed: "alerts", ntfy: "alerts", tell: "alerts", server: "alerts", test: "alerts", unshare: "sharing", old: "health", connect: "accounts", accountsave: "accounts", newkey: "accounts", withdraw: "accounts" };
+const AT = { font: "appearance", theme: "appearance", mine: "users", add: "users", role: "users", remove: "users", others: "signin", here: "signin", look: "lookups", claude: "claude", feed: "alerts", ntfy: "alerts", tell: "alerts", server: "alerts", test: "alerts", unshare: "sharing", old: "health", connect: "accounts", accountsave: "accounts", newkey: "accounts", window: "accounts", withdraw: "accounts" };
 function sectionOf(form) {
   const [act, what] = [form.get("do"), form.get("what")];
   if (act === "outside") return what === "share" ? "sharing" : ASKS_CLAUDE.includes(what) ? "claude" : "lookups";
@@ -97,9 +97,9 @@ export async function settings(request, env, ctx) {
       else if (act === "server") failure = await setOption(env, "server", { server: ctx.form.get("server"), topic: ctx.form.get("topic") });
       else if (act === "claude") failure = await setOption(env, "claude", Object.fromEntries(["month", "day", "texts", "note"].map((name) => [name, ctx.form.get(name)])));
       else if (act === "old") failure = await dropOld(env);
-      else if (["connect", "accountsave", "newkey", "withdraw"].includes(act)) {
+      else if (["connect", "accountsave", "newkey", "window", "withdraw"].includes(act)) {
         failure = await changeAccount(env, act, ctx.form);
-        done = act === "withdraw" ? "withdrawn" : act === "accountsave" ? "saved" : "connected";
+        done = act === "withdraw" ? "withdrawn" : act === "accountsave" || act === "window" ? "saved" : "connected";
       }
       else if (act === "unshare") failure = await stopSharing(env, String(ctx.form.get("key") || ""));
       else if (act === "mine") failure = await setMine(env, { on });
@@ -164,7 +164,10 @@ export async function settings(request, env, ctx) {
     on(["health"], () => healthNow(env).catch(() => null)),
     on(["accounts"], async () => {
       const all = await readAccounts(env).catch(() => null);
-      return all && { all, learned: all.length ? await (await import("./learned.js")).readLearned(env) : new Map() };
+      if (!all) return all;
+      const [{ readLearned }, { publicHalf, readVaults }] = await Promise.all([import("./learned.js"), import("./account-payloads.js")]);
+      const [learned, vaults] = all.length ? await Promise.all([readLearned(env), readVaults(env, { lines: true }).catch(() => new Map())]) : [new Map(), new Map()];
+      return { all, learned, vaults, half: publicHalf(env) };
     }),
   ]);
   const state = active && setupState(env, { email: ctx.session.name || ctx.session.email, host: ctx.url.host, active, switches });
@@ -350,7 +353,7 @@ export function drawSettings(env, { show = SECTIONS[0], email = "", mine = { on:
               )) +
         row("The team's own visits", "Leaves out the addresses the owners sign in from, for 30 days after their last visit.", onOff({ do: "mine" }, mine.on, "The team's own visits"))
     ),
-    accounts: () => drawAccounts(accounts && accounts.all, { learned: accounts ? accounts.learned : new Map(), row, hidden, here, card, ago, ask, typed, address: where }),
+    accounts: () => drawAccounts(accounts && accounts.all, { learned: accounts ? accounts.learned : new Map(), vaults: accounts ? accounts.vaults : new Map(), half: accounts ? accounts.half : "", row, hidden, here, card, ago, ask, typed, address: where }),
     changes: () => card(
       "Change log",
       !env.LABYRINTH_DB
