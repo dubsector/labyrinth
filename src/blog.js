@@ -15,7 +15,7 @@ import { HTML, escapeHtml } from "./decoys.js";
 import { exploitOf } from "./exploits.js";
 import { newsPage, postPage, postsOf, sheetOf, themeStyles, uploadsPage, readmePage, plainPage, WRITER } from "./blog-pages.js";
 import { license } from "./blog-license.js";
-import { administer, adminStyles, cookiesFor, insideOf, isDropped, needOf, noCookies, sealOf, whoseCookie } from "./blog-admin.js";
+import { administer, adminStyles, cookiesFor, insideOf, isDropped, needOf, noCookies, sealsOf, whoseCookie } from "./blog-admin.js";
 import { SHUT, configOf, coreFile, feed, logOf, papersOf, pluginReadme, pluginsOf, sitemap, told } from "./blog-files.js";
 import { ICONS, styles } from "./blog-look.js";
 import { hmac, utf8 } from "./hmac.js";
@@ -189,19 +189,31 @@ function tooMany(visit, count) {
   return Boolean(locked);
 }
 // Which of these guesses gets in, counted after tooMany(): { at, user }, or null. Only where the
-// owner wants that. Once one did, it is the only one that does. `tries`: [name, password].
+// owner wants that. Once one did, the guesses of this visitor find no other, but one that somebody
+// else found works as well. `tries`: [name, password].
 function gotIn(visit, its, secret, host, tries) {
   if (!has("breakin") || visit.next.end) return null;
   const { in: way } = insideOf(visit.row && visit.row.state);
   const before = visit.next.g - tries.length;
+  const found = visit.found || [];
+  const sealed = sealsOf(secret, host);
   for (let at = 0; at < tries.length; at++) {
     const [login, password] = tries[at];
     const which = password ? its.users.findIndex((user) => user.login === login.toLowerCase()) : -1;
-    if (which < 0 || (way ? way[0] !== which : before + at < needOf(its))) continue;
-    const seal = sealOf(secret, host, its.users[which].login, password.slice(0, 200));
-    if (way && way[1] !== seal) continue;
+    if (which < 0) continue;
+    const enough = !way && before + at >= needOf(its);
+    if (!way && !enough && !found.length) continue;
+    const seal = sealed(its.users[which].login, password.slice(0, 200));
+    const had = found.find((one) => one.seal === seal);
+    const own = way && way[0] === which && way[1] === seal;
+    if (!own && !had && !enough) continue;
     if (!way) visit.next.in = [which, seal];
-    return { at, user: its.users[which] };
+    if (!own && !had) visit.finds = { seal, net: visit.net || "" };
+    // The same four signs stand with who found it and with who brings it.
+    const mark = `, password ${seal.slice(0, 4)}`;
+    const days = had ? Math.floor((visit.now - had.at) / DAY) : 0;
+    const said = own || !had ? `got in after ${visit.next.g} guesses${mark}` : `came with a password that ${had.net === visit.net ? "its own network" : "another network"} found ${days ? `${days} days before` : "the same day"}${mark}`;
+    return { at, user: its.users[which], said };
   }
   return null;
 }
@@ -236,7 +248,7 @@ function guessed(sent, visit, its, host, lost, { secret, home }) {
   }
   if (tooMany(visit, 1)) return lockedPage(visit, its, host);
   const inside = gotIn(visit, its, secret, home, [[login, field("pwd")]]);
-  if (inside) return { ...sendOn(visit, goOn(host, to), `got in after ${visit.next.g} guesses`), ...slowly(visit), cookies: cookiesFor(secret, home, inside.user.login, visit.now, fields.has("rememberme")) };
+  if (inside) return { ...sendOn(visit, goOn(host, to), inside.said), ...slowly(visit), cookies: cookiesFor(secret, home, inside.user.login, visit.now, fields.has("rememberme")) };
   const known = its.users.some((user) => user.login === login.toLowerCase());
   const error = known
     ? `The password you entered for the username <strong>${escapeHtml(login)}</strong> is incorrect. <a href="https://${host}/wp-login.php?action=lostpassword">Lost your password?</a>`
@@ -286,7 +298,7 @@ function called(sent, visit, its, { secret, home, host }) {
   if (inside) {
     let nth = -1;
     const opened = (name) => (/getUsersBlogs$/.test(name) ? BLOGS(host) : inner(401, "Sorry, you are not allowed to do that."));
-    const action = `got in after ${visit.next.g} guesses, at the old door for programs`;
+    const action = inside.said;
     if (many) return result(visit, array(names.map((name) => (isGuess(name) && ++nth === inside.at ? (/getUsersBlogs$/.test(name) ? `<array><data>\n  <value>${opened(name)}</value>\n</data></array>` : opened(name)) : one(name)))), action, slowly(visit, BLOG.longest));
     return /getUsersBlogs$/.test(method) ? result(visit, BLOGS(host), action, slowly(visit)) : fault(visit, 401, "Sorry, you are not allowed to do that.", action, slowly(visit));
   }

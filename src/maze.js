@@ -14,7 +14,7 @@ import { IMPORT_PER_DAY, IMPORT_WAYS, importAt } from "./fetch-box.js";
 import { showsKey } from "./api.js";
 import { KEYS } from "./store.js";
 import { nearAt } from "./near.js";
-import { MEMORY, whoIs, visitsOf, noteVisit, noteWord, dayOf, forgetVisits } from "./memory.js";
+import { MEMORY, whoIs, visitsOf, noteVisit, noteWord, foundAt, noteFound, dayOf, forgetVisits } from "./memory.js";
 import { LINE_WAYS } from "./line.js";
 import { OLD_PER_DAY, OLD_WAYS, leftAt } from "./old.js";
 import { SHELL_COMMANDS, SHELL_WAYS, shellAt } from "./command-line.js";
@@ -182,7 +182,7 @@ function withoutLines(part, given) {
 // (places.js). `variant` is one of the two, for modules with a single place and for the tag.
 // `texts` are the lines that Claude wrote, as choose() gives them. The command line has those of the old server, as
 // it shows the front page of that one as a file.
-export async function openMaze(env, { part, secret, host, ip, client, bot = "", trials = null, now = Date.now() }) {
+export async function openMaze(env, { part, secret, host, ip, client, bot = "", trials = null, guesses = false, now = Date.now() }) {
   const seconds = Math.floor(now / 1000);
   const { together, moved, variants } = MODULES[part];
   const who = whoIs(secret, host, ip, together ? {} : client);
@@ -190,7 +190,9 @@ export async function openMaze(env, { part, secret, host, ip, client, bot = "", 
   const net = network ? whoIs(secret, "network", network) : "";
   // The command line shows the front page of the old server as a file, so it has to know what its visitor has there. That lies under the
   // name for all programs, and is not counted here.
-  const [{ usage }, rows] = await Promise.all([known(env), visitsOf(env, who, moved ? whoIs(secret, host, ip, client) : part === "shell" ? whoIs(secret, host, ip) : "", net)]);
+  // What opened the old blog for anybody, for who tries a password there (blog-admin.js).
+  const blog = guesses && part === "blog" ? whoIs(secret, host, "found") : "";
+  const [found, { usage }, rows] = await Promise.all([blog ? foundAt(env, blog, seconds) : [], known(env), visitsOf(env, who, moved ? whoIs(secret, host, ip, client) : part === "shell" ? whoIs(secret, host, ip) : "", net)]);
   const atOld = rows.get("old") || null;
   if (part === "shell" && atOld && atOld.moved) rows.delete("old");
   const row = rows.get(part) || null;
@@ -208,7 +210,7 @@ export async function openMaze(env, { part, secret, host, ip, client, bot = "", 
   const deal = trials || (await trialsOf(env, { ip, host, now }));
   const { choice, on, texts, old, group, pack } = deal(part, { stored, bot, unseen });
   const isNews = !unseen && old === null && (!shared || shared.variant !== pack || shared.at < seconds - DAY);
-  Object.assign(visit, { choice, on, texts, group, old: old === null || old < variants ? old : 0 });
+  Object.assign(visit, { choice, on, texts, group, found, net, old: old === null || old < variants ? old : 0 });
   // The group that is written down for the network counts there, and not the one of its address: they differ once the owner
   // changed how many are for research, and the page and the file have to say the same.
   if (part === "shell") visit.texts = deal("old", { stored: storedOf(rows.networks.get("old") || null, atOld), bot, unseen }).texts;
@@ -216,5 +218,10 @@ export async function openMaze(env, { part, secret, host, ip, client, bot = "", 
   // Asking on after the end is not counted, or that would make for the next one.
   const stays = () => visit.next.end > 0 && row !== null && JSON.stringify(row.state) === JSON.stringify(visit.next);
   visit.save = () => (visit.next && !stays() ? noteVisit(env, { who, part, bot, variant: pack, state: visit.same ? null : visit.next, now: seconds, had: row, unseen, net: isNews ? net : "" }).then((said) => (visit.word ? noteWord(env, visit.word, seconds).then(() => said) : said)) : "nothing to save");
+  // And one more of those. It works from anywhere as soon as the answer is on its way.
+  if (blog) {
+    const save = visit.save;
+    visit.save = () => (visit.finds ? Promise.all([save(), noteFound(env, blog, visit.finds, seconds)]).then(([said]) => said) : save());
+  }
   return visit;
 }

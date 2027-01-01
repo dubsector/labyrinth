@@ -15,7 +15,7 @@ answer showed.
 
 Only for a company that is all made up (Daedalus mode), and only if you switch it on:
 
-- New: **Fake break-in**, among the features of the company. It needs the old blog. After 8 to 25 wrong passwords, a number of its own for each installation, the next one for a name that is there seems to work.
+- New: **Fake break-in**, among the features of the company. It needs the old blog. After 8 to 25 wrong passwords, a number of its own for each installation, the next one for a name that is there seems to work. It then works from any address for 30 days, and you see when somebody comes with a password that another network found.
 - Behind it is a fake administration with posts, plugins, people and settings. Every button says that it is done, and nothing is changed by it. A plugin that somebody sends seems to be installed: where its file should be, its sender finds an empty page, and everybody else nothing.
 - This is the one place where the Maze shows that an attack worked. Nothing that is sent is run, visited, or given to anybody else. You see it on the dashboard (Payloads).
 - **Off until you switch it on**, and then think twice: the domain can get listed as hacked, and somebody may report your Cloudflare account. Use an account where nothing else is.

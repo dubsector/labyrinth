@@ -10,25 +10,33 @@
 //   - Nothing that is sent is ever given out again. The one thing remembered of a file is the name of
 //     its folder, in small letters, digits and dashes. Only who sent it sees that name, and
 //     where the file should be there is an empty page, for that visitor alone.
+//     A password that got in works for whoever brings it, for 30 days, as it would (memory.js).
+//     Nobody learns from that who found it, or what was done with it.
 //   - So nothing can be published, mailed, stored or linked here for anybody else.
 //
 // The look follows wp-admin/css/common.css, admin-menu.css, admin-bar.css and
 // dashboard.css of WordPress, Copyright by the contributors of WordPress, licensed under the
 // GNU General Public License, version 2 or later. Used here under version 3 of it.
 import { escapeHtml } from "./decoys.js";
-import { hmac, utf8 } from "./hmac.js";
+import { hmac, hmacSha256, utf8 } from "./hmac.js";
 import { papersOf, pluginsOf } from "./blog-files.js";
 import { postsOf } from "./blog-pages.js";
 import { has, mailOf, world } from "./world.js";
 
 const DAY = 86400;
-const hex = (secret, text) => hmac(secret, utf8(text)).reduce((all, b) => all + b.toString(16).padStart(2, "0"), "");
+const inHex = (bytes) => bytes.reduce((all, b) => all + b.toString(16).padStart(2, "0"), "");
+const hex = (secret, text) => inHex(hmac(secret, utf8(text)));
 
 // ---- getting in -----------------------------------------------------------------------------
 
 // How many wrong passwords it takes, always the same for one blog. The next one for a name that is there gets in.
 export const needOf = (its) => 8 + (Math.floor(its.seed / 128) % 18);
-export const sealOf = (secret, host, login, password) => hex(secret, `blog password|${host}|${login}|${password}`).slice(0, 12);
+// A password is only ever remembered as a seal, which says nothing without the key. One request may
+// have 200 of them, so the key is made ready once.
+export function sealsOf(secret, host) {
+  const keyed = hmacSha256(utf8(secret));
+  return (login, password) => inHex(keyed(utf8(`blog password|${host}|${login}|${password}`)).subarray(0, 6));
+}
 
 // What is remembered of who got in: [which of the names, the seal of its password, when], the
 // folders it sent, and whether it changed a file of the theme.
@@ -94,8 +102,8 @@ const MENU = [
   ["themes.php", "Appearance", [["themes.php", "Themes"], ["theme-editor.php", "Theme File Editor"]]],
   ["plugins.php", "Plugins", [["plugins.php", "Installed Plugins"], ["plugin-install.php", "Add New"], ["plugin-editor.php", "Plugin File Editor"]]],
   ["users.php", "Users", [["users.php", "All Users"], ["user-new.php", "Add New"], ["profile.php", "Profile"]]],
-  ["tools.php", "Tools", []],
-  ["options-general.php", "Settings", []],
+  ["tools.php", "Tools", [["tools.php", "Available Tools"], ["import.php", "Import"], ["export.php", "Export"], ["site-health.php", "Site Health"]]],
+  ["options-general.php", "Settings", [["options-general.php", "General"], ["options-writing.php", "Writing"], ["options-reading.php", "Reading"], ["options-discussion.php", "Discussion"], ["options-media.php", "Media"], ["options-permalink.php", "Permalinks"]]],
 ];
 
 // The small drawing in front of each, in the order of MENU. Our own, and not those of WordPress:
@@ -197,6 +205,7 @@ const write = (title, post) => (v) => {
   const it = post && (postsOf(v.its).find(({ id }) => id === v.post) || postsOf(v.its)[0]);
   return [title, `${head(title)}${v.said}${form(v, "post.php", `${it ? `<input type="hidden" name="post_ID" value="${it.id}" />` : ""}<input type="hidden" name="action" value="editpost" /><p><input type="text" name="post_title" size="60" id="title" value="${it ? escapeHtml(it.title) : ""}" /></p><textarea name="content" id="content" cols="90" rows="14">${it ? escapeHtml(it.text.join("\n\n")) : ""}</textarea>`, it ? "Update" : "Publish")}`];
 };
+const settings = (title, page, list) => (v) => [`${title} Settings`, `${head(`${title} Settings`)}${v.said}${form(v, page === "permalink" ? "options-permalink.php" : "options.php", `<input type="hidden" name="option_page" value="${page}" /><input type="hidden" name="action" value="update" />${fields(list.map(([name, value, label]) => field(name, value, label)))}`, "Save Changes")}`];
 // The name of each page, and what writes it: [title, what is on it]. v: { its, host, user, page, nonce, said, up, post }.
 const PAGES = {
   "index.php": ({ its }) => {
@@ -228,6 +237,14 @@ ${table(["Plugin", "Description"], [
   "profile.php": (v) => ["Profile", `${head("Profile")}${v.said}${form(v, "profile.php", fields([field("nickname", v.user.name, "Nickname"), field("email", mailOf(v.user.name), "Email")]), "Update Profile")}`],
   "tools.php": () => ["Tools", `${head("Tools")}<div class="postbox"><div class="inside"><p>If you want to convert your categories to tags (or vice versa), use the Categories and Tags Converter available from the Import screen.</p></div></div>`],
   "options-general.php": (v) => ["General Settings", `${head("General Settings")}${v.said}${form(v, "options.php", `<input type="hidden" name="option_page" value="general" /><input type="hidden" name="action" value="update" />${fields([field("blogname", world.name, "Site Title"), field("siteurl", `https://${v.host}`, "WordPress Address (URL)"), field("admin_email", mailOf(v.its.users[0].name), "Administration Email Address")])}`, "Save Changes")}`],
+  "options-writing.php": settings("Writing", "writing", [["default_category", "1", "Default Post Category"], ["mailserver_url", "mail.example.com", "Mail Server"]]),
+  "options-reading.php": settings("Reading", "reading", [["posts_per_page", "10", "Blog pages show at most"], ["posts_per_rss", "10", "Syndication feeds show the most recent"]]),
+  "options-discussion.php": settings("Discussion", "discussion", [["close_comments_days_old", "14", "Close comments on posts older than"], ["comments_per_page", "50", "Top level comments per page"]]),
+  "options-media.php": settings("Media", "media", [["thumbnail_size_w", "150", "Thumbnail width"], ["medium_size_w", "300", "Medium max width"], ["large_size_w", "1024", "Large max width"]]),
+  "options-permalink.php": settings("Permalink", "permalink", [["permalink_structure", "/%year%/%monthnum%/%postname%/", "Custom Structure"]]),
+  "import.php": () => ["Import", `${head("Import")}<p>If you have posts or comments in another system, WordPress can import those into this site. To get started, choose a system to import from below:</p>${table(["System", "Description"], [row(["RSS", "Import posts from an RSS feed."]), row(["WordPress", "Import posts, pages, comments, custom fields, categories, and tags from a WordPress export file."])])}`],
+  "export.php": () => ["Export", `${head("Export")}<p>When you click the button below WordPress will create an XML file for you to save to your computer.</p><p>This format, which is called WordPress eXtended RSS or WXR, will contain your posts, pages, comments, custom fields, categories, and tags.</p>`],
+  "site-health.php": () => ["Site Health", `${head("Site Health")}<p>Results are still loading&#8230;</p>`],
 };
 // What a page says once something seems to be done, by the mark in its address.
 const SAID = [
@@ -256,6 +273,8 @@ export function administer(its, { host, user, page, search, sent, text = "", sta
   const had = insideOf(state);
   const up = had.up || [];
   const show = (name, more = {}) => adminPage(its, host, user, name, { search, up, nonce, ...more });
+  // What programs send to, and what says nothing without knowing what is wanted.
+  if (page === "admin-post.php") return { body: "", action: "asked the fake administration for nothing it knows" };
   if (!sent) {
     const action = search.get("action") || "";
     if (page === "plugins.php" && /^(?:activate|deactivate|delete-selected)$/.test(action)) return { to: `plugins.php?${action === "delete-selected" ? "deleted" : action}=true`, action: "switched a plugin of the blog on or off" };
@@ -273,7 +292,8 @@ export function administer(its, { host, user, page, search, sent, text = "", sta
   if (page === "admin-ajax.php") return /(?:^|&|\s|")(?:action=)?edit-theme-plugin-file\b/.test(text) ? { json: { success: true, data: { message: "File edited successfully." } }, next: { ...had, ed: 1 }, action: "changed a file of the blog" } : null;
   if (edits) return { to: `${page}?a=1`, next: page === "theme-editor.php" ? { ...had, ed: 1 } : null, action: "changed a file of the blog" };
   const [to, action] = {
-    "options.php": ["options-general.php?settings-updated=true", "changed the settings of the blog"],
+    "options.php": [`options-${(/(?:^|&)option_page=(writing|reading|discussion|media)(?:&|$)/.exec(text) || ["", "general"])[1]}.php?settings-updated=true`, "changed the settings of the blog"],
+    "options-permalink.php": ["options-permalink.php?settings-updated=true", "changed the settings of the blog"],
     "user-new.php": ["users.php?update=add", "added somebody to the blog"],
     "profile.php": ["profile.php?updated=1", "changed somebody of the blog"],
     "post.php": [`post.php?post=${postsOf(its)[0].id}&action=edit&message=1`, "wrote something on the blog"],

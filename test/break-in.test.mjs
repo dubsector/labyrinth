@@ -7,6 +7,7 @@ import { withLabyrinth, forget } from "../src/index.js";
 import { blogOf } from "../src/blog.js";
 import { folderIn, insideOf, needOf } from "../src/blog-admin.js";
 import { worldOf, enter } from "../src/world.js";
+import { foundAt, noteFound } from "../src/memory.js";
 import { COPIES } from "../src/copies.js";
 import { KEYS } from "../src/store.js";
 
@@ -125,7 +126,61 @@ test("after enough guesses one gets in, with its password and no other", async (
   assert.ok(!isIn(await ask("/wp-login.php", { body: guess(OTHER, "the-one") })));
   assert.ok(isIn(await ask("/wp-login.php", { body: guess(NAME, "the-one") })));
   // Others start from the beginning.
-  assert.ok(!isIn(await ask("/wp-login.php", { body: guess(NAME, "the-one"), ip: "198.51.100.7" })));
+  assert.ok(!isIn(await ask("/wp-login.php", { body: guess(NAME, "one-more"), ip: "198.51.100.7" })));
+});
+
+test("a password that was found works from any address for 30 days, and it is noted who brings it", async () => {
+  const db = d1(), ask = firm({ db });
+  const found = await getIn(ask);
+  const word = `word-${NEED}`;
+  const mark = /password ([0-9a-f]{4})/.exec(found.said)[1];
+  const from = (ip, more = {}) => ask("/wp-login.php", { body: guess(NAME, word), ip, ...more });
+  const near = await from("203.0.113.77");
+  assert.ok(isIn(near));
+  assert.ok(near.said.includes(`came with a password that its own network found the same day, password ${mark}`));
+  mock.timers.setTime(TUESDAY + 3 * 86400000);
+  const far = await from("198.51.100.7");
+  assert.ok(isIn(far));
+  assert.ok(far.said.includes(`came with a password that another network found 3 days before, password ${mark}`));
+  // Only that one, and only for that name.
+  assert.ok(!isIn(await ask("/wp-login.php", { body: guess(NAME, "word-0"), ip: "198.51.100.8" })));
+  assert.ok(!isIn(await ask("/wp-login.php", { body: guess(OTHER, word), ip: "198.51.100.8" })));
+  // At the door for programs as well.
+  const pair = `<param><value><string>${NAME}</string></value></param><param><value><string>${word}</string></value></param>`;
+  assert.match((await ask("/xmlrpc.php", { body: call("wp.getUsersBlogs", pair), ip: "198.51.100.9" })).text, /isAdmin/);
+  // What is kept is a seal, the network under another name, and when.
+  const rows = db.db.prepare("SELECT * FROM maze_found").all();
+  assert.equal(rows.length, 1);
+  assert.match(rows[0].seal, /^[0-9a-f]{12}$/);
+  assert.ok(!/word|203\.0|198\.51/.test(JSON.stringify(rows)) && !JSON.stringify(rows).includes(NAME));
+  mock.timers.setTime(TUESDAY + 31 * 86400000);
+  assert.ok(!isIn(await from("198.51.100.20")));
+  // And nowhere else.
+  assert.ok(!isIn(await firm({ db, story: OFF })("/wp-login.php", { body: guess(NAME, word), ip: "198.51.100.21" })));
+});
+
+test("who comes with a found password has a place of its own, and sees nothing of who found it", async () => {
+  const ask = firm({ db: d1() });
+  const headers = { cookie: cookieOf(await getIn(ask)) };
+  await ask("/wp-admin/update.php?action=upload-plugin", { body: packed("first-tool/tool.php"), headers });
+  const ip = "198.51.100.7";
+  const other = { cookie: cookieOf(await ask("/wp-login.php", { body: guess(NAME, `word-${NEED}`), ip })) };
+  assert.ok(!(await ask("/wp-admin/plugins.php", { ip, headers: other })).text.includes("first-tool"));
+  assert.equal((await ask("/wp-content/plugins/first-tool/tool.php", { ip })).status, 404);
+  await ask("/wp-admin/update.php?action=upload-plugin", { body: packed("second-tool/tool.php"), ip, headers: other });
+  assert.ok(!(await ask("/wp-admin/plugins.php", { headers })).text.includes("second-tool"));
+});
+
+test("only the newest 40 found passwords are remembered", async () => {
+  const db = d1();
+  for (let i = 0; i < 45; i++) await noteFound({ LABYRINTH_DB: db }, "blog", { seal: String(i).padStart(12, "0"), net: "n" }, 1000 + i);
+  const all = await foundAt({ LABYRINTH_DB: db }, "blog", 2000);
+  assert.equal(all.length, 40);
+  assert.equal(all[0].at, 1044);
+  // The first one to find it stays the one who did.
+  await noteFound({ LABYRINTH_DB: db }, "blog", { seal: all[0].seal, net: "other" }, 1500);
+  assert.equal((await foundAt({ LABYRINTH_DB: db }, "blog", 2000)).find(({ seal }) => seal === all[0].seal).net, "n");
+  assert.deepEqual(await foundAt({ LABYRINTH_DB: db }, "another blog", 2000), []);
 });
 
 test("it only sends on to a page of its own", async () => {
@@ -173,7 +228,7 @@ test("the administration is there for who got in, and every link on it leads to 
       if (to.pathname.startsWith("/wp-admin/")) todo.push(to.pathname + to.search);
     }
   }
-  assert.ok(seen.size > 20);
+  assert.ok(seen.size > 28);
   assert.equal((await ask("/wp-admin/load-styles.php?load=admin-menu", { headers })).text.includes("#adminmenu"), true);
   const gone = await ask("/wp-login.php?action=logout", { headers });
   assert.match(gone.headers.get("location"), /loggedout=true/);

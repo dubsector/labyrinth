@@ -18,11 +18,12 @@
 import { hmac } from "./hmac.js";
 
 const DAY = 86400;
-export const MEMORY = { perDay: 150, rows: 20000, keepDays: 30, waitMs: 2000, gap: 600, local: 500, words: 200 };
+export const MEMORY = { perDay: 150, rows: 20000, keepDays: 30, waitMs: 2000, gap: 600, local: 500, words: 200, found: 40 };
 const TABLES = [
   "CREATE TABLE IF NOT EXISTS maze_visits (who TEXT NOT NULL, part TEXT NOT NULL, bot TEXT NOT NULL, variant INTEGER NOT NULL, at INTEGER NOT NULL, n INTEGER NOT NULL, ms INTEGER NOT NULL, day INTEGER NOT NULL, today INTEGER NOT NULL, state TEXT NOT NULL, PRIMARY KEY (who, part)) STRICT, WITHOUT ROWID",
   "CREATE TABLE IF NOT EXISTS maze_networks (net TEXT NOT NULL, part TEXT NOT NULL, variant INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (net, part)) STRICT, WITHOUT ROWID",
   "CREATE TABLE IF NOT EXISTS maze_words (word TEXT PRIMARY KEY, n INTEGER NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL) STRICT, WITHOUT ROWID",
+  "CREATE TABLE IF NOT EXISTS maze_found (blog TEXT NOT NULL, seal TEXT NOT NULL, net TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (blog, seal)) STRICT, WITHOUT ROWID",
 ];
 const text = new TextEncoder();
 export const dayOf = (seconds) => Math.floor(seconds / DAY);
@@ -172,6 +173,34 @@ export async function noteWord(env, word, now) {
     failed("could not note a command", err);
   }
 }
+// The passwords that seemed to open the old blog of a company (blog-admin.js), as seals under its own
+// key: [{ seal, net, at }]. They work from any address for 30 days, and only the newest 40 are kept.
+// `net` is a name for the network that found one, and no address. Nothing says what was done with it.
+export async function foundAt(env, blog, now) {
+  const db = env.LABYRINTH_DB;
+  if (!db) return [];
+  try {
+    const { results = [] } = await asked(db, () => db.prepare("SELECT seal, net, at FROM maze_found WHERE blog = ?1 AND at > ?2 ORDER BY at DESC LIMIT ?3").bind(blog, now - MEMORY.keepDays * DAY, MEMORY.found).all());
+    return results.map((r) => ({ seal: String(r.seal), net: String(r.net), at: count(r.at) }));
+  } catch (err) {
+    failed("could not read which passwords were found", err);
+    return [];
+  }
+}
+export async function noteFound(env, blog, { seal, net }, now) {
+  const db = env.LABYRINTH_DB;
+  if (!db) return;
+  try {
+    await asked(db, () =>
+      db.batch([
+        db.prepare("INSERT INTO maze_found (blog, seal, net, at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (blog, seal) DO UPDATE SET net = excluded.net, at = excluded.at WHERE at <= ?5").bind(blog, seal, net, now, now - MEMORY.keepDays * DAY),
+        db.prepare("DELETE FROM maze_found WHERE blog = ?1 AND seal NOT IN (SELECT seal FROM maze_found WHERE blog = ?1 ORDER BY at DESC, seal LIMIT ?2)").bind(blog, MEMORY.found),
+      ])
+    );
+  } catch (err) {
+    failed("could not note a password that was found", err);
+  }
+}
 export async function wordsOf(env, limit = 30) {
   if (!env.LABYRINTH_DB) return [];
   try {
@@ -195,6 +224,7 @@ export async function clearOld(env, now) {
       // In use until 0.47.0.
       db.prepare("DROP TABLE IF EXISTS maze_groups"),
       db.prepare("DELETE FROM maze_words WHERE last < ?1").bind(before),
+      db.prepare("DELETE FROM maze_found WHERE at < ?1").bind(before),
     ])
   );
 }
