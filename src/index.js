@@ -350,7 +350,7 @@ async function visitAt(request, env, url, rules, trials) {
   const ip = request.headers.get("cf-connecting-ip") || "";
   // The owner's own tests are remembered, and nothing is learned from them.
   const bot = isOwn(env, request, ip) ? "" : clientFor(firmTool(toolFor(request, url.pathname)), c.userAgent, rules, c.sig, c.stack);
-  return openMaze(env, { part, secret, host: homeOf(url.hostname.toLowerCase()).replace(/^www\./, ""), ip, client: c, bot, trials });
+  return openMaze(env, { part, secret, host: homeOf(url.hostname.toLowerCase()).replace(/^www\./, ""), ip, client: c, bot, trials, guesses: request.method === "POST" && !offIn(env, "breakin") && /^\/(?:wp-login|xmlrpc)\.php$/.test(url.pathname) });
 }
 
 // An address of the open development server (vite.js). On the names it did not always have,

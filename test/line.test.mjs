@@ -137,7 +137,7 @@ test("early looks are written down, and nobody sees the line of another", async 
 test("a HEAD only looks", async () => {
   const { ask, db } = firm();
   assert.equal((await ask(START, { method: "HEAD" })).status, 202);
-  assert.equal(db.count.writes, 3, "only the tables were made");
+  assert.equal(db.count.writes, 4, "only the tables were made");
   assert.match((await ask(START)).json().message, /^Queued\./);
 });
 

@@ -3,7 +3,8 @@
 // the main name of a company that is all made up, and only once the owner asked for it. Its
 // code is only loaded when one of its addresses is asked for.
 //
-// Nobody can sign in. There is no list of passwords to compare with, and no way through this
+// Nobody can sign in, but for who seems to where the owner switched on "breakin" too: all of that
+// is in blog-admin.js, and what follows holds without it. There is no list of passwords to compare with, and no way through this
 // file that sends a visitor on after a guess or gives it a cookie that says signed in: that is
 // what the tools look for (test/blog.test.mjs). A guess takes as long as places.js says, and
 // after 300 in a day the visitor is locked out for a day. Of what is sent, only a name of
@@ -14,12 +15,13 @@ import { HTML, escapeHtml } from "./decoys.js";
 import { exploitOf } from "./exploits.js";
 import { newsPage, postPage, postsOf, sheetOf, themeStyles, uploadsPage, readmePage, plainPage, WRITER } from "./blog-pages.js";
 import { license } from "./blog-license.js";
+import { administer, adminStyles, cookiesFor, insideOf, isDropped, needOf, noCookies, sealsOf, whoseCookie } from "./blog-admin.js";
 import { SHUT, configOf, coreFile, feed, logOf, papersOf, pluginReadme, pluginsOf, sitemap, told } from "./blog-files.js";
 import { ICONS, styles } from "./blog-look.js";
 import { hmac, utf8 } from "./hmac.js";
 import { blogAt } from "./maze.js";
 import { valueOf } from "./places.js";
-import { numbers, world } from "./world.js";
+import { has, numbers, world } from "./world.js";
 
 const DAY = 86400;
 export const BLOG = { guesses: 300, calls: 200, longest: 2 };
@@ -182,15 +184,47 @@ function tooMany(visit, count) {
   // Once it is shut, no more is counted, and so nothing has to be written down.
   const now = end ? g : g + count;
   const locked = end || (now > BLOG.guesses || visit.over ? visit.now : 0);
-  visit.next = locked ? { day, g, end: locked } : { day, g: now };
+  visit.next = { ...insideOf(visit.row && visit.row.state), ...(locked ? { day, g, end: locked } : { day, g: now }) };
   visit.same = false;
   return Boolean(locked);
 }
+// Which of these guesses gets in, counted after tooMany(): { at, user }, or null. Only where the
+// owner wants that. Once one did, the guesses of this visitor find no other, but one that somebody
+// else found works as well. `tries`: [name, password].
+function gotIn(visit, its, secret, host, tries) {
+  if (!has("breakin") || visit.next.end) return null;
+  const { in: way } = insideOf(visit.row && visit.row.state);
+  const before = visit.next.g - tries.length;
+  const found = visit.found || [];
+  const sealed = sealsOf(secret, host);
+  for (let at = 0; at < tries.length; at++) {
+    const [login, password] = tries[at];
+    const which = password ? its.users.findIndex((user) => user.login === login.toLowerCase()) : -1;
+    if (which < 0) continue;
+    const enough = !way && before + at >= needOf(its);
+    if (!way && !enough && !found.length) continue;
+    const seal = sealed(its.users[which].login, password.slice(0, 200));
+    const had = found.find((one) => one.seal === seal);
+    const own = way && way[0] === which && way[1] === seal;
+    if (!own && !had && !enough) continue;
+    if (!way) visit.next.in = [which, seal];
+    if (!own && !had) visit.finds = { seal, net: visit.net || "" };
+    // The same four signs stand with who found it and with who brings it.
+    const mark = `, password ${seal.slice(0, 4)}`;
+    const days = had ? Math.floor((visit.now - had.at) / DAY) : 0;
+    const said = own || !had ? `got in after ${visit.next.g} guesses${mark}` : `came with a password that ${had.net === visit.net ? "its own network" : "another network"} found ${days ? `${days} days before` : "the same day"}${mark}`;
+    return { at, user: its.users[which], said };
+  }
+  return null;
+}
+// Whether what is asked for belongs to somebody who seems to have got in (sent.js).
+export const isBroken = (request, url, visit, { secret, host }) =>
+  has("breakin") && Boolean(world.story) && (isDropped(url.pathname, visit.row && visit.row.state) || (url.pathname.startsWith("/wp-admin/") && whoseCookie(request, blogOf(secret, host), { secret, host, now: visit.now }) !== null));
 const LOCKED = { status: 429, quick: true, headers: { "retry-after": String(DAY) } };
 const lockedPage = (visit, its, host) => signin(visit, its, host, { error: wrong(its, `Too many failed login attempts. Please try again in 24 hours. Staff please use the <a href="https://${host}/login">staff sign-in</a>.`), form: false }, "locked out", LOCKED);
 
 const textOf = (sent) => sent.text || (sent.bytes ? new TextDecoder().decode(sent.bytes) : "");
-function guessed(sent, visit, its, host, lost) {
+function guessed(sent, visit, its, host, lost, { secret, home }) {
   const fields = new URLSearchParams(textOf(sent));
   const field = (name) => fields.get(name) || "";
   // Only plain letters of a name are ever shown again.
@@ -213,6 +247,8 @@ function guessed(sent, visit, its, host, lost) {
     return signin(visit, its, host, { error: empty.map((text) => wrong(its, text)).join("<br />\n\t"), login, to }, "sent the login form empty");
   }
   if (tooMany(visit, 1)) return lockedPage(visit, its, host);
+  const inside = gotIn(visit, its, secret, home, [[login, field("pwd")]]);
+  if (inside) return { ...sendOn(visit, goOn(host, to), inside.said), ...slowly(visit), cookies: cookiesFor(secret, home, inside.user.login, visit.now, fields.has("rememberme")) };
   const known = its.users.some((user) => user.login === login.toLowerCase());
   const error = known
     ? `The password you entered for the username <strong>${escapeHtml(login)}</strong> is incorrect. <a href="https://${host}/wp-login.php?action=lostpassword">Lost your password?</a>`
@@ -222,7 +258,18 @@ function guessed(sent, visit, its, host, lost) {
   return signin(visit, its, host, { error: login.includes("@") ? error : wrong(its, error), login: known ? login : "", to }, `guess ${visit.next.g}, ${known ? "a name that is there" : "an unknown name"}`, slowly(visit));
 }
 
-function called(sent, visit, its) {
+// The name and the password of each call: what stands before a name that is there is no guess at one.
+const VALUE = /<value>\s{0,50}(?:<string>)?([^<]{1,200})/g;
+function pairsIn(text, its, many) {
+  const parts = many ? text.split(/<name>\s{0,9}methodName\s{0,9}<\/name>/).slice(1, BLOG.calls + 1) : [text];
+  return parts.map((one) => {
+    const values = [...one.slice(0, 4000).matchAll(VALUE)].slice(0, 8).map(([, value]) => value.trim());
+    const at = values.findIndex((value) => its.users.some(({ login }) => login === value.toLowerCase()));
+    return at < 0 ? ["", ""] : [values[at], values[at + 1] || ""];
+  });
+}
+const BLOGS = (host) => `<array><data>\n  <value><struct>\n  <member><name>isAdmin</name><value><boolean>1</boolean></value></member>\n  <member><name>url</name><value><string>https://${host}/</string></value></member>\n  <member><name>blogid</name><value><string>1</string></value></member>\n  <member><name>blogName</name><value><string>${escapeHtml(world.name)}</string></value></member>\n  <member><name>xmlrpc</name><value><string>https://${host}/xmlrpc.php</string></value></member>\n</struct></value>\n</data></array>`;
+function called(sent, visit, its, { secret, home, host }) {
   const text = textOf(sent);
   const method = (METHOD.exec(text) || [])[1] || "";
   // A question is no guess, and only counted.
@@ -245,6 +292,16 @@ function called(sent, visit, its) {
   const one = (name) => (isGuess(name) ? ONE_REFUSED : Object.hasOwn(OPEN, name) ? `<array><data>\n  <value>${name === "system.listMethods" || name === "mt.supportedMethods" ? array([]) : OPEN[name]()}</value>\n</data></array>` : name === "system.multicall" ? inner(-32600, "Recursive calls to system.multicall are forbidden") : inner(-32601, `server error. requested method ${name} does not exist.`));
   if (!calls) return asks(), result(visit, array(names.map(one)), names.length ? "sent the old door for programs a list of questions" : "sent the old door for programs an empty list");
   if (tooMany(visit, calls)) return fault(visit, 403, "Too many failed login attempts. Please try again in 24 hours.", "locked out", LOCKED);
+  // Only the guesses among the calls count, in their order.
+  const pairs = has("breakin") ? pairsIn(text, its, many).filter((_, i) => isGuess(names[i] || "")) : [];
+  const inside = pairs.length === calls ? gotIn(visit, its, secret, home, pairs) : null;
+  if (inside) {
+    let nth = -1;
+    const opened = (name) => (/getUsersBlogs$/.test(name) ? BLOGS(host) : inner(401, "Sorry, you are not allowed to do that."));
+    const action = inside.said;
+    if (many) return result(visit, array(names.map((name) => (isGuess(name) && ++nth === inside.at ? (/getUsersBlogs$/.test(name) ? `<array><data>\n  <value>${opened(name)}</value>\n</data></array>` : opened(name)) : one(name)))), action, slowly(visit, BLOG.longest));
+    return /getUsersBlogs$/.test(method) ? result(visit, BLOGS(host), action, slowly(visit)) : fault(visit, 401, "Sorry, you are not allowed to do that.", action, slowly(visit));
+  }
   const known = its.users.some(({ login }) => text.toLowerCase().includes(`>${login}<`)) ? "a name that is there" : "unknown names only";
   if (many) return result(visit, array(names.map(one)), `${calls} guesses in one request, ${visit.next.g} so far, ${known}`, slowly(visit, BLOG.longest));
   return fault(visit, 403, REFUSED, `guess ${visit.next.g} at the old door for programs, ${known}`, slowly(visit));
@@ -266,12 +323,27 @@ export function answer(request, url, visit, { secret, host, sent = null }) {
     visit.next = null;
     return { decoy: what === "programs" ? fault(visit, 403, "Too many failed login attempts. Please try again in 24 hours.", "past its limit for the day", LOCKED) : made(visit, "Too many requests\n", "past its limit for the day", { type: "text/plain; charset=utf-8", ...LOCKED }) };
   }
+  // Who seems to have got in. Where a file should be that this visitor sent, there is an empty page.
+  const had = visit.row && visit.row.state;
+  if (isDropped(url.pathname, had)) return Object.assign(visit, { next: {}, same: true }), { decoy: made(visit, "", "asked for what it seems to have left on the blog", { bare: true }) };
+  const user = /^(?:admin|ajax)$/.test(what) ? whoseCookie(request, its, { secret, host, now: visit.now }) : null;
+  if (user) {
+    const page = /^\/wp-admin\/([\w-]{1,60}\.php)?$/.exec(url.pathname);
+    const nonce = hmac(secret, utf8(`blog nonce|${host}|${user.login}|${Math.floor(visit.now / DAY)}`)).slice(0, 5).reduce((all, b) => all + b.toString(16).padStart(2, "0"), "");
+    const did = page && administer(its, { host: at, user, page: page[1] || "index.php", search: url.searchParams, sent: sent && sent.method === "POST" ? sent : null, text: sent ? textOf(sent).slice(0, 20000) : "", state: had, nonce });
+    const { day, g, end } = stateOf(visit);
+    Object.assign(visit, did && did.next ? { next: { ...(end ? { day, g, end } : { day, g }), ...did.next }, same: false } : { next: {}, same: true });
+    if (did && did.to) return { decoy: sendOn(visit, `https://${at}/wp-admin/${did.to}`, did.action) };
+    if (did && did.json) return { decoy: made(visit, JSON.stringify(did.json), did.action, { type: "application/json; charset=UTF-8" }) };
+    if (did) return { decoy: made(visit, did.body, did.action, { leads: 1, form: true, parts: true }) };
+    if (what === "admin") return { none: true };
+  }
   // An attack on a file that is not there is one all the same, and has its own answer.
   if (!sent && /^(?:plugin|core|nothing)$/.test(what) && exploitOf(request, url)) return (visit.next = null);
   // What comes in another way than a form does is answered like a visit: the program behind it does not look.
-  if (sent && sent.method === "POST" && what === "programs") return { decoy: called(sent, visit, its) };
+  if (sent && sent.method === "POST" && what === "programs") return { decoy: called(sent, visit, its, { secret, home: host, host: at }) };
   if (sent && what === "json") return { decoy: made(visit, JSON.stringify({ code: "rest_not_logged_in", message: "You are not currently logged in.", data: { status: 401 } }), "sent something to the blog's own interface", { status: 401, type: "application/json; charset=UTF-8" }) };
-  if (sent && sent.method === "POST" && what === "login") return { decoy: guessed(sent, visit, its, at, lost) };
+  if (sent && sent.method === "POST" && what === "login") return { decoy: guessed(sent, visit, its, at, lost, { secret, home: host }) };
   Object.assign(visit, { next: {}, same: true });
   // A page to read has nothing on it that a visitor sent. `at`: when a file was written. Those are kept away from search engines.
   const shown = (body, action, { when = 0, headers = {}, ...more } = {}) => {
@@ -350,6 +422,7 @@ export function answer(request, url, visit, { secret, host, sent = null }) {
   if (what === "setup") return shown(plainPage(at, "WordPress &rsaquo; Error", `<p>The file <code>wp-config.php</code> already exists. If you need to reset any of the configuration items in this file, please delete it first. You may try <a href="install.php">installing now</a>.</p>`), "looked for a blog that nobody set up yet", { status: 409 });
   if (what === "programs" && url.searchParams.has("rsd")) return { decoy: made(visit, `<?xml version="1.0" encoding="UTF-8"?><rsd version="1.0" xmlns="http://archipelago.phrasewise.com/rsd">\n\t<service>\n\t\t<engineName>WordPress</engineName>\n\t\t<engineLink>https://wordpress.org/</engineLink>\n\t\t<homePageLink>https://${at}</homePageLink>\n\t\t<apis>\n\t\t\t<api name="WordPress" blogID="1" preferred="true" apiLink="https://${at}/xmlrpc.php" />\n\t\t\t<api name="WP-API" blogID="1" preferred="false" apiLink="https://${at}/wp-json/" />\n\t\t</apis>\n\t</service>\n</rsd>\n`, "asked for the address of the old door for programs", { type: "text/xml; charset=UTF-8", leads: 1 }) };
   if (what === "programs") return { decoy: made(visit, "XML-RPC server accepts POST requests only.", "looked at the old door for programs", { status: 405, type: "text/plain;charset=UTF-8", quick: true, headers: { allow: "POST" } }) };
+  if (what === "styles" && has("breakin") && url.search.includes("admin-menu")) return { decoy: made(visit, adminStyles(), "", { type: "text/css; charset=UTF-8", quick: true, headers: { "cache-control": "public, max-age=31536000" } }) };
   if (what === "styles") return { decoy: made(visit, styles(its.version, Boolean(world.story.logo)), "", { type: "text/css; charset=UTF-8", quick: true, headers: { etag: `"${its.version}"`, "cache-control": "public, max-age=31536000" } }) };
   if (what === "logo" || what === "yes" || what === "visibility") {
     const picture = what === "logo" ? world.story.logo : ICONS[what];
@@ -359,6 +432,7 @@ export function answer(request, url, visit, { secret, host, sent = null }) {
   if (what === "ajax") return { decoy: made(visit, "0", "asked the blog's own helper", { status: 400, quick: true }) };
   if (what === "admin") return { decoy: sendOn(visit, `https://${at}/wp-login.php?redirect_to=${encodeURIComponent(goOn(at, `https://${at}${url.pathname}${/^\?[\w=&%.-]{1,200}$/.test(url.search) ? url.search : ""}`))}&reauth=1`, "wanted the administration of the blog") };
   if (what !== "login") return { none: true };
+  if (query("action") === "logout" && has("breakin")) return { decoy: { ...sendOn(visit, `https://${at}/wp-login.php?loggedout=true`, "signed out of the blog"), cookies: noCookies(secret, host) } };
   if (stateOf(visit).end || visit.over) return { decoy: (tooMany(visit, 0), lockedPage(visit, its, at)) };
   if (query("action") === "register") return { decoy: sendOn(visit, `https://${at}/wp-login.php?registration=disabled`, "wanted an account on the blog") };
   if (lost) return { decoy: signin(visit, its, at, { lost: true, message: "Please enter your username or email address. You will receive an email message with instructions on how to reset your password." }, "asked for a lost password", { leads: 1 }) };

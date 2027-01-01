@@ -68,8 +68,11 @@ const sameSite = (request) => /^same-(origin|site)$/i.test(request.headers.get("
 function blogReply(sent, ctx) {
   const { visit } = ctx;
   // An attack on what lies behind the sign-in is answered and noted as one, as everywhere else.
-  const attacks = !/^\/(?:wp-login|xmlrpc)\.php$/.test(ctx.path) && Boolean(exploitOf(ctx.request, ctx.url) || kindIn(sent.text));
-  const made = !attacks && ctx.secret && visit && visit.part === "blog" && visit.code ? visit.code.answer(ctx.request, ctx.url, visit, { secret: ctx.secret, host: ctx.host.toLowerCase().replace(/^www\./, ""), sent }) : null;
+  // Who seems to have broken in is the exception: there it seems to work (blog-admin.js).
+  const its = { secret: ctx.secret, host: ctx.host.toLowerCase().replace(/^www\./, "") };
+  const broken = Boolean(ctx.secret && visit && visit.part === "blog" && visit.code && visit.code.isBroken(ctx.request, ctx.url, visit, its));
+  const attacks = !broken && !/^\/(?:wp-login|xmlrpc)\.php$/.test(ctx.path) && Boolean(exploitOf(ctx.request, ctx.url) || kindIn(sent.text));
+  const made = !attacks && ctx.secret && visit && visit.part === "blog" && visit.code ? visit.code.answer(ctx.request, ctx.url, visit, { ...its, sent }) : null;
   if (made) return made.decoy || null;
   // Where the blog is, nothing else may answer for its sign-in page: that other one sometimes says that a password was right.
   // Under another spelling there is no such page, and when the day's requests run low the blog is being updated.
@@ -104,6 +107,8 @@ export const FAMILIES = [
   // sites-list.js). Anything that could get a site flagged as dangerous
   // belongs behind it.
   { name: "blog", path: /^\/(?:(?:wp-login|xmlrpc|wp-comments-post|wp-trackback|wp-cron)\.php|wp-admin\/(?:[\w-]{1,60}\.php)?|wp-json(?:\/[\w/.-]{0,120})?)$/, company: true, answer: blogReply },
+  // Where a file should be that somebody seems to have left there.
+  { name: "blog", path: /^\/wp-content\/(?:plugins|themes)\/[\w-]{2,40}\/[\w./-]{1,120}\.php$/, company: true, answer: blogReply },
   { name: "login", path: LOGIN_PATHS, wild: true, answer: loginReply },
   { name: "graphql", path: GRAPHQL_PATHS, answer: graphqlReply },
   // By the name alone, as the list of sites may not be read yet when a copy is made.

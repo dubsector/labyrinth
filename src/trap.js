@@ -850,6 +850,7 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
   const sent = () => {
     const all = new Headers(headers);
     for (const offer of decoy.offers || []) all.append("www-authenticate", offer);
+    for (const cookie of decoy.cookies || []) all.append("set-cookie", cookie);
     return all;
   };
 

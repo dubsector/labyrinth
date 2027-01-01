@@ -332,9 +332,9 @@ export const isCompanyHost = (said, hostname) => {
 //     incidents?: [{ at, what }], off?: [one of SWITCHED], on?: [one of ASKED], frame?: a page of the site with
 //     FRAME_MARK where its text goes, logo?: a drawing (logoOf),
 //     marked?: whether the plugins of the old blog are of versions known to have holes }
-export const SWITCHED = ["website", "portal", "api", "signin", "files", "code", "registry", "settings", "folders", "line", "map", "ask", "mail", "docs", "staging", "backup", "ci", "status", "old", "shell", "cloud", "vite", "circle", "renew", "import", "assist", "onward", "blog"];
+export const SWITCHED = ["website", "portal", "api", "signin", "files", "code", "registry", "settings", "folders", "line", "map", "ask", "mail", "docs", "staging", "backup", "ci", "status", "old", "shell", "cloud", "vite", "circle", "renew", "import", "assist", "onward", "blog", "breakin"];
 // Those that are off until the owner asks for them, by name in `on`.
-export const ASKED = ["shell", "vite", "onward", "blog"];
+export const ASKED = ["shell", "vite", "onward", "blog", "breakin"];
 export const isOffIn = ({ off, on }, id) => (Array.isArray(off) && off.includes(id)) || (ASKED.includes(id) && !(Array.isArray(on) && on.includes(id)));
 export const FRAME_MARK = "<!-- page -->";
 const frameOf = (html) => (typeof html === "string" && html.length < 40000 && html.startsWith("<!DOCTYPE html>") && html.split(FRAME_MARK).length === 2 && !/<script|<iframe/i.test(html) ? html : "");
