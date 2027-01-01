@@ -11,9 +11,11 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
-## Not released yet
+## Dashboard 0.115.0 (dashboard-v0.115.0)
 
 - New on the Maze page, for a company with "Fake break-in" on: **Fake break-ins**. How many tried a password, how many seemed to get in, what they looked at and did there, and a list of who got in. It also shows when a password that one visitor found is used from another network. It is added up every three hours, with the rest of that page.
+
+Update the dashboard. Sites have nothing to do.
 
 ## Maze 0.59.0 (trap-v0.59.0) and Dashboard 0.114.0 (dashboard-v0.114.0)
 
