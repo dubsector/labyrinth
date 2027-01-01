@@ -339,11 +339,11 @@ export function drawPayloads(groups, { here = "", token = "", unknown = {}, bot 
     const inVault = ready.length ? own : g.sealed && g.id;
     // Another account has a vault of its own, and reading is done there (account-payloads.js).
     const other = g.account ? others.get(g.account) || { name: `Account ${g.account}`, address: "" } : null;
-    const button = other && !other.address ? (open ? ` To read it, give the address of that vault in Settings, Accounts.` : "") : open && inVault ? ` <form method="post" action="${here}" target="_blank"><input type="hidden" name="token" value="${esc(token)}"><input type="hidden" name="do" value="open"><input type="hidden" name="id" value="${inVault}">${other ? `<input type="hidden" name="account" value="${g.account}">` : ""}<button type="submit" class="quiet">Open the vault</button></form>` : "";
+    const button = other && !other.address ? (open ? ` To read it, give the address of that vault in Settings, Accounts.` : "") : open && inVault ? ` <form method="post" action="${here}" target="_blank"><input type="hidden" name="token" value="${esc(token)}"><input type="hidden" name="do" value="open"><input type="hidden" name="id" value="${inVault}">${other ? `<input type="hidden" name="account" value="${g.account}">` : ""}<button type="submit" class="quiet">${other ? `Open the vault of ${esc(other.name)}` : others.size ? "Open the main vault" : "Open the vault"}</button></form>` : "";
     const size = g.length ? `${fmt(g.length)} bytes and its headers` : "Only a request, with its headers";
     const sent = ready.length
       ? `<div class="sent" data-ids="${ready.join(" ")}"><pre tabindex="0" aria-label="What was sent">Loading</pre>${ready.length > 1 ? `<p><button type="button" class="btn">Newer</button><button type="button" class="btn">Older</button><span class="faint" role="status"></span></p>` : ""}</div>${own ? `Others like it might be from a real person, and are only in the vault.${button}` : ""}`
-      : g.sealed ? `${size}, locked in the vault${other ? ` of ${esc(other.name)}` : ""}.${g.hot || g.read ? "" : " A real person might have sent it, so it takes your own key as well."}${button}` : "Not kept. Only what is on this page is known of it.";
+      : g.sealed ? `${size}, locked in the vault${other ? ` of ${esc(other.name)}` : ""}.${g.hot || g.read ? "" : " A real person might have sent it, so it is not shown here. The vault asks for its passkey, and for your own key as well."}${button}` : "Not kept. Only what is on this page is known of it.";
     const lines = [
       ["What it is", esc(it.is)],
       ["What was sent", sent],
@@ -416,17 +416,20 @@ export function drawPayloads(groups, { here = "", token = "", unknown = {}, bot 
   );
 }
 const guessOf = (unknown, one) => one.account ? undefined : unknown[one.skeleton] || (one.before && unknown[one.before]) || undefined;
-// The way to each vault that is always there, also when every row can be read on the page:
-// the passkeys are made in the window of the vault, and only a ticket opens it. places: { id,
-// account, name } with the payload the ticket is for.
+// The way to a vault: only a ticket opens it. places: { id, account, name } with the payload
+// the ticket is for. At the top of the page are the vaults of other accounts, as nothing of
+// theirs is read on the page. What the page can't show of this account has its button on its
+// own row, and passkeys are also made from Settings, Accounts.
+export const doorTo = ({ id, account, name }, { here, token, quiet = false }) =>
+  `<form method="post" action="${here}" target="_blank"><input type="hidden" name="token" value="${esc(token)}"><input type="hidden" name="do" value="open"><input type="hidden" name="id" value="${id}">${account ? `<input type="hidden" name="account" value="${account}">` : ""}<button type="submit" class="${quiet ? "quiet" : "btn"}">${account ? `Vault of ${esc(name)}` : "Main vault"}</button></form>`;
 export function drawDoors(places, { here, token }) {
-  if (!places.length) return "";
-  // With a second one, the main one is hardly needed, as its rows are read on the page, so it
-  // comes last.
-  const more = places.some((p) => p.account);
-  const door = ({ id, account, name }) =>
-    `<form method="post" action="${here}" target="_blank"><input type="hidden" name="token" value="${esc(token)}"><input type="hidden" name="do" value="open"><input type="hidden" name="id" value="${id}">${account ? `<input type="hidden" name="account" value="${account}">` : ""}<button type="submit" class="btn">${account ? `Vault of ${esc(name)}` : more ? "Main vault" : "Go to the vault"}</button></form>`;
-  return `<div class="doors"><span>${more ? "Each vault has passkeys of its own. The main one is for what came to this account." : "Your passkeys are made and used in the vault itself."}</span>${[...places].sort((a, b) => Number(!a.account) - Number(!b.account)).map(door).join("")}</div>`;
+  const theirs = places.filter((p) => p.account);
+  return theirs.length ? `<div class="doors"><span>What came to another account is read in the vault of that account.</span>${theirs.map((p) => doorTo(p, { here, token })).join("")}</div>` : "";
+}
+// The newest payload of each vault, for a way to it from the settings.
+export async function newestOf(env) {
+  const { results = [] } = await env.LABYRINTH_DB.prepare("SELECT account, max(id) AS id FROM payloads WHERE sealed > 0 GROUP BY account").all().catch(() => ({}));
+  return new Map(results.map((one) => [num(one.account), num(one.id)]));
 }
 // For each vault one that it can show: the newest that is only there, or else the newest.
 export function doorsOf(rows, accounts) {
@@ -552,7 +555,7 @@ export async function payloads(request, env, ctx) {
     accountNav(env, `${ctx.base}/payloads`) +
     (failure ? `<p class="flash">${failure}</p>` : "") +
     (one === undefined ? "" : `<p class="flash">${one ? `Only what ${esc(gangName(one))} sent, as far as it was kept.` : "That campaign is not on the list any more, so this is everything."} <a href="${ctx.base}/payloads">Show everything</a></p>`) +
-    (owner ? drawDoors(doorsOf(rows, [...(windowOf(env) ? [{ account: 0, name: "" }] : []), ...[...others].filter(([, its]) => its.address).map(([account, { name }]) => ({ account, name }))]), { here: `${ctx.base}/payloads`, token: ctx.token }) : "") +
+    (owner ? drawDoors(doorsOf(rows, [...others].filter(([, its]) => its.address).map(([account, { name }]) => ({ account, name }))), { here: `${ctx.base}/payloads`, token: ctx.token }) : "") +
     (env.LABYRINTH_DB ? drawPayloads(groups, { here: `${ctx.base}/payloads`, token: ctx.token, unknown: normalizeUnknown(unknown, Date.now()).seen, bot: dashboardPages(ctx.base).bot, marks: badges && marksOf(badges), gangs, asking, whyOpen, dates, seen, open: owner, reads, others }) + (one ? "" : drawSources(sources, senders)) : card("Not set up", `<p>Bind a D1 database as <code>LABYRINTH_DB</code>, and what bots send is kept there.</p>`, "full")) +
     `<div id="tip" hidden></div>`;
   const nonce = freshNonce();

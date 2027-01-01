@@ -13,7 +13,7 @@ import { nodeScheduled } from "../src/node.js";
 import { COPIES, putCopy } from "../src/copies.js";
 import { cleanCopy } from "../src/copy.js";
 import { KEYS, ofAccount } from "../src/store.js";
-import { doorsOf, drawDoors, dropOldPayloads, groupPayloads, mostSince, payloads, readNewer, readPayloads } from "../src/payloads.js";
+import { doorsOf, doorTo, drawDoors, dropOldPayloads, groupPayloads, mostSince, newestOf, payloads, readNewer, readPayloads } from "../src/payloads.js";
 import { asksAgain, saidOf } from "../src/people.js";
 import { makeTicketPair, readTicket, signTicket } from "../src/tickets.js";
 import { putRow, vaultOf } from "../src/vault.js";
@@ -243,6 +243,10 @@ test("the page shows both, and its button leads to the right vault", async (t) =
   assert.match(html, /name="id" value="5"><input type="hidden" name="account" value="1">/);
   assert.match(html, /Vault of Second<\/button>/);
   assert.ok(!/class="sent"/.test(html), "nothing of it is read on the page");
+  assert.match(html, /Open the vault of Second<\/button>/);
+  // The settings have a way to it too.
+  assert.equal((await newestOf(env)).get(1), 5);
+  assert.match(doorTo({ id: 5, account: 1, name: "Second" }, { here: "/payloads", token: "t", quiet: true }), /value="open">.*name="account" value="1">.*class="quiet">Vault of Second</);
   assert.ok(!(await (await look("home")).text()).includes("Vault of Second"));
   const res = await look("all", { form: form({ do: "open", id: "5", account: "1" }) });
   assert.match(await res.text(), /action="https:\/\/vault-two\.example\.dev\/ticket"/);
@@ -256,10 +260,10 @@ test("the door to a vault is there without a locked row too", () => {
   assert.deepEqual(doorsOf(rows, both).map((d) => d.id), [2, 3]);
   assert.deepEqual(doorsOf(rows.slice(0, 1), both).map((d) => d.id), [1]);
   assert.deepEqual(doorsOf([], both), []);
-  // Two of them can't be taken for each other, and one alone is called what it always was.
+  // What came to this account is read on the page, so its vault is not at the top.
   const named = (places) => [...drawDoors(places, { here: "/payloads", token: "t" }).matchAll(/>([^<>]+)<\/button>/g)].map((m) => m[1]);
-  assert.deepEqual(named(doorsOf(rows, both)), ["Vault of Second", "Main vault"]);
-  assert.deepEqual(named(doorsOf(rows, both.slice(0, 1))), ["Go to the vault"]);
+  assert.deepEqual(named(doorsOf(rows, both)), ["Vault of Second"]);
+  assert.deepEqual(named(doorsOf(rows, both.slice(0, 1))), []);
 });
 
 test("the window lets in tickets of its own account only, and goes from one to the next", async () => {
@@ -286,6 +290,12 @@ test("the window lets in tickets of its own account only, and goes from one to t
   assert.equal((await ask("/ticket", { method: "POST", fields: { ticket } })).status, 403, "once only");
   const visit = come.headers.get("set-cookie").split(";")[0];
   assert.match(await (await ask("/list", { cookies: visit })).text(), /setup key|passkey/, "nothing without the passkey");
+  // Without one yet, the page says which vault it is and why it asks.
+  assert.match(await (await ask("/open", { cookies: visit })).text(), /This is the vault of account 1\. It opens only with a passkey/);
+  env.LABYRINTH_VAULT_NAME = "Second <one>";
+  const named = await (await ask("/open", { cookies: visit })).text();
+  assert.match(named, /This is the vault of Second &#60;one&#62;\./);
+  delete env.LABYRINTH_VAULT_NAME;
   const bare = await ask("/open?at=0", { cookies: visit });
   assert.equal(bare.status, 403);
   // As it is after the passkey (passkey.js has tests of its own).

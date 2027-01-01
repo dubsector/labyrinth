@@ -27,7 +27,7 @@ export function stateOf(a, now = Math.floor(Date.now() / 1000), ago = (t) => Str
 }
 
 /** @param {any[] | null} accounts @param {any} tools */
-export function drawAccounts(accounts, { learned = new Map(), vaults = new Map(), half = "", row, hidden, here, card, ago, ask = 0, typed = null, address = "lab.example.com", now = Math.floor(Date.now() / 1000) }) {
+export function drawAccounts(accounts, { learned = new Map(), vaults = new Map(), half = "", doors = "", row, hidden, here, card, ago, ask = 0, typed = null, address = "lab.example.com", now = Math.floor(Date.now() / 1000) }) {
   if (!accounts) return card("Accounts", "<p>They could not be read just now. Try again in a moment.</p>");
   // What was typed is still there after it was refused, in the form it was typed into.
   const isIn = (act, id) => Boolean(typed && typed.get("do") === act && (id === undefined || Number(typed.get("id")) === id));
@@ -74,6 +74,7 @@ export function drawAccounts(accounts, { learned = new Map(), vaults = new Map()
     "Accounts",
     `<p class="lead">A Labyrinth in another Cloudflare account traps with its own daily allowance and sends its records here. What bots sent, whole, stays in a vault over there, and the Payloads page shows what kind of thing it was. Its records change nothing on your other sites: not what they learn, not the block list and not the feed.</p>` +
       accounts.map(one).join("") +
+      (doors ? row("Passkeys of the vaults", "Each vault has passkeys of its own. They are added or replaced in the vault itself, with a setup key.", doors) : "") +
       row(
         "Connect an account",
         `Make a pair of keys on your computer, in the folder of your dashboard, with this command:<br><code>node node_modules/@dubsector/labyrinth/tools/account-key.mjs ${esc(address)}</code><br>The public one goes here, the other into the Worker of that account. ${ACCOUNTS.most} accounts at most, and ${fmt(ACCOUNTS.all)} records a day from all of them together.`,

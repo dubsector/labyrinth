@@ -84,6 +84,8 @@ const NO = "This needs a fresh ticket. Go back to the Payloads page of the dashb
 
 // Which account's vault this is, as the dashboard numbers them. 0 is the dashboard's own.
 const accountOf = (env) => Math.floor(Number(env.LABYRINTH_VAULT_ACCOUNT)) || 0;
+// What its pages call it: LABYRINTH_VAULT_NAME, or else by its account.
+const nameOf = (env) => (env.LABYRINTH_VAULT_NAME ? `the vault of ${esc(String(env.LABYRINTH_VAULT_NAME).slice(0, 60))}` : accountOf(env) ? `the vault of account ${accountOf(env)}` : "the main vault");
 // What a page of ours may have in a frame: the plain text of one payload, in a sandbox.
 const FRAMED = { "x-frame-options": "SAMEORIGIN", "content-security-policy": "default-src 'none'; sandbox; frame-ancestors 'self'" };
 
@@ -182,7 +184,7 @@ const hidden = (all) => Object.entries(all).map(([name, value]) => `<input type=
 const aboutOf = (visit, purpose) => [purpose, visit.n, visit.ids[0]];
 async function passkeyPage(env, db, visit, seconds, { set = "", bad = "", status = 200 } = {}) {
   const has = await passkeysOf(db, visit.who);
-  if (!has.length && !set) return setupPage(visit, bad, status);
+  if (!has.length && !set) return setupPage(env, visit, { bad, status, first: true });
   const { ask, question } = await askFor(env, aboutOf(visit, set ? "make" : "open"), seconds);
   const user = set ? toBase64((await macOf(env.LABYRINTH_VAULT_SECRET, "people", visit.who)).subarray(0, 16)) : "";
   const data = JSON.stringify({ question, ids: has.map((one) => one.id), ...(set ? { user, who: visit.who } : {}) });
@@ -192,17 +194,17 @@ async function passkeyPage(env, db, visit, seconds, { set = "", bad = "", status
     (set
       ? second
         ? `<p>The passkey is made. Make a second one on another device, such as a security key or a tablet, so that a lost phone does not shut you out. Your browser offers to use another device.</p>`
-        : `<p>Make a passkey for the vault. It works on this address only.${set.startsWith("new.") ? " All earlier ones stop working." : ""}</p>`
-      : `<p>Show that it is you, with the passkey you made for the vault.</p>`) +
+        : `<p>Make a passkey for ${nameOf(env)}. It works on this address only.${set.startsWith("new.") ? " All earlier ones stop working." : ""}</p>`
+      : `<p>Show that it is you, with the passkey you made for ${nameOf(env)}.</p>`) +
       `<p class="bad" id="said" role="alert">${esc(bad)}</p>` +
       `<form id="passkey" method="post" action="${set ? "/passkey/new" : "/passkey"}" data-ask="${esc(data)}">${hidden(fields)}<button type="submit" autofocus>${set ? (second ? "Make the second one" : "Make a passkey") : "Use your passkey"}</button></form>` +
       (second ? `<p><a href="/open">Not now, open the payload</a></p>` : set ? "" : `<p><a href="/setup">Add or replace a passkey</a></p>`),
     status, PASSKEY_JS, freshNonce()
   );
 }
-const setupPage = (visit, bad = "", status = 200) =>
+const setupPage = (env, visit, { bad = "", status = 200, first = false } = {}) =>
   asPage(
-    `<p>A new passkey takes a setup key. <code>node tools/vault-keys.mjs</code> makes one on your own computer, with <code>--passkey</code> for one more, or with <code>--lost</code> when all are lost. It is good for an hour.</p>` +
+    `<p>This is ${nameOf(env)}.${first ? " It opens only with a passkey that was made for this address, so that signing in to the dashboard is not enough. You have none here yet." : ""}</p><p>A new passkey takes a setup key. <code>node tools/vault-keys.mjs</code> makes one on your own computer, with <code>--passkey</code> for one more, or with <code>--lost</code> when all are lost. It is good for an hour.</p>` +
       `<form method="post" action="/setup">${hidden({ token: visit.n })}<label for="s">The setup key</label>${bad ? `<p class="bad" role="alert">${esc(bad)}</p>` : ""}<p><input id="s" name="setup" autocomplete="off" spellcheck="false" maxlength="80" required autofocus></p><button type="submit">Go on</button></form>`,
     status
   );
@@ -260,10 +262,10 @@ export async function vaultWindow(request, env, ctx, now = Date.now()) {
   }
 
   // Making a passkey: the setup key first, and then the passkey with it.
-  if (way === "GET /setup") return setupPage(visit);
+  if (way === "GET /setup") return setupPage(env, visit);
   if (way === "POST /setup") {
     const set = await readSetup(env, db, /** @type {URLSearchParams} */ (form).get("setup"), seconds);
-    if (!set) return setupPage(visit, "That is not the setup key, or it was used already, or it is older than an hour.", 403);
+    if (!set) return setupPage(env, visit, { bad: "That is not the setup key, or it was used already, or it is older than an hour.", status: 403 });
     return go("/passkey/new", [await cookie(env, "setup", { n: visit.n, set }, WINDOW.visit, seconds)]);
   }
   if (way === "GET /passkey/new" || way === "POST /passkey/new") {
