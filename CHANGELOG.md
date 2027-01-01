@@ -11,7 +11,7 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
-## Maze 0.55.0 (trap-v0.55.0) and Dashboard 0.110.0 (dashboard-v0.110.0)
+## Maze 0.56.0 (trap-v0.56.0) and Dashboard 0.111.0 (dashboard-v0.111.0)
 
 - **The Payloads page shows what bots sent to the sites of your other accounts too.** Each is a row like any other, with its account, how often it came and from whom. At the top you choose one account or all of them.
 - **To read one, its button leads to the vault of that account.** What was really sent never leaves that account, and your dashboard cannot ask for it. In the window one passkey is good for ten minutes, and **Newer** and **Older** go from one to the next.
