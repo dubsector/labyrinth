@@ -2,41 +2,41 @@
 // open folder, its log, its feed, and what it tells programs (/wp-json/). None of it is a key
 // that is looked out for, and nothing that is asked for here is ever run.
 //
-// The first lines of each readme are those of the plugin itself. They are Copyright by its
-// authors, who are named in them, under the license that is named in them.
+// The first lines of each readme are those that the plugin itself publishes at
+// wordpress.org/plugins/, under the license that is named in them. Its authors are named there.
 import { escapeHtml } from "./decoys.js";
 import { postsOf } from "./blog-pages.js";
 import { world } from "./world.js";
 
-// [name in the address, title, authors, tags, needs WordPress, needs PHP, license, what it does, the two versions]. A version:
-// [number, tested up to, what it says is new]. The first one is old, in three of them with a well-known hole, and is only
+// [name in the address, title, tags, needs WordPress, needs PHP, license, what it does, the two versions]. A version:
+// [number, tested up to, what it says is new]. The first one has a well-known hole, and is only
 // told where the owner wants that (`marked` in the story). The second has the best known of them mended.
 const PLUGINS = [
-  ["translatepress-multilingual", "Translate Multilingual sites - TranslatePress", "cozmoslabs, razvan.mo, madalin.ungureanu, sareiodata, cristophor", "translate, translation, multilingual, automatic translation, bilingual, front-end translation, google translate, language", "3.1.0", "5.6.20", "GPLv2 or later",
+  ["translatepress-multilingual", "Translate Multilingual sites - TranslatePress", "translate, translation, multilingual, automatic translation, bilingual, front-end translation, google translate, language", "3.1.0", "5.6.20", "GPLv2 or later",
     "Translate your entire site directly from the front-end and go multilingual, with full support for WooCommerce and page builders + Google Translate integration.",
     [["2.3.2", "6.0.1", "= 2.3.2 =\n* Added Translate Page button in Gutenberg Editor\n* Improved TranslatePress General settings UI on smaller screens"], ["2.5.0", "6.1.1", "= 2.5.0 =\n* Improved converting urls in different languages\n* Fixed language switcher directing to page not found in some edge cases"]]],
-  ["my-calendar", "My Calendar", "joedolson", "calendar, dates, times, event, events, scheduling, schedule, event manager, event calendar, class, concert, venue, location, box office, tickets, registration", "4.7", "7.0", "GPLv2 or later",
+  ["my-calendar", "My Calendar", "calendar, dates, times, event, events, scheduling, schedule, event manager, event calendar, class, concert, venue, location, box office, tickets, registration", "4.7", "7.0", "GPLv2 or later",
     "Accessible WordPress event calendar plugin. Show events from multiple calendars on pages, in posts, or in widgets.",
-    [["3.4.0", "6.1", "= 3.4.0 =\n\n* Feature: import and export calendar settings.\n* Feature: Migrate CSS to custom file locations."], ["3.4.25", "6.4", "= 3.4.25 =\n\n* Security: Fixes a severe unauthenticated privilege escalation flaw. Props @daroo and WordFence for responsible disclosure."]]],
-  ["elementskit-lite", "ElementsKit Elementor addons", "xpeedstudio, Ataurr, emranio", "elementor addons, mega menu builder, header footer builder, elementor widgets, Accordion tab, elementor modules, page builder addons, elementor addon", "5.0", "7.0", "GPLv3 or later",
+    [["3.4.0", "6.1", "= 3.4.0 =\n\n* Feature: import and export calendar settings.\n* Feature: Migrate CSS to custom file locations."], ["3.4.25", "6.4", "= 3.4.25 =\n\n* Security: Fixes a severe unauthenticated privilege escalation flaw."]]],
+  ["elementskit-lite", "ElementsKit Elementor addons", "elementor addons, mega menu builder, header footer builder, elementor widgets, Accordion tab, elementor modules, page builder addons, elementor addon", "5.0", "7.0", "GPLv3 or later",
     "Elementor Addons come with Header Footer Builder, Elementor Mega Menu Builder, Free Elementor addons Widgets, Elementor Templates Library.",
     [["2.7.0", "6.0", "Version: 2.7.0 (2022-08-24)\nAdded: Mega menu ajax load for better performance\nAdded: Icon for Image box and Image swap widget\nAdded: Hover color for Heading Widget"], ["2.9.0", "6.3", "Version: 2.9.0 (2023-06-21)\nAdded: Category filter in Post List Widget\nFixed: Piechart Widget responsive issues"]]],
-  ["backwpup", "BackWPup - WordPress Backup Plugin", "inpsyde, danielhuesken, Bueltge, nullbyte, wido, dinamiko, cocreation", "backup, database backup, cloud backup, restore, wordpress backup", "3.9", "5.6", "GPLv2+",
+  ["backwpup", "BackWPup - WordPress Backup Plugin", "backup, database backup, cloud backup, restore, wordpress backup", "3.9", "5.6", "GPLv2+",
     "Schedule complete automatic backups of your WordPress installation. Decide which content will be stored (Dropbox, S3\u2026). This is the free version",
     [["3.10.0", "6.1", "= Version 3.10.0 =\nRelease Date: September 1, 2021\n\n* Added: Support for Dropbox short-lived access tokens"], ["4.0.2", "6.3", "= 4.0.2 =\nRelease date: November 22, 2023\n\n* Fixed: Disallow backups or logs directories from being outside of wp-content directory for security purposes"]]],
-  ["kirki", "Kirki Customizer Framework", "davidvongries, aristath, dannycooper, wplemon, igmoweb", "customizer, options framework, theme, mods, toolkit, gutenberg", "5.2", "", "MIT",
-    "The Ultimate Customizer Framework for WordPress Theme Developers",
-    [["4.0.24", "6.0", "[See the changelogs here](https://github.com/kirki-framework/kirki/blob/master/CHANGELOG.md)."], ["4.2.0", "6.2.2", "[See the changelogs here](https://github.com/kirki-framework/kirki/blob/master/CHANGELOG.md)."]]],
+  ["litespeed-cache", "LiteSpeed Cache", "caching, optimize, performance, pagespeed, core web vitals, seo, speed, image optimize, compress, object cache, redis, memcached, database cleaner", "4.0", "", "GPLv3",
+    "All-in-one unbeatable acceleration & PageSpeed improvement: caching, image/CSS/JS optimization...",
+    [["4.6", "5.9.2", "= 4.6 - Mar 29 2022 =\n* **Page Optimize** Improved compatibility for JS Delay.\n* **Localization** Added query string compatibility for Resource URLs."], ["5.7.0.1", "6.3.2", "= 5.7.0.1 - Oct 25 2023 =\n* **GUI** Improvements to admin banner messaging.\n* **CDN** Improvements to CDN Setup."]]],
 ];
 // Four of them, always the same for one company.
-export const pluginsOf = (its) => PLUGINS.filter((_, i) => i !== its.seed % PLUGINS.length).map((plugin) => ({ slug: plugin[0], version: plugin[8][world.story.marked ? 0 : 1][0], plugin }));
+export const pluginsOf = (its) => PLUGINS.filter((_, i) => i !== its.seed % PLUGINS.length).map((plugin) => ({ slug: plugin[0], version: plugin[7][world.story.marked ? 0 : 1][0], plugin }));
 
 export function pluginReadme(its, slug) {
   const found = pluginsOf(its).find((one) => one.slug === slug);
   if (!found) return null;
-  const [, title, authors, tags, needs, php, license, about, versions] = found.plugin;
+  const [, title, tags, needs, php, license, about, versions] = found.plugin;
   const [version, tested, news] = versions[world.story.marked ? 0 : 1];
-  return `=== ${title} ===\nContributors: ${authors}\nTags: ${tags}\nRequires at least: ${needs}\nTested up to: ${tested}\n${php ? `Requires PHP: ${php}\n` : ""}Stable tag: ${version}\nLicense: ${license}\n\n${about}\n\n== Description ==\n\n${about}\n\n== Installation ==\n\n1. Upload the folder \`${slug}\` to the \`/wp-content/plugins/\` directory\n2. Activate the plugin through the 'Plugins' menu in WordPress\n\n== Changelog ==\n\n${news}\n`;
+  return `=== ${title} ===\nTags: ${tags}\nRequires at least: ${needs}\nTested up to: ${tested}\n${php ? `Requires PHP: ${php}\n` : ""}Stable tag: ${version}\nLicense: ${license}\n\n${about}\n\n== Description ==\n\n${about}\n\n== Installation ==\n\n1. Upload the folder \`${slug}\` to the \`/wp-content/plugins/\` directory\n2. Activate the plugin through the 'Plugins' menu in WordPress\n\n== Changelog ==\n\n${news}\n`;
 }
 
 // ---- the open folder ----------------------------------------------------------------------------
