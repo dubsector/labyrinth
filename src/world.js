@@ -339,7 +339,7 @@ export const FRAME_MARK = "<!-- page -->";
 const frameOf = (html) => (typeof html === "string" && html.length < 40000 && html.startsWith("<!DOCTYPE html>") && html.split(FRAME_MARK).length === 2 && !/<script|<iframe/i.test(html) ? html : "");
 // A picture of the owner's own for the sign-in page of the old blog (blog.js): a small drawing
 // that is nothing but shapes. No other is taken, as it is handed out as it is.
-export const logoOf = (svg) => (typeof svg === "string" && svg.length <= 6000 && /^<svg [^<>]{1,400}>(?:<(?:\/?g|path|circle|rect)(?: [^<>]{0,5000})?>|<\/(?:path|circle|rect)>){1,40}<\/svg>$/.test(svg) && !/\bon\w+\s*=|href|script|url\(|style|&/i.test(svg) ? svg : "");
+export const logoOf = (svg) => (typeof svg === "string" && svg.length <= 6000 && /^<svg [^<>]{1,400}>(?:<(?:\/?g|path|circle|rect)(?: [^<>]{0,5000})?>|<\/(?:path|circle|rect)>){1,40}<\/svg>$/.test(svg) && !/\bon\w+\s*=|href|script|url|style|image|xml:|[&\\@]/i.test(svg) && !/:\/\//.test(svg.replace('xmlns="http://www.w3.org/2000/svg"', "")) ? svg : "");
 const checked = new WeakMap();
 export function readStory(story) {
   if (!story || typeof story !== "object") return null;

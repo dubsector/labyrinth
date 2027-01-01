@@ -162,7 +162,7 @@ test("the work on the ways never meets a slot", () => {
   // A way goes through its verdicts as before.
   const { entry } = judge(null, { place: "old.lead", day: dayOf(0), next: dayOf(1), count: 2, sums: [], perDay: 50 });
   assert.deepEqual(listsFor("old.lead", entry, { count: 2 }), { "*": [0.5, 0.5] });
-  assert.equal(Object.keys(PARTS).length, 18);
+  assert.equal(Object.keys(PARTS).length, 19);
 });
 
 // ---- verdicts --------------------------------------------------------------------------------

@@ -45,9 +45,12 @@ export function cloudAt(pathname, part, request) {
 const BLOG = {
   "/wp-login.php": "login", "/xmlrpc.php": "programs", "/wp-admin": "folder", "/wp-admin/load-styles.php": "styles", "/wp-admin/admin-ajax.php": "ajax",
   "/wp-admin/images/wordpress-logo.svg": "logo", "/wp-includes/images/yes.svg": "yes", "/wp-includes/images/visibility.svg": "visibility",
+  "/wp-admin/install.php": "installed", "/wp-admin/setup-config.php": "setup", "/news": "news", "/news/": "news", "/readme.html": "readme", "/wp-includes/wlwmanifest.xml": "writer", "/wp-content/themes/twentytwentyone/style.css": "theme",
 };
 export function blogAt(pathname) {
   if (Object.hasOwn(BLOG, pathname)) return BLOG[pathname];
+  if (/^\/20\d\d\/[01]\d\/[a-z0-9-]{3,70}\/$/.test(pathname)) return "post";
+  if (/^\/wp-content\/uploads\/(?:20\d\d\/(?:[01]\d\/)?)?$/.test(pathname)) return "uploads";
   if (!pathname.startsWith("/wp-admin/")) return "";
   return /^\/wp-admin\/(?:[\w-]{1,60}\/){0,4}(?:[\w-]{1,60}\.php)?$/.test(pathname) ? "admin" : "nothing";
 }

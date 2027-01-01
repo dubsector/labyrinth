@@ -9,6 +9,7 @@
 // after 300 in a day the visitor is locked out for a day. Of what is sent, only a name of
 // plain letters is ever shown again. No address that somebody names is visited.
 import { HTML, escapeHtml } from "./decoys.js";
+import { newsPage, postPage, themeStyles, uploadsPage, readmePage, plainPage, WRITER } from "./blog-pages.js";
 import { ICONS, styles } from "./blog-look.js";
 import { hmac, utf8 } from "./hmac.js";
 import { blogAt } from "./maze.js";
@@ -23,9 +24,10 @@ const VERSIONS = ["5.8.3", "5.9.3", "6.0.2", "6.1.1", "6.2.2"];
 // What the blog of one company is: its version, and who writes there. Always the same, for
 // every visitor and every page.
 export function blogOf(secret, host) {
-  const n = numbers(hmac(secret, utf8(`blog|${host}`)).reduce((h, b) => Math.imul(h ^ b, 0x01000193) >>> 0, 0x811c9dc5));
+  const seed = hmac(secret, utf8(`blog|${host}`)).reduce((h, b) => Math.imul(h ^ b, 0x01000193) >>> 0, 0x811c9dc5);
+  const n = numbers(seed);
   const names = [...new Set(world.story.people.map(([name]) => name))];
-  return { version: n.one(VERSIONS), users: n.some(names, 2).map((name) => ({ name, login: name.toLowerCase() })) };
+  return { seed: seed >>> 4, version: n.one(VERSIONS), users: n.some(names, 2).map((name) => ({ name, login: name.toLowerCase() })) };
 }
 
 // ---- the pages ------------------------------------------------------------------------------
@@ -37,9 +39,12 @@ const slowly = (visit, times = 1) => ({ holdMs: times * valueOf("blog", "wait", 
 const sendOn = (visit, location, action, status = 302) => made(visit, "", action, { status, quick: true, late: true, headers: { location, "x-redirect-by": "WordPress" } });
 
 // Where the form says to go on to. Only ever a page of the blog itself.
-const goOn = (host, asked) => (asked.startsWith(`https://${host}/`) && /^\/wp-admin\/[\w./-]{0,120}$/.test(asked.slice(8 + host.length)) ? asked : `https://${host}/wp-admin/`);
+const goOn = (host, asked) => (asked.startsWith(`https://${host}/`) && /^\/wp-admin\/[\w./-]{0,120}(?:\?[\w=&%.-]{1,200})?$/.test(asked.slice(8 + host.length)) ? asked : `https://${host}/wp-admin/`);
 
-function page(its, host, { error = "", login = "", to = "", form = true } = {}) {
+// `lost` is the page for who forgot a password. Nothing is ever mailed: the blog says that it cannot.
+function page(its, host, { error = "", message = "", login = "", to = "", form = true, lost = false } = {}) {
+  const fills = its.version.startsWith("6");
+  const title = lost ? "Lost Password" : "Log In";
   const name = escapeHtml(world.name);
   const { version } = its;
   const logo = Boolean(world.story.logo);
@@ -48,28 +53,41 @@ function page(its, host, { error = "", login = "", to = "", form = true } = {}) 
 	<html lang="en-US">
 	<head>
 	<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
-	<title>Log In &lsaquo; ${name} &#8212; WordPress</title>
+	<title>${title} &lsaquo; ${name} &#8212; WordPress</title>
 	<meta name='robots' content='max-image-preview:large, noindex, noarchive' />
 <link rel='stylesheet' href='https://${host}/wp-admin/load-styles.php?c=0&amp;dir=ltr&amp;load%5Bchunk_0%5D=dashicons,buttons,forms,l10n,login&amp;ver=${version}' type='text/css' media='all' />
 	<meta name='referrer' content='strict-origin-when-cross-origin' />
 		<meta name="viewport" content="width=device-width" />
 	</head>
-	<body class="login no-js login-action-login wp-core-ui  locale-en-us">
+	<body class="login no-js login-action-${lost ? "lostpassword" : "login"} wp-core-ui  locale-en-us">
 		<div id="login">
 		<h1><a href="${logo ? "https://wordpress.org/" : `https://${host}/`}">${logo ? "Powered by WordPress" : name}</a></h1>
-	${error ? `<div id="login_error">	${error}<br />\n</div>\n` : ""}${
-    form
+	${message ? `<p class="message">${message}</p>\n` : ""}${error ? `<div id="login_error">	${error}<br />\n</div>\n` : ""}${
+    lost
+      ? `
+		<form name="lostpasswordform" id="lostpasswordform" action="https://${host}/wp-login.php?action=lostpassword" method="post">
+			<p>
+				<label for="user_login">Username or Email Address</label>
+				<input type="text" name="user_login" id="user_login" class="input" value="${escapeHtml(login)}" size="20" autocapitalize="off"${fills ? ' autocomplete="username"' : ""} />
+			</p>
+						<input type="hidden" name="redirect_to" value="" />
+			<p class="submit">
+				<input type="submit" name="wp-submit" id="wp-submit" class="button button-primary button-large" value="Get New Password" />
+			</p>
+		</form>
+`
+      : form
       ? `
 		<form name="loginform" id="loginform" action="https://${host}/wp-login.php" method="post">
 			<p>
 				<label for="user_login">Username or Email Address</label>
-				<input type="text" name="log" id="user_login"${said} class="input" value="${escapeHtml(login)}" size="20" autocapitalize="off" />
+				<input type="text" name="log" id="user_login"${said} class="input" value="${escapeHtml(login)}" size="20" autocapitalize="off"${fills ? ' autocomplete="username"' : ""} />
 			</p>
 
 			<div class="user-pass-wrap">
 				<label for="user_pass">Password</label>
 				<div class="wp-pwd">
-					<input type="password" name="pwd" id="user_pass"${said} class="input password-input" value="" size="20" />
+					<input type="password" name="pwd" id="user_pass"${said} class="input password-input" value="" size="20"${fills ? ' autocomplete="current-password"' : ""}${its.version.startsWith("6.2") ? ' spellcheck="false"' : ""} />
 					<button type="button" class="button button-secondary wp-hide-pw hide-if-no-js" data-toggle="0" aria-label="Show password">
 						<span class="dashicons dashicons-visibility" aria-hidden="true"></span>
 					</button>
@@ -86,7 +104,7 @@ function page(its, host, { error = "", login = "", to = "", form = true } = {}) 
       : ""
   }
 					<p id="nav">
-								<a href="https://${host}/wp-login.php${form ? "?action=lostpassword" : ""}">${form ? "Lost your password?" : "Log in"}</a>
+								<a href="https://${host}/wp-login.php${form && !lost ? "?action=lostpassword" : ""}">${form && !lost ? "Lost your password?" : "Log in"}</a>
 			</p>
 					<p id="backtoblog">
 			<a href="https://${host}/">&larr; Go to ${name}</a>		</p>
@@ -122,13 +140,27 @@ const TAKES = [
   ...under("metaWeblog", "getUsersBlogs deletePost newMediaObject getCategories getRecentPosts getPost editPost newPost"),
   ...under("blogger", "deletePost editPost newPost getRecentPosts getPost getUserInfo getUsersBlogs"),
   ...under("wp", "restoreRevision getRevisions getPostTypes getPostType getPostFormats getMediaLibrary getMediaItem getCommentStatusList newComment editComment deleteComment getComments getComment setOptions getOptions getPageTemplates getPageStatusList getPostStatusList getCommentCount deleteFile uploadFile suggestCategories deleteCategory newCategory getTags getCategories getAuthors getPageList editPage deletePage newPage getPages getPage editProfile getProfile getUsers getUser getTaxonomies getTaxonomy getTerms getTerm deleteTerm editTerm newTerm getPosts getPost deletePost editPost newPost getUsersBlogs"),
+  ...under("demo", "addTwoNumbers sayHello"),
 ];
+// Those that ask for no name and no password.
+const OPEN = {
+  "demo.sayHello": () => "<string>Hello!</string>",
+  "mt.supportedMethods": () => array(TAKES.map((name) => `<string>${name}</string>`)),
+  "mt.supportedTextFilters": () => array([]),
+  "system.listMethods": () => array(TAKES.map((name) => `<string>${name}</string>`)),
+  "system.getCapabilities": () => CAPABLE,
+};
+const able = (name, url, version) => `  <member><name>${name}</name><value><struct>\n  <member><name>specUrl</name><value><string>${url}</string></value></member>\n  <member><name>specVersion</name><value><int>${version}</int></value></member>\n</struct></value></member>\n`;
+const CAPABLE = `<struct>\n${able("xmlrpc", "http://www.xmlrpc.com/spec", 1)}${able("faults_interop", "http://xmlrpc-epi.sourceforge.net/specs/rfc.fault_codes.php", 20010516)}${able("system.multicall", "http://www.xmlrpc.com/discuss/msgReader$1208", 1)}</struct>`;
+const inner = (code, text) => `<struct>\n  <member><name>faultCode</name><value><int>${code}</int></value></member>\n  <member><name>faultString</name><value><string>${text}</string></value></member>\n</struct>`;
+const MISSING = "Insufficient arguments passed to this XML-RPC method.";
 const METHOD = /<methodName>\s{0,50}([\w.:-]{1,80})\s{0,50}<\/methodName>/;
-const INNER = "<name>methodName</name>";
+// The names of the calls inside one request, no more than it takes.
+const INNER = /<name>\s{0,9}methodName\s{0,9}<\/name>\s{0,50}<value>\s{0,50}(?:<string>)?\s{0,50}([\w.:-]{1,80})/g;
 function callsIn(text) {
-  let n = 0;
-  for (let at = text.indexOf(INNER); at >= 0; at = text.indexOf(INNER, at + INNER.length)) n++;
-  return n;
+  const names = [];
+  for (const [, name] of text.matchAll(INNER)) if (names.push(name) >= BLOG.calls) break;
+  return names;
 }
 
 // ---- guessing ----------------------------------------------------------------------------------
@@ -151,12 +183,21 @@ const LOCKED = { status: 429, quick: true, headers: { "retry-after": String(DAY)
 const lockedPage = (visit, its, host) => signin(visit, its, host, { error: wrong(its, `Too many failed login attempts. Please try again in 24 hours. Staff please use the <a href="https://${host}/login">staff sign-in</a>.`), form: false }, "locked out", LOCKED);
 
 const textOf = (sent) => sent.text || (sent.bytes ? new TextDecoder().decode(sent.bytes) : "");
-function guessed(sent, visit, its, host) {
+function guessed(sent, visit, its, host, lost) {
   const fields = new URLSearchParams(textOf(sent));
   const field = (name) => fields.get(name) || "";
   // Only plain letters of a name are ever shown again.
   const login = field("log").replace(/[^\w .@-]/g, "").trim().slice(0, 60);
   const to = field("redirect_to");
+  if (lost) {
+    visit.next = {};
+    visit.same = true;
+    const mine = its.users.some((user) => user.login === (fields.get("user_login") || "").trim().toLowerCase());
+    const asked = (fields.get("user_login") || "").replace(/[^\w .@-]/g, "").trim().slice(0, 60);
+    const error = !asked ? "Please enter a username or email address." : mine ? "The email could not be sent. Your site may not be correctly configured to send emails." : "There is no account with that username or email address.";
+    return signin(visit, its, host, { lost: true, error: wrong(its, error), login: asked }, `asked for a new password for ${mine ? "a name that is there" : "an unknown name"}`, asked ? slowly(visit) : {});
+  }
+  if (!fields.has("log") && !fields.has("pwd")) return (visit.next = {}), (visit.same = true), signin(visit, its, host, { to }, "sent the login form empty");
   if (!login || !field("pwd")) {
     // Nothing to guess with is no guess.
     visit.next = {};
@@ -171,7 +212,7 @@ function guessed(sent, visit, its, host) {
     : login.includes("@")
       ? "Unknown email address. Check again or try your username."
       : `The username <strong>${escapeHtml(login)}</strong> is not registered on this site. If you are unsure of your username, try your email address instead.`;
-  return signin(visit, its, host, { error: wrong(its, error), login: known ? login : "", to }, `guess ${visit.next.g}, ${known ? "a name that is there" : "an unknown name"}`, slowly(visit));
+  return signin(visit, its, host, { error: login.includes("@") ? error : wrong(its, error), login: known ? login : "", to }, `guess ${visit.next.g}, ${known ? "a name that is there" : "an unknown name"}`, slowly(visit));
 }
 
 function called(sent, visit, its) {
@@ -180,15 +221,25 @@ function called(sent, visit, its) {
   // A question is no guess, and only counted.
   const asks = () => Object.assign(visit, { next: {}, same: true });
   if (!method) return asks(), fault(visit, -32700, "parse error. not well formed", "sent the old door for programs something else");
-  if (method === "system.listMethods") return asks(), result(visit, array(TAKES.map((name) => `<string>${name}</string>`)), "asked what the old door for programs takes");
+  if (Object.hasOwn(OPEN, method)) return asks(), result(visit, OPEN[method](), method === "system.listMethods" ? "asked what the old door for programs takes" : `tried the old door for programs: ${method}`);
+  if (method === "demo.addTwoNumbers") {
+    const two = [...text.matchAll(/<(?:int|i4)>\s{0,9}(-?\d{1,9})\s{0,9}<\/(?:int|i4)>/g)].slice(0, 2).map(([, n]) => Number(n));
+    return asks(), two.length === 2 ? result(visit, `<int>${two[0] + two[1]}</int>`, "tried the old door for programs: demo.addTwoNumbers") : fault(visit, 400, MISSING, "tried the old door for programs: demo.addTwoNumbers");
+  }
+  if (method === "pingback.extensions.getPingbacks") return asks(), fault(visit, 33, "The specified target URL does not exist.", "asked the blog who links to it");
   if (method === "pingback.ping") return asks(), fault(visit, 0, "", "wanted the blog to open an address", slowly(visit));
-  if (method !== "system.multicall" && (!TAKES.includes(method) || /^(system|pingback)\.|^mt\.supported/.test(method))) return asks(), fault(visit, -32601, `server error. requested method ${method} does not exist.`, "asked the old door for programs for something it has not");
+  if (method !== "system.multicall" && !TAKES.includes(method)) return asks(), fault(visit, -32601, `server error. requested method ${method} does not exist.`, "asked the old door for programs for something it has not");
   const many = method === "system.multicall";
-  const calls = many ? Math.min(BLOG.calls, callsIn(text)) : 1;
-  if (!calls) return asks(), result(visit, array([]), "sent the old door for programs an empty list");
+  if (!many && !/<value>/.test(text)) return asks(), fault(visit, 400, MISSING, "asked the old door for programs without a name or a password");
+  const names = many ? callsIn(text) : [method];
+  // Only what needs a password is a guess.
+  const isGuess = (name) => TAKES.includes(name) && !Object.hasOwn(OPEN, name) && !/^(?:system|pingback|demo)\./.test(name);
+  const calls = names.filter(isGuess).length;
+  const one = (name) => (isGuess(name) ? ONE_REFUSED : Object.hasOwn(OPEN, name) ? `<array><data>\n  <value>${name === "system.listMethods" || name === "mt.supportedMethods" ? array([]) : OPEN[name]()}</value>\n</data></array>` : name === "system.multicall" ? inner(-32600, "Recursive calls to system.multicall are forbidden") : inner(-32601, `server error. requested method ${name} does not exist.`));
+  if (!calls) return asks(), result(visit, array(names.map(one)), names.length ? "sent the old door for programs a list of questions" : "sent the old door for programs an empty list");
   if (tooMany(visit, calls)) return fault(visit, 403, "Too many failed login attempts. Please try again in 24 hours.", "locked out", LOCKED);
   const known = its.users.some(({ login }) => text.toLowerCase().includes(`>${login}<`)) ? "a name that is there" : "unknown names only";
-  if (many) return result(visit, array(Array(calls).fill(ONE_REFUSED)), `${calls} guesses in one request, ${visit.next.g} so far, ${known}`, slowly(visit, BLOG.longest));
+  if (many) return result(visit, array(names.map(one)), `${calls} guesses in one request, ${visit.next.g} so far, ${known}`, slowly(visit, BLOG.longest));
   return fault(visit, 403, REFUSED, `guess ${visit.next.g} at the old door for programs, ${known}`, slowly(visit));
 }
 
@@ -201,9 +252,32 @@ export function answer(request, url, visit, { secret, host, sent = null }) {
   if (!what || visit.closed || !world.story) return null;
   const its = blogOf(secret, host);
   const at = url.hostname.toLowerCase();
-  if (sent) return sent.method === "POST" ? { decoy: what === "programs" ? called(sent, visit, its) : guessed(sent, visit, its, at) } : null;
-  Object.assign(visit, { next: {}, same: true });
   const query = (name) => url.searchParams.get(name) || "";
+  const lost = /^(lostpassword|retrievepassword|rp|resetpass)$/.test(query("action"));
+  // What comes in another way than a form does is answered like a visit: the program behind it does not look.
+  if (sent && sent.method === "POST" && what === "programs") return { decoy: called(sent, visit, its) };
+  if (sent && sent.method === "POST" && what === "login") return { decoy: guessed(sent, visit, its, at, lost) };
+  Object.assign(visit, { next: {}, same: true });
+  // A page to read says nothing about keeping it.
+  const shown = (body, action, more) => {
+    const { expires, "cache-control": kept, ...headers } = NOT_KEPT;
+    return { decoy: { ...made(visit, body, action, { leads: 1, ...more }), headers } };
+  };
+  if (what === "news") return url.pathname.endsWith("/") ? shown(newsPage(its, at), "read the old news page", { parts: true }) : { decoy: sendOn(visit, `https://${at}/news/`, "wanted the old news page", 301) };
+  if (what === "post") {
+    const body = postPage(its, at, url.pathname);
+    return body ? shown(body, "read an old post", { parts: true }) : { none: true };
+  }
+  if (what === "theme") return { decoy: made(visit, themeStyles(its.version), "", { type: "text/css", quick: true, headers: { "cache-control": "public, max-age=31536000" } }) };
+  if (what === "uploads") {
+    const body = uploadsPage(its, url.pathname);
+    return body ? shown(body, "looked into the open folder of the blog") : { none: true };
+  }
+  if (what === "readme") return shown(readmePage(at, Boolean(world.story.logo)), "asked what the blog is made with");
+  if (what === "writer") return { decoy: made(visit, WRITER, "asked whether there is a blog", { type: "application/xml", leads: 1 }) };
+  if (what === "installed") return shown(plainPage(at, "Already Installed", `<h1>Already Installed</h1>\n<p>You appear to have already installed WordPress. To reinstall please clear your old database tables first.</p>\n<p class="step"><a href="https://${at}/wp-login.php" class="button button-large">Log In</a></p>`), "looked for a blog that nobody set up yet");
+  if (what === "setup") return shown(plainPage(at, "WordPress &rsaquo; Error", `<p>The file <code>wp-config.php</code> already exists. If you need to reset any of the configuration items in this file, please delete it first. You may try <a href="install.php">installing now</a>.</p>`), "looked for a blog that nobody set up yet", { status: 409 });
+  if (what === "programs" && url.searchParams.has("rsd")) return { decoy: made(visit, `<?xml version="1.0" encoding="UTF-8"?><rsd version="1.0" xmlns="http://archipelago.phrasewise.com/rsd">\n\t<service>\n\t\t<engineName>WordPress</engineName>\n\t\t<engineLink>https://wordpress.org/</engineLink>\n\t\t<homePageLink>https://${at}</homePageLink>\n\t\t<apis>\n\t\t\t<api name="WordPress" blogID="1" preferred="true" apiLink="https://${at}/xmlrpc.php" />\n\t\t\t<api name="WP-API" blogID="1" preferred="false" apiLink="https://${at}/wp-json/" />\n\t\t</apis>\n\t</service>\n</rsd>\n`, "asked for the address of the old door for programs", { type: "text/xml; charset=UTF-8", leads: 1 }) };
   if (what === "programs") return { decoy: made(visit, "XML-RPC server accepts POST requests only.", "looked at the old door for programs", { status: 405, type: "text/plain;charset=UTF-8", quick: true, headers: { allow: "POST" } }) };
   if (what === "styles") return { decoy: made(visit, styles(its.version, Boolean(world.story.logo)), "", { type: "text/css; charset=UTF-8", quick: true, headers: { etag: `"${its.version}"`, "cache-control": "public, max-age=31536000" } }) };
   if (what === "logo" || what === "yes" || what === "visibility") {
@@ -212,11 +286,11 @@ export function answer(request, url, visit, { secret, host, sent = null }) {
   }
   if (what === "folder") return { decoy: sendOn(visit, `https://${at}/wp-admin/`, "wanted the administration of the blog", 301) };
   if (what === "ajax") return { decoy: made(visit, "0", "asked the blog's own helper", { status: 400, quick: true }) };
-  if (what === "admin") return { decoy: sendOn(visit, `https://${at}/wp-login.php?redirect_to=${encodeURIComponent(goOn(at, `https://${at}${url.pathname}`))}&reauth=1`, "wanted the administration of the blog") };
+  if (what === "admin") return { decoy: sendOn(visit, `https://${at}/wp-login.php?redirect_to=${encodeURIComponent(goOn(at, `https://${at}${url.pathname}${/^\?[\w=&%.-]{1,200}$/.test(url.search) ? url.search : ""}`))}&reauth=1`, "wanted the administration of the blog") };
   if (what !== "login") return { none: true };
   if (stateOf(visit).end || visit.over) return { decoy: (tooMany(visit, 0), lockedPage(visit, its, at)) };
   if (query("action") === "register") return { decoy: sendOn(visit, `https://${at}/wp-login.php?registration=disabled`, "wanted an account on the blog") };
-  if (/^(lostpassword|retrievepassword|rp|resetpass)$/.test(query("action"))) return { decoy: signin(visit, its, at, { error: wrong(its, "Password reset is disabled. Contact the administrator."), form: false }, "asked for a lost password") };
+  if (lost) return { decoy: signin(visit, its, at, { lost: true, message: "Please enter your username or email address. You will receive an email message with instructions on how to reset your password." }, "asked for a lost password", { leads: 1 }) };
   const error = query("registration") === "disabled" ? wrong(its, "User registration is currently not allowed.") : "";
-  return { decoy: signin(visit, its, at, { error, to: query("redirect_to") }, "looked at the login form", { leads: 1 }) };
+  return { decoy: signin(visit, its, at, { error, message: query("loggedout") === "true" ? "You are now logged out." : "", to: query("redirect_to") }, "looked at the login form", { leads: 1 }) };
 }

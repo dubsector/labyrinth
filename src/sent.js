@@ -12,10 +12,10 @@
 
 import { exchangeReply, EXCHANGE_SENDS } from "./exchange.js";
 import { partOf } from "./sites-list.js";
-import { isCompanyHost } from "./world.js";
+import { has, isCompanyHost } from "./world.js";
 import { exploitOf, exploitDecoy, SERVER_ACTION } from "./exploits.js";
 import { KINDS, kindIn } from "./attacks.js";
-import { turnWorld } from "./decoys.js";
+import { turnWorld, wordpressDecoy } from "./decoys.js";
 import { valueOf } from "./places.js";
 import { graphqlReply, GRAPHQL_PATHS } from "./graphql.js";
 import { gqlReply } from "./more-names.js";
@@ -69,6 +69,12 @@ function blogReply(sent, ctx) {
   const { visit } = ctx;
   const made = ctx.secret && visit && visit.part === "blog" && visit.code ? visit.code.answer(ctx.request, ctx.url, visit, { secret: ctx.secret, host: ctx.host.toLowerCase().replace(/^www\./, ""), sent }) : null;
   if (made) return made.decoy || null;
+  // Where the blog is, nothing else may answer for its sign-in page: that other one sometimes says that a password was right.
+  // Under another spelling there is no such page, and when the day's requests run low the blog is being updated.
+  if (ctx.secret && has("blog") && /^\/wp-login\.php$/.test(ctx.path) && partOf(ctx.url.hostname.toLowerCase()) === "main") {
+    if (visit) visit.next = null;
+    return ctx.url.pathname === "/wp-login.php" ? { ...wordpressDecoy("/wp-login.php"), family: "blog", action: "sent something to the blog while it was shut" } : null;
+  }
   if (visit) visit.next = null;
   if (ctx.path === "/wp-login.php") {
     const old = ctx.wild && !sameSite(ctx.request) ? loginReply(sent, ctx) : null;

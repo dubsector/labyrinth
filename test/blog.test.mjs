@@ -126,7 +126,11 @@ test("a name that is there gets another answer than one that is not, in the word
   assert.match(there.said, /guess 1, a name that is there/);
   assert.match(not.said, /guess 2, an unknown name/);
   assert.ok((await ask("/wp-login.php", { body: guess("") })).text.includes("The username field is empty."));
-  assert.ok((await ask("/wp-login.php?action=lostpassword")).text.includes("Password reset is disabled."));
+  const lost = await ask("/wp-login.php?action=lostpassword");
+  assert.ok(lost.text.includes('name="user_login"') && !lost.text.includes('name="pwd"'));
+  const asked = (name) => ask("/wp-login.php?action=lostpassword", { body: new URLSearchParams({ user_login: name }).toString() });
+  assert.ok((await asked("admin")).text.includes("There is no account with that username or email address."));
+  assert.ok((await asked(users[0].login)).text.includes("The email could not be sent."));
 });
 
 test("the door for programs answers as such a door does", async () => {
@@ -136,7 +140,10 @@ test("the door for programs answers as such a door does", async () => {
   const list = await ask("/xmlrpc.php", { body: call("system.listMethods") });
   assert.match(list.headers.get("content-type"), /^text\/xml/);
   assert.ok(list.text.includes("<string>wp.getUsersBlogs</string>") && list.text.includes("<string>system.multicall</string>"));
-  const one = await ask("/xmlrpc.php", { body: call("wp.getUsersBlogs") });
+  assert.ok((await ask("/xmlrpc.php", { body: call("demo.sayHello") })).text.includes("<string>Hello!</string>"));
+  assert.ok((await ask("/xmlrpc.php", { body: call("wp.getUsersBlogs") })).text.includes("<int>400</int>"));
+  assert.ok((await ask("/xmlrpc.php?rsd")).text.includes("<engineName>WordPress</engineName>"));
+  const one = await ask("/xmlrpc.php", { body: call("wp.getUsersBlogs", "<param><value><string>admin</string></value></param>") });
   assert.ok(one.status === 200 && one.text.includes("<int>403</int>") && one.text.includes("Incorrect username or password."));
   assert.equal((await ask("/xmlrpc.php", { body: many(40) })).text.split("<int>403</int>").length - 1, 40);
   assert.equal((await ask("/xmlrpc.php", { body: many(BLOG.calls + 40), ip: "198.51.100.7" })).text.split("<int>403</int>").length - 1, BLOG.calls);
@@ -225,4 +232,34 @@ test("two installations have another version, other names or both", () => {
     seen.add(`${version} ${users.map(({ login }) => login).sort()}`);
   }
   assert.ok(seen.size > 25, String(seen.size));
+});
+
+test("no way of sending to the sign-in page, however it is spelled, is told that a password was right", async () => {
+  const usage = { v: 1, day: Math.floor(TUESDAY / 86400000), requests: 90000 };
+  for (const ask of [firm(), firm({ usage })]) {
+    for (const path of ["/wp-login.php", "/WP-LOGIN.PHP", "/Wp-Login.php"]) {
+      for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+        for (let i = 0; i < 60; i++) assert.doesNotMatch((await ask(path, { method, body: guess("admin", `p${i}`), ip: `198.51.100.${i}` })).text, /accepted/i, `${method} ${path}`);
+      }
+    }
+  }
+});
+
+test("the news page leads to five posts from years ago, and all of it tells the same version", async () => {
+  const ask = firm();
+  const { version } = its();
+  const news = await ask("/news/");
+  assert.equal(news.status, 200);
+  assert.ok(news.text.includes(`content="WordPress ${version}"`));
+  const posts = [...new Set([...news.text.matchAll(/href="https:\/\/firm\.test(\/20\d\d\/\d\d\/[a-z0-9-]+\/)"/g)].map(([, at]) => at))];
+  assert.equal(posts.length, 5);
+  for (const at of posts) {
+    const post = await ask(at);
+    assert.ok(post.status === 200 && post.text.includes("Comments are closed.") && post.text.includes(version), at);
+    assert.doesNotMatch(post.text, /<form|<script/, at);
+  }
+  assert.ok((await ask("/2022/01/no-such-post/")).none);
+  const folder = await ask("/wp-content/uploads/");
+  for (const [, name] of folder.text.matchAll(/href="(20\d\d\/)"/g)) assert.equal((await ask(`/wp-content/uploads/${name}`)).status, 200);
+  assert.ok((await ask("/wp-content/uploads/2019/")).none);
 });
