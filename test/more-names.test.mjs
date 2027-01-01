@@ -152,6 +152,18 @@ test("where the copies and the builds lie, settings files are there under many n
   for (const path of DOTENVS) assert.match((await at(path)).text, /^DB_PASSWORD=/m, path);
   for (const path of SCRIPTS) assert.match((await at(path)).type, /javascript/, path);
   assert.match((await at("/compose.yaml")).text, /^services:\n {2}app:\n {4}image: floor:/m);
+  // The file of a service has the fields of that service.
+  const fields = { "/twilio.json": "auth_token", "/stripe-credentials.json": "webhook_secret", "/anthropic.json": "max_tokens", "/openai.json": "organization", "/sendgrid.json": "templates", "/mailgun-config.json": "domain", "/firebase-config.dev.json": "projectId", "/ormconfig.json": "entities" };
+  const shapes = new Set();
+  for (const [path, field] of Object.entries(fields)) {
+    const { text, json, place } = await at(path);
+    assert.ok(Object.hasOwn(json(), field), path);
+    assert.equal(place, 0, path);
+    for (const shape of TOKENS) assert.doesNotMatch(text, shape, path);
+    assert.doesNotMatch(text, /\b(?:AC|SK|MG)[0-9a-f]{32}\b|\b(?:sk|pk|rk|whsec|key|SG|AIza)[-_.]?[A-Za-z0-9_-]{16,}/, `${path}: no value has the form of a real key`);
+    shapes.add(Object.keys(json()).join());
+  }
+  assert.equal(shapes.size, Object.keys(fields).length);
   // What a file is for, it says itself.
   assert.match((await at("/.env.staging.local")).text, /^APP_ENV=staging$/m);
   assert.equal((await at("/env.dev.json")).json().env, "development");

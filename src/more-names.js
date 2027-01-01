@@ -76,6 +76,19 @@ const SPRING = named(`(?:config/)?(?:(?:application|bootstrap)(?:-${STAGE})?\\.(
 const ALSO = { "/api/v1/settings": "/settings.json", "/wp-config.txt": "/wp-config.php" };
 const STAGES = { dev: "development", stage: "staging", test: "testing", prod: "production", live: "production" };
 
+// What the file of a service has in it, by the name of the file. No value has the form of a real key.
+const SERVICE = /^(anthropic|openai|sendgrid|mailgun|stripe|twilio|firebase-config|ormconfig)(?=[.-])/;
+const SERVICES = {
+  anthropic: () => ({ api_key: world.word, workspace: world.app, max_tokens: 1024, timeout: 60, max_retries: 2 }),
+  openai: () => ({ api_key: world.word, organization: world.app, project: world.app, temperature: 0.2, timeout: 60 }),
+  sendgrid: () => ({ api_key: world.word, from: { email: mailOf("noreply"), name: world.app }, templates: { invoice: "invoice", reset: "password-reset" }, sandbox_mode: false }),
+  mailgun: () => ({ api_key: world.word, domain: world.home || "example.com", from: mailOf("noreply"), webhook_signing_key: world.word, region: "us" }),
+  stripe: (stage) => ({ publishable_key: world.word, secret_key: world.word, webhook_secret: world.word, currency: "usd", livemode: stage === "production" }),
+  twilio: () => ({ account_sid: world.app, auth_token: world.word, messaging_service: `${world.app}-messages`, status_callback: `https://${world.home || "example.com"}/hooks/sms`, region: "us1" }),
+  "firebase-config": () => ({ apiKey: world.word, authDomain: world.home || "example.com", projectId: world.app, storageBucket: `${world.app}-files`, messagingSenderId: "0", appId: world.app }),
+  ormconfig: (stage) => ({ type: "mysql", host: "127.0.0.1", port: 3306, username: world.app, password: world.word, database: world.app, synchronize: false, logging: stage !== "production", entities: ["dist/**/*.entity.js"], migrations: ["dist/migrations/*.js"] }),
+};
+
 const compose = (when) => `# Written by the deploy job on ${new Date(when * 1000).toISOString().slice(0, 10)}.
 services:
   app:
@@ -113,10 +126,12 @@ export function settingsDecoy(pathname, host) {
   if (SCRIPTS.test(lower)) return { kind: "settings", type: "text/javascript; charset=utf-8", body: script(host, ""), when: Math.max(when, world.cloned) };
   if (COMPOSE.test(lower)) return { kind: "yml", type: "text/plain; charset=utf-8", body: compose(when), when };
   if (as === lower && ![DOTENV, JSONS, SPRING].some((names) => names.test(lower))) return null;
-  const made = fileDecoy(as, null);
   // It says what it is for, where its name does.
   const [, word] = new RegExp(`[.-](${STAGE})(?=[.]|$)`).exec(lower.slice(lower.lastIndexOf("/"))) || [];
   const stage = word && (STAGES[word] || word);
+  const [, service] = (JSONS.test(lower) && SERVICE.exec(lower.slice(lower.lastIndexOf("/") + 1))) || [];
+  if (service) return { kind: "settings", type: "application/json; charset=utf-8", body: `${JSON.stringify(SERVICES[service](stage || "production"), null, 2)}\n`, when };
+  const made = fileDecoy(as, null);
   return stage && typeof made.body === "string" ? { ...made, body: made.body.replace(/^(APP_ENV=|  "env": ")production/m, (_, start) => start + stage) } : made;
 }
 
