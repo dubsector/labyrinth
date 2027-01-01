@@ -71,7 +71,7 @@ import { isPart } from "./reading.js";
 import { spotTest, isTest } from "./selftest.js";
 import { stagesOf, limitsOf, groupsOf } from "./returning.js";
 import { pointed } from "./unseen.js";
-import { createPatience, firstFor, isHeldOut, waitFor, capFor, probeFor, roomFor } from "./patience.js";
+import { createPatience, firstFor, shownFor, isHeldOut, waitFor, capFor, probeFor, roomFor } from "./patience.js";
 import { isSignin, forgetSignins } from "./signin.js";
 import { forgetJobs } from "./jobs.js";
 import { isInside, forgetInside } from "./inside.js";
@@ -498,7 +498,7 @@ function hooks(request, env, ctx, rules, policy, said, sent = null) {
     // been learned. The kind of bot stays the client's own either way.
     pace: rules.paused.pacing
       ? undefined
-      : ({ kind, steps, tool, via, slow, long, about = 0 }) => {
+      : ({ kind, steps, tool, via, slow, long, about = 0, follows = false }) => {
           const reader = Boolean(via && via.reader);
           if (!policy && !reader) return null;
           const c = who();
@@ -514,6 +514,9 @@ function hooks(request, env, ctx, rules, policy, said, sent = null) {
             const first = firstFor(known.state, about, chosen.delayMs);
             if (first) Object.assign(chosen, { meant: chosen.delayMs, delayMs: first.delayMs, most: Math.min(longest, first.most) });
           }
+          // On some names of a made-up company such an answer takes as long as this bot has waited for a file (trap.js).
+          const shown = follows && known && patience ? shownFor(known.state) : 0;
+          if (shown > chosen.delayMs || (shown && follows === "quick")) Object.assign(chosen, { shown, shownMost: Math.min(longest, roomFor(known.state, shown, { door: true }).most) });
           // An answer to what was sent goes by how it sounded (voiceFor), not
           // by its pace: nobody expects a job on a server to be quick, so a
           // slow one takes twice as long as the pacing picked.
