@@ -24,7 +24,7 @@ export const OFTEN_DAYS = DECIDE.youngDays;
 export const STEPS = ["names", "bait", "pacing", "research", "decide"];
 const TRIES = 3;
 const WINDOW_DAYS = 14;
-const PACING_DAYS = 28;
+export const PACING_DAYS = 28;
 
 const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
 const emptyJob = () => ({ v: 1, day: "", step: 0, tries: 0, log: [] });
@@ -86,6 +86,58 @@ async function caughtBy(env) {
     out.set(path, Math.max(out.get(path) || 0, Number(r.caught) || 0));
   }
   return out;
+}
+
+// How long each kind of bot was held by each way of pacing, and where they gave up.
+// only: one more condition, for the records of some sites.
+export async function pacingRows(env, only = "") {
+  // blob10 is the kind of bot, blob11 the pacing it was given. double2 is ms
+  // held, double3 whether it stayed to the end, double4 the ms planned.
+  const paced = `FROM ${datasetOf(env)} WHERE ${since(env, PACING_DAYS)}${only} AND blob11 != '' AND blob20 = '' AND double2 > 0`;
+  const cap = DEFAULTS.capMs;
+  // Analytics Engine wants both answers of an if() to be of one type, and a
+  // plain number is not of the type of a column. Made from the column, it is.
+  const capped = `if(ms > ${cap}, ms * 0 + ${cap}, ms)`;
+  let arms;
+  try {
+    // Time held per bot first, then bots and totals per way of pacing.
+    arms = await sql(
+      env,
+      `SELECT type, tag, count() AS bots, sum(${capped}) AS total, sum(${capped} * ${capped}) AS sq FROM (` +
+        `SELECT blob10 AS type, blob11 AS tag, index1 AS ip, sum(double2 * _sample_interval) AS ms ${paced} GROUP BY type, tag, ip` +
+        `) GROUP BY type, tag ORDER BY bots DESC LIMIT 2000`
+    );
+    arms = arms.map((r) => ({ type: r.type, tag: r.tag, bots: Number(r.bots), sum: Number(r.total), sq: Number(r.sq) }));
+  } catch (err) {
+    // The simpler form of the same question, without the spread between bots.
+    console.log("labyrinth", "pacing fell back to the simpler query:", String(err && err.message));
+    arms = await sql(
+      env,
+      `SELECT blob10 AS type, blob11 AS tag, count(DISTINCT index1) AS bots, sum(double2 * _sample_interval) AS total ${paced} GROUP BY type, tag ORDER BY bots DESC LIMIT 2000`
+    );
+    arms = arms.map((r) => ({ type: r.type, tag: r.tag, bots: Number(r.bots), sum: Number(r.total) }));
+  }
+  const waits = await sql(
+    env,
+    `SELECT blob10 AS type, double3 AS completed, floor(if(double3 > 0, double4, double2) / 1000) AS sec, sum(_sample_interval) AS n ` +
+      `${paced} AND double4 > 0 GROUP BY type, completed, sec ORDER BY n DESC LIMIT 5000`
+  );
+  // The same for the answers to what bots sent (blob20). A failure here costs
+  // only this part.
+  let says = [];
+  try {
+    const heard = `FROM ${datasetOf(env)} WHERE ${since(env, PACING_DAYS)}${only} AND blob11 != '' AND blob20 != '' AND double2 > 0`;
+    says = await sql(
+      env,
+      `SELECT type, tag, count() AS bots, sum(${capped}) AS total, sum(${capped} * ${capped}) AS sq FROM (` +
+        `SELECT blob10 AS type, blob11 AS tag, index1 AS ip, sum(double2 * _sample_interval) AS ms ${heard} GROUP BY type, tag, ip` +
+        `) GROUP BY type, tag ORDER BY bots DESC LIMIT 1000`
+    );
+    says = says.map((r) => ({ type: r.type, tag: r.tag, bots: Number(r.bots), sum: Number(r.total), sq: Number(r.sq) }));
+  } catch (err) {
+    console.log("labyrinth", "nothing learned from the answers today:", String(err && err.message));
+  }
+  return { arms, waits, says };
 }
 
 const steps = {
@@ -168,54 +220,12 @@ const steps = {
   async pacing(env, work, now) {
     const rules = normalizeRules(await work.get(KEYS.rules));
     if (rules.paused.pacing) return "pacing is switched off";
-    // blob10 is the kind of bot, blob11 the pacing it was given. double2 is ms
-    // held, double3 whether it stayed to the end, double4 the ms planned.
-    const paced = `FROM ${datasetOf(env)} WHERE ${since(env, PACING_DAYS)} AND blob11 != '' AND blob20 = '' AND double2 > 0`;
-    const cap = DEFAULTS.capMs;
-    // Analytics Engine wants both answers of an if() to be of one type, and a
-    // plain number is not of the type of a column. Made from the column, it is.
-    const capped = `if(ms > ${cap}, ms * 0 + ${cap}, ms)`;
-    let arms;
-    try {
-      // Time held per bot first, then bots and totals per way of pacing.
-      arms = await sql(
-        env,
-        `SELECT type, tag, count() AS bots, sum(${capped}) AS total, sum(${capped} * ${capped}) AS sq FROM (` +
-          `SELECT blob10 AS type, blob11 AS tag, index1 AS ip, sum(double2 * _sample_interval) AS ms ${paced} GROUP BY type, tag, ip` +
-          `) GROUP BY type, tag ORDER BY bots DESC LIMIT 2000`
-      );
-      arms = arms.map((r) => ({ type: r.type, tag: r.tag, bots: Number(r.bots), sum: Number(r.total), sq: Number(r.sq) }));
-    } catch (err) {
-      // The simpler form of the same question, without the spread between bots.
-      console.log("labyrinth", "pacing fell back to the simpler query:", String(err && err.message));
-      arms = await sql(
-        env,
-        `SELECT blob10 AS type, blob11 AS tag, count(DISTINCT index1) AS bots, sum(double2 * _sample_interval) AS total ${paced} GROUP BY type, tag ORDER BY bots DESC LIMIT 2000`
-      );
-      arms = arms.map((r) => ({ type: r.type, tag: r.tag, bots: Number(r.bots), sum: Number(r.total) }));
-    }
-    const waits = await sql(
-      env,
-      `SELECT blob10 AS type, double3 AS completed, floor(if(double3 > 0, double4, double2) / 1000) AS sec, sum(_sample_interval) AS n ` +
-        `${paced} AND double4 > 0 GROUP BY type, completed, sec ORDER BY n DESC LIMIT 5000`
-    );
-    // The same for the answers to what bots sent (blob20). A failure here costs
-    // only this part.
-    let says = [];
-    try {
-      const heard = `FROM ${datasetOf(env)} WHERE ${since(env, PACING_DAYS)} AND blob11 != '' AND blob20 != '' AND double2 > 0`;
-      says = await sql(
-        env,
-        `SELECT type, tag, count() AS bots, sum(${capped}) AS total, sum(${capped} * ${capped}) AS sq FROM (` +
-          `SELECT blob10 AS type, blob11 AS tag, index1 AS ip, sum(double2 * _sample_interval) AS ms ${heard} GROUP BY type, tag, ip` +
-          `) GROUP BY type, tag ORDER BY bots DESC LIMIT 1000`
-      );
-      says = says.map((r) => ({ type: r.type, tag: r.tag, bots: Number(r.bots), sum: Number(r.total), sq: Number(r.sq) }));
-    } catch (err) {
-      console.log("labyrinth", "nothing learned from the answers today:", String(err && err.message));
-    }
+    let sums = await pacingRows(env);
+    // What the site saw before it moved to this account (before.js).
+    const had = env.LABYRINTH_BEFORE ? await env.LABYRINTH_BEFORE("pacing") : null;
+    if (had) sums = (await import("./before.js")).addPacing(sums, had);
     const before = normalizePolicy(await work.get(KEYS.pacing), bounds(env));
-    const next = learn(before, { arms, waits, says }, { now: Math.floor(now / 1000), seed: Math.floor(now / 86400000) });
+    const next = learn(before, sums, { now: Math.floor(now / 1000), seed: Math.floor(now / 86400000) });
     work.set(KEYS.pacing, next);
     return `${next.types["*"].bots} bots looked at, ${Object.keys(next.types).length - 1} kinds of bot paced on their own`;
   },

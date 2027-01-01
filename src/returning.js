@@ -115,17 +115,27 @@ export function stagesFrom(rows) {
   return networks;
 }
 
-export async function noteReturning(env) {
-  if (!env.LABYRINTH_KV || !canQuery(env)) return "skipped";
+export const RETURNING_DAYS = 30;
+// Each address with its first and last day, and where it gave up. only: one more
+// condition, for the records of some sites.
+export function returningRows(env, only = "") {
   // double2 is ms held, double3 whether it stayed to the end. Both answers of
   // an if() have to be of one type, so the plain numbers are made from the column.
   const quit = `double3 = 0 AND double2 >= ${PATIENCE.earlyMs}`;
-  const rows = await sql(
+  return sql(
     env,
     `SELECT index1 AS ip, min(toUnixTimestamp(timestamp)) AS first, max(toUnixTimestamp(timestamp)) AS last, ` +
       `sum(if(${quit}, 1, 0)) AS quits, min(if(${quit}, double2, double2 * 0 + 1000000000)) AS least, max(if(${quit}, double2, double2 * 0)) AS most FROM ${datasetOf(env)} ` +
-      `WHERE timestamp > NOW() - INTERVAL '30' DAY${withoutIgnored(env)} GROUP BY ip ORDER BY last DESC LIMIT 2000`
+      `WHERE timestamp > NOW() - INTERVAL '${RETURNING_DAYS}' DAY${withoutIgnored(env)}${only} GROUP BY ip ORDER BY last DESC LIMIT 2000`
   );
+}
+
+export async function noteReturning(env, now = Date.now()) {
+  if (!env.LABYRINTH_KV || !canQuery(env)) return "skipped";
+  let rows = await returningRows(env);
+  // What the site saw before it moved to this account (before.js).
+  const had = env.LABYRINTH_BEFORE ? await env.LABYRINTH_BEFORE("networks") : null;
+  if (had) rows = (await import("./before.js")).addNetworks(rows, had, now);
   const networks = stagesFrom(rows);
   const limits = limitsFrom(rows);
   const [doc, campaigns] = await Promise.all([readDocForChange(env, KEYS.returning), readDoc(env, KEYS.gangs).catch(() => null)]);

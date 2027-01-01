@@ -8,9 +8,9 @@
 // is checked again here, and nothing it sends changes anything outside that account
 // (withoutIgnored() in store.js): not what other sites learn, not the block list or the feed,
 // and not a report.
-import { isDashboardRole, onDashboardHost, dashboardBase, KEYS, isTogether, ofAccount, readDoc, readDocForChange } from "./store.js";
+import { isDashboardRole, onDashboardHost, dashboardBase, KEYS, isTogether, normalizeMine, ofAccount, readDoc, readDocForChange } from "./store.js";
 import { esc } from "./shell.js";
-import { DOORS, HEADER, KINDS, LINK, PUBLIC, belongsTo, isRecent, isSigned, readHeader, takeRecord } from "./link.js";
+import { DOORS, HEADER, KINDS, LEARNED, LINK, PUBLIC, belongsTo, isRecent, isSigned, readHeader, takeRecord } from "./link.js";
 import { sealOf } from "./check.js";
 import { cleanHost, normalizeSites } from "./sites-list.js";
 
@@ -143,7 +143,8 @@ export async function changeAccount(env, act, form, now = Date.now()) {
   const taken = sites.find((site) => others.some((a) => belongsTo(site, a.sites) || a.sites.some((theirs) => belongsTo(theirs, [site]))));
   if (taken) return `${taken} already belongs to another account here.`;
   if (act === "newkey") {
-    await run(env, "UPDATE accounts SET open = ?, gone = 0, turn = 0 WHERE id = ?", open, id);
+    // One that was withdrawn has not called yet, as far as anybody is told.
+    await run(env, "UPDATE accounts SET open = ?, heard = CASE WHEN gone > 0 THEN 0 ELSE heard END, gone = 0, turn = 0 WHERE id = ?", open, id);
     return "";
   }
   const name = cleanName(form.get("name"));
@@ -201,6 +202,7 @@ export async function atDoor(request, env, url, now = Date.now()) {
   if (!asked || typeof asked !== "object") return answer(400, { error: "form" });
   try {
     if (door === "now") return await atOnce(env, account, asked, head.turn, now);
+    if (door === "learned") return await learned(env, account, asked, head.turn, now);
     return door === "push" ? await push(env, account, asked, head.turn, now) : await config(env, account, asked, head.turn, now);
   } catch (err) {
     console.log("labyrinth", `account ${account.id}, ${door}:`, String(err && err.message));
@@ -269,10 +271,11 @@ async function push(env, account, { kind, from, to, rows }, turn, now) {
 
 // What the other account needs to know, and nothing about anybody else (handed.js). Once a
 // minute at most, as each answer reads several documents out of the day's allowance.
-async function config(env, account, { version }, turn, now) {
+async function config(env, account, { version, learned: said }, turn, now) {
   const seconds = Math.floor(now / 1000);
   const { meta } = await run(env, "UPDATE accounts SET heard = ?1, asked = ?1, turn = ?2, version = ?3 WHERE id = ?4 AND turn < ?2 AND asked <= ?1 - 60 AND open = ?5 AND gone = 0", seconds, turn, /^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(String(version)) ? String(version) : "", account.id, account.open);
   if (!meta || meta.changes !== 1) return answer(403, { error: "again" });
+  if (said) await import("./learned.js").then(({ noteLearned }) => noteLearned(env, account.id, said, now)).catch((err) => console.log("labyrinth", `account ${account.id}, what it learned:`, String(err && err.message)));
   const [{ withFresh }, { cutFor }] = await Promise.all([import("./fresh.js"), import("./handed.js")]);
   const from = withFresh(env);
   // A list that can't be read must not look like an empty one: the other account would
@@ -281,6 +284,24 @@ async function config(env, account, { version }, turn, now) {
   if (doc && doc.v !== 1) throw new Error("the list of sites is damaged");
   const { sites } = normalizeSites(doc);
   return answer(200, { probes: account.probes, misses: account.misses, docs: await cutFor(from, account.sites.filter((host) => sites.some((s) => s.host === host))) });
+}
+
+// { what }: what was learned here on its sites before they moved, a few times a day at most.
+async function learned(env, account, { what }, turn, now) {
+  const { HANDED, learnedFor, mayAsk } = await import("./learned.js");
+  if (!LEARNED.includes(what)) return answer(400, { error: "form" });
+  // First of all, as a call too many must not even cost a row.
+  if (!(await mayAsk(env, account.id, now))) return answer(429, { error: "often", most: HANDED.perDay });
+  const { meta } = await run(env, "UPDATE accounts SET heard = ?1, turn = ?2 WHERE id = ?3 AND turn < ?2 AND open = ?4 AND gone = 0", Math.floor(now / 1000), turn, account.id, account.open);
+  if (!meta || meta.changes !== 1) return answer(403, { error: "again" });
+  const from = (await import("./fresh.js")).withFresh(env);
+  // Whose addresses are left out, and which sites are here. Where that can't be read there
+  // is no answer, or it might hold the owner's own address or what came to another site.
+  const [mine, doc] = await Promise.all([KEYS.mine, KEYS.sites].map((key) => readDocForChange(from, key)));
+  if (doc && doc.v !== 1) throw new Error("the list of sites is damaged");
+  from.LABYRINTH_MINE = normalizeMine(mine);
+  const stay = normalizeSites(doc).sites.map((s) => s.host).filter((host) => !account.sites.includes(host));
+  return answer(200, await learnedFor(await withAccounts(from), account.sites, what, now, stay));
 }
 
 // The account that traps for a site, or null when this one does.

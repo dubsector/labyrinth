@@ -61,7 +61,7 @@ const menuFor = (role) => (mayBe(role || "owner", "owner") ? MENU : MENU.slice(0
 const SECTIONS = MENU.flatMap(([, list]) => list.map(([id]) => id));
 // Where the switch that was just pressed is, to come back to.
 const ASKS_CLAUDE = ["names", "unknown", "paths", "texts", "note"];
-const AT = { font: "appearance", theme: "appearance", mine: "users", add: "users", role: "users", remove: "users", others: "signin", here: "signin", look: "lookups", claude: "claude", feed: "alerts", ntfy: "alerts", server: "alerts", test: "alerts", unshare: "sharing", old: "health", connect: "accounts", accountsave: "accounts", newkey: "accounts", withdraw: "accounts" };
+const AT = { font: "appearance", theme: "appearance", mine: "users", add: "users", role: "users", remove: "users", others: "signin", here: "signin", look: "lookups", claude: "claude", feed: "alerts", ntfy: "alerts", tell: "alerts", server: "alerts", test: "alerts", unshare: "sharing", old: "health", connect: "accounts", accountsave: "accounts", newkey: "accounts", withdraw: "accounts" };
 function sectionOf(form) {
   const [act, what] = [form.get("do"), form.get("what")];
   if (act === "outside") return what === "share" ? "sharing" : ASKS_CLAUDE.includes(what) ? "claude" : "lookups";
@@ -93,6 +93,7 @@ export async function settings(request, env, ctx) {
         if (!failure && (act === "remove" || (act === "role" && !mayPress(role, "bot", "share")))) await stopTheirs(env, emailOf(email));
       }
       else if (act === "feed" || act === "ntfy") failure = await setOption(env, act, on);
+      else if (act === "tell") failure = await setOption(env, ["quiet", "used"].includes(ctx.form.get("what")) ? ctx.form.get("what") : "", on);
       else if (act === "server") failure = await setOption(env, "server", { server: ctx.form.get("server"), topic: ctx.form.get("topic") });
       else if (act === "claude") failure = await setOption(env, "claude", Object.fromEntries(["month", "day", "texts", "note"].map((name) => [name, ctx.form.get(name)])));
       else if (act === "old") failure = await dropOld(env);
@@ -161,7 +162,10 @@ export async function settings(request, env, ctx) {
     on(["signin", "signins"], () => readSignIns(env, show === "signin" ? ctx.session.email : "").catch(() => null)),
     on(["changes", "signins"], () => readNames(env).catch(() => new Map())),
     on(["health"], () => healthNow(env).catch(() => null)),
-    on(["accounts"], () => readAccounts(env).catch(() => null)),
+    on(["accounts"], async () => {
+      const all = await readAccounts(env).catch(() => null);
+      return all && { all, learned: all.length ? await (await import("./learned.js")).readLearned(env) : new Map() };
+    }),
   ]);
   const state = active && setupState(env, { email: ctx.session.name || ctx.session.email, host: ctx.url.host, active, switches });
   const view = { show, typed: failure && show === "accounts" ? ctx.form : null, where: ctx.url.host + ctx.base, accounts, ask: Number(ctx.url.searchParams.get("ask")) || 0, email: ctx.session.email, spend, limits: limitsOf(optionsDoc, env), mine: { on: !env.LABYRINTH_MINE || env.LABYRINTH_MINE.on, count: mineCount(env, { email: ctx.session.email, all }) }, options: { ...normalizeOptions(optionsDoc), ...(ctx.session.theme ? { theme: ctx.session.theme } : {}), ...(ctx.session.font ? { font: ctx.session.font } : {}) }, role, people, changes, signins, called, health, name: ctx.session.name, on: switchesOf(switches, env), alerts: normalizeAlerts(alertsDoc), read: Number(feedDoc && feedDoc.at) || 0, asked, state, bots, names, shares: normalizeShares(sharesDoc), sharing: sharingOn(switches, normalizeShares(sharesDoc)), origin: ctx.url.origin };
@@ -346,7 +350,7 @@ export function drawSettings(env, { show = SECTIONS[0], email = "", mine = { on:
               )) +
         row("The team's own visits", "Leaves out the addresses the owners sign in from, for 30 days after their last visit.", onOff({ do: "mine" }, mine.on, "The team's own visits"))
     ),
-    accounts: () => drawAccounts(accounts, { row, hidden, here, card, ago, ask, typed, address: where }),
+    accounts: () => drawAccounts(accounts && accounts.all, { learned: accounts ? accounts.learned : new Map(), row, hidden, here, card, ago, ask, typed, address: where }),
     changes: () => card(
       "Change log",
       !env.LABYRINTH_DB
@@ -389,6 +393,10 @@ export function drawSettings(env, { show = SECTIONS[0], email = "", mine = { on:
         server ? onOff({ do: "ntfy" }, options.ntfy.on, "Alerts") : "",
         `<details${server ? "" : " open"}><summary>Server, topic and test</summary>${address}<p class="note">Sends when something of Labyrinth stops working, a marked password is used, a new campaign turns up, an attack comes that never came before or a site is flagged as dangerous, and on Mondays how the week was. Never an IP address. ${tokenSet ? "Your access token is set, as a Worker secret." : "If your server wants an access token, put it in the secret <code>LABYRINTH_NTFY_TOKEN</code>."}</p>${server ? `<form method="post" action="${here}">${hidden({ do: "test" })}<button type="submit">Send a test</button></form>` : ""}</details>`
       ) +
+        ((env.LABYRINTH_ACCOUNTS || []).some((a) => !a.gone)
+          ? row("When another account goes quiet", "One message when an account has not called for half an hour, and one when it is back.", onOff({ do: "tell", what: "quiet" }, Boolean(options.ntfy.quiet), "When another account goes quiet")) +
+            row("When a marked password is used in another account", "With the name of the account and its site. Whoever took an account over could make this up, so there are two messages a day about one account at most, and six about all of them.", onOff({ do: "tell", what: "used" }, Boolean(options.ntfy.used), "When a marked password is used in another account"))
+          : "") +
         row(
           "Data feed",
           `For Wazuh and other log tools, which pick up new events with a read-only key. ${canRead ? (read ? `Last read ${ago(read)}.` : "Not read yet.") : "It needs that key first: at least 32 random characters, in the secret <code>LABYRINTH_FEED_KEY</code>."}`,
