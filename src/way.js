@@ -19,6 +19,7 @@ import { PARTS } from "./places.js";
 import { TRIALS, normalizeBoard } from "./trials.js";
 import { VITE_NAMES } from "./vite.js";
 import { isOffIn } from "./world.js";
+import { INSIDE_CSS, askInside, drawInside, normalizeInside } from "./break-ins.js";
 
 const HOUR = 3600;
 const DAY = 24 * HOUR;
@@ -117,8 +118,9 @@ export function lastWords(room, sent) {
 //   used    { ip, place }, who used which key, or 0 for a marked password
 //   rows    { ip, room, sent, bot, first, last, ms, shown } of those looked at one by one
 //   gangs   [{ id, name, ips }], kits [{ name, ips }], on { room: true }
+//   inside  who seemed to break into the old blog (break-ins.js)
 //   onward  { sent, came }: how many addresses a name sent on (onward.js), and how many came by that
-export function addUp({ parts = [], all = 0, shown = 0, back = null, used = [], rows = [], gangs = [], kits = [], on = {}, onward = null, cut = false, since = 0 }, now) {
+export function addUp({ parts = [], all = 0, shown = 0, back = null, used = [], rows = [], gangs = [], kits = [], on = {}, onward = null, inside: broke = null, cut = false, since = 0 }, now) {
   const gangOf = new Map(gangs.flatMap((g) => g.ips.map((ip) => [ip, g])));
   const kitOf = new Map(kits.flatMap((k) => k.ips.map((ip) => [ip, k])));
   const idOf = (ip) => (gangOf.has(ip) ? `campaign ${gangOf.get(ip).id}` : ip);
@@ -196,6 +198,7 @@ export function addUp({ parts = [], all = 0, shown = 0, back = null, used = [], 
     lost: list.reduce((sum, v) => sum + inside(v).slice(1).reduce((ms, [, r]) => ms + r.ms, 0), 0),
     deepest: deepest && depth.get(deepest) > 1 ? { n: depth.get(deepest), at: deepest.last, ...(gangOf.has(deepest.ip) ? { gang: gangOf.get(deepest.ip).id, name: gangOf.get(deepest.ip).name } : { ip: deepest.ip }) } : null,
     ...(onward ? { onward } : {}),
+    ...(broke ? { inside: broke } : {}),
     parts: table,
     stops: [...stops].sort((a, b) => b[1] - a[1]).slice(0, WAY.stops).map(([what, n]) => ({ what, n })),
     ways: [...ways].map(([way, group]) => ({ way: way.split(" "), n: group.length, ms: Math.round(group.reduce((sum, v) => sum + lost(v), 0) / group.length), who: mostly(group) })).sort((a, b) => b.n - a.n || b.way.length - a.way.length).slice(0, WAY.ways),
@@ -236,12 +239,15 @@ export async function noteWay(env, { now = Date.now() } = {}) {
     ? await sql(env, `SELECT if(blob2 = 'onward', 1, 0) AS leaving, count(DISTINCT index1) AS v ${from} AND (blob2 = 'onward' OR blob20 LIKE '%${BY_REDIRECT}%') GROUP BY leaving LIMIT 2`).catch((err) => void console.log("labyrinth", "way: who was sent on could not be counted:", String(err && err.message)) || null)
     : null;
   const ledOn = (leaving) => count(((led || []).find((r) => count(r.leaving) === leaving) || {}).v);
+  // Where somebody can seem to get in, or could until not long ago.
+  const open = stories.some(([, story]) => !isOffIn(story, "blog") && !isOffIn(story, "breakin")) || Boolean(((await readDoc(env, KEYS.way)) || {}).inside?.in);
+  const inside = open ? await askInside((query) => sql(env, query), from).catch((err) => void console.log("labyrinth", "way: the fake break-ins could not be counted:", String(err && err.message)) || null) : null;
   const [total = {}] = all;
   const made = addUp(
     {
       parts: partsOf(kinds, Object.fromEntries(many)), all: total.v, since: total.first, shown: (shown[0] || {}).v, back: back ? (back[0] || {}).v || 0 : null, used, gangs,
       rows: rows.map((r) => ({ ...r, room: roomFor(r.kind, String(r.sent).includes("|portal|")) })), kits,
-      on: roomsOn(companies, Object.fromEntries(stories)), onward: led && { sent: ledOn(1), came: ledOn(0) }, cut: far.length >= WAY.visitors || rows.length >= WAY.rows,
+      on: roomsOn(companies, Object.fromEntries(stories)), onward: led && { sent: ledOn(1), came: ledOn(0) }, inside, cut: far.length >= WAY.visitors || rows.length >= WAY.rows,
     },
     Math.floor(now / 1000)
   );
@@ -261,6 +267,7 @@ export function normalizeWay(doc) {
     depth: [0, 1, 2].map((i) => count(Array.isArray(d.depth) ? d.depth[i] : 0)), back: d.back === null || d.back === undefined ? null : count(d.back), lost: count(d.lost),
     deepest: gone && count(gone.n) ? { n: count(gone.n), at: count(gone.at), gang: count(gone.gang), name: text(gone.name), ip: ADDRESS.test(gone.ip || "") ? gone.ip : "" } : null,
     onward: d.onward && typeof d.onward === "object" ? { sent: count(d.onward.sent), came: count(d.onward.came) } : null,
+    inside: normalizeInside(d.inside),
     parts: list(d.parts, 40).filter((r) => nameOf(r.id)).map((r) => ({ id: r.id, v: count(r.v), on: count(r.on), ms: count(r.ms), keys: r.keys === null || r.keys === undefined ? null : count(r.keys) })),
     stops: list(d.stops, WAY.stops).map((r) => ({ what: text(r.what), n: count(r.n) })),
     ways: list(d.ways, WAY.ways).map((r) => ({ way: (Array.isArray(r.way) ? r.way : []).filter(nameOf), n: count(r.n), ms: count(r.ms), who: text(r.who) })).filter((r) => r.way.length),
@@ -358,7 +365,7 @@ export function drawWay(doc, { bot = "", board = null } = {}) {
         "full"
       )
     : "";
-  return `${lead}${tiles}${cards}<div class="grid">${modules}${ways}</div>`;
+  return `${lead}${tiles}${cards}<div class="grid">${modules}${ways}</div>${drawInside(d.inside, { bot, days })}`;
 }
 // A name that does not fit goes on in the next line, as a cut one says nothing here.
 export const WAY_CSS = `.whole{margin:0 0 1.25rem}.whole .row{padding:.15rem 0}.whole .row .lbl{white-space:normal}`;
@@ -367,5 +374,5 @@ export async function way(request, env, ctx) {
   const [doc, board] = await Promise.all([KEYS.way, KEYS.trials].map((key) => readDoc(env, key)));
   const nonce = freshNonce();
   const body = heading(ctx.session, ctx.base, "learn") + views(ctx.base, "way") + drawWay(doc, { bot: `${ctx.base}/bot`, board }) + `<div id="tip" hidden></div>`;
-  return htmlResponse(page("Labyrinth: through the maze", body, { app: ctx.base, css: REPORT_CSS + VIEWS_CSS + WAY_CSS, script: REPORT_JS, nonce }), 200, [secure(nonce)]);
+  return htmlResponse(page("Labyrinth: through the maze", body, { app: ctx.base, css: REPORT_CSS + VIEWS_CSS + WAY_CSS + INSIDE_CSS, script: REPORT_JS, nonce }), 200, [secure(nonce)]);
 }
