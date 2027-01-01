@@ -10,6 +10,7 @@
 // plain letters is ever shown again. No address that somebody names is visited.
 import { HTML, escapeHtml } from "./decoys.js";
 import { newsPage, postPage, themeStyles, uploadsPage, readmePage, plainPage, WRITER } from "./blog-pages.js";
+import { configOf, feed, logOf, papersOf, pluginReadme, pluginsOf, told } from "./blog-files.js";
 import { ICONS, styles } from "./blog-look.js";
 import { hmac, utf8 } from "./hmac.js";
 import { blogAt } from "./maze.js";
@@ -27,7 +28,8 @@ export function blogOf(secret, host) {
   const seed = hmac(secret, utf8(`blog|${host}`)).reduce((h, b) => Math.imul(h ^ b, 0x01000193) >>> 0, 0x811c9dc5);
   const n = numbers(seed);
   const names = [...new Set(world.story.people.map(([name]) => name))];
-  return { seed: seed >>> 4, version: n.one(VERSIONS), users: n.some(names, 2).map((name) => ({ name, login: name.toLowerCase() })) };
+  const its = { seed: seed >>> 4, version: n.one(VERSIONS), users: n.some(names, 2).map((name) => ({ name, login: name.toLowerCase() })) };
+  return { ...its, plugins: pluginsOf(its).map(({ slug, version }) => ({ slug, version })) };
 }
 
 // ---- the pages ------------------------------------------------------------------------------
@@ -256,6 +258,7 @@ export function answer(request, url, visit, { secret, host, sent = null }) {
   const lost = /^(lostpassword|retrievepassword|rp|resetpass)$/.test(query("action"));
   // What comes in another way than a form does is answered like a visit: the program behind it does not look.
   if (sent && sent.method === "POST" && what === "programs") return { decoy: called(sent, visit, its) };
+  if (sent && what === "json") return { decoy: made(visit, JSON.stringify({ code: "rest_not_logged_in", message: "You are not currently logged in.", data: { status: 401 } }), "sent something to the blog's own interface", { status: 401, type: "application/json; charset=UTF-8" }) };
   if (sent && sent.method === "POST" && what === "login") return { decoy: guessed(sent, visit, its, at, lost) };
   Object.assign(visit, { next: {}, same: true });
   // A page to read says nothing about keeping it.
@@ -270,8 +273,32 @@ export function answer(request, url, visit, { secret, host, sent = null }) {
   }
   if (what === "theme") return { decoy: made(visit, themeStyles(its.version), "", { type: "text/css", quick: true, headers: { "cache-control": "public, max-age=31536000" } }) };
   if (what === "uploads") {
-    const body = uploadsPage(its, url.pathname);
+    const body = uploadsPage(its, url.pathname, papersOf(its, at));
     return body ? shown(body, "looked into the open folder of the blog") : { none: true };
+  }
+  if (what === "paper") {
+    const paper = papersOf(its, at).find(({ folder, name }) => url.pathname === `/wp-content/uploads/${folder}${name}`);
+    return paper ? shown(paper.body, `took a file from the open folder of the blog: ${paper.name}`, { type: "application/pdf" }) : { none: true };
+  }
+  if (what === "author") {
+    const by = its.users.find(({ login }) => url.pathname === `/author/${login}/`);
+    return by ? shown(newsPage(its, at, by), "asked what one person wrote on the blog", { parts: true }) : { none: true };
+  }
+  // Nothing at all, as the real one says there.
+  if (what === "silence") return shown("", "looked into a folder of the blog");
+  if (what === "plugin") {
+    const [, , , slug, file] = url.pathname.split("/");
+    const text = pluginReadme(its, slug);
+    if (text === null) return { none: true };
+    if (file === "assets") return { decoy: made(visit, `.${slug}{display:block;box-sizing:border-box}\n`, "", { type: "text/css", quick: true, headers: { "cache-control": "public, max-age=31536000" } }) };
+    return file ? shown(text, `asked which version of a plugin is there: ${slug}`, { type: "text/plain", leads: 1 }) : shown("", `looked into the folder of a plugin: ${slug}`);
+  }
+  if (what === "config") return shown(configOf(its), "took an old copy of the blog's settings", { type: "text/plain" });
+  if (what === "log") return shown(logOf(its), "read the error log of the blog", { type: "text/plain", parts: true });
+  if (what === "feed") return url.pathname.endsWith("/") ? shown(feed(its, at), "read the feed of the blog", { type: "application/rss+xml; charset=UTF-8" }) : { decoy: sendOn(visit, `https://${at}${url.pathname}/`, "wanted the feed of the blog", 301) };
+  if (what === "json") {
+    const { status, body } = told(its, at, url.pathname);
+    return shown(JSON.stringify(body).replaceAll("/", "\\/"), /users/.test(url.pathname) ? "asked who writes on the blog" : "asked the blog's own interface", { status, type: "application/json; charset=UTF-8" });
   }
   if (what === "readme") return shown(readmePage(at, Boolean(world.story.logo)), "asked what the blog is made with");
   if (what === "writer") return { decoy: made(visit, WRITER, "asked whether there is a blog", { type: "application/xml", leads: 1 }) };

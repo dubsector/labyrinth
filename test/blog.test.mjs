@@ -263,3 +263,81 @@ test("the news page leads to five posts from years ago, and all of it tells the 
   for (const [, name] of folder.text.matchAll(/href="(20\d\d\/)"/g)) assert.equal((await ask(`/wp-content/uploads/${name}`)).status, 200);
   assert.ok((await ask("/wp-content/uploads/2019/")).none);
 });
+
+test("who wrote a post is a name that the sign-in page knows", async () => {
+  const ask = firm();
+  const news = await ask("/news/");
+  const posts = new Set([...news.text.matchAll(/href="https:\/\/firm\.test(\/20\d\d\/\d\d\/[a-z0-9-]+\/)"/g)].map(([, at]) => at));
+  const names = new Set(JSON.parse((await ask("/wp-json/wp/v2/users")).text).map(({ slug }) => slug));
+  for (const at of posts) names.add(/rel="author">([a-z]+)</.exec((await ask(at)).text)[1]);
+  for (const [, name] of (await ask("/feed/")).text.matchAll(/<dc:creator><!\[CDATA\[([a-z]+)\]/g)) names.add(name);
+  assert.equal(names.size, 2);
+  for (const name of names) {
+    const res = await ask("/wp-login.php", { body: guess(name) });
+    assert.ok(res.text.includes(`The password you entered for the username <strong>${name}</strong> is incorrect.`), name);
+    assert.equal((await ask(`/author/${name}/`)).status, 200);
+  }
+  assert.ok((await ask("/author/nobody/")).none);
+});
+
+test("the plugins tell one version everywhere, and one with holes only where the owner wants that", async () => {
+  const told = async (ask) => {
+    const out = {};
+    for (const [, slug, version] of (await ask("/news/")).text.matchAll(/plugins\/([a-z-]+)\/assets\/css\/style\.css\?ver=([\d.]+)/g)) {
+      const readme = await ask(`/wp-content/plugins/${slug}/readme.txt`);
+      assert.match(readme.headers.get("content-type"), /^text\/plain/);
+      assert.ok(readme.text.includes(`Stable tag: ${version}\n`), slug);
+      assert.equal((await ask(`/wp-content/plugins/${slug}/`)).text, "");
+      out[slug] = version;
+    }
+    return out;
+  };
+  const plain = await told(firm());
+  const marked = await told(firm({ story: { ...STORY, marked: true } }));
+  assert.equal(Object.keys(plain).length, 4);
+  assert.deepEqual(Object.keys(plain), Object.keys(marked));
+  for (const slug of Object.keys(plain)) assert.notEqual(plain[slug], marked[slug], slug);
+  assert.ok((await firm()("/wp-content/plugins/not-there/readme.txt")).none);
+});
+
+test("all that the open folder shows is there, and no file of the blog holds a key or a password", async () => {
+  const ask = firm();
+  const seen = [];
+  const walk = async (at) => {
+    const page = await ask(at);
+    assert.equal(page.status, 200, at);
+    seen.push(page.text);
+    for (const [, name] of page.text.matchAll(/<a href="([^".][^"]*)"/g)) {
+      if (name.endsWith("/")) await walk(at + name);
+      else {
+        const file = await ask(at + name);
+        assert.ok(file.status === 200 && file.text.startsWith("%PDF-"), at + name);
+        seen.push(file.text);
+      }
+    }
+  };
+  await walk("/wp-content/uploads/");
+  const log = await ask("/wp-content/debug.log");
+  assert.ok(log.status === 200 && log.text.length < 65536 && log.text.split("\n").length > 100);
+  seen.push(log.text, (await ask("/feed/")).text, (await ask("/wp-json/")).text, (await ask("/wp-json/wp/v2/posts")).text);
+  for (const text of seen) assert.doesNotMatch(text, /password\s*[=:]|secret|api[_-]?key|AKIA|BEGIN [A-Z ]*PRIVATE/i);
+});
+
+test("the blog's own interface answers in its words, and takes nothing", async () => {
+  const ask = firm();
+  const code = async (at, more) => { const res = await ask(at, more); return [res.status, JSON.parse(res.text).code]; };
+  assert.deepEqual(await code("/wp-json/wp/v2/users/me"), [401, "rest_not_logged_in"]);
+  assert.deepEqual(await code("/wp-json/wp/v2/users/999"), [404, "rest_user_invalid_id"]);
+  assert.deepEqual(await code("/wp-json/none/v1"), [404, "rest_no_route"]);
+  assert.deepEqual(await code("/wp-json/wp/v2/users", { body: "username=a&password=b" }), [401, "rest_not_logged_in"]);
+  assert.equal((await ask("/wp-admin/admin-ajax.php", { body: "action=x" })).text, "0");
+});
+
+test("an old copy of the blog's settings belongs to the same blog, and an info page is not there", async () => {
+  const ask = firm();
+  for (const end of [".bak", ".old", "~"]) {
+    const copy = await ask(`/wp-config.php${end}`);
+    assert.ok(copy.status === 200 && copy.kind === "blog" && copy.text.includes("define( 'DB_NAME', 'floor_news' );"), end);
+  }
+  assert.ok((await ask("/wp-admin/phpinfo.php")).none);
+});

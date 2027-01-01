@@ -51,6 +51,15 @@ export function blogAt(pathname) {
   if (Object.hasOwn(BLOG, pathname)) return BLOG[pathname];
   if (/^\/20\d\d\/[01]\d\/[a-z0-9-]{3,70}\/$/.test(pathname)) return "post";
   if (/^\/wp-content\/uploads\/(?:20\d\d\/(?:[01]\d\/)?)?$/.test(pathname)) return "uploads";
+  if (/^\/wp-content\/uploads\/20\d\d\/[01]\d\/[a-z-]{3,40}\.pdf$/.test(pathname)) return "paper";
+  if (/^\/(?:news\/)?feed\/?$/.test(pathname)) return "feed";
+  if (/^\/wp-json(?:\/|$)/.test(pathname)) return "json";
+  if (/^\/author\/[a-z]{2,20}\/$/.test(pathname)) return "author";
+  if (/^\/wp-content\/(?:plugins\/|themes\/)?$/.test(pathname)) return "silence";
+  if (/^\/wp-content\/plugins\/[a-z0-9-]{2,60}\/(?:readme\.txt|assets\/css\/style\.css)?$/.test(pathname)) return "plugin";
+  if (pathname === "/wp-content/debug.log") return "log";
+  if (/^\/wp-config\.php(?:\.(?:bak|old|save|orig|txt)|~)$/.test(pathname)) return "config";
+  if (/^\/wp-admin\/(?:php_?info|info|test)\.php$/.test(pathname)) return "nothing";
   if (!pathname.startsWith("/wp-admin/")) return "";
   return /^\/wp-admin\/(?:[\w-]{1,60}\/){0,4}(?:[\w-]{1,60}\.php)?$/.test(pathname) ? "admin" : "nothing";
 }

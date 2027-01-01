@@ -49,6 +49,7 @@ const longDay = (at) => new Date(at * 1000).toLocaleDateString("en-US", { timeZo
 const iso = (at) => new Date(at * 1000).toISOString().replace(".000Z", "+00:00");
 
 function shell(its, host, { title, classes, body }) {
+  const { plugins } = its;
   const name = escapeHtml(world.name);
   const from = `https://${host}`;
   return `<!doctype html>
@@ -59,6 +60,8 @@ function shell(its, host, { title, classes, body }) {
 	<title>${title} &#8211; ${name}</title>
 <meta name='robots' content='max-image-preview:large, noindex' />
 <link rel='stylesheet' id='twenty-twenty-one-style-css' href='${from}/wp-content/themes/twentytwentyone/style.css?ver=${themeOf(its.version)}' media='all' />
+<link rel="alternate" type="application/rss+xml" title="${name} &raquo; Feed" href="${from}/feed/" />
+${plugins.map(({ slug, version }) => `<link rel='stylesheet' id='${slug}-css' href='${from}/wp-content/plugins/${slug}/assets/css/style.css?ver=${version}' media='all' />\n`).join("")}<link rel="https://api.w.org/" href="${from}/wp-json/" />
 <link rel="EditURI" type="application/rsd+xml" title="RSD" href="${from}/xmlrpc.php?rsd" />
 <link rel="wlwmanifest" type="application/wlwmanifest+xml" href="${from}/wp-includes/wlwmanifest.xml" />
 <meta name="generator" content="WordPress ${its.version}" />
@@ -106,11 +109,12 @@ ${postsOf(its).map((post) => `			<li><a href="${from}${post.path}">${escapeHtml(
 const posted = (post) => `<span class="posted-on">Published <time class="entry-date published updated" datetime="${iso(post.at)}">${longDay(post.at)}</time></span>`;
 const paragraphs = (post) => post.text.map((text) => `<p>${escapeHtml(text)}</p>`).join("\n\n\n\n");
 
-export const newsPage = (its, host) =>
+// With `by`, only what that one wrote.
+export const newsPage = (its, host, by = null) =>
   shell(its, host, {
-    title: "News",
-    classes: "blog",
-    body: postsOf(its).map((post) => `
+    title: by ? by.login : "News",
+    classes: by ? `archive author author-${by.login}` : "blog",
+    body: (by ? `<header class="page-header alignwide"><h1 class="page-title">Author: <span class="vcard">${by.login}</span></h1></header>` : "") + postsOf(its).filter((post) => !by || post.by === by).map((post) => `
 <article id="post-${post.id}" class="post-${post.id} post type-post status-publish format-standard hentry category-uncategorized entry">
 	<header class="entry-header">
 		<h2 class="entry-title default-max-width"><a href="https://${host}${post.path}">${escapeHtml(post.title)}</a></h2>	</header><!-- .entry-header -->
@@ -141,7 +145,7 @@ export function postPage(its, host, pathname) {
 	</div><!-- .entry-content -->
 
 	<footer class="entry-footer default-max-width">
-		<div class="posted-by">${posted(post)}<span class="byline">By ${escapeHtml(post.by.login)}</span></div>	</footer><!-- .entry-footer -->
+		<div class="posted-by">${posted(post)}<span class="byline">By <a href="https://${host}/author/${post.by.login}/" rel="author">${post.by.login}</a></span></div>	</footer><!-- .entry-footer -->
 </article><!-- #post-${post.id} -->
 
 <div id="comments" class="comments-area default-max-width show-avatars">
@@ -168,7 +172,7 @@ Text Domain: twentytwentyone
 body{margin:0;background-color:#d1e4dd;color:#28303d;font-size:1.25rem;font-weight:normal;text-align:left;-webkit-font-smoothing:antialiased}a{color:#28303d;text-underline-offset:3px;text-decoration-skip-ink:all}a:hover{text-decoration-style:dotted}p{margin:0;line-height:1.7}h1,h2{margin:0;font-weight:300;line-height:1.3}
 .screen-reader-text{border:0;clip:rect(1px,1px,1px,1px);height:1px;margin:-1px;overflow:hidden;padding:0;position:absolute!important;width:1px}
 .site-header,.widget-area,.site-footer{max-width:calc(100vw - 50px);margin-left:auto;margin-right:auto}.site-header{padding-top:30px;padding-bottom:90px}.site-title{font-size:1.5rem;line-height:1.3;text-transform:uppercase}.site-title a{color:#39414d;text-decoration:none}.site-title a:hover{text-decoration:underline}.site-description{font-size:1.125rem;line-height:1.4;color:#39414d;margin-top:5px}
-.entry{margin-bottom:90px}.entry-header,.entry-content,.entry-footer,.comments-area{max-width:calc(100vw - 50px);margin-left:auto;margin-right:auto}.entry-title{font-size:2.25rem;overflow-wrap:break-word}.entry-title a{color:#39414d;text-underline-offset:.15em}.singular .entry-title{font-size:2.5rem}.singular .entry-header{border-bottom:3px solid #28303d;padding-bottom:60px;margin-bottom:90px}.entry-content{margin-top:30px}.entry-content p+p{margin-top:30px}
+.page-header{max-width:min(calc(100vw - 50px),1240px);margin:0 auto 90px;border-bottom:3px solid #28303d;padding-bottom:60px}.page-title{font-size:2.25rem}.entry{margin-bottom:90px}.entry-header,.entry-content,.entry-footer,.comments-area{max-width:calc(100vw - 50px);margin-left:auto;margin-right:auto}.entry-title{font-size:2.25rem;overflow-wrap:break-word}.entry-title a{color:#39414d;text-underline-offset:.15em}.singular .entry-title{font-size:2.5rem}.singular .entry-header{border-bottom:3px solid #28303d;padding-bottom:60px;margin-bottom:90px}.entry-content{margin-top:30px}.entry-content p+p{margin-top:30px}
 .entry-footer{margin-top:30px;padding-top:20px;padding-bottom:30px;border-bottom:3px solid #28303d;font-size:1rem}.singular .entry-footer{border-top:3px solid #28303d;border-bottom:0;margin-top:90px}.entry-footer span{display:block}.no-comments{margin-bottom:90px;font-size:1.125rem}
 .widget-area{border-top:3px solid #28303d;padding-top:60px;font-size:1.125rem}.widget-title{font-size:1.125rem;font-weight:700;line-height:1.3}.widget ul{list-style:none;margin:20px 0 40px;padding:0}.widget li{line-height:1.4;margin:10px 0}.site-footer{padding:20px 0 30px}.site-info{border-top:3px solid #28303d;padding-top:30px;font-size:1rem}.site-name{font-size:1.25rem;text-transform:uppercase}.site-name a{text-decoration:none}.powered-by{margin-top:10px}
 @media only screen and (min-width:482px){.site-header,.widget-area,.site-footer{max-width:min(calc(100vw - 100px),1240px)}.entry-header,.entry-content,.entry-footer,.comments-area{max-width:min(calc(100vw - 100px),610px)}.singular .entry-header{max-width:min(calc(100vw - 100px),1240px)}}
@@ -179,9 +183,9 @@ body{margin:0;background-color:#d1e4dd;color:#28303d;font-size:1.25rem;font-weig
 // ---- the open folder ----------------------------------------------------------------------------
 
 const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
-const row = (name, at) => `<a href="${name}">${name}</a>${" ".repeat(51 - name.length)}${iso(at).slice(8, 10)}-${MONTHS[new Date(at * 1000).getUTCMonth()]}-${iso(at).slice(0, 4)} ${iso(at).slice(11, 16)}                   -\n`;
+const row = (name, at, size = "-") => `<a href="${name}">${name}</a>${" ".repeat(51 - name.length)}${iso(at).slice(8, 10)}-${MONTHS[new Date(at * 1000).getUTCMonth()]}-${iso(at).slice(0, 4)} ${iso(at).slice(11, 16)}${String(size).padStart(20)}\n`;
 // Only folders that hold something are there. Null for any other.
-export function uploadsPage(its, pathname) {
+export function uploadsPage(its, pathname, papers) {
   const parts = pathname.split("/").filter(Boolean).slice(2);
   const posts = postsOf(its).filter((post) => parts.every((part, i) => post.path.split("/")[i + 1] === part));
   if (!posts.length) return null;
@@ -191,7 +195,7 @@ export function uploadsPage(its, pathname) {
 <head><title>Index of ${pathname}</title></head>
 <body>
 <h1>Index of ${pathname}</h1><hr><pre><a href="../">../</a>
-${[...held].sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, when]) => row(name, when)).join("")}</pre><hr></body>
+${[...held].sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, when]) => row(name, when)).join("")}${papers.filter(({ folder }) => pathname.endsWith(`/uploads/${folder}`)).map(({ name, at, body }) => row(name, at, body.length)).join("")}</pre><hr></body>
 </html>
 `;
 }

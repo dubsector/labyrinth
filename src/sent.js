@@ -67,7 +67,9 @@ function moduleReply(sent, ctx) {
 const sameSite = (request) => /^same-(origin|site)$/i.test(request.headers.get("sec-fetch-site") || "");
 function blogReply(sent, ctx) {
   const { visit } = ctx;
-  const made = ctx.secret && visit && visit.part === "blog" && visit.code ? visit.code.answer(ctx.request, ctx.url, visit, { secret: ctx.secret, host: ctx.host.toLowerCase().replace(/^www\./, ""), sent }) : null;
+  // An attack on what lies behind the sign-in is answered and noted as one, as everywhere else.
+  const attacks = !/^\/(?:wp-login|xmlrpc)\.php$/.test(ctx.path) && Boolean(exploitOf(ctx.request, ctx.url) || kindIn(sent.text));
+  const made = !attacks && ctx.secret && visit && visit.part === "blog" && visit.code ? visit.code.answer(ctx.request, ctx.url, visit, { secret: ctx.secret, host: ctx.host.toLowerCase().replace(/^www\./, ""), sent }) : null;
   if (made) return made.decoy || null;
   // Where the blog is, nothing else may answer for its sign-in page: that other one sometimes says that a password was right.
   // Under another spelling there is no such page, and when the day's requests run low the blog is being updated.
@@ -101,7 +103,7 @@ export const FAMILIES = [
   // `wild`: only on a site where the owner switched Minotaur mode on (see
   // sites-list.js). Anything that could get a site flagged as dangerous
   // belongs behind it.
-  { name: "blog", path: /^\/(?:wp-login|xmlrpc)\.php$/, company: true, answer: blogReply },
+  { name: "blog", path: /^\/(?:(?:wp-login|xmlrpc)\.php|wp-admin\/(?:[\w-]{1,60}\.php)?|wp-json(?:\/[\w/.-]{0,120})?)$/, company: true, answer: blogReply },
   { name: "login", path: LOGIN_PATHS, wild: true, answer: loginReply },
   { name: "graphql", path: GRAPHQL_PATHS, answer: graphqlReply },
   // By the name alone, as the list of sites may not be read yet when a copy is made.
