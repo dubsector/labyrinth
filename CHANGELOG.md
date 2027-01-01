@@ -11,6 +11,24 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
+## Maze 0.60.0 (trap-v0.60.0) and Dashboard 0.116.0 (dashboard-v0.116.0)
+
+**The Live page can show each bot the moment it comes and goes.** Until now it was a minute and a half behind. This is optional, and off until you add it.
+
+- It takes a small room that knows who is in the maze right now (a Cloudflare Durable Object). Your traps tell it beside the answer, so no bot and no site ever waits for it.
+- When the room is slow, full or switched off, the page goes back to the records by itself, as before.
+- It is inside the free plan. At 80,000 uses a day it stops until midnight UTC. **Settings, Health** says how many were used, and has the switch.
+- Only somebody who is signed in can listen. Signing out, being removed or getting another role ends the connection.
+- **With other accounts**: their bots are shown as they come too, but only while somebody has the page open. They need the new Maze and nothing else.
+
+To switch it on, in this order:
+
+1. Update the dashboard as it is. Nothing changes yet.
+2. Add the lines for the room from `wrangler.toml` to your own settings (`LABYRINTH_ROOM` and `[exports.LiveRoom]`), and deploy again. Cloudflare does not roll back to a version from before that, so later use the switch in the Settings to turn it off. Leave the lines in, as taking them out would be a change of its own.
+3. Only then update your sites. One with a Worker of its own in the same account can get the binding from `examples/site-wrangler.toml`. Other accounts only need the new Maze.
+
+Without the room, nothing has to be done and nothing changes.
+
 ## Dashboard 0.115.0 (dashboard-v0.115.0)
 
 - New on the Maze page, for a company with "Fake break-in" on: **Fake break-ins**. How many tried a password, how many seemed to get in, what they looked at and did there, and a list of who got in. It also shows when a password that one visitor found is used from another network. It is added up every three hours, with the rest of that page.
