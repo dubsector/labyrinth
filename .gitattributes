@@ -1,3 +1,6 @@
 * text=auto eol=lf
 *.png binary
 *.woff2 binary
+# Not in the packages that an install downloads: nothing there needs the tests, and a virus
+# scanner may take the samples in them for the real thing.
+/test export-ignore

@@ -18,6 +18,7 @@ answer showed.
 - **Settings, Accounts** says how many traps, names and networks an account has learned.
 - New messages in **Settings, Alerts**, both off until you turn them on: another account has gone quiet, or a marked password was used there. There are at most two a day for one account and six for all.
 - A dashboard takes up to 8 accounts now. It was 10.
+- The package that an install downloads comes without the tests. Nothing needs them there, and a virus scanner may take their samples for the real thing. A clone with git still has them.
 
 Only the Workers of other accounts need the new Maze. With one account, nothing changes.
 
