@@ -11,7 +11,7 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
-## Not released yet
+## Maze 0.59.0 (trap-v0.59.0) and Dashboard 0.114.0 (dashboard-v0.114.0)
 
 Only for a company that is all made up (Daedalus mode), and only if you switch it on:
 
@@ -19,6 +19,14 @@ Only for a company that is all made up (Daedalus mode), and only if you switch i
 - Behind it is a fake administration with posts, plugins, people and settings. Every button says that it is done, and nothing is changed by it. A plugin that somebody sends seems to be installed: where its file should be, its sender finds an empty page, and everybody else nothing.
 - This is the one place where the Maze shows that an attack worked. Nothing that is sent is run, visited, or given to anybody else. You see it on the dashboard (Payloads).
 - **Off until you switch it on**, and then think twice: the domain can get listed as hacked, and somebody may report your Cloudflare account. Use an account where nothing else is.
+
+For that company: update the Worker that serves it, and the dashboard, which has the switch. Other sites have nothing to do.
+
+## Maze 0.58.1 (trap-v0.58.1) and Dashboard 0.113.1 (dashboard-v0.113.1)
+
+- Fixed: the old blog of a made-up company is also asked for its posts and writers at the front page of the company (`/?p=9`, `/?author=1`). Where the Maze serves the whole company, its website answered there instead.
+
+Only for a made-up company with "Old blog" on: update the Worker that serves it. Other sites have nothing to do.
 
 ## Maze 0.58.0 (trap-v0.58.0) and Dashboard 0.113.0 (dashboard-v0.113.0)
 

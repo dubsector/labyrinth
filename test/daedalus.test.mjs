@@ -325,6 +325,22 @@ test("a company that cannot be read answers nothing, and never asks for a site",
   forget();
 });
 
+test("the old blog of a company is asked at the front page, and the website keeps the rest", async () => {
+  const sites = { v: 1, sites: [{ host: HOST, name: "", at: 1, minotaur: true, api: true, daedalus: 5 }] };
+  const story = makeStory(SEED, HOST, { name: "Example Co", kind: "software" });
+  for (const role of ["dashboard", "node"]) for (const on of [["blog"], []]) {
+    forget();
+    const doc = { v: 1, host: HOST, story: { ...toldOf(story), on }, contact: "security@example.com", ...makePages(story) };
+    const env = envOf(memory({ [KEYS.sites]: sites, [companyKey(HOST)]: doc }), { LABYRINTH_ROLE: role, LABYRINTH_KEY: "k".repeat(40) });
+    const title = /<title>Example Co<\/title>/;
+    for (const path of ["/", "/?utm_source=x"]) assert.match((await visit(env, `https://${HOST}${path}`)).text, title);
+    const writer = await visit(env, `https://${HOST}/?author=1`);
+    assert.equal(title.test(writer.text), !on.length);
+    assert.equal(writer.status, on.length ? 301 : 200);
+  }
+  forget();
+});
+
 test("what is made is different for every seed, and asks nothing of a visitor", () => {
   const homes = new Set();
   for (let i = 0; i < 60; i++) {

@@ -843,7 +843,10 @@ export function withLabyrinth(site, { story = null } = {}) {
       // Nor has the trap a turn where the company, or that name of it, is off.
       const part = partOf(url.hostname.toLowerCase());
       if (company && (company.off || !part)) return answerFor(company, request, url, part, mannerFor(env, url.hostname), turnAt(env, url.hostname));
-      const site = company ? { fetch: async () => answerFor(company, request, url, part, mannerFor(env, url.hostname), turnAt(env, url.hostname)) } : handler;
+      // The old blog of a company is asked for a post or a writer at the front page ("/?p=9").
+      // There the page of the website must not be in its way.
+      const at = company && part === "main" && url.pathname === "/" && blogOn(env) && blogAt("/", url.search) !== "" ? new URL("/-", url) : url;
+      const site = company ? { fetch: async () => answerFor(company, request, at, part, mannerFor(env, url.hostname), turnAt(env, url.hostname)) } : handler;
       const answer = await inFront(site, request, rawEnv, env, url, ctx);
       return company && answer ? hidden(answer, mannerFor(env, url.hostname).robots) : answer;
     },
