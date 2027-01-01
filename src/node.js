@@ -8,7 +8,7 @@
 // only the cleaned copies go along (node-payloads.js).
 // In a few other minutes of the hour it learns from its own records (before.js).
 import { KEYS, canQuery, datasetOf, missesOf, sql, withoutIgnored, writeDoc } from "./store.js";
-import { HEADER, KINDS, LEARNED, LINK, readLink, signed } from "./link.js";
+import { HEADER, KINDS, LEARNED, LINK, readLink, signed, visitsOf } from "./link.js";
 import { TRAP_VERSION } from "./version.js";
 import { normalizeSites } from "./sites-list.js";
 import { baseOf, beforeOf, countLearned, pieceFor, takePaths, takeSwitches } from "./before.js";
@@ -46,7 +46,7 @@ export function queryFor(env, kind, from, end) {
   const { texts, numbers } = KINDS[kind];
   const columns = [...texts.map((_, i) => `blob${i + 1}`), ...numbers.map((_, i) => `double${i + 1}`)];
   return (
-    `SELECT toUnixTimestamp(timestamp) AS t, index1, ${columns.join(", ")} FROM ${kind === "probes" ? datasetOf(env) : missesOf(env)} ` +
+    `SELECT toUnixTimestamp(timestamp) AS t, index1, _sample_interval AS n, ${columns.join(", ")} FROM ${kind === "probes" ? datasetOf(env) : missesOf(env)} ` +
     `WHERE toUnixTimestamp(timestamp) >= ${from} AND toUnixTimestamp(timestamp) < ${end}${kind === "probes" ? " AND double10 < 2" : ""}${withoutIgnored(env)} ORDER BY t LIMIT ${LINK.rows + 1}`
   );
 }
@@ -58,7 +58,18 @@ export function cutRows(found, end, most = LINK.rows) {
   const whole = found.filter((r) => Number(r.t) < last);
   return whole.length ? { rows: whole, next: last } : { rows: found.slice(0, most), next: last + 1 };
 }
-const packed = (kind, r) => ({ t: Number(r.t), i: String(r.index1 || "unknown"), b: KINDS[kind].texts.map((_, i) => String(r[`blob${i + 1}`] ?? "")), d: KINDS[kind].numbers.map((_, i) => Number(r[`double${i + 1}`]) || 0) });
+// The same for the visits they stand for: as many whole seconds as fit. The first second always
+// goes, and where it stands for too many by itself, the dashboard counts fewer (timesOf).
+export function cutVisits({ rows, next }, most = LINK.visits) {
+  let sum = 0;
+  const over = rows.find((r) => (sum += visitsOf(r)) > most);
+  if (!over || over.t === rows[0].t) {
+    const later = over && rows.find((r) => r.t > over.t);
+    return later ? { rows: rows.filter((r) => r.t < later.t), next: later.t } : { rows, next };
+  }
+  return { rows: rows.filter((r) => r.t < over.t), next: over.t };
+}
+const packed = (kind, r) => ({ t: Number(r.t), i: String(r.index1 || "unknown"), ...(Number(r.n) > 1 ? { n: Math.round(Number(r.n)) } : {}), b: KINDS[kind].texts.map((_, i) => String(r[`blob${i + 1}`] ?? "")), d: KINDS[kind].numbers.map((_, i) => Number(r[`double${i + 1}`]) || 0) });
 
 async function send(env, link, kind, now) {
   const seconds = Math.floor(now / 1000);
@@ -73,6 +84,7 @@ async function send(env, link, kind, now) {
   if (found.length > rows.length && found[rows.length].t < next) console.log("labyrinth", `${kind}: too many in one second, the rest of it is not sent`);
   // Fewer at a time when they are long.
   for (let most = LINK.rows; most > 1 && JSON.stringify(rows).length > LINK.bytes * 0.8; ) ({ rows, next } = cutRows(found, end, (most = Math.floor(most / 2))));
+  ({ rows, next } = cutVisits({ rows, next }));
   const { status, said } = await call(link, "push", { kind, from, to: next, rows }, now);
   // The answer to an earlier call got lost: the dashboard knows where it was.
   if (status === 409 && Number.isInteger(said.at)) await note(env, kind, said.at);

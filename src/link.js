@@ -21,6 +21,9 @@ export const LINK = {
   rows: 100,
   record: 4096,
   bytes: 256000,
+  // Visits that the records of one call may stand for. Cloudflare takes 250 points from one
+  // run of a Worker, and each visit becomes one.
+  visits: 240,
   // The least time between two calls of an account, in seconds. It calls once a minute.
   // Records wait this many seconds, until all of the same second have been saved.
   settle: 120,
@@ -86,6 +89,16 @@ export const KINDS = {
   },
   misses: { host: 7, texts: [[200, PATH], [12, WORD], [80], [400], [12, NUMBER], [120], [4, LAND], [100], [16, HEX], [16, HEX], [1, NUMBER], [20, WORD], [6, WORD]], numbers: [1, 2 ** 32, 2 ** 48], before: 2 },
 };
+// How many visits a record stands for. When one address comes very often, Cloudflare stores
+// only some of its visits, each with this number. An older Maze does not send it.
+export const visitsOf = (row) => (row && Number.isInteger(row.n) && row.n > 1 ? Math.min(row.n, LINK.visits) : 1);
+// How often each record is saved here: as often as it says, as long as all of them together
+// stay within `most`. Otherwise each gets its part of what there is, and never less than once.
+export function timesOf(counts, most) {
+  const more = counts.reduce((sum, n) => sum + n - 1, 0);
+  const room = Math.max(0, most - counts.length);
+  return more <= room ? counts : counts.map((n) => 1 + Math.floor(((n - 1) * room) / more));
+}
 const V4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
 export function isAddress(ip) {
   if (ip === "unknown") return true;

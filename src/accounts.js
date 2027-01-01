@@ -10,7 +10,7 @@
 // and not a report.
 import { isDashboardRole, onDashboardHost, dashboardBase, KEYS, isTogether, normalizeMine, ofAccount, readDoc, readDocForChange } from "./store.js";
 import { esc } from "./shell.js";
-import { DOORS, HEADER, KINDS, LEARNED, LINK, PUBLIC, belongsTo, isRecent, isSigned, readHeader, takeRecord } from "./link.js";
+import { DOORS, HEADER, KINDS, LEARNED, LINK, PUBLIC, belongsTo, isRecent, isSigned, readHeader, takeRecord, timesOf, visitsOf } from "./link.js";
 import { sealOf } from "./check.js";
 import { cleanHost, normalizeSites } from "./sites-list.js";
 
@@ -253,23 +253,34 @@ async function push(env, account, { kind, from, to, rows }, turn, now) {
   if (!Number.isInteger(from) || !Number.isInteger(to) || to <= from || to > seconds) return answer(400, { error: "form" });
   const store = kind === "probes" ? env.LABYRINTH_AE : env.LABYRINTH_MISS_AE;
   if (!store) return answer(503, { error: "later" });
-  const good = rows.map((row) => (row && row.t >= from && row.t < to ? takeRecord(kind, row, { account: account.id, sites: account.sites, now }) : null)).filter(Boolean);
+  const good = [], counts = [];
+  for (const row of rows) {
+    const record = row && row.t >= from && row.t < to ? takeRecord(kind, row, { account: account.id, sites: account.sites, now }) : null;
+    if (record) good.push(record), counts.push(visitsOf(row));
+  }
   const today = dayOf(now);
   const all = await readAccounts(env, now);
   const { taken } = all.find((a) => a.id === account.id) || { taken: 0 };
   const together = all.reduce((sum, a) => sum + a.taken, 0);
   const room = Math.max(0, Math.min(good.length, account.daily - taken, ACCOUNTS.all - together));
+  // One that stands for many visits is saved as often. Only the first half of a day's limits is
+  // for that, so that one loud address never takes the place of all the others.
+  const extra = Math.floor(Math.min(account.daily / 2 - taken, ACCOUNTS.all / 2 - together)) - room;
+  const times = timesOf(counts.slice(0, room), Math.min(LINK.visits, room + Math.max(0, extra)));
+  const visits = times.reduce((sum, n) => sum + n, 0);
   const column = kind === "probes" ? "probes" : "misses";
   const { meta } = await run(
     env,
     `UPDATE accounts SET ${column} = ?1, heard = ?2, turn = ?3, day = ?4, taken = ${TODAY("taken", "?4")} + ?5, dropped = ${TODAY("dropped", "?4")} + ?6, calls = ${TODAY("calls", "?4")}, rounds = ${TODAY("rounds", "?4")} + 1 WHERE id = ?7 AND ${column} = ?8 AND turn < ?3 AND open = ?9 AND gone = 0 AND day <= ?4 ` +
       `AND (?5 = 0 OR (${TODAY("taken", "?4")} + ?5 <= daily AND (SELECT sum(${TODAY("taken", "?4")}) FROM accounts) + ?5 <= ?10)) ` +
       `AND ${TODAY("rounds", "?4")} < ?11 AND (SELECT sum(${TODAY("rounds", "?4")}) FROM accounts) < ?12`,
-    to, seconds, turn, today, room, rows.length - room, account.id, from, account.open, ACCOUNTS.all, ACCOUNTS.rounds, ACCOUNTS.allRounds
+    to, seconds, turn, today, visits, rows.length - room, account.id, from, account.open, ACCOUNTS.all, ACCOUNTS.rounds, ACCOUNTS.allRounds
   );
   if (!meta || meta.changes !== 1) return account[column] === from ? answer(429, { error: "often" }) : answer(409, { error: "place", at: account[column] });
-  for (const record of good.slice(0, room)) store.writeDataPoint(record);
-  return answer(200, { at: to, taken: room });
+  times.forEach((n, at) => {
+    for (let i = 0; i < n; i++) store.writeDataPoint(good[at]);
+  });
+  return answer(200, { at: to, taken: visits });
 }
 
 // What bots sent there, cleaned, and what its vault says (account-payloads.js). Both count

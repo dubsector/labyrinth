@@ -11,6 +11,24 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
+## Maze 0.58.0 (trap-v0.58.0) and Dashboard 0.113.0 (dashboard-v0.113.0)
+
+If you have a company that is all made up (Daedalus mode), it can now have an old blog that it forgot: a WordPress some years behind.
+
+- It has a news page, a sign-in page where no password ever works, the files that such a blog has, and the door for programs that bots use to try many passwords at once. Every wrong password takes a few seconds, and who tries too many is shut out for a day.
+- **Off until you switch it on**: "Old blog" among the features of the company. It is only on the company's main address, and never on a real site. There, all of these addresses answer as before.
+- It looks open to attack, and that is the point. So services that list such sites can list the domain. Switch it on only for a domain where that does not matter.
+- The names and passwords that are tried there can be read on the Payloads page, as all that is sent to a made-up company.
+- Nothing that is sent is run, and no address that somebody names is visited.
+- How long a wrong password takes is a new experiment, and only runs where the blog is on.
+
+Only if you have connected another account:
+
+- Fixed: bots that ask very often were counted too low there. Cloudflare then stores only some of their visits, each with the number it stands for, and that number did not come along. Now it does, and your dashboard counts them all.
+- It can use up at most half of a day's limits for that, so one loud address never takes the place of the others. After that each record counts once, as before.
+
+Update the dashboard first, then the Worker of a made-up company or of another account. Other sites have nothing to do.
+
 ## Maze 0.57.0 (trap-v0.57.0) and Dashboard 0.112.0 (dashboard-v0.112.0)
 
 If you have the vault, two more kinds of what bots send are kept:

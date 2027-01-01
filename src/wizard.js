@@ -436,6 +436,7 @@ const FEATURES = [
   ["vite", "Development server", "On most of the company's subdomains, with a hole that bots look for since November 2026. This one can get the domain listed as open to attack"],
   ["shell", "Command line", "On the old server, as if an intruder had left it. This one can get the domain listed as hacked"],
   ["onward", "Redirects", "Two or three names that bots try on every site send them on to another feature"],
+  ["blog", "Old blog", "A WordPress some years behind, with a sign-in page where no password ever works. This one can get the domain listed as open to attack"],
   ["cloud", "Cloud keys", "A forgotten key file, and a storage that it opens. Needs the address of the backups"],
 ];
 // Those that need an address of their own, which the owner adds on the Sites page.
