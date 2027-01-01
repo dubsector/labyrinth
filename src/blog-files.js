@@ -6,7 +6,7 @@
 // wordpress.org/plugins/, under the license that is named in them. Its authors are named there.
 import { escapeHtml } from "./decoys.js";
 import { postsOf } from "./blog-pages.js";
-import { world } from "./world.js";
+import { numbers, world } from "./world.js";
 
 // [name in the address, title, tags, needs WordPress, needs PHP, license, what it does, the two versions]. A version:
 // [number, tested up to, what it says is new]. The first one has a well-known hole, and is only
@@ -72,6 +72,7 @@ export const papersOf = (its, host = "") =>
 // ---- its log ------------------------------------------------------------------------------------
 
 // The warnings that an old WordPress writes again and again. It ends where the last post was written.
+const prefixOf = (its) => `wp${(its.seed % 90) + 10}_`;
 export function logOf(its) {
   const root = "/var/www/html/wp-content/plugins";
   const plugins = pluginsOf(its);
@@ -79,19 +80,27 @@ export function logOf(its) {
   const lines = Array.from({ length: 180 }, (_, i) => {
     const day = new Date((last - (180 - i) * 13931 - ((its.seed >> (i % 13)) % 4000)) * 1000).toUTCString().split(" ");
     const { slug } = plugins[(its.seed + i * 7) % plugins.length];
-    const user = its.users[i % its.users.length].login;
     const said = [
       `PHP Deprecated:  Required parameter $args follows optional parameter $id in ${root}/${slug}/includes/functions.php on line ${100 + (i % 9) * 31}`,
-      `PHP Notice:  Undefined index: page in ${root}/${slug}/includes/admin.php on line ${40 + (i % 5) * 17}`,
+      `PHP Warning:  Undefined array key "page" in ${root}/${slug}/includes/admin.php on line ${40 + (i % 5) * 17}`,
       "Cron reschedule event error for hook: wp_version_check, Error code: could_not_set, Error message: The cron event list could not be saved.",
       `PHP Warning:  mail(): Could not execute mail delivery program '/usr/sbin/sendmail -t -i' in /var/www/html/wp-includes/PHPMailer/PHPMailer.php on line 878`,
-      `PHP Warning:  session for user ${user} expired in ${root}/${slug}/includes/session.php on line 62`,
+      `WordPress database error Lock wait timeout exceeded; try restarting transaction for query UPDATE \`${prefixOf(its)}options\` SET \`option_value\` = '${Math.floor((last - (180 - i) * 13931) / 60) * 60}' WHERE \`option_name\` = '_transient_doing_cron' made by do_action('init'), WP_Hook->do_action, WP_Hook->apply_filters, wp_cron`,
     ][(i * 3 + (its.seed % 5)) % 5];
     return `[${day[1]}-${day[2]}-${day[3]} ${day[4]} UTC] ${said}`;
   });
   return `${lines.join("\n")}\n`;
 }
 
+// The eight phrases that every such file has. They open nothing: they are worked out from the
+// number of this blog, and nobody looks out for them.
+const SIGNS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#%^&*()-_ []{}<>~+=,.;:/?|";
+function saltsOf(its) {
+  const n = numbers(its.seed + 11);
+  return ["AUTH_KEY", "SECURE_AUTH_KEY", "LOGGED_IN_KEY", "NONCE_KEY", "AUTH_SALT", "SECURE_AUTH_SALT", "LOGGED_IN_SALT", "NONCE_SALT"]
+    .map((name) => `define( '${name}',${" ".repeat(17 - name.length)}'${Array.from({ length: 64 }, () => n.one(SIGNS.split(""))).join("")}' );`)
+    .join("\n");
+}
 // An old copy of its settings. The password is the made-up one that every settings file here gives.
 export const configOf = (its) => `<?php
 /**
@@ -121,10 +130,19 @@ define( 'DB_CHARSET', 'utf8mb4' );
 /** The database collate type. Don't change this if in doubt. */
 define( 'DB_COLLATE', '' );
 
+/**#@+
+ * Authentication unique keys and salts.
+ *
+ * Change these to different unique phrases! You can generate these using
+ * the {@link https://api.wordpress.org/secret-key/1.1/salt/ WordPress.org secret-key service}.
+ */
+${saltsOf(its)}
+/**#@-*/
+
 /**
  * WordPress database table prefix.
  */
-$table_prefix = 'wp${its.seed % 90 + 10}_';
+$table_prefix = '${prefixOf(its)}';
 
 define( 'WP_DEBUG', true );
 define( 'WP_DEBUG_LOG', true );
@@ -189,12 +207,12 @@ export function told(its, host, pathname) {
   const api = `${from}/wp-json/wp/v2`;
   const path = pathname.replace(/^\/wp-json/, "").replace(/\/$/, "");
   const error = (code, message, status) => ({ status, body: { code, message, data: { status } } });
-  const users = its.users.map((user, i) => ({ id: i + 2, name: user.login, url: "", description: "", link: `${from}/author/${user.login}/`, slug: user.login, avatar_urls: {}, meta: [], _links: { self: [{ href: `${api}/users/${i + 2}` }], collection: [{ href: `${api}/users` }] } }));
+  const users = its.users.map((user, i) => ({ id: i + 1, name: user.login, url: "", description: "", link: `${from}/author/${user.login}/`, slug: user.login, meta: [], _links: { self: [{ href: `${api}/users/${i + 1}` }], collection: [{ href: `${api}/users` }] } }));
   const day = (at) => new Date(at * 1000).toISOString().slice(0, 19);
   const posts = postsOf(its).map((post) => ({
     id: post.id, date: day(post.at), date_gmt: day(post.at), guid: { rendered: `${from}/?p=${post.id}` }, modified: day(post.at), modified_gmt: day(post.at), slug: post.path.split("/")[3], status: "publish", type: "post", link: `${from}${post.path}`,
     title: { rendered: post.title }, content: { rendered: post.text.map((text) => `\n<p>${escapeHtml(text)}</p>\n`).join("\n"), protected: false }, excerpt: { rendered: `<p>${escapeHtml(post.text[0])}</p>\n`, protected: false },
-    author: its.users.indexOf(post.by) + 2, featured_media: 0, comment_status: "closed", ping_status: "closed", sticky: false, template: "", format: "standard", meta: [], categories: [1], tags: [],
+    author: its.users.indexOf(post.by) + 1, featured_media: 0, comment_status: "closed", ping_status: "closed", sticky: false, template: "", format: "standard", meta: [], categories: [1], tags: [],
   }));
   const route = (methods, namespace = "wp/v2") => ({ namespace, methods, endpoints: [{ methods, args: [] }] });
   if (path === "") return { status: 200, body: { name: world.name, description: "News from the office", url: from, home: from, gmt_offset: "0", timezone_string: "", namespaces: ["oembed/1.0", "wp/v2", "wp-site-health/v1"], authentication: [], routes: { "/": route(["GET"], ""), "/wp/v2": route(["GET"]), "/wp/v2/posts": route(["GET", "POST"]), "/wp/v2/users": route(["GET", "POST"]), "/wp/v2/users/me": route(["GET", "POST", "PUT", "PATCH", "DELETE"]), "/wp/v2/plugins": route(["GET", "POST"]), "/wp/v2/settings": route(["GET", "POST", "PUT", "PATCH"]) }, _links: { help: [{ href: "https://developer.wordpress.org/rest-api/" }] } } };
@@ -203,6 +221,11 @@ export function told(its, host, pathname) {
   if (path === "/wp/v2/users/me") return error("rest_not_logged_in", "You are not currently logged in.", 401);
   if (path === "/wp/v2/plugins") return error("rest_cannot_view_plugins", "Sorry, you are not allowed to manage plugins for this site.", 401);
   if (path === "/wp/v2/settings") return error("rest_forbidden", "Sorry, you are not allowed to do that.", 401);
+  if (path === "/wp/v2" || path === "/oembed/1.0") return { status: 200, body: { namespace: path.slice(1), routes: path === "/wp/v2" ? { "/wp/v2": route(["GET"]), "/wp/v2/posts": route(["GET", "POST"]), "/wp/v2/pages": route(["GET", "POST"]), "/wp/v2/users": route(["GET", "POST"]) } : { "/oembed/1.0": route(["GET"], "oembed/1.0"), "/oembed/1.0/embed": route(["GET"], "oembed/1.0") }, _links: { up: [{ href: `${from}/wp-json/` }] } } };
+  if (path === "/oembed/1.0/embed") return { status: 400, body: { code: "rest_missing_callback_param", message: "Missing parameter(s): url", data: { status: 400, params: ["url"] } } };
+  if (/^\/wp\/v2\/(?:pages|comments|media|tags)$/.test(path)) return { status: 200, body: [] };
+  if (path === "/wp/v2/categories") return { status: 200, body: [{ id: 1, count: posts.length, description: "", link: `${from}/category/uncategorized/`, name: "Uncategorized", slug: "uncategorized", taxonomy: "category", parent: 0, meta: [] }] };
+  if (path === "/wp/v2/types") return { status: 200, body: Object.fromEntries([["post", "Posts", "posts"], ["page", "Pages", "pages"], ["attachment", "Media", "media"]].map(([slug, name, base]) => [slug, { description: "", hierarchical: slug === "page", name, slug, taxonomies: slug === "post" ? ["category", "post_tag"] : [], rest_base: base, rest_namespace: "wp/v2", _links: { collection: [{ href: `${api}/types` }] } }])) };
   const one = /^\/wp\/v2\/(users|posts)\/(\d{1,9})$/.exec(path);
   if (one) {
     const found = (one[1] === "users" ? users : posts).find(({ id }) => id === Number(one[2]));
@@ -210,4 +233,25 @@ export function told(its, host, pathname) {
     return one[1] === "users" ? error("rest_user_invalid_id", "Invalid user ID.", 404) : error("rest_post_invalid_id", "Invalid post ID.", 404);
   }
   return error("rest_no_route", "No route was found matching the URL and request method.", 404);
+}
+
+// What the files say that every WordPress has, as far as anybody looks: its programs for
+// browsers begin with the line that names their version. null for any other.
+export function coreFile(its, pathname) {
+  const js = (body) => ({ type: "application/javascript", body });
+  if (pathname === "/wp-includes/js/jquery/jquery.min.js") return js(`/*! jQuery v${its.version.startsWith("6.2") ? "3.6.4" : its.version.startsWith("6.1") ? "3.6.1" : "3.6.0"} | (c) OpenJS Foundation and other contributors | jquery.org/license */\n`);
+  if (pathname === "/wp-includes/js/jquery/jquery-migrate.min.js") return js(`/*! jQuery Migrate v${its.version.startsWith("6.2") ? "3.4.0" : "3.3.2"} | (c) OpenJS Foundation and other contributors | jquery.org/license */\n`);
+  if (pathname === "/wp-includes/js/wp-embed.min.js" || pathname === "/wp-includes/js/wp-emoji-release.min.js") return js("/*! This file is auto-generated */\n");
+  if (pathname === "/wp-includes/css/dist/block-library/style.min.css") return { type: "text/css", body: '@charset "UTF-8";.wp-block-archives-dropdown label{display:block}.wp-block-avatar{box-sizing:border-box}.has-text-align-center{text-align:center}.has-text-align-left{text-align:left}.has-text-align-right{text-align:right}.aligncenter{clear:both}\n' };
+  if (/^\/wp-includes\/(?:version|functions|load|plugin|pluggable|post|user|class-wp|class-wpdb|wp-db|formatting|option|cron|rest-api)\.php$/.test(pathname)) return { type: "text/html; charset=UTF-8", body: "" };
+  return null;
+}
+export const SHUT = "<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<center><h1>403 Forbidden</h1></center>\r\n<hr><center>nginx</center>\r\n</body>\r\n</html>\r\n";
+
+export function sitemap(its, host, pathname) {
+  const from = `https://${host}`;
+  const whole = (tag, rows) => `<?xml version="1.0" encoding="UTF-8"?>\n<${tag} xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${rows.join("")}</${tag}>\n`;
+  if (pathname.includes("posts")) return whole("urlset", postsOf(its).map(({ path }) => `<url><loc>${from}${path}</loc></url>`));
+  if (pathname.includes("users")) return whole("urlset", its.users.map(({ login }) => `<url><loc>${from}/author/${login}/</loc></url>`));
+  return whole("sitemapindex", ["posts-post", "users"].map((of) => `<sitemap><loc>${from}/wp-sitemap-${of}-1.xml</loc></sitemap>`));
 }

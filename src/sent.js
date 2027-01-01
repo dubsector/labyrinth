@@ -103,7 +103,7 @@ export const FAMILIES = [
   // `wild`: only on a site where the owner switched Minotaur mode on (see
   // sites-list.js). Anything that could get a site flagged as dangerous
   // belongs behind it.
-  { name: "blog", path: /^\/(?:(?:wp-login|xmlrpc)\.php|wp-admin\/(?:[\w-]{1,60}\.php)?|wp-json(?:\/[\w/.-]{0,120})?)$/, company: true, answer: blogReply },
+  { name: "blog", path: /^\/(?:(?:wp-login|xmlrpc|wp-comments-post|wp-trackback|wp-cron)\.php|wp-admin\/(?:[\w-]{1,60}\.php)?|wp-json(?:\/[\w/.-]{0,120})?)$/, company: true, answer: blogReply },
   { name: "login", path: LOGIN_PATHS, wild: true, answer: loginReply },
   { name: "graphql", path: GRAPHQL_PATHS, answer: graphqlReply },
   // By the name alone, as the list of sites may not be read yet when a copy is made.

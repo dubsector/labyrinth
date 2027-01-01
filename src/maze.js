@@ -45,10 +45,19 @@ export function cloudAt(pathname, part, request) {
 const BLOG = {
   "/wp-login.php": "login", "/xmlrpc.php": "programs", "/wp-admin": "folder", "/wp-admin/load-styles.php": "styles", "/wp-admin/admin-ajax.php": "ajax",
   "/wp-admin/images/wordpress-logo.svg": "logo", "/wp-includes/images/yes.svg": "yes", "/wp-includes/images/visibility.svg": "visibility",
-  "/wp-admin/install.php": "installed", "/wp-admin/setup-config.php": "setup", "/news": "news", "/news/": "news", "/readme.html": "readme", "/wp-includes/wlwmanifest.xml": "writer", "/wp-content/themes/twentytwentyone/style.css": "theme",
+  "/wp-admin/install.php": "installed", "/wp-admin/setup-config.php": "setup", "/news": "news", "/news/": "news", "/readme.html": "readme", "/license.txt": "license", "/wp-includes/": "shut", "/index.php": "index", "/wp-cron.php": "empty", "/wp-load.php": "empty", "/wp-blog-header.php": "empty", "/wp-comments-post.php": "comment", "/wp-trackback.php": "trackback", "/wp-signup.php": "signup", "/wp-includes/wlwmanifest.xml": "writer", "/wp-content/themes/twentytwentyone/style.css": "theme",
 };
-export function blogAt(pathname) {
+const BLOG_ASKS = /^\?(?:(?:author|p)=\d{1,9}|feed=(?:rss2?|feed|atom)|rest_route=\/[\w/.%-]{0,120})$/i;
+// `search`: what was asked of the front page, the old way.
+export function blogAt(pathname, search = "") {
+  if (pathname === "/") return BLOG_ASKS.test(search) ? "asked" : "";
   if (Object.hasOwn(BLOG, pathname)) return BLOG[pathname];
+  // What is hidden there was never the blog's, and has its own answer.
+  if (/^\/wp-(?:includes|content\/(?:plugins|themes))\/[^.]/.test(pathname) && !pathname.includes("/.")) {
+    if (/^\/wp-content\/plugins\/[a-z0-9-]{2,60}\/[\w./-]{0,120}$/.test(pathname)) return "plugin";
+    return pathname.startsWith("/wp-includes/") ? "core" : /^\/wp-content\/themes\/twentytwentyone\/$/.test(pathname) ? "silence" : "nothing";
+  }
+  if (/^\/wp-sitemap(?:-posts-post-1|-users-1)?\.xml$/.test(pathname)) return "sitemap";
   if (/^\/20\d\d\/[01]\d\/[a-z0-9-]{3,70}\/$/.test(pathname)) return "post";
   if (/^\/wp-content\/uploads\/(?:20\d\d\/(?:[01]\d\/)?)?$/.test(pathname)) return "uploads";
   if (/^\/wp-content\/uploads\/20\d\d\/[01]\d\/[a-z-]{3,40}\.pdf$/.test(pathname)) return "paper";
@@ -56,7 +65,6 @@ export function blogAt(pathname) {
   if (/^\/wp-json(?:\/|$)/.test(pathname)) return "json";
   if (/^\/author\/[a-z]{2,20}\/$/.test(pathname)) return "author";
   if (/^\/wp-content\/(?:plugins\/|themes\/)?$/.test(pathname)) return "silence";
-  if (/^\/wp-content\/plugins\/[a-z0-9-]{2,60}\/(?:readme\.txt|assets\/css\/style\.css)?$/.test(pathname)) return "plugin";
   if (pathname === "/wp-content/debug.log") return "log";
   if (/^\/wp-config\.php(?:\.(?:bak|old|save|orig|txt)|~)$/.test(pathname)) return "config";
   if (/^\/wp-admin\/(?:php_?info|info|test)\.php$/.test(pathname)) return "nothing";
@@ -86,7 +94,7 @@ export const MODULES = {
   // The lists only for whoever shows a key, right or wrong: all others get the API's own answer.
   renew: { at: (pathname, part, request) => /^\/api\/v1\/(?:orders|invoices|keys\/renew)\/?$/.test(pathname) && (/renew/.test(pathname) || (request !== null && showsKey(request))), variants: 3, perDay: 100, together: true, load: () => import("./renew.js") },
   import: { at: importAt, variants: IMPORT_WAYS.length, perDay: IMPORT_PER_DAY, together: true },
-  blog: { part: "main", at: (pathname) => blogAt(pathname) !== "", variants: 2, perDay: 450, together: true, apart: true, load: () => import("./blog.js") },
+  blog: { part: "main", at: (pathname, part, request) => blogAt(pathname, pathname === "/" && request ? new URL(request.url).search : "") !== "", variants: 2, perDay: 450, together: true, apart: true, load: () => import("./blog.js") },
   assist: { at: (pathname) => /^\/portal\/(?:assist|tickets(?:\/[1-9]\d{0,7})?)\/?$/.test(pathname), variants: 3, perDay: 50, together: true, load: () => import("./assist.js") },
 };
 export const MAZE = Object.keys(MODULES);

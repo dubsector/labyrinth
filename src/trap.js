@@ -822,10 +822,13 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
   };
   // What a server says in passing has nothing on it that a page has.
   if (decoy.plain) delete headers["x-robots-tag"];
+  // A page with nothing on it of what a visitor sent, that says no more of itself than its program would (blog.js).
+  if (decoy.bare && headers["last-modified"] === "") delete headers["last-modified"];
+  if (decoy.bare) for (const name of ["x-robots-tag", "x-content-type-options"]) if (!Object.hasOwn(decoy.headers || {}, name)) delete headers[name];
   if (!decoy.type) delete headers["content-type"];
   // A decoy that is a page may never run or load anything, whatever a path
   // managed to put into it.
-  if (decoy.plain);
+  if (decoy.plain || decoy.bare);
   else if (decoy.type === HTML && decoy.form) headers["content-security-policy"] = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; sandbox allow-forms";
   else if (decoy.type === HTML) headers["content-security-policy"] = `default-src 'none'; ${decoy.styled ? "style-src 'unsafe-inline'; " : ""}sandbox`;
   // The two parts that such a page names (reading.js), and nothing else.

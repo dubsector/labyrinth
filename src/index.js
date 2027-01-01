@@ -357,12 +357,29 @@ async function visitAt(request, env, url, rules, trials) {
 // only where it is switched on, so that nothing is different there without it.
 const devAt = (env, url) => isViteHost(url.hostname) && viteAt(url.pathname) && (/^staging\./i.test(url.hostname) || (Boolean(env[STORY]) && !offIn(env, "vite")));
 
+// The old blog of a company that is all made up (blog.js).
+const blogOn = (env) => Boolean(env[STORY]) && !offIn(env, "blog");
+// It has one name, and with "www." in front it sends there. null for anything else.
+async function toBlog(request, env, url, ctx) {
+  const host = url.hostname.toLowerCase();
+  const main = host.slice(4);
+  if (env.LABYRINTH_OFF || !host.startsWith("www.") || !blogOn(env) || blogAt(url.pathname, url.search) === "" || !isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, main)) return null;
+  await learned(env, { ctx });
+  if (!apiOf(env, main) || !isWild(main)) return null;
+  noteMiss(request, env, url);
+  return new Response(null, { status: 301, headers: { location: `https://${main}${url.pathname}${url.search}` } });
+}
+
 // The trap alone: a decoy for a scanner's probe, null for anything else.
 async function trap(request, env, url, ctx) {
   await spotTest(request, env, url.hostname);
   const head = request.method === "HEAD";
   if (request.method === "OPTIONS" && isService(url.pathname) && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname)) request = new Request(request, { method: "GET" });
+  // Its doors for programs answer that question like any other (blog.js).
+  if (request.method === "OPTIONS" && blogOn(env) && /^\/(?:xmlrpc\.php|wp-json(?:\/.*)?)$/.test(url.pathname) && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname)) request = new Request(request, { method: "GET" });
   if (env.LABYRINTH_OFF || (request.method !== "GET" && !head)) return null;
+  const moved = await toBlog(request, env, url, ctx);
+  if (moved) return moved;
 
   // Paths that browsers and crawlers ask for on their own can never be bait,
   // so the common misses (a favicon, robots.txt) cost no lookup at all.
@@ -372,7 +389,7 @@ async function trap(request, env, url, ctx) {
   // So may the sign-in of a company that is all made up (signin.js), what lies
   // behind it (inside.js) and its code repository (repository.js).
   // And what it left readable (leftovers.js), and the parts of its pages (reading.js).
-  const door = (isPart(url.pathname) || isSignin(url.pathname) || isPortal(url.pathname) || isInside(url.pathname) || isLeftover(url.pathname) || isStore(url.pathname) || leftAt(url.pathname) || shellAt(url.pathname) || mapAt(url.pathname) || cloudAt(url.pathname, url.hostname.split(".")[0].toLowerCase(), request) || askAt(url.pathname) || devAt(env, url) || (blogAt(url.pathname) !== "" && Boolean(env[STORY]) && !offIn(env, "blog") && partOf(url.hostname.toLowerCase()) === "main") || (isOnward(url.pathname) && Boolean(env[STORY]) && !offIn(env, "onward")) || url.pathname.startsWith("/git/")) && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname);
+  const door = (isPart(url.pathname) || isSignin(url.pathname) || isPortal(url.pathname) || isInside(url.pathname) || isLeftover(url.pathname) || isStore(url.pathname) || leftAt(url.pathname) || shellAt(url.pathname) || mapAt(url.pathname) || cloudAt(url.pathname, url.hostname.split(".")[0].toLowerCase(), request) || askAt(url.pathname) || devAt(env, url) || (blogOn(env) && blogAt(url.pathname, url.search) !== "" && partOf(url.hostname.toLowerCase()) === "main") || (isOnward(url.pathname) && Boolean(env[STORY]) && !offIn(env, "onward")) || url.pathname.startsWith("/git/")) && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname);
   // So may the mail server of a company that is all made up.
   const mail = mayBeExchange(url.pathname) && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname);
   if (!builtIn && !front && !door && !mail && neverBait(url.pathname) && !markedTool(request) && !exploitOf(request, url)) return null;

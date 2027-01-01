@@ -7,10 +7,14 @@
 // file that sends a visitor on after a guess or gives it a cookie that says signed in: that is
 // what the tools look for (test/blog.test.mjs). A guess takes as long as places.js says, and
 // after 300 in a day the visitor is locked out for a day. Of what is sent, only a name of
-// plain letters is ever shown again. No address that somebody names is visited.
+// plain letters is ever shown again to who asks. No address that somebody names is visited.
+// As at every company that is all made up, the names and passwords that are tried at the sign-in
+// page are kept, and its owner sees them on the dashboard (Payloads).
 import { HTML, escapeHtml } from "./decoys.js";
-import { newsPage, postPage, themeStyles, uploadsPage, readmePage, plainPage, WRITER } from "./blog-pages.js";
-import { configOf, feed, logOf, papersOf, pluginReadme, pluginsOf, told } from "./blog-files.js";
+import { exploitOf } from "./exploits.js";
+import { newsPage, postPage, postsOf, sheetOf, themeStyles, uploadsPage, readmePage, plainPage, WRITER } from "./blog-pages.js";
+import { license } from "./blog-license.js";
+import { SHUT, configOf, coreFile, feed, logOf, papersOf, pluginReadme, pluginsOf, sitemap, told } from "./blog-files.js";
 import { ICONS, styles } from "./blog-look.js";
 import { hmac, utf8 } from "./hmac.js";
 import { blogAt } from "./maze.js";
@@ -175,7 +179,8 @@ const stateOf = (visit) => {
 // `count` more guesses. True once that is too many, and then it holds for a day.
 function tooMany(visit, count) {
   const { day, g, end } = stateOf(visit);
-  const now = g + count;
+  // Once it is shut, no more is counted, and so nothing has to be written down.
+  const now = end ? g : g + count;
   const locked = end || (now > BLOG.guesses || visit.over ? visit.now : 0);
   visit.next = locked ? { day, g, end: locked } : { day, g: now };
   visit.same = false;
@@ -223,7 +228,7 @@ function called(sent, visit, its) {
   // A question is no guess, and only counted.
   const asks = () => Object.assign(visit, { next: {}, same: true });
   if (!method) return asks(), fault(visit, -32700, "parse error. not well formed", "sent the old door for programs something else");
-  if (Object.hasOwn(OPEN, method)) return asks(), result(visit, OPEN[method](), method === "system.listMethods" ? "asked what the old door for programs takes" : `tried the old door for programs: ${method}`);
+  if (Object.hasOwn(OPEN, method)) return asks(), result(visit, OPEN[method](), method === "system.listMethods" ? "asked what the old door for programs takes" : `tried the old door for programs: ${method}`, { quick: true });
   if (method === "demo.addTwoNumbers") {
     const two = [...text.matchAll(/<(?:int|i4)>\s{0,9}(-?\d{1,9})\s{0,9}<\/(?:int|i4)>/g)].slice(0, 2).map(([, n]) => Number(n));
     return asks(), two.length === 2 ? result(visit, `<int>${two[0] + two[1]}</int>`, "tried the old door for programs: demo.addTwoNumbers") : fault(visit, 400, MISSING, "tried the old door for programs: demo.addTwoNumbers");
@@ -250,35 +255,72 @@ function called(sent, visit, its) {
 // { decoy }, { none: true } where the blog has no such page, or null where the rest of the trap
 // has its turn. `sent` is what sent.js read of a request that sent something.
 export function answer(request, url, visit, { secret, host, sent = null }) {
-  const what = blogAt(url.pathname);
+  const what = blogAt(url.pathname, url.search);
   if (!what || visit.closed || !world.story) return null;
   const its = blogOf(secret, host);
   const at = url.hostname.toLowerCase();
   const query = (name) => url.searchParams.get(name) || "";
   const lost = /^(lostpassword|retrievepassword|rp|resetpass)$/.test(query("action"));
+  // Whoever asked for all that there is in a day gets nothing more of it, and nothing is written down.
+  if (visit.over && what !== "login") {
+    visit.next = null;
+    return { decoy: what === "programs" ? fault(visit, 403, "Too many failed login attempts. Please try again in 24 hours.", "past its limit for the day", LOCKED) : made(visit, "Too many requests\n", "past its limit for the day", { type: "text/plain; charset=utf-8", ...LOCKED }) };
+  }
+  // An attack on a file that is not there is one all the same, and has its own answer.
+  if (!sent && /^(?:plugin|core|nothing)$/.test(what) && exploitOf(request, url)) return (visit.next = null);
   // What comes in another way than a form does is answered like a visit: the program behind it does not look.
   if (sent && sent.method === "POST" && what === "programs") return { decoy: called(sent, visit, its) };
   if (sent && what === "json") return { decoy: made(visit, JSON.stringify({ code: "rest_not_logged_in", message: "You are not currently logged in.", data: { status: 401 } }), "sent something to the blog's own interface", { status: 401, type: "application/json; charset=UTF-8" }) };
   if (sent && sent.method === "POST" && what === "login") return { decoy: guessed(sent, visit, its, at, lost) };
   Object.assign(visit, { next: {}, same: true });
-  // A page to read says nothing about keeping it.
-  const shown = (body, action, more) => {
-    const { expires, "cache-control": kept, ...headers } = NOT_KEPT;
-    return { decoy: { ...made(visit, body, action, { leads: 1, ...more }), headers } };
+  // A page to read has nothing on it that a visitor sent. `at`: when a file was written. Those are kept away from search engines.
+  const shown = (body, action, { when = 0, headers = {}, ...more } = {}) => {
+    const own = when ? { "last-modified": new Date(when * 1000).toUTCString(), "cache-control": "max-age=3600, no-transform", "x-robots-tag": "noindex" } : { "cache-control": "max-age=3, must-revalidate, no-transform", "last-modified": "" };
+    return { decoy: { ...made(visit, body, action, { leads: 1, bare: true, ...more }), headers: { ...own, ...headers } } };
   };
+  const last = postsOf(its)[0].at;
+  const begun = postsOf(its).at(-1).at - 9 * DAY;
+  const file = (type, body, action = "") => ({ decoy: { ...made(visit, body, action, { type, quick: true, bare: true }), headers: { "last-modified": new Date(begun * 1000).toUTCString(), "cache-control": "max-age=31536000" } } });
+  const interfaceOf = (pathname) => {
+    const { status, body } = told(its, at, pathname);
+    return shown(JSON.stringify(body).replaceAll("/", "\\/"), /users/.test(pathname) ? "asked who writes on the blog" : "asked the blog's own interface", { status, type: "application/json; charset=UTF-8", headers: { "x-robots-tag": "noindex", "x-content-type-options": "nosniff", link: `<https://${at}/wp-json/>; rel="https://api.w.org/"`, allow: "GET" } });
+  };
+  const leadTo = (path, action) => ({ decoy: sendOn(visit, `https://${at}${path}`, action, 301) });
+  if (what === "asked") {
+    const [[name, value]] = url.searchParams;
+    if (name === "rest_route") return interfaceOf(`/wp-json${value}`);
+    if (name === "feed") return leadTo("/feed/", "wanted the feed of the blog");
+    const user = name === "author" && its.users[Number(value) - 1];
+    if (user) return leadTo(`/author/${user.login}/`, "asked the blog for a name by its number");
+    const post = name === "p" && postsOf(its).find(({ id }) => id === Number(value));
+    return post ? leadTo(post.path, "asked the blog for a post by its number") : { none: true };
+  }
+  if (what === "core") {
+    const found = coreFile(its, url.pathname);
+    if (found) return file(found.type, found.body, "looked at a file that every WordPress has");
+    return /^\/wp-includes\/(?:css|js|images|fonts|blocks|rest-api|certificates|widgets)\/$/.test(url.pathname) ? shown(SHUT, "looked into a folder of the blog", { status: 403 }) : { none: true };
+  }
+  if (what === "shut") return shown(SHUT, "looked into a folder of the blog", { status: 403 });
+  if (what === "license") return shown(license(its.version === "5.8.3" ? 2021 : its.version === "6.2.2" ? 2023 : 2022).replaceAll("\n", "\r\n"), "asked what the blog is made with", { type: "text/plain", when: begun });
+  if (what === "sitemap") return shown(sitemap(its, at, url.pathname), "asked for all pages of the blog", { type: "application/xml; charset=UTF-8", headers: { "x-robots-tag": "noindex, follow" } });
+  if (what === "index") return leadTo("/", "looked at a file that every WordPress has");
+  if (what === "empty") return shown("", "looked at a file that every WordPress has");
+  if (what === "signup") return { decoy: sendOn(visit, `https://${at}/wp-login.php?action=register`, "wanted an account on the blog") };
+  if (what === "trackback") return shown('<?xml version="1.0" encoding="utf-8"?>\n<response>\n<error>1</error>\n<message>I really need an ID for this to work.</message>\n</response>', "wanted to leave a link on the blog", { type: "text/xml; charset=UTF-8" });
+  if (what === "comment") return sent ? shown(plainPage(at, "Comment Submission Failure", "<p>Sorry, comments are closed for this item.</p>"), "wanted to leave a comment on the blog", { status: 403 }) : shown("", "looked at where comments are sent", { status: 405, type: "text/plain", headers: { allow: "POST" } });
   if (what === "news") return url.pathname.endsWith("/") ? shown(newsPage(its, at), "read the old news page", { parts: true }) : { decoy: sendOn(visit, `https://${at}/news/`, "wanted the old news page", 301) };
   if (what === "post") {
     const body = postPage(its, at, url.pathname);
     return body ? shown(body, "read an old post", { parts: true }) : { none: true };
   }
-  if (what === "theme") return { decoy: made(visit, themeStyles(its.version), "", { type: "text/css", quick: true, headers: { "cache-control": "public, max-age=31536000" } }) };
+  if (what === "theme") return file("text/css", themeStyles(its.version));
   if (what === "uploads") {
     const body = uploadsPage(its, url.pathname, papersOf(its, at));
     return body ? shown(body, "looked into the open folder of the blog") : { none: true };
   }
   if (what === "paper") {
     const paper = papersOf(its, at).find(({ folder, name }) => url.pathname === `/wp-content/uploads/${folder}${name}`);
-    return paper ? shown(paper.body, `took a file from the open folder of the blog: ${paper.name}`, { type: "application/pdf" }) : { none: true };
+    return paper ? shown(paper.body, `took a file from the open folder of the blog: ${paper.name}`, { type: "application/pdf", when: paper.at }) : { none: true };
   }
   if (what === "author") {
     const by = its.users.find(({ login }) => url.pathname === `/author/${login}/`);
@@ -287,21 +329,23 @@ export function answer(request, url, visit, { secret, host, sent = null }) {
   // Nothing at all, as the real one says there.
   if (what === "silence") return shown("", "looked into a folder of the blog");
   if (what === "plugin") {
-    const [, , , slug, file] = url.pathname.split("/");
+    const [, , , slug, ...rest] = url.pathname.split("/");
+    const name = rest.join("/");
     const text = pluginReadme(its, slug);
     if (text === null) return { none: true };
-    if (file === "assets") return { decoy: made(visit, `.${slug}{display:block;box-sizing:border-box}\n`, "", { type: "text/css", quick: true, headers: { "cache-control": "public, max-age=31536000" } }) };
-    return file ? shown(text, `asked which version of a plugin is there: ${slug}`, { type: "text/plain", leads: 1 }) : shown("", `looked into the folder of a plugin: ${slug}`);
+    const sheet = sheetOf(slug);
+    if (sheet && name === sheet[0]) return file("text/css", sheet[1]);
+    if (name === "readme.txt") return shown(text, `asked which version of a plugin is there: ${slug}`, { type: "text/plain", when: begun });
+    return name === "" || name === "index.php" || name === `${slug}.php` ? shown("", `looked into the folder of a plugin: ${slug}`) : { none: true };
   }
-  if (what === "config") return shown(configOf(its), "took an old copy of the blog's settings", { type: "text/plain" });
-  if (what === "log") return shown(logOf(its), "read the error log of the blog", { type: "text/plain", parts: true });
-  if (what === "feed") return url.pathname.endsWith("/") ? shown(feed(its, at), "read the feed of the blog", { type: "application/rss+xml; charset=UTF-8" }) : { decoy: sendOn(visit, `https://${at}${url.pathname}/`, "wanted the feed of the blog", 301) };
+  if (what === "config") return shown(configOf(its), "took an old copy of the blog's settings", { type: "text/plain", when: begun });
+  if (what === "log") return shown(logOf(its), "read the error log of the blog", { type: "text/plain", parts: true, when: last });
+  if (what === "feed") return url.pathname.endsWith("/") ? shown(feed(its, at), "read the feed of the blog", { type: "application/rss+xml; charset=UTF-8", headers: { "last-modified": new Date(last * 1000).toUTCString() } }) : { decoy: sendOn(visit, `https://${at}${url.pathname}/`, "wanted the feed of the blog", 301) };
   if (what === "json") {
-    const { status, body } = told(its, at, url.pathname);
-    return shown(JSON.stringify(body).replaceAll("/", "\\/"), /users/.test(url.pathname) ? "asked who writes on the blog" : "asked the blog's own interface", { status, type: "application/json; charset=UTF-8" });
+    return interfaceOf(url.pathname);
   }
   if (what === "readme") return shown(readmePage(at, Boolean(world.story.logo)), "asked what the blog is made with");
-  if (what === "writer") return { decoy: made(visit, WRITER, "asked whether there is a blog", { type: "application/xml", leads: 1 }) };
+  if (what === "writer") return file("application/xml", WRITER, "asked whether there is a blog");
   if (what === "installed") return shown(plainPage(at, "Already Installed", `<h1>Already Installed</h1>\n<p>You appear to have already installed WordPress. To reinstall please clear your old database tables first.</p>\n<p class="step"><a href="https://${at}/wp-login.php" class="button button-large">Log In</a></p>`), "looked for a blog that nobody set up yet");
   if (what === "setup") return shown(plainPage(at, "WordPress &rsaquo; Error", `<p>The file <code>wp-config.php</code> already exists. If you need to reset any of the configuration items in this file, please delete it first. You may try <a href="install.php">installing now</a>.</p>`), "looked for a blog that nobody set up yet", { status: 409 });
   if (what === "programs" && url.searchParams.has("rsd")) return { decoy: made(visit, `<?xml version="1.0" encoding="UTF-8"?><rsd version="1.0" xmlns="http://archipelago.phrasewise.com/rsd">\n\t<service>\n\t\t<engineName>WordPress</engineName>\n\t\t<engineLink>https://wordpress.org/</engineLink>\n\t\t<homePageLink>https://${at}</homePageLink>\n\t\t<apis>\n\t\t\t<api name="WordPress" blogID="1" preferred="true" apiLink="https://${at}/xmlrpc.php" />\n\t\t\t<api name="WP-API" blogID="1" preferred="false" apiLink="https://${at}/wp-json/" />\n\t\t</apis>\n\t</service>\n</rsd>\n`, "asked for the address of the old door for programs", { type: "text/xml; charset=UTF-8", leads: 1 }) };

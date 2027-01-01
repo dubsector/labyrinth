@@ -48,6 +48,15 @@ export function postsOf(its) {
 const longDay = (at) => new Date(at * 1000).toLocaleDateString("en-US", { timeZone: "UTC", year: "numeric", month: "long", day: "numeric" });
 const iso = (at) => new Date(at * 1000).toISOString().replace(".000Z", "+00:00");
 
+// The style sheet that a plugin adds to every page: where it lies in its folder, and how it
+// begins. Not all have one.
+const SHEETS = {
+  "translatepress-multilingual": ["assets/css/trp-language-switcher.css", ".trp-language-switcher{height:42px;position:relative;box-sizing:border-box;width:200px;text-overflow:ellipsis;white-space:nowrap}\n"],
+  "my-calendar": ["css/reset.css", ".mc-main{position:relative}\n.mc-main .screen-reader-text{position:absolute!important;clip:rect(1px,1px,1px,1px)}\n"],
+  "elementskit-lite": ["widgets/init/assets/css/widget-styles.css", ".ekit-wid-con .row{display:flex;flex-wrap:wrap;margin-right:-15px;margin-left:-15px}\n"],
+};
+export const sheetOf = (slug) => (Object.hasOwn(SHEETS, slug) ? SHEETS[slug] : null);
+
 function shell(its, host, { title, classes, body }) {
   const { plugins } = its;
   const name = escapeHtml(world.name);
@@ -61,7 +70,8 @@ function shell(its, host, { title, classes, body }) {
 <meta name='robots' content='max-image-preview:large, noindex' />
 <link rel='stylesheet' id='twenty-twenty-one-style-css' href='${from}/wp-content/themes/twentytwentyone/style.css?ver=${themeOf(its.version)}' media='all' />
 <link rel="alternate" type="application/rss+xml" title="${name} &raquo; Feed" href="${from}/feed/" />
-${plugins.map(({ slug, version }) => `<link rel='stylesheet' id='${slug}-css' href='${from}/wp-content/plugins/${slug}/assets/css/style.css?ver=${version}' media='all' />\n`).join("")}<link rel="https://api.w.org/" href="${from}/wp-json/" />
+<link rel='stylesheet' id='wp-block-library-css' href='${from}/wp-includes/css/dist/block-library/style.min.css?ver=${its.version}' media='all' />
+${plugins.map(({ slug, version }) => sheetOf(slug) ? `<link rel='stylesheet' id='${slug}-css' href='${from}/wp-content/plugins/${slug}/${sheetOf(slug)[0]}?ver=${version}' media='all' />\n` : "").join("")}<link rel="https://api.w.org/" href="${from}/wp-json/" />
 <link rel="EditURI" type="application/rsd+xml" title="RSD" href="${from}/xmlrpc.php?rsd" />
 <link rel="wlwmanifest" type="application/wlwmanifest+xml" href="${from}/wp-includes/wlwmanifest.xml" />
 <meta name="generator" content="WordPress ${its.version}" />
@@ -104,7 +114,8 @@ ${postsOf(its).map((post) => `			<li><a href="${from}${post.path}">${escapeHtml(
 </div><!-- #page -->
 </body>
 </html>
-`;
+${plugins.some(({ slug }) => slug === "litespeed-cache") ? `<!-- Page optimized by LiteSpeed Cache @${iso(postsOf(its)[0].at).slice(0, 19).replace("T", " ")} -->
+` : ""}`;
 }
 const posted = (post) => `<span class="posted-on">Published <time class="entry-date published updated" datetime="${iso(post.at)}">${longDay(post.at)}</time></span>`;
 const paragraphs = (post) => post.text.map((text) => `<p>${escapeHtml(text)}</p>`).join("\n\n\n\n");
@@ -148,7 +159,7 @@ export function postPage(its, host, pathname) {
 		<div class="posted-by">${posted(post)}<span class="byline">By <a href="https://${host}/author/${post.by.login}/" rel="author">${post.by.login}</a></span></div>	</footer><!-- .entry-footer -->
 </article><!-- #post-${post.id} -->
 
-<div id="comments" class="comments-area default-max-width show-avatars">
+<div id="comments" class="comments-area default-max-width">
 	<p class="no-comments">Comments are closed.</p>
 </div><!-- #comments -->`,
       })

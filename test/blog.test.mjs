@@ -283,13 +283,20 @@ test("who wrote a post is a name that the sign-in page knows", async () => {
 test("the plugins tell one version everywhere, and one with holes only where the owner wants that", async () => {
   const told = async (ask) => {
     const out = {};
-    for (const [, slug, version] of (await ask("/news/")).text.matchAll(/plugins\/([a-z-]+)\/assets\/css\/style\.css\?ver=([\d.]+)/g)) {
+    for (const slug of ["translatepress-multilingual", "my-calendar", "elementskit-lite", "backwpup", "litespeed-cache"]) {
       const readme = await ask(`/wp-content/plugins/${slug}/readme.txt`);
+      if (readme.none) continue;
       assert.match(readme.headers.get("content-type"), /^text\/plain/);
-      assert.ok(readme.text.includes(`Stable tag: ${version}\n`), slug);
-      assert.equal((await ask(`/wp-content/plugins/${slug}/`)).text, "");
-      out[slug] = version;
+      out[slug] = /^Stable tag: ([\d.]+)$/m.exec(readme.text)[1];
+      for (const name of ["", `${slug}.php`]) assert.deepEqual([(await ask(`/wp-content/plugins/${slug}/${name}`)).status, (await ask(`/wp-content/plugins/${slug}/${name}`)).text], [200, ""]);
+      assert.ok((await ask(`/wp-content/plugins/${slug}/config.php`)).none);
     }
+    const sheets = [...(await ask("/news/")).text.matchAll(/firm\.test(\/wp-content\/plugins\/([a-z-]+)\/[\w./-]+\.css)\?ver=([\d.]+)/g)];
+    for (const [, at, slug, version] of sheets) {
+      assert.equal(out[slug], version);
+      assert.match((await ask(at)).headers.get("content-type"), /^text\/css/);
+    }
+    assert.equal(new Set(sheets.map(([, at]) => at.split("/").slice(4).join("/"))).size, sheets.length);
     return out;
   };
   const plain = await told(firm());
@@ -340,4 +347,74 @@ test("an old copy of the blog's settings belongs to the same blog, and an info p
     assert.ok(copy.status === 200 && copy.kind === "blog" && copy.text.includes("define( 'DB_NAME', 'floor_news' );"), end);
   }
   assert.ok((await ask("/wp-admin/phpinfo.php")).none);
+});
+
+test("the old questions lead to the same people and posts", async () => {
+  const ask = firm();
+  const users = JSON.parse((await ask("/wp-json/wp/v2/users")).text);
+  for (const { id, slug } of users) {
+    const res = await ask(`/?author=${id}`);
+    assert.deepEqual([res.status, res.headers.get("location")], [301, `https://firm.test/author/${slug}/`]);
+  }
+  assert.ok(users.some(({ id }) => id === 1));
+  const ids = [...(await ask("/feed/")).text.matchAll(/\/\?p=(\d+)</g)].map(([, id]) => id);
+  assert.equal(ids.length, 5);
+  for (const id of ids) assert.match((await ask(`/?p=${id}`)).headers.get("location"), /^https:\/\/firm\.test\/2022\/\d\d\//);
+  assert.ok((await ask("/?p=99999")).none && (await ask("/?author=77")).none && (await ask("/?utm_source=x")).none);
+  assert.equal((await ask("/?rest_route=/wp/v2/users")).text, (await ask("/wp-json/wp/v2/users")).text);
+  assert.equal((await ask("/?feed=rss2")).headers.get("location"), "https://firm.test/feed/");
+  const map = await ask("/wp-sitemap.xml");
+  for (const [, at] of map.text.matchAll(/<loc>([^<]+)</g)) for (const [, page] of (await ask(at)).text.matchAll(/<loc>([^<]+)</g)) assert.equal((await ask(page)).status, 200, page);
+});
+
+test("what every WordPress has is there, and no other trap answers in its folders", async () => {
+  const ask = firm();
+  const is = async (path, status, text, more) => {
+    const res = await ask(path, more);
+    assert.equal(res.status, status, path);
+    assert.match(res.text, text, path);
+    assert.equal(res.kind, "blog", path);
+  };
+  await is("/license.txt", 200, /GNU GENERAL PUBLIC LICENSE/);
+  await is("/wp-cron.php", 200, /^$/);
+  await is("/wp-includes/version.php", 200, /^$/);
+  await is("/wp-includes/", 403, /403 Forbidden/);
+  await is("/wp-includes/js/jquery/jquery.min.js", 200, /^\/\*! jQuery v3\.\d\.\d /);
+  await is("/wp-includes/css/dist/block-library/style.min.css", 200, /wp-block/);
+  await is("/wp-comments-post.php", 405, /^$/);
+  await is("/wp-comments-post.php", 403, /comments are closed/, { body: "comment=hello&author=x" });
+  await is("/wp-trackback.php", 200, /I really need an ID/);
+  await is("/xmlrpc.php", 405, /POST requests only/, { method: "OPTIONS" });
+  for (const path of ["/wp-includes/config.php", "/wp-includes/backup.zip", "/wp-content/plugins/none-such/config.php", "/wp-content/themes/other/style.css"]) assert.ok((await ask(path)).none, path);
+});
+
+test("the files are as old as the blog, and only pages without anything sent go without the strict headers", async () => {
+  const ask = firm();
+  for (const path of ["/wp-content/debug.log", "/wp-config.php.bak", "/license.txt", "/wp-content/plugins/backwpup/readme.txt", "/wp-content/themes/twentytwentyone/style.css"]) {
+    const res = await ask(path);
+    if (!res.none) assert.match(res.headers.get("last-modified"), / 2022 /, path);
+  }
+  for (const path of ["/news/", "/wp-json/", "/wp-sitemap.xml"]) assert.equal((await ask(path)).headers.get("last-modified"), null, path);
+  for (const path of ["/news/", "/readme.html", "/author/" + its().users[0].login + "/"]) assert.equal((await ask(path)).headers.get("content-security-policy"), null, path);
+  for (const more of [{}, { body: guess("<b>x</b>") }]) assert.match((await ask("/wp-login.php?redirect_to=x", more)).headers.get("content-security-policy"), /sandbox/);
+  const copy = (await ask("/wp-config.php.bak")).text;
+  assert.equal([...copy.matchAll(/^define\( '[A-Z_]+_(?:KEY|SALT)', +'[^'\\]{64}' \);$/gm)].length, 8);
+  const [, prefix] = /table_prefix = '(wp\d\d_)'/.exec(copy);
+  assert.ok((await ask("/wp-content/debug.log")).text.includes(`${prefix}options`));
+});
+
+test("with www. in front it sends to its one name, and does nothing where there is no such blog", async () => {
+  const res = await firm()("https://www.firm.test/wp-login.php?action=register");
+  assert.deepEqual([res.status, res.headers.get("location")], [301, "https://firm.test/wp-login.php?action=register"]);
+  assert.notEqual((await firm({ story: { ...STORY, on: [] } })("https://www.firm.test/wp-login.php")).status, 301);
+});
+
+test("after 450 requests in a day all of the blog is shut for that visitor", async () => {
+  const ask = firm({ db: d1() });
+  for (let i = 0; i < 450; i++) assert.equal((await ask("/wp-json/")).status, 200, String(i));
+  for (const path of ["/news/", "/feed/", "/wp-json/", "/wp-content/debug.log", "/wp-login.php", "/?author=1"]) assert.equal((await ask(path)).status, 429, path);
+  assert.equal((await ask("/xmlrpc.php", { body: call("system.listMethods") })).status, 429);
+  assert.equal((await ask("/news/", { ip: "198.51.100.9" })).status, 200);
+  mock.timers.setTime(TUESDAY + 25 * HOUR);
+  assert.equal((await ask("/news/")).status, 200);
 });
