@@ -59,6 +59,67 @@ const account = (host, key) =>
     2
   )}\n`;
 
+// ---- settings files where the copies and the builds lie ----------------------------------------
+
+// Bots go through long lists of such files on backup. and ci. as well, each under many names. Where one is no bait
+// by the list, it is answered here with plain made-up values, as slowly as any other file. Nothing is planted in
+// them, so what comes of a planted key still says which file it lay in.
+const STAGE = "(?:local|dev|development|staging|stage|test|testing|uat|qa|prod|production|live)";
+const FOLDER = "(?:(?:app|api|aws|backend|config|htdocs|httpdocs|public|server|src|web|www)/)?";
+const named = (text) => new RegExp(`^/${text}$`);
+const DOTENV = named(`(?:${FOLDER}(?:\\.env(?:\\.(?:\\d{1,2}|${STAGE}(?:\\.(?:local|\\d))?))?|\\.environment|env\\.local)|config/env(?:ironment)?)`);
+const JSONS = named(`(?:api/v1/)?${FOLDER}(?:(?:env|config|settings|runtime-config|app-config|firebase-config|appsettings|ormconfig)(?:[.-]${STAGE})?|(?:anthropic|openai|sendgrid|mailgun|stripe|twilio)(?:-(?:config|credentials))?)\\.json`);
+const SCRIPTS = named(`(?:api/v1/)?(?:env|config|settings|runtime-config)(?:[.-]${STAGE})?\\.js`);
+const COMPOSE = named(`(?:docker-)?compose(?:[.-]${STAGE})?\\.ya?ml`);
+const SPRING = named(`(?:config/)?(?:(?:application|bootstrap)(?:-${STAGE})?\\.(?:ya?ml|properties)|(?:storage|settings|config|database)\\.ya?ml)`);
+// Another name, for a file that is written like this one.
+const ALSO = { "/api/v1/settings": "/settings.json", "/wp-config.txt": "/wp-config.php" };
+const STAGES = { dev: "development", stage: "staging", test: "testing", prod: "production", live: "production" };
+
+const compose = (when) => `# Written by the deploy job on ${new Date(when * 1000).toISOString().slice(0, 10)}.
+services:
+  app:
+    image: ${world.app}:${world.version}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      APP_ENV: production
+      DB_HOST: db
+      DB_DATABASE: ${world.app}
+      DB_USERNAME: ${world.app}
+      DB_PASSWORD: ${world.word}
+    depends_on:
+      - db
+  db:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${world.app}
+      MYSQL_USER: ${world.app}
+      MYSQL_PASSWORD: ${world.word}
+    volumes:
+      - db:/var/lib/mysql
+volumes:
+  db:
+`;
+
+// The file, or null for any other name.
+export function settingsDecoy(pathname, host) {
+  const lower = pathname.toLowerCase();
+  if (!world.story || !has("files")) return null;
+  const as = Object.hasOwn(ALSO, lower) ? ALSO[lower] : lower;
+  const when = writtenAt(lower);
+  if (SCRIPTS.test(lower)) return { kind: "settings", type: "text/javascript; charset=utf-8", body: script(host, ""), when: Math.max(when, world.cloned) };
+  if (COMPOSE.test(lower)) return { kind: "yml", type: "text/plain; charset=utf-8", body: compose(when), when };
+  if (as === lower && ![DOTENV, JSONS, SPRING].some((names) => names.test(lower))) return null;
+  const made = fileDecoy(as, null);
+  // It says what it is for, where its name does.
+  const [, word] = new RegExp(`[.-](${STAGE})(?=[.]|$)`).exec(lower.slice(lower.lastIndexOf("/"))) || [];
+  const stage = word && (STAGES[word] || word);
+  return stage && typeof made.body === "string" ? { ...made, body: made.body.replace(/^(APP_ENV=|  "env": ")production/m, (_, start) => start + stage) } : made;
+}
+
 // The answer to a GET, or null for any other name. `dress` plants in a file, as
 // fileDecoy() in decoys.js takes it. `notice` is the line in what the API says of itself (parts.js).
 export function moreDecoy(url, { host, planting, dress, notice = "" }) {
