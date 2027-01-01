@@ -1001,7 +1001,9 @@ test("whoever saw a first page with a line on it keeps its wait when the shares 
 });
 
 test("many bots on first pages take no room from those who saw something else that morning", async () => {
-  const its = world(UPDATE);
+  // So few come to the files here that only research gets both choices, which is seven of the forty. With a salt of chance all seven
+  // get the same one in 1 of 128 runs.
+  const its = world(UPDATE, { [KEYS.trials]: { v: 1, salt: SALT } });
   before(its);
   await its.until((said) => said.startsWith("new plan"));
   await its.until(() => its.now % DAY < HOUR);
