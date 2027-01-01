@@ -4,7 +4,7 @@
 // the pacing, the messages. So nothing of another account goes in there. Once one is
 // connected, the same is worked out a second time from the records of all of them and kept
 // under a key of its own (shownKey() in store.js), which only pages read.
-import { TWICE, canQuery, datasetOf, isTogether, ofAccount, sql, withoutIgnored } from "./store.js";
+import { TWICE, addressLists, canQuery, datasetOf, isTogether, ofAccount, sql, withoutIgnored } from "./store.js";
 import { askRuns } from "./runs.js";
 
 const WINDOW = 30;
@@ -17,10 +17,8 @@ export async function seenIn(env, ips) {
   /** @type {Map<string, number[]>} */
   const out = new Map();
   if (!canQuery(env)) return out;
-  const some = [];
-  for (let i = 0; i < ips.length; i += 800) some.push(ips.slice(i, i + 800));
   /** @type {any[][]} */
-  const rows = await Promise.all(some.map((part) => sql(env, `SELECT index1 AS ip, floor(double10 / 2) AS account FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${WINDOW}' DAY${withoutIgnored(env)} AND index1 IN (${part.map((ip) => `'${ip}'`).join(", ")}) GROUP BY ip, account LIMIT 5000`)))
+  const rows = await Promise.all(addressLists(ips).map((list) => sql(env, `SELECT index1 AS ip, floor(double10 / 2) AS account FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${WINDOW}' DAY${withoutIgnored(env)} AND index1 IN (${list}) GROUP BY ip, account LIMIT 5000`)))
     // Without it the page only says less.
     .catch((err) => {
       console.log("labyrinth", "which account saw whom could not be told:", String(err && err.message));
