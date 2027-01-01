@@ -59,6 +59,82 @@ const account = (host, key) =>
     2
   )}\n`;
 
+// ---- settings files where the copies and the builds lie ----------------------------------------
+
+// Bots go through long lists of such files on backup. and ci. as well, each under many names. Where one is no bait
+// by the list, it is answered here with plain made-up values, as slowly as any other file. Nothing is planted in
+// them, so what comes of a planted key still says which file it lay in.
+const STAGE = "(?:local|dev|development|staging|stage|test|testing|uat|qa|prod|production|live)";
+const FOLDER = "(?:(?:app|api|aws|backend|config|htdocs|httpdocs|public|server|src|web|www)/)?";
+const named = (text) => new RegExp(`^/${text}$`);
+const DOTENV = named(`(?:${FOLDER}(?:\\.env(?:\\.(?:\\d{1,2}|${STAGE}(?:\\.(?:local|\\d))?))?|\\.environment|env\\.local)|config/env(?:ironment)?)`);
+const JSONS = named(`(?:api/v1/)?${FOLDER}(?:(?:env|config|settings|runtime-config|app-config|firebase-config|appsettings|ormconfig)(?:[.-]${STAGE})?|(?:anthropic|openai|sendgrid|mailgun|stripe|twilio)(?:-(?:config|credentials))?)\\.json`);
+const SCRIPTS = named(`(?:api/v1/)?(?:env|config|settings|runtime-config)(?:[.-]${STAGE})?\\.js`);
+const COMPOSE = named(`(?:docker-)?compose(?:[.-]${STAGE})?\\.ya?ml`);
+const SPRING = named(`(?:config/)?(?:(?:application|bootstrap)(?:-${STAGE})?\\.(?:ya?ml|properties)|(?:storage|settings|config|database)\\.ya?ml)`);
+// Another name, for a file that is written like this one.
+const ALSO = { "/api/v1/settings": "/settings.json", "/wp-config.txt": "/wp-config.php" };
+const STAGES = { dev: "development", stage: "staging", test: "testing", prod: "production", live: "production" };
+
+// What the file of a service has in it, by the name of the file. No value has the form of a real key.
+const SERVICE = /^(anthropic|openai|sendgrid|mailgun|stripe|twilio|firebase-config|ormconfig)(?=[.-])/;
+const SERVICES = {
+  anthropic: () => ({ api_key: world.word, workspace: world.app, max_tokens: 1024, timeout: 60, max_retries: 2 }),
+  openai: () => ({ api_key: world.word, organization: world.app, project: world.app, temperature: 0.2, timeout: 60 }),
+  sendgrid: () => ({ api_key: world.word, from: { email: mailOf("noreply"), name: world.app }, templates: { invoice: "invoice", reset: "password-reset" }, sandbox_mode: false }),
+  mailgun: () => ({ api_key: world.word, domain: world.home || "example.com", from: mailOf("noreply"), webhook_signing_key: world.word, region: "us" }),
+  stripe: (stage) => ({ publishable_key: world.word, secret_key: world.word, webhook_secret: world.word, currency: "usd", livemode: stage === "production" }),
+  twilio: () => ({ account_sid: world.app, auth_token: world.word, messaging_service: `${world.app}-messages`, status_callback: `https://${world.home || "example.com"}/hooks/sms`, region: "us1" }),
+  "firebase-config": () => ({ apiKey: world.word, authDomain: world.home || "example.com", projectId: world.app, storageBucket: `${world.app}-files`, messagingSenderId: "0", appId: world.app }),
+  ormconfig: (stage) => ({ type: "mysql", host: "127.0.0.1", port: 3306, username: world.app, password: world.word, database: world.app, synchronize: false, logging: stage !== "production", entities: ["dist/**/*.entity.js"], migrations: ["dist/migrations/*.js"] }),
+};
+
+const compose = (when) => `# Written by the deploy job on ${new Date(when * 1000).toISOString().slice(0, 10)}.
+services:
+  app:
+    image: ${world.app}:${world.version}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      APP_ENV: production
+      DB_HOST: db
+      DB_DATABASE: ${world.app}
+      DB_USERNAME: ${world.app}
+      DB_PASSWORD: ${world.word}
+    depends_on:
+      - db
+  db:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${world.app}
+      MYSQL_USER: ${world.app}
+      MYSQL_PASSWORD: ${world.word}
+    volumes:
+      - db:/var/lib/mysql
+volumes:
+  db:
+`;
+
+// The file, or null for any other name.
+export function settingsDecoy(pathname, host) {
+  const lower = pathname.toLowerCase();
+  if (!world.story || !has("files")) return null;
+  const as = Object.hasOwn(ALSO, lower) ? ALSO[lower] : lower;
+  const when = writtenAt(lower);
+  if (SCRIPTS.test(lower)) return { kind: "settings", type: "text/javascript; charset=utf-8", body: script(host, ""), when: Math.max(when, world.cloned) };
+  if (COMPOSE.test(lower)) return { kind: "yml", type: "text/plain; charset=utf-8", body: compose(when), when };
+  if (as === lower && ![DOTENV, JSONS, SPRING].some((names) => names.test(lower))) return null;
+  // It says what it is for, where its name does.
+  const [, word] = new RegExp(`[.-](${STAGE})(?=[.]|$)`).exec(lower.slice(lower.lastIndexOf("/"))) || [];
+  const stage = word && (STAGES[word] || word);
+  const [, service] = (JSONS.test(lower) && SERVICE.exec(lower.slice(lower.lastIndexOf("/") + 1))) || [];
+  if (service) return { kind: "settings", type: "application/json; charset=utf-8", body: `${JSON.stringify(SERVICES[service](stage || "production"), null, 2)}\n`, when };
+  const made = fileDecoy(as, null);
+  return stage && typeof made.body === "string" ? { ...made, body: made.body.replace(/^(APP_ENV=|  "env": ")production/m, (_, start) => start + stage) } : made;
+}
+
 // The answer to a GET, or null for any other name. `dress` plants in a file, as
 // fileDecoy() in decoys.js takes it. `notice` is the line in what the API says of itself (parts.js).
 export function moreDecoy(url, { host, planting, dress, notice = "" }) {

@@ -125,3 +125,66 @@ test("a file under a second name says what the first one says", async () => {
   assert.equal((await ask("/git-credentials")).text, (await ask("/.git-credentials")).text);
   assert.match((await ask("/.env.production.local")).text, /^APP_ENV=production$/m);
 });
+
+// ---- settings files where the copies and the builds lie ---------------------------------------
+
+const DOTENVS = ["/.env.1", "/.env.2", "/.env.prod.local", "/.env.staging.local", "/.environment", "/httpdocs/.env", "/config/env", "/config/environment", "/env.local"];
+const JSONS = ["/twilio.json", "/anthropic.json", "/stripe-credentials.json", "/aws/env.json", "/appsettings.Local.json", "/ormconfig.json", "/runtime-config.json", "/firebase-config.dev.json", "/firebase-config.prod.json", "/env.dev.json", "/env.staging.json", "/api/v1/settings", "/api/v1/runtime-config.json"];
+const SCRIPTS = ["/config.dev.js", "/config.local.js", "/env.staging.js", "/env.local.js", "/api/v1/env.js", "/api/v1/config.js"];
+const OTHERS = ["/docker-compose.yaml", "/compose.yaml", "/bootstrap.yml", "/config/storage.yml", "/config/application.properties", "/wp-config.txt"];
+const PLAIN = [...DOTENVS, ...JSONS, ...SCRIPTS, ...OTHERS];
+
+test("where the copies and the builds lie, settings files are there under many names, and nothing is planted in them", async () => {
+  const ask = firm();
+  for (const path of PLAIN) {
+    const first = await ask(path, { host: "backup.firm.test" });
+    assert.equal(first.status, 200, path);
+    assert.ok(first.text.length > 60, path);
+    assert.equal(first.place, 0, `${path}: no marked password was shown`);
+    assert.equal((await ask(path, { host: "backup.firm.test" })).text, first.text, path);
+    assert.equal((await ask(path, { host: "ci.firm.test" })).text, first.text, path);
+    assert.equal((await ask(path, { host: "ci.firm.test", method: "HEAD" })).status, 200, path);
+    for (const shape of TOKENS) assert.doesNotMatch(first.text, shape, path);
+    assert.doesNotMatch(first.text, /app-[0-9a-f]{8}|PRIVATE KEY/, path);
+  }
+  const at = (path) => ask(path, { host: "ci.firm.test" });
+  for (const path of JSONS) assert.ok((await at(path)).json(), path);
+  for (const path of DOTENVS) assert.match((await at(path)).text, /^DB_PASSWORD=/m, path);
+  for (const path of SCRIPTS) assert.match((await at(path)).type, /javascript/, path);
+  assert.match((await at("/compose.yaml")).text, /^services:\n {2}app:\n {4}image: floor:/m);
+  // The file of a service has the fields of that service.
+  const fields = { "/twilio.json": "auth_token", "/stripe-credentials.json": "webhook_secret", "/anthropic.json": "max_tokens", "/openai.json": "organization", "/sendgrid.json": "templates", "/mailgun-config.json": "domain", "/firebase-config.dev.json": "projectId", "/ormconfig.json": "entities" };
+  const shapes = new Set();
+  for (const [path, field] of Object.entries(fields)) {
+    const { text, json, place } = await at(path);
+    assert.ok(Object.hasOwn(json(), field), path);
+    assert.equal(place, 0, path);
+    for (const shape of TOKENS) assert.doesNotMatch(text, shape, path);
+    assert.doesNotMatch(text, /\b(?:AC|SK|MG)[0-9a-f]{32}\b|\b(?:sk|pk|rk|whsec|key|SG|AIza)[-_.]?[A-Za-z0-9_-]{16,}/, `${path}: no value has the form of a real key`);
+    shapes.add(Object.keys(json()).join());
+  }
+  assert.equal(shapes.size, Object.keys(fields).length);
+  // What a file is for, it says itself.
+  assert.match((await at("/.env.staging.local")).text, /^APP_ENV=staging$/m);
+  assert.equal((await at("/env.dev.json")).json().env, "development");
+  assert.equal((await at("/runtime-config.json")).json().env, "production");
+});
+
+test("they are on those two names alone, and not where files are switched off", async () => {
+  const ask = firm();
+  for (const path of PLAIN) for (const host of ["firm.test", "portal.firm.test", "old.firm.test"]) assert.ok((await ask(path, { host })).status === 404, `${host}${path}`);
+  for (const its of [{ company: "" }, { on: false }, { off: ["files"] }]) {
+    const other = firm(its);
+    for (const path of PLAIN) for (const host of ["backup.firm.test", "ci.firm.test"]) assert.equal((await other(path, { host })).status, 404, `${JSON.stringify(its)} ${host}${path}`);
+  }
+});
+
+test("names that are close to those, and what other programs have, stay not found there", async () => {
+  const ask = firm();
+  for (const path of ["/asset-manifest.json", "/ngsw.json", "/package.json", "/httpd.conf", "/yarn.lock", "/Dockerfile", "/environment", "/.env.nothing-like-it", "/some/.env.2x", "/environment.json", "/compose.txt", "/appsettings", "/config.dev.jsx", "/favicon", "/about"]) assert.equal((await ask(path, { host: "backup.firm.test" })).status, 404, path);
+});
+
+test("files that were bait there before keep what they had", async () => {
+  const ask = firm();
+  for (const path of ["/.env", "/.env.local", "/config.json", "/api/runtime-config.json", "/config.js"]) assert.ok((await ask(path, { host: "backup.firm.test" })).place > 0, path);
+});

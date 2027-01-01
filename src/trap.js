@@ -98,7 +98,7 @@ import { onwardDecoy, sentFrom, withFrom } from "./onward.js";
 import { viteDecoy } from "./vite.js";
 import { mapDecoy, readInMap } from "./portal-map.js";
 import { askDecoy } from "./ask.js";
-import { moreDecoy } from "./more-names.js";
+import { moreDecoy, settingsDecoy } from "./more-names.js";
 import { shellDecoy } from "./command-line.js";
 import { isFolder, isLeftover, isNamed, isOn, leftoverDecoy } from "./leftovers.js";
 import { isRepository, repositoryDecoy } from "./repository.js";
@@ -723,6 +723,11 @@ export function labyrinth(request, options = {}) {
       if (made && typeof made.body === "string" && has("portal")) made.body = `${JSON.stringify({ ...JSON.parse(made.body), portal: { path: "/portal", ...customerLogin(secret, home, tag, options.now || Date.now()) } }, null, 2)}\n`;
       return serve(request, url, made, options, { planting });
     }
+    // More settings files where the copies and the builds lie. What is bait already, by the list or by what was learned, stays what it is.
+    if (FILED.has(options.part) && !(custom !== null && custom(pathname)) && !isBait(pathname, patterns, url.hostname)) {
+      const settings = settingsDecoy(pathname, home);
+      if (settings) return serve(request, url, settings, options, { planting });
+    }
   }
   // The made-up company, on a site with Minotaur mode on.
   const host = url.hostname;
@@ -761,6 +766,8 @@ export function labyrinth(request, options = {}) {
 // takes as long as the bot has shown that it waits. On these names they mostly ask for one or two things, which went out at once
 // or nearly so: the first page, a list, a no, or the way to somewhere else.
 const WAITING_NAMES = new Set(["api", "backup", "ci"]);
+// Those of them where settings files of all kinds are there (settingsDecoy() in more-names.js).
+const FILED = new Set(["backup", "ci"]);
 // "quick" for what would go out at once, "lead" for a page that leads on, else "". Being over the limit of the day stays quick.
 const followsOn = (decoy, { part, api, wild }, status) => (!(wild === true && api && world.story && WAITING_NAMES.has(part)) || status === 304 || status === 429 || decoy.plain ? "" : decoy.quick ? "quick" : decoy.leads === undefined ? "" : "lead");
 
