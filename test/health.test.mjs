@@ -136,10 +136,11 @@ test("the hourly look finds campaigns without a count and a site where nothing i
   await run(env, "known bots", "15 bots", T);
   const real = globalThis.fetch;
   const asked = [];
-  let rows = [{ site: "a.example", day: 0, week: 700 }, { site: "b.example", day: 0, week: 20 }, { site: "www.c.example", day: 50, week: 0 }, { site: "old.example", day: 0, week: 900 }];
+  const last = T - 25 * H;
+  let rows = [{ site: "a.example", day: 0, week: 700, who: 300, last }, { site: "b.example", day: 0, week: 2000, who: 20, last }, { site: "www.c.example", day: 50, week: 0, who: 9, last: T - H }, { site: "old.example", day: 0, week: 900, who: 400, last }];
   globalThis.fetch = async (url, init) => (asked.push(init.body), rows ? Response.json({ data: rows }) : new Response("", { status: 500 }));
   try {
-    assert.match(await noteHealth(env, { now: T * 1000 }), /^2 wrong: 1 campaign shows 0 probes, Nothing was trapped on a\.example/);
+    assert.match(await noteHealth(env, { now: T * 1000 }), /^2 wrong: 1 campaign shows 0 probes, Nothing was trapped on a\.example for 1 day/);
     const doc = JSON.parse(env.LABYRINTH_KV.store.get(KEYS.health));
     assert.deepEqual([doc.open.map((p) => p.id), doc.sites[0]], [["empty", "site:a.example"], { host: "c.example", day: 50, week: 0 }]);
     // No write where nothing changed, and one that cannot be asked keeps what was there.
@@ -151,6 +152,28 @@ test("the hourly look finds campaigns without a count and a site where nothing i
     assert.equal(asked.length, 3);
     assert.match(asked[0], /NOT IN/);
     assert.equal(await noteHealth({ ...env, LABYRINTH_DB: undefined }), "no database, skipped");
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+test("a small site may be quiet for some days, and a burst from one address is no habit", async () => {
+  const real = globalThis.fetch;
+  const wrong = async (rows) => {
+    globalThis.fetch = async () => Response.json({ data: rows });
+    const env = envOf({}, { CF_ACCOUNT_ID: "a".repeat(32), LABYRINTH_AE_TOKEN: "t" });
+    await noteHealth(env, { now: T * 1000 });
+    return normalizeHealth(JSON.parse(env.LABYRINTH_KV.store.get(KEYS.health))).open.map((p) => p.title);
+  };
+  const site = (who, days, more = {}) => ({ site: "a.example", day: 0, week: 900, who, last: T - days * 24 * H, ...more });
+  try {
+    assert.deepEqual(await wrong([site(1, 2)]), []);
+    assert.deepEqual(await wrong([site(40, 1.4)]), []);
+    assert.deepEqual(await wrong([site(40, 3.5)]), ["Nothing was trapped on a.example for 3 days"]);
+    assert.deepEqual(await wrong([site(450, 0.9, { day: 1 })]), []);
+    assert.deepEqual(await wrong([site(450, 1.1)]), ["Nothing was trapped on a.example for 1 day"]);
+    // The same site by its other name counts with it.
+    assert.deepEqual(await wrong([site(450, 1.1), site(3, 0.5, { site: "www.a.example", day: 3 })]), []);
   } finally {
     globalThis.fetch = real;
   }
