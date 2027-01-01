@@ -162,7 +162,7 @@ async function signsNow(env, { nets, paths }) {
   const asks = await sql(
     env,
     `SELECT index1 AS ip, blob1 AS path, min(toUnixTimestamp(timestamp)) AS first FROM ${missesOf(env)} WHERE timestamp > NOW() - INTERVAL '${WINDOW}' DAY${withoutIgnored(env)} ` +
-      `AND (blob1 LIKE '%/ph4-%' OR blob1 IN (${DESCRIBED.map((path) => `'${path}'`).join(", ")})) GROUP BY ip, path ORDER BY first DESC LIMIT 2000`
+      `AND (blob1 LIKE '%/ph4-%' OR blob1 IN (${DESCRIBED.map((path) => `'${path}'`).join(", ")})) AND blob13 NOT IN ('shut', 'there') GROUP BY ip, path ORDER BY first DESC LIMIT 2000`
   ).catch((err) => void console.log("labyrinth", "gangs: the signs of tools could not be read:", String(err && err.message)) || []);
   // Whoever came with something that had been found here, or read about the API. Asked for
   // by itself, as the newest visitors alone would leave out one that came yesterday.

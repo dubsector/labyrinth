@@ -88,6 +88,7 @@ const COLUMNS = {
     ["blob12", "trap_version"],
     ["blob13", "near_lure"],
     ["double2", "header_values"],
+    ["double3", "payload"],
     ["_sample_interval", "sample_interval"],
   ],
 };

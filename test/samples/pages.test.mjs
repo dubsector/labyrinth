@@ -221,7 +221,7 @@ const ASKED = [
   // Its words all come from lists, so only its top has the text.
   ["reports", 52, ""],
   ["history", 1600, "", "?account=home", "?account=1"],
-  ["sites", 850, "", "?done=TEXT", "?add=TEXT", "?sure=a.test", "?sure=TEXT", "?all=a.test", "?all=TEXT"],
+  ["sites", 850, "", "?done=TEXT", "?add=TEXT", "?sure=a.test", "?sure=TEXT", "?all=a.test", "?all=TEXT", "?look=a.test", "?look=TEXT"],
   ["daedalus", 220, "", "?host=a.test", "?host=company.test", "?host=TEXT", "?host=company.test&do=TEXT"],
   ["gangs", 1080, "", "?done=TEXT", "?account=home"],
   ["payloads", 1850, "", "?campaign=1", "?campaign=TEXT"],

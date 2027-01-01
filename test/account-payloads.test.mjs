@@ -5,7 +5,7 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { withLabyrinth, forget } from "../src/index.js";
-import { HEADER, freshPair, signed } from "../src/link.js";
+import { HEADER, freshPair, signed, takeRecord } from "../src/link.js";
 import { atDoor, changeAccount, readAccounts, withAccounts } from "../src/accounts.js";
 import { THEIRS, addressOf, publicHalf, readVaults, setAddress, takeCopy, ticketFor } from "../src/account-payloads.js";
 import { keepLines } from "../src/node-payloads.js";
@@ -13,10 +13,10 @@ import { nodeScheduled } from "../src/node.js";
 import { COPIES, putCopy } from "../src/copies.js";
 import { cleanCopy } from "../src/copy.js";
 import { KEYS, ofAccount } from "../src/store.js";
-import { doorsOf, doorTo, drawDoors, dropOldPayloads, groupPayloads, mostSince, newestOf, payloads, readNewer, readPayloads } from "../src/payloads.js";
+import { PAYLOADS, doorsOf, doorTo, drawDoors, dropOldPayloads, groupPayloads, keepPayload, mostSince, newestOf, payloads, readNewer, readPayloads } from "../src/payloads.js";
 import { asksAgain, saidOf } from "../src/people.js";
 import { makeTicketPair, readTicket, signTicket } from "../src/tickets.js";
-import { putRow, vaultOf } from "../src/vault.js";
+import { putRow, sentOf, vaultOf } from "../src/vault.js";
 import { WINDOW, vaultWindow } from "../src/vault-window.js";
 import { lock, makePair, secretFor, toBase64 } from "../src/seal.js";
 
@@ -112,6 +112,62 @@ test("one account can send only so many a day, and a call that is refused change
   assert.equal((await push(env, link, some(50, 5))).status, 200);
   assert.equal((await push(env, link, some(80, 1))).status, 429);
   assert.equal((await push(env, link, some(80, 1), NOON + 86400e3)).status, 200, "and the next day it goes on");
+});
+
+test("what no trap caught there has a limit of its own, and takes no room from the rest", async () => {
+  const env = home();
+  const links = [await connected(env, "15000")];
+  const at = sec(NOON) - 300;
+  const some = (from, n, endless) => ({ kind: "payloads", rows: Array.from({ length: n }, (_, i) => ({ ...row(from + i, at), endless })) });
+  const db = env.LABYRINTH_DB.db;
+  assert.equal((await push(env, links[0], some(1, 20, 2))).status, 200);
+  assert.deepEqual(db.prepare("SELECT endless, count(*) AS n FROM payloads GROUP BY endless").all().map((r) => [r.endless, r.n]), [[2, 20]]);
+  assert.deepEqual([db.prepare("SELECT sum(copies) AS n FROM account_missed").get().n, db.prepare("SELECT sum(copies) AS n FROM account_vaults").get().n], [20, null]);
+  db.prepare("UPDATE account_missed SET copies = ?").run(THEIRS.missed - 5);
+  assert.equal((await push(env, links[0], some(50, 6, 2))).status, 429);
+  assert.equal((await push(env, links[0], some(50, 5, 2))).status, 200);
+  assert.equal((await push(env, links[0], some(60, 1, 2))).status, 429);
+  assert.equal((await push(env, links[0], some(70, 20, 0))).status, 200, "what the traps catch goes on");
+  // And the other way round. All accounts together have a limit too.
+  db.prepare("UPDATE account_missed SET copies = 0").run();
+  db.prepare("UPDATE account_vaults SET copies = ?").run(THEIRS.perDay);
+  assert.equal((await push(env, links[0], some(90, 1, 0))).status, 429);
+  assert.equal((await push(env, links[0], some(90, 1, 2))).status, 200);
+  db.prepare("INSERT INTO account_missed (account, day, copies) VALUES (7, '2027-03-02', ?)").run(THEIRS.allMissed - 1);
+  assert.equal((await push(env, links[0], some(95, 1, 2))).status, 429);
+  assert.equal((await push(env, links[0], some(95, 1, 2), NOON + 86400e3)).status, 200, "and the next day it goes on");
+  assert.equal((await readAccounts(env, NOON + 86400e3))[0].taken, 1, "they count among the account's records as well");
+});
+
+test("the number of the payload comes along with a visit that no trap caught, and an older Maze has none", () => {
+  const its = { account: 3, sites: ["madeup.test"], now: NOON };
+  const miss = (d) => ({ t: sec(NOON) - 200, i: "192.0.2.1", b: ["/gone", "POST", "", "a", "1", "", "US", "madeup.test", "", "", "", "0.57.0", "shut"], d });
+  assert.deepEqual(takeRecord("misses", miss([1, 5, 77]), its).doubles, [1, 5, 77, 0, 0, 0, 0, 0, 0, 6]);
+  assert.deepEqual(takeRecord("misses", miss([1, 5]), its).doubles, [1, 5, 0, 0, 0, 0, 0, 0, 0, 6]);
+  for (const d of [[1], [1, 5, 77, 1], [1, 5, 2 ** 49], [1, 5, -1]]) assert.equal(takeRecord("misses", miss(d), its), null);
+});
+
+test("without a vault, what other accounts sent does not use up this one's day", async () => {
+  const env = home();
+  const db = env.LABYRINTH_DB;
+  await db.batch(COPIES.map((text) => db.prepare(text)));
+  const at = sec(NOON);
+  for (let i = 0; i < PAYLOADS.perDay[1]; i++) await putCopy(db, cleanCopy(copy(100 + i)), { first: at, last: at, endless: 1, account: 1 }).run();
+  const body = "username=admin&password=admin";
+  await keepPayload({ ...env, LABYRINTH_VAULT: undefined }, new Request("https://shop.test/login", { method: "POST", body, headers: { "content-type": "application/x-www-form-urlencoded" } }), { sent: sentOf(new TextEncoder().encode(body), body.length, "POST"), bait: true }, NOON);
+  assert.equal((await readPayloads(env)).length, 1);
+});
+
+test("what no trap caught goes before what one caught, whoever it was sent to", async () => {
+  const env = home();
+  const at = sec(NOON);
+  const db = env.LABYRINTH_DB;
+  await db.batch(COPIES.map((text) => db.prepare(text)));
+  const put = db.db.prepare("INSERT INTO payloads (account, id, skeleton, first, last, endless, kind, sealed, was, copy) VALUES (?, ?, 1, ?, ?, ?, 'guess', 2, 0, ?)");
+  const big = "x".repeat(60e6);
+  for (const [account, id, ago, endless] of [[0, 1, 900, 0], [1, 2, 800, 0], [0, 3, 10, 2], [0, 4, 20, 2], [1, 5, 0, 2]]) put.run(account, id, at - ago, at - ago, endless, big);
+  await dropOldPayloads(env, { now: Date.parse("2027-03-03T03:10:00Z") });
+  assert.deepEqual(db.db.prepare("SELECT account || ':' || id AS k FROM payloads ORDER BY id").all().map((r) => r.k), ["0:1", "1:2", "0:3", "0:4"]);
 });
 
 test("when there is no room for all, those of other accounts go first", async () => {
@@ -225,6 +281,47 @@ test("from the other Labyrinth to the page here, by itself", async (t) => {
   await run(8);
   assert.equal(wire.filter((body) => body.includes('"kind":"payloads"')).length, 4);
   assert.ok((await readPayloads(env, { accounts: [1] })).find((r) => r.id === 100).last > at + 1000);
+});
+
+test("what no trap caught there comes after the rest, and a limit that is reached holds up nothing else", async (t) => {
+  const env = home();
+  const link = await connected(env);
+  const node = { LABYRINTH_ROLE: "node", LABYRINTH_LINK: `${link.open}.${link.secret}@lab.test`, LABYRINTH_DB: d1(), LABYRINTH_KV: kvOf(), CF_ACCOUNT_ID: "b", LABYRINTH_AE_TOKEN: "t" };
+  t.mock.timers.enable({ apis: ["Date"], now: NOON });
+  const wire = [];
+  t.mock.method(globalThis, "fetch", async (input, init) => {
+    if (!String(input).startsWith("https://lab.test/")) return Response.json({ data: [] });
+    const body = JSON.parse(init.body);
+    if (body.kind === "payloads") wire.push([...new Set(body.rows.map((r) => r.endless))].join() + `:${body.rows.length}`);
+    return worker.fetch(new Request(String(input), { ...init, headers: { ...init.headers, "content-length": String(init.body.length) } }), env, ctx);
+  });
+  const run = async (minutes) => {
+    for (let i = 0; i < minutes; i++) {
+      await nodeScheduled(node, Date.now());
+      t.mock.timers.tick(MIN);
+    }
+  };
+  const db = node.LABYRINTH_DB;
+  await db.batch(COPIES.map((text) => db.prepare(text)));
+  const at = sec(NOON) - 3600;
+  const put = (id, last, endless) => putCopy(db, cleanCopy(copy(id)), { first: last, last, endless }).run();
+  for (let i = 0; i < 25; i++) await put(100 + i, at, 2);
+  for (let i = 0; i < 25; i++) await put(200 + i, at + 5, 1);
+  await run(10);
+  assert.deepEqual(wire.splice(0), ["1:20", "1:5", "2:20", "2:5"]);
+  const kinds = () => env.LABYRINTH_DB.db.prepare("SELECT endless, count(*) AS n FROM payloads WHERE account = 1 GROUP BY endless ORDER BY endless").all().map((r) => [r.endless, r.n]);
+  assert.deepEqual(kinds(), [[1, 25], [2, 25]]);
+  // With its limit reached, what the traps catch goes on, and the others wait for the next day.
+  env.LABYRINTH_DB.db.prepare("UPDATE account_missed SET copies = ?").run(THEIRS.missed);
+  const now = sec(Date.now());
+  await put(300, now, 2);
+  await put(301, now, 0);
+  // One that a trap caught after all is one of those from then on.
+  await put(100, now, 0);
+  await run(8);
+  assert.deepEqual(kinds(), [[0, 2], [1, 25], [2, 24]]);
+  await run(13 * 60);
+  assert.deepEqual(kinds(), [[0, 2], [1, 25], [2, 25]]);
 });
 
 test("the page shows both, and its button leads to the right vault", async (t) => {

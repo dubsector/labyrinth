@@ -166,7 +166,7 @@ async function rowsOf(env, start, limits) {
     // Paths several addresses missed. One that a single visitor asked for may
     // say something about that visitor, so it is not kept.
     env.LABYRINTH_MISS_AE
-      ? sql(env, `SELECT blob8 AS site, blob1 AS path, ${n}, count(DISTINCT index1) AS ips FROM ${missesOf(env)} WHERE ${within(ARRIVED)} GROUP BY site, path ORDER BY ips DESC, n DESC LIMIT ${limits.missed}`)
+      ? sql(env, `SELECT blob8 AS site, blob1 AS path, ${n}, count(DISTINCT index1) AS ips FROM ${missesOf(env)} WHERE ${within(ARRIVED)} AND blob13 NOT IN ('shut', 'there') GROUP BY site, path ORDER BY ips DESC, n DESC LIMIT ${limits.missed}`)
       : [],
   ]);
   return rowsFor({ sites, groups, paths, missed }, limits);

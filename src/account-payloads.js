@@ -20,11 +20,14 @@ import { signTicket } from "./tickets.js";
 
 // rows, record: in one push, and how long one of them may be. perDay, allPerDay: of one
 // account and of all of them together. They count among the account's records too.
+// missed, allMissed: the same for what no trap caught. It is counted by itself, so that a
+// flood of it never takes the place of what the traps catch.
 // lines: of what its vault says, in one push and kept of each.
-export const THEIRS = { rows: 20, record: 12000, perDay: 2000, allPerDay: 4000, days: 90, lines: 20, kept: 200, shown: 5 };
+export const THEIRS = { rows: 20, record: 12000, perDay: 2000, allPerDay: 4000, missed: 1000, allMissed: 2000, days: 90, lines: 20, kept: 200, shown: 5 };
 const DAY = 86400;
 const TABLES = [
   "CREATE TABLE IF NOT EXISTS account_vaults (account INTEGER PRIMARY KEY, address TEXT NOT NULL DEFAULT '', day TEXT NOT NULL DEFAULT '', copies INTEGER NOT NULL DEFAULT 0) STRICT",
+  "CREATE TABLE IF NOT EXISTS account_missed (account INTEGER PRIMARY KEY, day TEXT NOT NULL, copies INTEGER NOT NULL) STRICT",
   "CREATE TABLE IF NOT EXISTS account_tickets (n TEXT PRIMARY KEY, account INTEGER NOT NULL, at INTEGER NOT NULL, who TEXT NOT NULL, id INTEGER NOT NULL) STRICT, WITHOUT ROWID",
   "CREATE TABLE IF NOT EXISTS account_opened (account INTEGER NOT NULL, at INTEGER NOT NULL, what TEXT NOT NULL, id INTEGER NOT NULL, ticket TEXT NOT NULL, known INTEGER NOT NULL, PRIMARY KEY (account, at, what, id, ticket)) STRICT, WITHOUT ROWID",
 ];
@@ -55,14 +58,17 @@ export function takeCopy(row, { sites, companies, now }) {
   const { user, ask, before, ...rest } = row.copy;
   const copy = cleanCopy({ ...rest, id, skeleton, made: belongsTo(host, companies) ? 1 : 0 });
   // One that is in no vault can't be read, but that it came is worth knowing.
-  return { copy, first: Math.max(first, seconds - THEIRS.days * DAY), last, endless: row.endless === 1 ? 1 : 0 };
+  return { copy, first: Math.max(first, seconds - THEIRS.days * DAY), last, endless: row.endless === 1 || row.endless === 2 ? row.endless : 0 };
 }
 
-// What an account may still send today, of its own and of all of them together.
+// What an account may still send today, of its own and of all of them together: { caught, missed }.
 async function roomFor(db, account, today) {
-  const { results = [] } = await db.prepare("SELECT account, copies FROM account_vaults WHERE day = ?").bind(today).all();
+  const [caught, missed] = await db.batch(["account_vaults", "account_missed"].map((table) => db.prepare(`SELECT account, copies FROM ${table} WHERE day = ?`).bind(today)));
+  return { caught: left(caught, account, THEIRS.perDay, THEIRS.allPerDay), missed: left(missed, account, THEIRS.missed, THEIRS.allMissed) };
+}
+function left({ results = [] }, account, perDay, allPerDay) {
   const sum = results.reduce((n, r) => n + Number(r.copies), 0);
-  return Math.min(THEIRS.perDay - Number((results.find((r) => Number(r.account) === account.id) || { copies: 0 }).copies), THEIRS.allPerDay - sum);
+  return Math.min(perDay - Number((results.find((r) => Number(r.account) === account.id) || { copies: 0 }).copies), allPerDay - sum);
 }
 
 // { kind: "payloads", rows }. count: counts the call and its rows among the account's own,
@@ -74,9 +80,13 @@ export async function takeCopies(env, account, rows, now, count) {
   const today = new Date(now).toISOString().slice(0, 10);
   const companies = normalizeSites(await readDoc(env, KEYS.sites)).sites.filter((s) => s.daedalus).map((s) => s.host);
   const good = rows.map((row) => takeCopy(row, { sites: account.sites, companies, now })).filter(Boolean);
-  if (good.length > (await roomFor(db, account, today)) || !(await count(good.length, rows.length - good.length))) return { status: 429, said: { error: "often" } };
+  const missed = good.filter((one) => one.endless === 2).length;
+  const caught = good.length - missed;
+  const room = await roomFor(db, account, today);
+  if ((caught && caught > room.caught) || (missed && missed > room.missed) || !(await count(good.length, rows.length - good.length))) return { status: 429, said: { error: "often" } };
   await db.batch([
-    db.prepare("INSERT INTO account_vaults (account, day, copies) VALUES (?1, ?2, ?3) ON CONFLICT (account) DO UPDATE SET copies = CASE WHEN day = excluded.day THEN copies ELSE 0 END + excluded.copies, day = excluded.day").bind(account.id, today, good.length),
+    ...[["account_vaults", caught], ["account_missed", missed]].filter(([, n]) => n).map(([table, n]) =>
+      db.prepare(`INSERT INTO ${table} (account, day, copies) VALUES (?1, ?2, ?3) ON CONFLICT (account) DO UPDATE SET copies = CASE WHEN day = excluded.day THEN copies ELSE 0 END + excluded.copies, day = excluded.day`).bind(account.id, today, n)),
     ...good.map(({ copy, first, last, endless }) => putCopy(db, copy, { first, last, endless, account: account.id })),
   ]);
   return { status: 200, said: { taken: good.length } };
@@ -161,7 +171,7 @@ export async function ticketFor(env, account, id, who, now = Date.now()) {
   if (!address || !publicHalf(env)) return { bad: "The dashboard does not know where the vault of that account is. Settings, Accounts has a place for its address." };
   const list = Number(row.shown) === 1;
   const { results = [] } = list
-    ? await db.prepare("SELECT id FROM payloads WHERE account = ?1 AND sealed > 0 AND (coalesce(json_extract(copy, '$.hot'), 0) = 1 OR coalesce(json_extract(copy, '$.read'), 0) = 1) AND (last < ?3 OR (last = ?3 AND id < ?2)) AND endless IN (0, 1) ORDER BY last DESC, id DESC LIMIT 49").bind(account.id, id, Number(row.last)).all()
+    ? await db.prepare("SELECT id FROM payloads WHERE account = ?1 AND sealed > 0 AND (coalesce(json_extract(copy, '$.hot'), 0) = 1 OR coalesce(json_extract(copy, '$.read'), 0) = 1) AND (last < ?3 OR (last = ?3 AND id < ?2)) ORDER BY last DESC, id DESC LIMIT 49").bind(account.id, id, Number(row.last)).all()
     : await db.prepare("SELECT id FROM payloads WHERE account = ?1 AND sealed > 0 AND skeleton = ?3 AND id <> ?2 ORDER BY last DESC LIMIT 49").bind(account.id, id, Number(row.skeleton)).all();
   const { n, ticket } = await signTicket(env.LABYRINTH_VAULT_SIGN, { ids: [id, ...results.map((r) => Number(r.id))], who, to: address, account: account.id, list }, now);
   const seconds = Math.floor(now / 1000);

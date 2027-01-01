@@ -268,6 +268,21 @@ test("on the names of the API, the backups and the builds an answer takes as lon
   assert.ok(left.got[0].ms <= MOST && left.got[0].tag === "", JSON.stringify(left.got[0].ms));
 });
 
+test("a plain settings file on the names of the backups and the builds is held as long as any other file", async () => {
+  let day = 140;
+  const last = async (path) => {
+    const open = bot(planOf(0), { day: (day += 2) });
+    for (let i = 0; i < 4; i++) await open("https://firm.test/config.json");
+    return open(path);
+  };
+  const usual = await last("https://firm.test/config.json");
+  for (const path of ["backup/twilio.json", "backup/.env.2", "ci/env.dev.json", "ci/compose.yaml"]) {
+    const got = await last(path);
+    assert.deepEqual([got.status, got.whole], [200, true], path);
+    assert.ok(got.ms > 10000 && got.ms > usual.ms / 2, `${path}: ${got.ms}, and ${usual.ms} for a file of the site`);
+  }
+});
+
 test("the place is one of the catalogue, with a choice that came with 0.50.0", () => {
   assert.deepEqual(PLACES["front.wait"].choices.map(({ value, since }) => [value, since]), [[0, "0.50.0"], [2500, "0.50.0"]]);
 });

@@ -82,6 +82,7 @@ const ASKS = {
     // The first press only shows the warning.
     minotaur: (f) => (f.get("sure") === "1" ? `Turn Minotaur mode on for ${host(f)}` : ""),
     showall: (f) => (f.get("sure") === "1" ? `Turn Argus mode on for ${host(f)}` : ""),
+    look: (f) => `Look for attacks on the pages of ${host(f)}`,
   },
   daedalus: {
     live: (f) => `Put the company on ${host(f)}`,
@@ -354,8 +355,10 @@ const SAYS = {
   },
   sites: {
     save: (f) => `saved the site ${host(f)}`, remove: (f) => `removed the site ${host(f)}`, key: (f) => `made a new key for ${host(f)}`,
-    minotaur: (f) => `turned Minotaur mode on for ${host(f)}`, calm: (f) => `turned Minotaur mode off for ${host(f)}`,
-    showall: (f) => `chose to be shown everything that is sent to ${host(f)}`, lock: (f) => `chose to have locked what a real person might send to ${host(f)}`,
+    // The first press only shows a question, and nothing is written down of that.
+    minotaur: (f) => (f.get("sure") === "1" ? `turned Minotaur mode on for ${host(f)}` : ""), calm: (f) => (f.get("sure") === "1" ? `turned Minotaur mode off for ${host(f)}` : ""),
+    showall: (f) => (f.get("sure") === "1" ? `chose to be shown everything that is sent to ${host(f)}` : ""), lock: (f) => `chose to have locked what a real person might send to ${host(f)}`,
+    look: (f) => `chose to have attacks on the pages of ${host(f)} kept`, nolook: (f) => `chose to have attacks on the pages of ${host(f)} no longer kept`,
     api: (f) => `turned the fake API on for ${host(f)}`, noapi: (f) => `turned the fake API off for ${host(f)}`,
   },
   learn: {

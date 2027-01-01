@@ -20,7 +20,7 @@ import { told, WOULD } from "./explain.js";
 import { gather, levelOf, rankOf, sentence, talkOf } from "./plain.js";
 import { cisaDates } from "./cisa.js";
 import { esc, page, plain, htmlResponse, secure, heading, freshNonce } from "./shell.js";
-import { sql, canQuery, readDoc, withoutIgnored, datasetOf, dashboardPages, KEYS } from "./store.js";
+import { sql, canQuery, readDoc, withoutIgnored, datasetOf, missesOf, dashboardPages, KEYS } from "./store.js";
 import { card, note, table, cell, numCell, when, fmt, duration, addressCell, REPORT_CSS, REPORT_JS } from "./report.js";
 import { gangBy, GANGS_CSS, normalizeGangs, gangName } from "./gangs.js";
 import { marksOf, readBadges } from "./badges.js";
@@ -30,33 +30,33 @@ import { switchesOf } from "./outside.js";
 
 const DAY = 86400;
 // bytes: the most that all copies may take, half of what a free database holds.
-// perDay, perMinute: for attacks, and for those of which there is no end, where there is
-// no vault to say so.
-export const PAYLOADS = { perDay: [2000, 500], perMinute: [300, 30], days: 90, bytes: 250e6, again: DAY / 4, remember: 2000, shown: 200, variants: 50, senders: 5000, back: 400, wait: 8000 };
+// perDay, perMinute: for attacks, for those of which there is no end, and for what no trap
+// caught, where there is no vault to say so.
+export const PAYLOADS = { perDay: [2000, 500, 1000], perMinute: [300, 30, 60], days: 90, bytes: 250e6, again: DAY / 4, remember: 2000, shown: 200, variants: 50, senders: 5000, back: 400, wait: 8000 };
 
 // ---- keeping ----------------------------------------------------------------
 
-const fresh = () => ({ seen: new Map(), full: [0, 0], minute: 0, inMinute: [0, 0], tables: false, since: 0 });
+const fresh = () => ({ seen: new Map(), full: [0, 0, 0], minute: 0, inMinute: [0, 0, 0], tables: false, since: 0, sinceMissed: 0 });
 let held = fresh();
 export const forgetPayloads = () => void (held = fresh());
 
 // Hands a request to the vault, whole. Gives what add() there answers, or null.
 async function toVault(env, request, url, how, seconds) {
   const { framed } = await import("./frame.js");
-  const { sent, family = "", attack = false, made = false, bait = false, caught = false, plant = null, all = false } = how;
-  const meta = { v: 1, at: seconds, method: request.method, url: url.href.slice(0, 16000), headers: [...request.headers], family, attack: Boolean(attack), length: sent ? sent.length : 0, made, bait, caught, plant, all };
+  const { sent, family = "", attack = false, made = false, bait = false, caught = false, plant = null, all = false, missed = false, stands = false } = how;
+  const meta = { v: 1, at: seconds, method: request.method, url: url.href.slice(0, 16000), headers: [...request.headers], family, attack: Boolean(attack), length: sent ? sent.length : 0, made, bait, caught, plant, all, missed, stands };
   const res = await env.LABYRINTH_VAULT.fetch("https://vault/", { method: "POST", body: framed(meta, (sent && sent.bytes) || new Uint8Array(0)), signal: AbortSignal.timeout(PAYLOADS.wait) });
   if (res.status === 204) return null;
   if (!res.ok) throw new Error(`the vault answered ${res.status}`);
   const got = await res.json();
-  return { copy: cleanCopy(got.copy), endless: got.endless ? 1 : 0, full: got.full === true, since: num(got.since) };
+  return { copy: cleanCopy(got.copy), endless: [0, 1, 2].includes(got.endless) ? got.endless : 1, full: got.full === true, since: num(got.since), sinceMissed: num(got.sinceMissed === undefined ? got.since : got.sinceMissed) };
 }
 // The copy alone, for where there is no vault.
 async function without(request, url, how) {
   const whole = await wholeOf(request, url, how);
   if (!whole) return null;
   const { copy } = await copyOf(whole, { url, method: request.method, headers: request.headers, json: how.sent ? how.sent.json : undefined, ...how, attack: Boolean(how.attack) });
-  return { copy, endless: isEndless(copy.kind, whole.typed), full: false, since: 0 };
+  return { copy, endless: isEndless(copy.kind, whole.typed, how.missed), full: false, since: 0, sinceMissed: 0 };
 }
 
 // Keeps what a request carried, if it carried something, and gives its number
@@ -65,6 +65,8 @@ async function without(request, url, how) {
 //   made, bait, caught       whether the host is all made up, the address a trap's own, and
 //                            the sender one that was caught before (copy.js)
 //   all                      whether the owner wants to read everything of this site
+//   missed                   whether no trap caught it
+//   stands                   whether it was sent to a page that is there (standing.js)
 //   plant                    { place, weeks, value } of a planted password that is in it
 export async function keepPayload(env, request, how = {}, now = Date.now()) {
   const url = new URL(request.url);
@@ -85,7 +87,8 @@ export async function keepPayload(env, request, how = {}, now = Date.now()) {
   if (!got || !got.copy.id) return 0;
   const { copy, endless } = got;
   const today = seconds - (seconds % DAY);
-  if (seconds - (mine.seen.get(copy.id) || 0) < PAYLOADS.again || mine.full[endless] === today) return copy.id;
+  const known = endless === 2 ? -copy.id : copy.id;
+  if (seconds - (mine.seen.get(known) || 0) < PAYLOADS.again || mine.full[endless] === today) return copy.id;
   const db = env.LABYRINTH_DB;
   if (!mine.tables) {
     await db.batch(COPIES.map((text) => db.prepare(text)));
@@ -96,9 +99,9 @@ export async function keepPayload(env, request, how = {}, now = Date.now()) {
   // minute's are used up. The vault counts for itself.
   if (!locked) {
     const minute = Math.floor(seconds / 60);
-    if (mine.minute !== minute) Object.assign(mine, { minute, inMinute: [0, 0] });
+    if (mine.minute !== minute) Object.assign(mine, { minute, inMinute: [0, 0, 0] });
     if (mine.inMinute[endless]++ >= PAYLOADS.perMinute[endless]) return copy.id;
-    const { n } = await db.prepare("SELECT count(*) AS n FROM payloads WHERE endless = ? AND first >= ?").bind(endless, today).first();
+    const { n } = await db.prepare("SELECT count(*) AS n FROM payloads WHERE account = 0 AND endless = ? AND first >= ?").bind(endless, today).first();
     full = n >= PAYLOADS.perDay[endless];
   }
   await putCopy(db, copy, { first: seconds, last: seconds, endless, full, again: PAYLOADS.again }).run();
@@ -107,17 +110,19 @@ export async function keepPayload(env, request, how = {}, now = Date.now()) {
     return copy.id;
   }
   // What the vault has dropped is dropped here too.
-  if (got.since > mine.since) {
-    await db.prepare("DELETE FROM payloads WHERE endless IN (0, 1) AND last < ? AND account = 0 AND sealed > 0").bind(got.since).run();
-    mine.since = got.since;
+  if (got.since > mine.since || got.sinceMissed > mine.sinceMissed) {
+    const drop = (which, since) => db.prepare(`DELETE FROM payloads WHERE endless IN (${which}) AND last < ? AND account = 0 AND sealed > 0`).bind(since);
+    await db.batch([drop("0, 1", got.since), drop("2", got.sinceMissed)]);
+    Object.assign(mine, { since: got.since, sinceMissed: got.sinceMissed });
   }
   if (mine.seen.size >= PAYLOADS.remember) mine.seen.clear();
-  mine.seen.set(copy.id, seconds);
+  mine.seen.set(known, seconds);
   return copy.id;
 }
 
 // Once a day, those nobody has sent for a while, and the oldest of the rest once all
-// of them take too much room (hourly run in index.js).
+// of them take too much room (hourly run in index.js). What no trap caught goes first then,
+// as in the vault.
 export async function dropOldPayloads(env, { now = Date.now() } = {}) {
   if (!env.LABYRINTH_DB) return "no database";
   if (new Date(now).getUTCHours() !== 3) return "not now";
@@ -127,9 +132,10 @@ export async function dropOldPayloads(env, { now = Date.now() } = {}) {
   // Those from before there was a vault (moved.js), for as long as they are here.
   await drop("DELETE FROM requests WHERE last < ?", before).catch(() => 0);
   try {
-    // When there is no room for all, those of other accounts go first.
+    // When there is no room for all, those of other accounts go before this one's, and of both
+    // what no trap caught goes first.
     const old = await drop("DELETE FROM payloads WHERE last < ?", before);
-    const over = await drop("DELETE FROM payloads WHERE (account, id) IN (SELECT account, id FROM (SELECT account, id, sum(length(copy) + 150) OVER (ORDER BY account > 0, last DESC, id) AS so_far FROM payloads) WHERE so_far > ?)", PAYLOADS.bytes);
+    const over = await drop("DELETE FROM payloads WHERE (account, id) IN (SELECT account, id FROM (SELECT account, id, sum(length(copy) + 150) OVER (ORDER BY endless = 2, account > 0, last DESC, id) AS so_far FROM payloads) WHERE so_far > ?)", PAYLOADS.bytes);
     return `${old + over} old ones dropped`;
   } catch {
     return "nothing kept yet";
@@ -155,11 +161,11 @@ export const numbersOf = (row) => [row.id, row.was].filter(Boolean);
 
 const COLUMNS = "account, id, skeleton, first, last, kind, sealed, was, copy";
 // accounts: of which, 0 is this one. The others are for the page only (account-payloads.js).
-export async function readPayloads(env, { ids = null, limit = PAYLOADS.shown, accounts = [0] } = {}) {
+export async function readPayloads(env, { ids = null, limit = PAYLOADS.shown, missed = true, accounts = [0] } = {}) {
   if (!env.LABYRINTH_DB) return [];
   const some = (where, ...values) => env.LABYRINTH_DB.prepare(`SELECT ${COLUMNS} FROM payloads WHERE ${where}`).bind(...values).all();
   const asked = ids && JSON.stringify(ids.slice(0, 200));
-  const queries = ids ? [some("account = 0 AND id IN (SELECT value FROM json_each(?))", asked), some("account = 0 AND was > 0 AND was IN (SELECT value FROM json_each(?))", asked)] : accounts.flatMap((account) => [0, 1].map((endless) => some("account = ? AND endless = ? ORDER BY last DESC LIMIT ?", account, endless, limit)));
+  const queries = ids ? [some("account = 0 AND id IN (SELECT value FROM json_each(?))", asked), some("account = 0 AND was > 0 AND was IN (SELECT value FROM json_each(?))", asked)] : accounts.flatMap((account) => (missed ? [0, 1, 2] : [0, 1]).map((endless) => some("account = ? AND endless = ? ORDER BY last DESC LIMIT ?", account, endless, limit)));
   // No table yet means that nothing was kept.
   const found = await Promise.all(queries).catch(() => []);
   return found.flatMap(({ results = [] }) => results).map(readRow).filter(Boolean);
@@ -171,7 +177,7 @@ export async function readSources(env, { limit = 300, accounts = [0] } = {}) {
   if (!env.LABYRINTH_DB) return [];
   const { results = [] } = await env.LABYRINTH_DB.prepare(
     "SELECT json_extract(f.value, '$.host') AS host, json_extract(f.value, '$.port') AS port, json_extract(f.value, '$.path') AS path, min(r.first) AS first, max(r.last) AS last, group_concat(DISTINCT r.id || ',' || r.was) AS ids, r.account AS account " +
-      "FROM (SELECT account, id, was, first, last, kind, copy FROM payloads WHERE endless = 0 AND account IN (SELECT value FROM json_each(?)) ORDER BY last DESC LIMIT 5000) r, json_each(r.copy, '$.fetches') f WHERE json_extract(f.value, '$.role') = 'load' OR (r.kind = 'fetch' AND json_extract(f.value, '$.role') = 'call') GROUP BY 1, 2, 3, r.account ORDER BY last DESC LIMIT ?"
+      "FROM (SELECT account, id, was, first, last, kind, copy FROM payloads WHERE endless IN (0, 2) AND account IN (SELECT value FROM json_each(?)) ORDER BY last DESC LIMIT 5000) r, json_each(r.copy, '$.fetches') f WHERE json_extract(f.value, '$.role') = 'load' OR (r.kind = 'fetch' AND json_extract(f.value, '$.role') = 'call') GROUP BY 1, 2, 3, r.account ORDER BY last DESC LIMIT ?"
   ).bind(JSON.stringify(accounts), limit).all().catch(() => ({}));
   return results.map((r) => ({ account: num(r.account), host: String(r.host), port: num(r.port), path: String(r.path || ""), first: num(r.first), last: num(r.last), ids: String(r.ids || "").split(",").map(num).filter(Boolean) }));
 }
@@ -195,6 +201,10 @@ export const sendersQuery = (env, limit = PAYLOADS.senders) =>
   `FROM ${datasetOf(env)} WHERE timestamp > NOW() - INTERVAL '${PAYLOADS.days}' DAY AND double20 > 0${withoutIgnored(env)} GROUP BY id, account, ip ORDER BY last DESC LIMIT ${limit}`;
 // A number means something only together with its account.
 const keyOf = (account, id) => `${num(account)}:${num(id)}`;
+// The same for what no trap caught.
+export const missedQuery = (env, limit = PAYLOADS.senders) =>
+  `SELECT double3 AS id, floor(double10 / 2) AS account, index1 AS ip, sum(_sample_interval) AS n, sum(_sample_interval) AS missed, min(toUnixTimestamp(timestamp)) AS first, max(toUnixTimestamp(timestamp)) AS last ` +
+  `FROM ${missesOf(env)} WHERE timestamp > NOW() - INTERVAL '${PAYLOADS.days}' DAY AND double3 > 0${withoutIgnored(env)} GROUP BY id, account, ip ORDER BY last DESC LIMIT ${limit}`;
 
 // Those with the same skeleton as one, the newest of them standing for all.
 export function groupPayloads(rows, senders) {
@@ -206,7 +216,7 @@ export function groupPayloads(rows, senders) {
   }
   const groups = new Map();
   for (const row of [...rows].sort((a, b) => b.last - a.last)) {
-    const g = groups.get(keyOf(row.account, row.skeleton)) || { ...row, variants: 0, n: 0, ms: 0, ips: new Map(), sentAt: new Map(), fetches: [], ids: [], here: [], own: 0, tried: new Map() };
+    const g = groups.get(keyOf(row.account, row.skeleton)) || { ...row, variants: 0, n: 0, missed: 0, ms: 0, ips: new Map(), sentAt: new Map(), fetches: [], ids: [], here: [], own: 0, tried: new Map() };
     groups.set(keyOf(row.account, row.skeleton), g);
     g.variants++;
     g.first = Math.min(g.first, row.first);
@@ -220,6 +230,7 @@ export function groupPayloads(rows, senders) {
     for (const f of row.fetches) if (!g.fetches.some((had) => had.host === f.host && had.path === f.path)) g.fetches.push(f);
     for (const s of numbersOf(row).flatMap((id) => by.get(keyOf(row.account, id)) || [])) {
       g.n += num(s.n);
+      g.missed += num(s.missed);
       g.ms += num(s.ms);
       g.last = Math.max(g.last, num(s.last));
       g.ips.set(String(s.ip), (g.ips.get(String(s.ip)) || 0) + num(s.n));
@@ -348,7 +359,7 @@ export function drawPayloads(groups, { here = "", token = "", unknown = {}, bot 
       ["What it is", esc(it.is)],
       ["What was sent", sent],
       ["Account", other ? esc(other.name) : ""],
-      ...(other || it.goes || (g.said && g.said.looks) ? [] : guessLines(said, { here, token, id: unknown[guess.skeleton] ? guess.skeleton : guess.before, why: whyOpen(guess, said, asking) })),
+      ...(other || it.goes || (g.said && g.said.looks) || (g.missed && g.missed >= g.n) ? [] : guessLines(said, { here, token, id: unknown[guess.skeleton] ? guess.skeleton : guess.before, why: whyOpen(guess, said, asking) })),
       ["Would have done", esc(it.did)],
       ["Calls itself", clients.slice(0, 5).map((name) => `<code>${esc(shownSafely(name))}</code>`).join(" ")],
       ["What it said, in order", g.said ? inOrder.slice(0, 20).map((one) => `${when(one.first)} ${esc(shownSafely(`${one.said.did}${one.said.name ? ` ${one.said.name}` : ""}`))}, at ${place(one)}`).join("<br>") + (inOrder.length > 20 ? `<br><span class="faint">and ${fmt(inOrder.length - 20)} more</span>` : "") : ""],
@@ -366,7 +377,7 @@ export function drawPayloads(groups, { here = "", token = "", unknown = {}, bot 
       ["File", g.file ? `${esc(g.file.is)}, ${fmt(g.length)} bytes${g.file.print ? `. SHA-256 <code>${esc(g.file.print)}</code>` : ""}` : ""],
       ["Hidden part", g.inner.length ? `It was wrapped up as ${esc(g.inner.join(", then "))}` : ""],
       ["Points to", g.fetches.slice(0, 8).map((f) => `<code>${esc(shownSafely(f.host))}${f.port ? `:${f.port}` : ""}${esc(shownSafely(f.path))}</code> ${DOES[f.role]}`).join("<br>") + (g.fetches.length > 8 ? `<br><span class="faint">and ${fmt(g.fetches.length - 8)} more</span>` : "")],
-      ["Here", `Nothing was run.${g.ms ? ` It got a slow answer that says nothing, and lost ${duration(g.ms)}.` : ""}`],
+      ["Here", `Nothing was run.${g.ms ? ` It got a slow answer that says nothing, and lost ${duration(g.ms)}.` : ""}${g.missed ? ` ${g.missed < g.n ? `${fmt(g.missed)} of ${fmt(g.n)} times no` : "No"} trap caught it, and it got the answer of the site itself.` : ""}`],
       ["Variants", ids.length > g.all.length ? `${fmt(ids.length)} that differ only in ${tried.length > 1 ? "the name and password" : "addresses, numbers or random names"}` : ""],
       ["Technique", `${esc(kind.name)}, ${esc(kind.attck)} in MITRE ATT&amp;CK`],
       ["First seen", when(g.first)],
@@ -408,7 +419,7 @@ export function drawPayloads(groups, { here = "", token = "", unknown = {}, bot 
               { name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true },
             ],
             gather(known).map(row)
-          ) + note(`A CVE is the public number of a known hole. It is only shown when the payload matches the exploit for it. How serious a hole is comes from the U.S. National Vulnerability Database or from the maker's own notice, and which are used in real attacks from the U.S. agency CISA. In an address, {24} stands for 24 characters that may be somebody's own, and the same unknown password always has the same sign. Kept for ${PAYLOADS.days} days after it was last sent, the oldest for less once there is no room. Of one request, the first 64 KB are kept.`),
+          ) + note(`A CVE is the public number of a known hole. It is only shown when the payload matches the exploit for it. How serious a hole is comes from the U.S. National Vulnerability Database or from the maker's own notice, and which are used in real attacks from the U.S. agency CISA. In an address, {24} stands for 24 characters that may be somebody's own, and the same unknown password always has the same sign. Kept for ${PAYLOADS.days} days after it was last sent, the oldest for less once there is no room. Of one request, the first 64 KB are kept. Of what no trap caught, up to ${fmt(PAYLOADS.perDay[2])} different ones a day.`),
           "full"
         )
       : card("Nothing yet", `<p>As soon as a bot sends an attack, it is here. Older visits were recorded without one.</p>`, "full")) +
@@ -532,7 +543,13 @@ export async function payloads(request, env, ctx) {
   const [rows, sources, senders, campaigns, badges, unknown, switches] = await Promise.all([
     readPayloads(env, { accounts }),
     readSources(env, { accounts }),
-    canQuery(env) ? sql(env, sendersQuery(env)).catch(() => ((failure = "How often each was sent could not be read just now."), [])) : [],
+    canQuery(env)
+      ? Promise.all([
+          sql(env, sendersQuery(env)).catch(() => ((failure = "How often each was sent could not be read just now."), [])),
+          // Without any there is no such list yet.
+          env.LABYRINTH_MISS_AE ? sql(env, missedQuery(env)).catch(() => []) : [],
+        ]).then((all) => all.flat())
+      : [],
     readDoc(env, KEYS.gangs).then(normalizeGangs, () => normalizeGangs(null)),
     readBadges(env).catch(() => null),
     readDoc(env, KEYS.unknown).catch(() => null),

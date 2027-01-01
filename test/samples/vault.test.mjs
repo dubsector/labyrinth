@@ -186,7 +186,7 @@ test("the way in can only add, and says nothing of what is there", async () => {
   assert.doesNotMatch(said.join(), new RegExp(MARK));
   assert.equal((await send(framed({ at: NOW / 1000, method: "GET", url: "https://a.example/plain", headers: [] }, new Uint8Array(0)))).status, 204);
   const got = await (await send(framed({ at: NOW / 1000, method: "GET", url: "https://a.example/a?x=;id", headers: [["host", "a.example"]] }, new Uint8Array(0)))).json();
-  assert.deepEqual(Object.keys(got).sort(), ["copy", "endless", "full", "since"]);
+  assert.deepEqual(Object.keys(got).sort(), ["copy", "endless", "full", "since", "sinceMissed"]);
 });
 
 test("the day's most, and what is old goes on both sides alike", async () => {
