@@ -24,13 +24,14 @@ import { TABLE as PASSKEYS } from "./passkey.js";
 import { macOf, sealRow, toBase64 } from "./seal.js";
 
 const DAY = 86400;
-// perDay, perMinute: for attacks, and for those of which there is no end.
-export const VAULT = { perDay: [2000, 500], perMinute: [300, 30], days: 90, bytes: 400e6, again: DAY / 4, remember: 2000, call: 200000, json: 8192 };
+// perDay, perMinute: for attacks, for those of which there is no end, and for what no trap caught.
+export const VAULT = { perDay: [2000, 500, 1000], perMinute: [300, 30, 60], days: 90, bytes: 400e6, again: DAY / 4, remember: 2000, call: 200000, json: 8192 };
 const TABLES = [
   // moved: whether it was there before the vault was. sealed, owner, box: as in seal.js.
   "CREATE TABLE IF NOT EXISTS rows (id INTEGER PRIMARY KEY, first INTEGER NOT NULL, last INTEGER NOT NULL, endless INTEGER NOT NULL, size INTEGER NOT NULL, made INTEGER NOT NULL, moved INTEGER NOT NULL DEFAULT 0, sealed BLOB NOT NULL, owner BLOB NOT NULL, box BLOB) STRICT",
   "CREATE INDEX IF NOT EXISTS rows_first ON rows (endless, first)",
-  "CREATE INDEX IF NOT EXISTS rows_last ON rows (last, size)",
+  "DROP INDEX IF EXISTS rows_last",
+  "CREATE INDEX IF NOT EXISTS rows_room ON rows (endless, last, size)",
   // Every opening, written down before the answer is given. told: whether the dashboard knows.
   "CREATE TABLE IF NOT EXISTS opened (n INTEGER PRIMARY KEY, at INTEGER NOT NULL, what TEXT NOT NULL, id INTEGER NOT NULL, who TEXT NOT NULL, ticket TEXT NOT NULL, told INTEGER NOT NULL DEFAULT 0) STRICT",
   "CREATE INDEX IF NOT EXISTS opened_untold ON opened (n) WHERE told = 0",
@@ -40,7 +41,7 @@ const TABLES = [
   "CREATE TABLE IF NOT EXISTS state (name TEXT PRIMARY KEY, value INTEGER NOT NULL) STRICT, WITHOUT ROWID",
 ];
 
-const fresh = () => ({ db: /** @type {any} */ (null), seen: new Map(), full: [0, 0], minute: 0, inMinute: [0, 0], day: 0, since: 0 });
+const fresh = () => ({ db: /** @type {any} */ (null), seen: new Map(), full: [0, 0, 0], minute: 0, inMinute: [0, 0, 0], day: 0, since: 0, sinceMissed: 0 });
 let held = fresh();
 export const forgetVault = () => void (held = fresh());
 
@@ -93,12 +94,13 @@ export async function lockedRow(env, { id, whole, url, hot }) {
 }
 // Locks a payload and writes it down, one already there only as seen again. Gives how it
 // is locked: 0 when it could not be, and then it is not kept. Nothing is ever kept open.
+// One that no trap caught, and that a trap catches later, counts with those from then on.
 export async function putRow(env, db, { id, whole, url, made, hot, first, last, endless, full = false, moved = 0, again = 0 }) {
   const locked = await lockedRow(env, { id, whole, url, hot });
   const done = await db
     .prepare(
       "INSERT INTO rows (id, first, last, endless, size, made, moved, sealed, owner, box) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10 WHERE EXISTS (SELECT 1 FROM rows WHERE id = ?1) OR (?11 = 0 AND (?7 = 1 OR (SELECT count(*) FROM rows WHERE endless = ?4 AND first >= ?12 AND moved = 0) < ?13)) " +
-        "ON CONFLICT (id) DO UPDATE SET first = min(first, excluded.first), last = max(last, excluded.last) WHERE last < excluded.last - ?14 OR first > excluded.first"
+        "ON CONFLICT (id) DO UPDATE SET first = min(first, excluded.first), last = max(last, excluded.last), endless = CASE WHEN endless = 2 THEN excluded.endless ELSE endless END WHERE last < excluded.last - ?14 OR first > excluded.first OR (endless = 2 AND excluded.endless < 2)"
     )
     .bind(id, first, last, endless, locked.size, made ? 1 : 0, moved, locked.sealed, locked.owner, locked.box, full ? 1 : 0, last - (last % DAY), VAULT.perDay[endless], again)
     .run();
@@ -108,17 +110,17 @@ export async function putRow(env, db, { id, whole, url, made, hot, first, last, 
 
 const HOW_LONG = 8000;
 // meta: { at, method, url, headers: [[name, value]], family, attack, length, made, bait,
-// caught, plant, all }. Gives { copy, endless, full, since }, or null when nothing was in it.
+// caught, plant, all, missed, stands }. Gives { copy, endless, full, since, sinceMissed }, or null when nothing was in it.
 export async function keep(env, { meta, body }, { later = (/** @type {Promise<any>} */ work) => void work } = {}) {
   const url = new URL(String(meta.url));
   const headers = new Headers(meta.headers.map(([name, value]) => [String(name), String(value)]));
   const method = String(meta.method);
   const sent = sentOf(body, Math.max(body.length, Number(meta.length) || 0), method);
-  const whole = await wholeOf(/** @type {any} */ ({ method, headers }), url, { sent, family: String(meta.family || ""), attack: meta.attack || "", made: Boolean(meta.made) });
+  const whole = await wholeOf(/** @type {any} */ ({ method, headers }), url, { sent, family: String(meta.family || ""), attack: meta.attack || "", made: Boolean(meta.made), missed: Boolean(meta.missed) });
   if (!whole) return null;
-  const how = { url, method, headers, json: sent.json, attack: Boolean(meta.attack), made: Boolean(meta.made), bait: Boolean(meta.bait), caught: Boolean(meta.caught), plant: meta.plant || null, all: Boolean(meta.all) };
+  const how = { url, method, headers, json: sent.json, attack: Boolean(meta.attack), made: Boolean(meta.made), bait: Boolean(meta.bait), caught: Boolean(meta.caught), plant: meta.plant || null, all: Boolean(meta.all), stands: Boolean(meta.stands) };
   const { copy, hot } = await copyOf(whole, how, keysOf(env));
-  const endless = isEndless(copy.kind, whole.typed);
+  const endless = isEndless(copy.kind, whole.typed, Boolean(meta.missed));
 
   const db = await vaultOf(env);
   const mine = held;
@@ -127,38 +129,48 @@ export async function keep(env, { meta, body }, { later = (/** @type {Promise<an
   if (mine.day !== today) {
     mine.day = today;
     mine.since = await stateOf(db, "since");
+    mine.sinceMissed = await stateOf(db, "since-missed");
     later(dropOld(env, seconds).catch((err) => console.log("the vault", "nothing dropped:", String(err && err.message))));
   }
-  const had = mine.seen.get(copy.id);
-  if (had && seconds - had.at < VAULT.again) return { copy: { ...copy, sealed: had.sealed }, endless, full: false, since: mine.since };
+  const from = () => ({ since: mine.since, sinceMissed: mine.sinceMissed });
+  const known = endless === 2 ? -copy.id : copy.id;
+  const had = mine.seen.get(known);
+  if (had && seconds - had.at < VAULT.again) return { copy: { ...copy, sealed: had.sealed }, endless, full: false, ...from() };
   const minute = Math.floor(seconds / 60);
-  if (mine.minute !== minute) Object.assign(mine, { minute, inMinute: [0, 0] });
+  if (mine.minute !== minute) Object.assign(mine, { minute, inMinute: [0, 0, 0] });
   // Whoever sends a lot of different things is counted and no more, once the day's or
   // the minute's are used up.
-  if (mine.full[endless] === today || mine.inMinute[endless]++ >= VAULT.perMinute[endless]) return { copy, endless, full: true, since: mine.since };
+  if (mine.full[endless] === today || mine.inMinute[endless]++ >= VAULT.perMinute[endless]) return { copy, endless, full: true, ...from() };
   const { sealed, there } = await putRow(env, db, { id: copy.id, whole, url: url.href.slice(0, HOW_LONG), made: how.made, hot, first: seconds, last: seconds, endless, again: VAULT.again });
   if (!there) {
     mine.full[endless] = today;
-    return { copy, endless, full: true, since: mine.since };
+    return { copy, endless, full: true, ...from() };
   }
   if (mine.seen.size >= VAULT.remember) mine.seen.clear();
-  mine.seen.set(copy.id, { at: seconds, sealed });
-  return { copy: { ...copy, sealed }, endless, full: false, since: mine.since };
+  mine.seen.set(known, { at: seconds, sealed });
+  return { copy: { ...copy, sealed }, endless, full: false, ...from() };
 }
 
 // Once a day: those nobody has sent for a while, and the oldest of the rest once all of
-// them take too much room. Whoever keeps the copies drops the same ones, by `since`.
+// them take too much room. What no trap caught goes first then, so that a flood of it never
+// takes the room of what the traps catch. Whoever keeps the copies drops the same ones, by
+// `since`, and by `sinceMissed` for what no trap caught.
 export async function dropOld(env, seconds) {
   const db = await vaultOf(env);
   const today = seconds - (seconds % DAY);
   const mine = await db.prepare("INSERT INTO state VALUES ('dropped', ?1) ON CONFLICT (name) DO UPDATE SET value = excluded.value WHERE value < excluded.value").bind(today).run();
   if (!mine.meta.changes) return 0;
-  const over = await db.prepare("SELECT max(last) AS last FROM (SELECT last, sum(size) OVER (ORDER BY last DESC, id) AS so_far FROM rows) WHERE so_far > ?").bind(VAULT.bytes).first();
-  const since = Math.max(seconds - VAULT.days * DAY, Number(over && over.last) + 1 || 0, await stateOf(db, "since"));
+  const over = await db.prepare("SELECT max(last) FILTER (WHERE endless < 2) AS caught, max(last) FILTER (WHERE endless = 2) AS missed FROM (SELECT endless, last, sum(size) OVER (ORDER BY endless = 2, last DESC, id) AS so_far FROM rows) WHERE so_far > ?").bind(VAULT.bytes).first();
+  const from = async (name, last) => Math.max(seconds - VAULT.days * DAY, Number(last) + 1 || 0, await stateOf(db, name));
+  const since = await from("since", over && over.caught);
+  const sinceMissed = await from("since-missed", over && over.missed);
   await setState(db, "since", since);
-  held.since = since;
-  const [gone] = await db.batch([db.prepare("DELETE FROM rows WHERE last < ?").bind(since), db.prepare("DELETE FROM once WHERE ends < ?").bind(seconds - DAY), db.prepare("DELETE FROM opened WHERE at < ? AND told = 1").bind(seconds - 400 * DAY)]);
-  return gone.meta.changes;
+  await setState(db, "since-missed", sinceMissed);
+  Object.assign(held, { since, sinceMissed });
+  // That a row was opened with the owner's own key is known for as long as there is the row:
+  // it keeps such a one from the dashboard (vault-show.js).
+  const [caught, missed] = await db.batch([db.prepare("DELETE FROM rows WHERE endless IN (0, 1) AND last < ?").bind(since), db.prepare("DELETE FROM rows WHERE endless = 2 AND last < ?").bind(sinceMissed), db.prepare("DELETE FROM once WHERE ends < ?").bind(seconds - DAY), db.prepare("DELETE FROM opened WHERE at < ? AND told = 1 AND NOT (what = 'hot' AND id IN (SELECT id FROM rows))").bind(seconds - 400 * DAY)]);
+  return caught.meta.changes + missed.meta.changes;
 }
 
 const refused = (status) => new Response(null, { status });

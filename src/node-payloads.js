@@ -34,10 +34,12 @@ export async function sendLines(env, call, now) {
 
 // The copies that are new or came again since the last time, the oldest first. from: how far
 // it has got, { last, id }, and gives how far it is now, or null when there is nothing.
-export async function sendCopies(env, call, from, now) {
+// missed: those that no trap caught. They go by themselves, so that no flood of them holds up
+// the others.
+export async function sendCopies(env, call, from, now, missed = false) {
   const until = Math.floor(now / 1000) - LINK.settle;
   const { results = [] } = await env.LABYRINTH_DB
-    .prepare("SELECT id, skeleton, first, last, endless, kind, sealed, copy FROM payloads WHERE account = 0 AND endless IN (0, 1) AND last >= ?1 AND (last > ?1 OR id > ?2) AND last < ?3 ORDER BY last, id LIMIT ?4")
+    .prepare(`SELECT id, skeleton, first, last, endless, kind, sealed, copy FROM payloads WHERE account = 0 AND endless IN (${missed ? "2" : "0, 1"}) AND last >= ?1 AND (last > ?1 OR id > ?2) AND last < ?3 ORDER BY last, id LIMIT ?4`)
     .bind(from.last, from.id, until, THEIRS.rows)
     .all()
     .catch((err) => {
@@ -55,5 +57,5 @@ export async function sendCopies(env, call, from, now) {
   }
   if (rows.length) await call({ kind: "payloads", rows }, now);
   const end = results[results.length - 1];
-  return { last: Number(end.last), id: Number(end.id), sent: rows.length };
+  return { last: Number(end.last), id: Number(end.id), sent: rows.length, all: results.length < THEIRS.rows };
 }

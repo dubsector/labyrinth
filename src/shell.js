@@ -64,6 +64,9 @@ const API_MARK = `<svg class="logo" viewBox="0 0 16 16" fill="currentColor" shap
 // An eye, for a site of which the owner is shown everything.
 const EYE = [[[5, 11]], [[3, 5], [11, 13]], [[2, 3], [6, 10], [13, 14]], [[1, 2], [5, 11], [14, 15]], [[1, 2], [5, 11], [14, 15]], [[2, 3], [6, 10], [13, 14]], [[3, 5], [11, 13]], [[5, 11]]];
 export const EYE_MARK = `<svg class="logo" viewBox="0 0 16 16" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true">${rects(EYE, 1, 4)}</svg>`;
+// A page, for a site whose own pages are looked at.
+const SHEET = [[[3, 10]], [[3, 3], [10, 11]], [[3, 3], [10, 12]], [[3, 3], [5, 8], [12, 12]], [[3, 3], [12, 12]], [[3, 3], [5, 10], [12, 12]], [[3, 3], [12, 12]], [[3, 3], [5, 10], [12, 12]], [[3, 3], [12, 12]], [[3, 3], [5, 10], [12, 12]], [[3, 3], [12, 12]], [[3, 12]]];
+export const PAGE_MARK = `<svg class="logo" viewBox="0 0 16 16" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true">${rects(SHEET, 1, 2)}</svg>`;
 // A mark that says whether something is on: lit, or gray.
 export const mark = (svg, on, says) => `<span class="mino${on ? " lit" : ""}" role="img" title="${says}" aria-label="${says}">${svg}</span>`;
 export const quill = (on) => mark(QUILL, on, `Daedalus mode is ${on ? "on" : "off"}`);

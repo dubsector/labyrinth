@@ -3,7 +3,8 @@
 // no entry to work: one that has recorded anything is listed by its address.
 import { normalizeFlags, LISTS } from "./flags.js";
 import { allowance, usedToday, LOW } from "./usage.js";
-import { EYE_MARK, LOGO, QUILL, API_MARK, esc, page, htmlResponse, secure, heading, freshNonce, TIME_JS, MARK_CSS } from "./shell.js";
+import { NEVER } from "./standing.js";
+import { EYE_MARK, PAGE_MARK, LOGO, QUILL, API_MARK, esc, page, htmlResponse, secure, heading, freshNonce, TIME_JS, MARK_CSS } from "./shell.js";
 import { sql, readDoc, readDocForChange, writeDoc, canQuery, withoutIgnored, datasetOf, missesOf, CHECK_IP, KEYS, ofAccount } from "./store.js";
 import { accountOf } from "./accounts.js";
 import { table, card, note, numCell, cell, when, fmt, REPORT_CSS } from "./report.js";
@@ -59,7 +60,7 @@ export async function activity(env) {
 // Where to check a site: where it has been reached before, as some have only www.
 const reachedAt = (s) => (!s.asked || !s.asked.length ? addressOf(s) : s.asked.includes(s.host) ? s.host : s.asked[0]);
 
-const DONE = { remove: "removed", pause: "paused", resume: "resumed", dropkey: "dropped", minotaur: "wild", calm: "calm", api: "api", noapi: "noapi", named: "named", retire: "retired", showall: "showsall", lock: "locks" };
+const DONE = { remove: "removed", pause: "paused", resume: "resumed", dropkey: "dropped", minotaur: "wild", calm: "calm", api: "api", noapi: "noapi", named: "named", retire: "retired", showall: "showsall", lock: "locks", look: "looks", nolook: "looksnot" };
 const MESSAGES = {
   paused: "Paused. Within a few minutes nothing from that site is trapped or saved.",
   resumed: "Switched on again. It takes a few minutes.",
@@ -69,6 +70,8 @@ const MESSAGES = {
   companyremoved: "Removed. Its pages and its story are deleted, and what it recorded is kept. Delete the domain's route and records at Cloudflare too.",
   showsall: "Argus mode is on. What is sent is shown in full from now on. It takes up to five minutes to start. What was locked before stays locked.",
   locks: "Argus mode is off. From now on, what a real person might have sent is locked for you alone. It takes up to five minutes to start. What was kept before stays as it is.",
+  looks: "Saved. Known attacks on the pages of that site are kept from now on. It takes up to five minutes to start.",
+  looksnot: "Attacks on the pages of that site are not kept any more. It takes up to five minutes to stop. What was kept stays.",
   api: "The fake API is on for that site. It takes up to five minutes to start.",
   noapi: "The fake API is off for that site. It takes up to five minutes to stop.",
   named: "Added. From now on it counts as part of its site.",
@@ -162,6 +165,7 @@ export async function sites(request, env, ctx) {
             (s.daedalus ? `<a class="btn chip${s.minotaur ? " lit" : ""}" href="${companies}?host=${encodeURIComponent(s.host)}" title="Daedalus mode is ${s.minotaur ? "on" : "off"}. Opens its six steps" aria-label="Daedalus mode is ${s.minotaur ? "on" : "off"} for ${esc(s.host)}. Open its six steps">${lamp(QUILL, s.minotaur)}Daedalus</a>` : "") +
             // What is sent to a made-up company is always shown.
             (vaulted && !s.daedalus ? chip(EYE_MARK, "Argus", "Argus mode", s, s.showAll, s.showAll ? "lock" : "showall") : "") +
+            (vaulted && !s.daedalus ? `<a class="btn chip${s.look ? " lit" : ""}" href="${here}?look=${encodeURIComponent(s.host)}#sure" title="Looking for attacks on its own pages is ${s.look ? "on" : "off"}. Opens the switch" aria-label="Looking for attacks on the pages of ${esc(s.host)} is ${s.look ? "on" : "off"}. Open the switch">${lamp(PAGE_MARK, s.look)}Pages</a>` : "") +
             "</div>",
           sort: s.minotaur ? "On" : "Off",
         },
@@ -182,7 +186,7 @@ export async function sites(request, env, ctx) {
   const body =
     heading(ctx.session, ctx.base, "sites") +
     flash +
-    (failure ? "" : question(list.find((s) => s.host === asked.get("sure")), { here, hidden }) + askAll(vaulted && list.find((s) => s.host === asked.get("all")), { here, hidden })) +
+    (failure ? "" : question(list.find((s) => s.host === asked.get("sure")), { here, hidden }) + askLook(vaulted && list.find((s) => s.host === asked.get("look")), { here, hidden }) + askAll(vaulted && list.find((s) => s.host === asked.get("all")), { here, hidden })) +
     `<div class="grid">` +
     (made ? card(`Connect ${esc(made.host)}`, setup(made, ctx.url.host), "full") : "") +
     card(
@@ -194,7 +198,7 @@ export async function sites(request, env, ctx) {
             (checking ? note(flagNote(flags, Boolean(env.LABYRINTH_SAFE_BROWSING_KEY))) : "") +
             `<div class="beware"><b>Minotaur mode</b> adds the traps that could get a site flagged as dangerous. Now: fake logins that seem to work, a zip that no password opens, and the intranet of a company that does not exist. Browsers and security companies look for fakes like these, and one that gets noticed can put a warning in front of the whole site. Leave it off for any site you cannot risk.</div>` +
             (added.some((s) => s.minotaur) ? `<div class="beware"><b>Fake API</b> gives a site in Minotaur mode a made-up API with documentation, customers and orders, and made-up notes for its developers that lead an AI bot through 22 documents. Only turn it on for a site that has no API of its own: an old copy of a real app could take the made-up records for real ones.</div>` : "") +
-            (vaulted ? `<div class="beware"><b>Argus mode</b> is named after the giant with a hundred eyes: it shows you in full what is sent to a site's traps, on Payloads. Without it, what a real person might have sent is locked, and only your own key opens it, in the vault. It counts for what comes in from then on. What was locked before stays locked, and what was shown stays shown. A made-up company needs no switch: what is sent to it is always shown.</div>` : "")
+            (vaulted ? `<div class="beware"><b>Argus mode</b> is named after the giant with a hundred eyes: it shows you in full what is sent to a site, on Payloads: at its traps, and to pages that are not there. Without it, what a real person might have sent is locked, and only your own key opens it, in the vault. It counts for what comes in from then on. What was locked before stays locked, and what was shown stays shown. A made-up company needs no switch: what is sent to it is always shown.</div><div class="beware"><b>Pages</b> also keeps known attacks on pages of the site that are really there. The visitor and the site notice nothing. It leaves alone where people sign in or pay, and you can change that list.</div>` : "")
           : `<p class="empty">None yet. Add the first one below.</p>`),
       "full"
     ) +
@@ -262,8 +266,18 @@ const COMPANY_ONLY = new Set(["mail", "backup", "ci", "old", "portal"]);
 function askAll(s, { here, hidden }) {
   if (!s || s.showAll) return "";
   return (
-    `<section class="card ask" id="sure"><h2>Turn on Argus mode for ${esc(s.host)}?</h2><p>It shows you everything that is sent to its traps.</p><p>Now and then a real person ends up at a trap, by an old link for example. What they sent is then on your Payloads page too, such as an address or a password. Only owners see it.</p>` +
+    `<section class="card ask" id="sure"><h2>Turn on Argus mode for ${esc(s.host)}?</h2><p>It shows you everything that is sent to its traps, and to pages that are not there.</p><p>Now and then a real person ends up there, by an old link for example. What they sent is then on your Payloads page too, such as an address or a password. Only owners see it.</p>` +
     `<div class="line"><form method="post" action="${here}">${hidden({ do: "showall", host: s.host, sure: "1" })}<button type="submit">Turn it on</button></form><a class="btn" href="${here}">Leave it as it is</a></div></section>`
+  );
+}
+// Known attacks on the site's own pages (standing.js): the switch, and what is left alone.
+function askLook(s, { here, hidden }) {
+  if (!s) return "";
+  const never = s.never || NEVER;
+  return (
+    `<section class="card ask" id="sure"><h2>${s.look ? "Attacks on the pages of" : "Look for attacks on the pages of"} ${esc(s.host)}${s.look ? "" : "?"}</h2><p>Only what has the marks of a known attack is kept: in the address, or in up to 64 KB of text, a form or JSON. Files are never read. A real person may send something that looks like one, so without <b>Argus</b> it is locked for your own key.</p>` +
+    `<form method="post" action="${here}" id="look">${hidden({ do: "look", host: s.host })}<label for="never">Never look at addresses with one of these words, or that begin with one of these addresses</label><textarea id="never" name="never" rows="5" spellcheck="false">${esc(never.join(", "))}</textarea><p class="note">Empty means that every page is looked at. An address begins with a "/", for example /members.</p></form>` +
+    `<div class="line wraps"><form><button type="submit" form="look">${s.look ? "Save the list" : "Switch on"}</button></form>${s.look ? `<form method="post" action="${here}">${hidden({ do: "nolook", host: s.host })}<button type="submit" class="quiet">Switch off</button></form>` : ""}<a class="btn" href="${here}">Leave it as it is</a></div></section>`
   );
 }
 // Minotaur mode matters too much for one wrong click, so it asks first.
@@ -433,7 +447,7 @@ const CSS =
   `pre{margin:.5rem 0;padding:.75rem .9rem;background:var(--bg);border:1px solid var(--line);border-radius:4px;overflow:auto;font-size:14px;line-height:1.45}` +
   `.line{display:flex;flex-wrap:nowrap;align-items:center;gap:.5rem}.line input{min-width:11rem}td form,td .line{margin:0}td .under{margin-top:.5rem}ol{margin:0;padding-left:1.3rem}li{margin:.4rem 0}` +
   `.result{margin:.4rem 0 0;max-width:26rem;white-space:normal}.result:empty{display:none}.result.good{color:var(--link)}.result.bad{color:var(--warn)}.warn{color:var(--warn)}` +
-  `.next{margin:1rem 0 .4rem}.beware{margin:.9rem 0 0;padding:.6rem .9rem;border:1px solid var(--warn);border-left-width:3px;border-radius:4px}${MARK_CSS}.chips{display:flex;flex-wrap:wrap;gap:.5rem;width:8.5rem}.chips form{margin:0}form button.chip,.chip{gap:.5rem;padding:0 .7rem 0 .4rem;color:var(--edge)}form button.chip.lit,.chip.lit{color:var(--green);border-color:var(--green);background:var(--lit,var(--raised));font-weight:var(--on,inherit);box-shadow:var(--ring,none);text-shadow:0 0 .4rem var(--glow,var(--green))}.chip .mino .logo{width:1.7rem;height:1.7rem}.card.ask{margin:0 0 1.25rem;border-color:var(--warn)}.card.ask form{margin:0}` +
+  `.next{margin:1rem 0 .4rem}.beware{margin:.9rem 0 0;padding:.6rem .9rem;border:1px solid var(--warn);border-left-width:3px;border-radius:4px}${MARK_CSS}.chips{display:flex;flex-wrap:wrap;gap:.5rem;width:8.5rem}.chips form,.wraps form{margin:0}.wraps{flex-wrap:wrap;margin-top:.7rem}form button.chip,.chip{gap:.5rem;padding:0 .7rem 0 .4rem;color:var(--edge)}form button.chip.lit,.chip.lit{color:var(--green);border-color:var(--green);background:var(--lit,var(--raised));font-weight:var(--on,inherit);box-shadow:var(--ring,none);text-shadow:0 0 .4rem var(--glow,var(--green))}.chip .mino .logo{width:1.7rem;height:1.7rem}.card.ask{margin:0 0 1.25rem;border-color:var(--warn)}.card.ask form{margin:0}` +
   `.flash{border:1px solid var(--mark);border-left-width:3px;border-radius:4px;background:var(--panel);padding:.6rem .9rem;margin:0 0 1.25rem}.flash.bad{border-color:var(--bad)}` +
   `form p{margin:.5rem 0}form button:not(.quiet){background:var(--go);border-color:var(--go);color:var(--bg);font-weight:600}td{vertical-align:middle}`;
 

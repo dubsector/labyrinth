@@ -199,9 +199,22 @@ export function takeCopy(request, url, env = {}) {
   return { family, copy: readable ? request.clone() : null, length };
 }
 
+// The same for whatever is sent to an address that no trap has, in case the site has nothing
+// there either: then it goes into the vault (payloads.js). Only where there is one. What does
+// not fit in a payload is not copied, nor what another service signed: that one was given a
+// wrong address, and is no bot.
+export function takeOther(request, url, env = {}) {
+  if (!SENDS.has(request.method) || env.LABYRINTH_OFF || !env.LABYRINTH_VAULT || !env.LABYRINTH_DB || switchedOff(env, url) || isSigned(request)) return null;
+  const said = request.headers.get("content-length");
+  const length = said !== null && /^\d{1,15}$/.test(said) ? Number(said) : -1;
+  return length > 0 && length <= MOST_KEPT && request.body && !request.bodyUsed ? { family: null, copy: request.clone(), length } : null;
+}
+// Whether something that no trap caught may be kept at all.
+export const mayKeep = (request, url, env) => Boolean(env.LABYRINTH_VAULT && env.LABYRINTH_DB) && !switchedOff(env, url) && !isSigned(request);
+
 // The site answered for itself: let go of the copy unread.
 export function dropCopy(taken) {
-  if (taken && taken.copy && taken.copy.body) taken.copy.body.cancel().catch(() => {});
+  if (taken && taken.copy && !taken.sent && taken.copy.body) taken.copy.body.cancel().catch(() => {});
 }
 
 async function firstOf(body, most) {
@@ -228,7 +241,9 @@ async function firstOf(body, most) {
 // there, the first of it, and the answer goes by the path and the headers. `json` is what the body parsed
 // as, or undefined. All of it is hostile text: a family may choose an answer
 // by it and never repeat it.
-export async function readSent(taken, method) {
+// It can be asked for again: no trap may have had an answer to it.
+export const readSent = (taken, method) => (taken.sent ||= readOnce(taken, method));
+async function readOnce(taken, method) {
   const out = { method, read: false, length: taken.length, text: "", bytes: null, json: undefined };
   if (!taken.copy) return out;
   try {

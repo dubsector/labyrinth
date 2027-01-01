@@ -50,8 +50,11 @@
 //     blob3 kind of bot   blob7 country           blob11 "1" if it says it is a crawler
 //     blob4 user agent    blob8 site              blob12 trap version
 //     blob13 "near" if the path held a note's token somewhere a note does not put it,
-//            "tested" if it named a file nobody has where a trap might say yes (made-up.js)
+//            "tested" if it named a file nobody has where a trap might say yes (made-up.js),
+//            "shut" if the page is there and does not take what was sent (only with a payload),
+//            "there" if the page is there and answered an attack like anybody else (standing.js)
 //     double1 1           double2 the same number for the header values
+//     double3 which payload it sent, by its number in the database (payloads.js)
 //     index1 IP
 //
 // A path that is a lure's address is stored with its token replaced by {t},
@@ -208,7 +211,7 @@ export function recordHit(env, hit, request, client) {
 // `lure` is what the lures made of the path, when it has the shape of a
 // lure's address: { path, near }. { tested } for a name that only tests the trap.
 // made: whether the host is all made up, as `made` in a hit is.
-export function recordMiss(env, request, client, type, lure, made = false) {
+export function recordMiss(env, request, client, type, lure, made = false, payload = 0) {
   if (!env || !env.LABYRINTH_MISS_AE) return;
   const cf = request.cf || {};
   const url = new URL(request.url);
@@ -227,9 +230,9 @@ export function recordMiss(env, request, client, type, lure, made = false) {
         text(client.stack, 16),
         isCrawler(client.userAgent) ? "1" : "",
         TRAP_VERSION,
-        lure && lure.near === true ? "near" : lure && lure.tested === true ? "tested" : "",
+        lure && lure.near === true ? "near" : lure && lure.tested === true ? "tested" : lure && lure.shut === true ? "shut" : lure && lure.there === true ? "there" : "",
       ],
-      doubles: [1, Number(client.values) || 0],
+      doubles: [1, Number(client.values) || 0, small(payload, 2 ** 48)],
       indexes: [text(request.headers.get("cf-connecting-ip") || "unknown", 96)],
     });
   } catch {
