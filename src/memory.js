@@ -18,7 +18,7 @@
 import { hmac } from "./hmac.js";
 
 const DAY = 86400;
-export const MEMORY = { perDay: 150, rows: 20000, keepDays: 30, waitMs: 2000, gap: 600, local: 500, words: 200, found: 40 };
+export const MEMORY = { perDay: 150, rows: 20000, keepDays: 30, waitMs: 2000, gap: 600, local: 500, words: 200, found: 40, foundEach: 3 };
 const TABLES = [
   "CREATE TABLE IF NOT EXISTS maze_visits (who TEXT NOT NULL, part TEXT NOT NULL, bot TEXT NOT NULL, variant INTEGER NOT NULL, at INTEGER NOT NULL, n INTEGER NOT NULL, ms INTEGER NOT NULL, day INTEGER NOT NULL, today INTEGER NOT NULL, state TEXT NOT NULL, PRIMARY KEY (who, part)) STRICT, WITHOUT ROWID",
   "CREATE TABLE IF NOT EXISTS maze_networks (net TEXT NOT NULL, part TEXT NOT NULL, variant INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (net, part)) STRICT, WITHOUT ROWID",
@@ -174,7 +174,9 @@ export async function noteWord(env, word, now) {
   }
 }
 // The passwords that seemed to open the old blog of a company (blog-admin.js), as seals under its own
-// key: [{ seal, net, at }]. They work from any address for 30 days, and only the newest 40 are kept.
+// key: [{ seal, net, at }]. They work from any address for 30 days, and only the newest 40 are kept,
+// no more than 3 that one network found: else one that guesses a lot at the same moment would push out all others.
+// The database counts that itself, in the statement that saves.
 // `net` is a name for the network that found one, and no address. Nothing says what was done with it.
 export async function foundAt(env, blog, now) {
   const db = env.LABYRINTH_DB;
@@ -193,7 +195,7 @@ export async function noteFound(env, blog, { seal, net }, now) {
   try {
     await asked(db, () =>
       db.batch([
-        db.prepare("INSERT INTO maze_found (blog, seal, net, at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (blog, seal) DO UPDATE SET net = excluded.net, at = excluded.at WHERE at <= ?5").bind(blog, seal, net, now, now - MEMORY.keepDays * DAY),
+        db.prepare("INSERT INTO maze_found (blog, seal, net, at) SELECT ?1, ?2, ?3, ?4 WHERE (SELECT count(*) FROM maze_found WHERE blog = ?1 AND net = ?3 AND at > ?5) < ?6 ON CONFLICT (blog, seal) DO UPDATE SET net = excluded.net, at = excluded.at WHERE at <= ?5").bind(blog, seal, net, now, now - MEMORY.keepDays * DAY, MEMORY.foundEach),
         db.prepare("DELETE FROM maze_found WHERE blog = ?1 AND seal NOT IN (SELECT seal FROM maze_found WHERE blog = ?1 ORDER BY at DESC, seal LIMIT ?2)").bind(blog, MEMORY.found),
       ])
     );

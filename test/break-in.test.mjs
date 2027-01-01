@@ -171,15 +171,35 @@ test("who comes with a found password has a place of its own, and sees nothing o
   assert.ok(!(await ask("/wp-admin/plugins.php", { headers })).text.includes("second-tool"));
 });
 
+test("one network can't fill the list, not even with all of it at the same moment", async () => {
+  const db = d1(), env = { LABYRINTH_DB: db };
+  const seal = (i) => String(i).padStart(12, "0");
+  await noteFound(env, "blog", { seal: seal(900), net: "somebody" }, 1000);
+  await Promise.all(Array.from({ length: 60 }, (_, i) => noteFound(env, "blog", { seal: seal(i), net: "loud" }, 2000)));
+  const all = await foundAt(env, "blog", 3000);
+  assert.equal(all.filter(({ net }) => net === "loud").length, 3);
+  assert.ok(all.some(({ net }) => net === "somebody"));
+  // Another company has its own, and after 30 days there is room again.
+  await noteFound(env, "another", { seal: seal(1), net: "loud" }, 2000);
+  assert.equal((await foundAt(env, "another", 3000)).length, 1);
+  const later = 2000 + 31 * 86400;
+  await noteFound(env, "blog", { seal: seal(700), net: "loud" }, later);
+  assert.deepEqual((await foundAt(env, "blog", later)).map((one) => one.seal), [seal(700)]);
+  // And whole: many addresses of one network, each with a password of its own.
+  const whole = d1(), ask = firm({ db: whole });
+  for (let who = 1; who <= 5; who++) for (let i = 0; i <= NEED; i++) await ask("/wp-login.php", { body: guess(NAME, `${who}-${i}`), ip: `203.0.113.${who}` });
+  assert.equal(whole.db.prepare("SELECT count(*) AS n FROM maze_found").get().n, 3);
+});
+
 test("only the newest 40 found passwords are remembered", async () => {
   const db = d1();
-  for (let i = 0; i < 45; i++) await noteFound({ LABYRINTH_DB: db }, "blog", { seal: String(i).padStart(12, "0"), net: "n" }, 1000 + i);
+  for (let i = 0; i < 45; i++) await noteFound({ LABYRINTH_DB: db }, "blog", { seal: String(i).padStart(12, "0"), net: `n${i}` }, 1000 + i);
   const all = await foundAt({ LABYRINTH_DB: db }, "blog", 2000);
   assert.equal(all.length, 40);
   assert.equal(all[0].at, 1044);
   // The first one to find it stays the one who did.
   await noteFound({ LABYRINTH_DB: db }, "blog", { seal: all[0].seal, net: "other" }, 1500);
-  assert.equal((await foundAt({ LABYRINTH_DB: db }, "blog", 2000)).find(({ seal }) => seal === all[0].seal).net, "n");
+  assert.equal((await foundAt({ LABYRINTH_DB: db }, "blog", 2000)).find(({ seal }) => seal === all[0].seal).net, "n44");
   assert.deepEqual(await foundAt({ LABYRINTH_DB: db }, "another blog", 2000), []);
 });
 
