@@ -5,8 +5,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { hmac, utf8 } from "../src/hmac.js";
 import { isHeldOut, PATIENCE } from "../src/patience.js";
-import { PARTS, PLACES } from "../src/places.js";
-import { TRIALS, leastAt, beliefsOf, chanceOf, chancesAt, chancesOf, choose, codeOf, crowdOf, gainOf, groupOf, judge, keptFor, kindOf, listsFor, namer, normalizeBoard, normalizePlan, pack, pickBy, printOf, readCode, sharesFrom, tileOf, unpack, whenSure } from "../src/trials.js";
+import { PARTS, PLACES, WAYS } from "../src/places.js";
+import { TRIALS, leastAt, beliefsOf, chanceOf, chancesAt, chancesOf, choose, codeOf, crowdOf, gainOf, groupOf, judge, keptFor, kindOf, listsFor, namer, normalizeBoard, normalizePlan, pack, pickBy, printOf, readCode, sharesFrom, tileOf, turnsOf, unpack, whenSure } from "../src/trials.js";
 
 const SALT = "0123456789abcdef0123456789abcdef";
 const NOW = 1798350000000;
@@ -686,6 +686,47 @@ test("quiet parts run one place after the other, busy ones all at once", () => {
   const lost = { ...first, state: "won", lead: 1, wonDay: dayOf(6) };
   const again = next(lost, "map.wait", 35, [seen(300, 40), seen(300, 20)], { others: { "map.lead": { ...first } } });
   assert.deepEqual([again.entry.state, whats(again.events)], ["waiting", ["unconfirmed"]]);
+});
+
+test("three places run at a time, and those with the most visitors", () => {
+  const all = Object.fromEntries(WAYS.map(({ key }) => [key, 0]));
+  const from = (rates) => [...turnsOf({}, { ...all, ...rates }, dayOf(10))].sort();
+  assert.deepEqual(from({}), [], "nobody comes");
+  assert.deepEqual(from({ "files.beside": 20, "front.wait": 19, "map.wait": 7, "sent.wait": 6 }), ["files.beside", "front.wait", "map.wait"]);
+  assert.deepEqual(from({ "files.beside": 20, "sent.wait": 4.9 }), ["files.beside"]);
+  assert.deepEqual(from({ "map.wait": 9, "map.lead": 9, "files.beside": 5 }), ["files.beside", "map.wait"], "one after the other in a quiet part");
+
+  // More run than may. What each of them really counted decides, and not how many come to its part.
+  const runs = (place, visitors, since = dayOf(0)) => running(place, { visitors, since });
+  const had = { "files.beside": runs("files.beside", 150), "front.wait": runs("front.wait", 90), "map.wait": runs("map.wait", 50), "old.wait": runs("old.wait", 20), "sent.wait": runs("sent.wait", 2, dayOf(10)) };
+  const rates = { ...all, "files.beside": 21, "front.wait": 20, "map.wait": 7, "old.wait": 15, "old.names": 15, "sent.wait": 16 };
+  const turns = turnsOf(had, rates, dayOf(10));
+  assert.deepEqual([...turns].sort(), ["files.beside", "front.wait", "map.wait"]);
+  // Nothing takes the place of one that runs, and there is room once it is over.
+  const settled = { ...had, "old.wait": { ...had["old.wait"], state: "paused" }, "sent.wait": { ...had["sent.wait"], state: "waiting", since: "" } };
+  assert.deepEqual([...turnsOf(settled, { ...rates, "sent.wait": 99 }, dayOf(11))].sort(), [...turns].sort());
+  const over = { ...settled, "files.beside": { ...had["files.beside"], state: "won", lead: 1, wonDay: dayOf(10) } };
+  assert.deepEqual([...turnsOf(over, rates, dayOf(11))].sort(), ["front.wait", "map.wait", "sent.wait"]);
+  // A paused one that too few came to stays paused, and the next thing in its part waits for it.
+  const paused = { "map.wait": { ...had["map.wait"], visitors: 12, state: "paused" } };
+  assert.deepEqual([...turnsOf(paused, { ...all, "map.wait": 7, "map.lead": 7 }, dayOf(10))], []);
+});
+
+test("a paused place keeps what it counted, is in no plan, and goes on where it was", () => {
+  const sums = [seen(40, 20), seen(40, 20)];
+  const before = running("old.lead", { visitors: 80, looks: 1, lead: 1, sure: 0.8 });
+  const paused = next(before, "old.lead", 10, sums, { turn: false });
+  assert.deepEqual([paused.entry.state, whats(paused.events), listsFor("old.lead", paused.entry, { count: 2 })], ["paused", ["paused"], null]);
+  const still = next(paused.entry, "old.lead", 15, sums, { turn: false, passed: 5 });
+  assert.deepEqual([still.entry.state, still.entry.held, still.events], ["paused", 5, []]);
+  assert.equal(normalizeBoard({ v: 1, places: { "old.lead": still.entry } }).places["old.lead"].state, "paused");
+  const on = next(still.entry, "old.lead", 16, sums);
+  assert.deepEqual([on.entry.state, on.entry.held, whats(on.events)], ["running", 6, ["resumed"]]);
+  for (const name of ["since", "looks", "lead", "sure", "visitors"]) assert.deepEqual(on.entry[name], before[name], name);
+  // The days it was paused bring neither a look nor the end nearer.
+  assert.equal(next({ ...on.entry, held: 100 }, "old.lead", 105, sums).entry.state, "running");
+  // A new one that may not run yet waits.
+  assert.equal(next(null, "old.lead", 10, sums, { turn: false }).entry.state, "waiting");
 });
 
 test("a start says what was in force that day", () => {

@@ -1,7 +1,7 @@
 // How long one bot will wait: found while it is here, kept until it is back.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createPatience, cleanPatience, firstFor, noteAnswer, waitFor, capFor, probeFor, roomFor, isHeldOut, PATIENCE } from "../src/patience.js";
+import { createPatience, cleanPatience, firstFor, shownFor, noteAnswer, waitFor, capFor, probeFor, roomFor, isHeldOut, PATIENCE } from "../src/patience.js";
 import { mannerOf } from "../src/manner.js";
 import { limitsFrom, limitsOf, groupLimits, groupsOf } from "../src/returning.js";
 import { labyrinthFetch, forget } from "../src/index.js";
@@ -337,6 +337,18 @@ test("what leads on says so, and what does not is a file", () => {
   assert.equal(leads(api("/api/v1/users")), 0);
   assert.equal(leads(api("/api/v1/users?page=4")), 3);
   assert.equal(leads(api("/api/v1/users/7")), undefined);
+});
+
+test("what a bot has shown that it waits is what it sat through, under its limit, and nothing for one that left at once", () => {
+  const state = (more) => ({ ...fresh(), ...more });
+  assert.equal(shownFor(null), 0);
+  assert.equal(shownFor(fresh()), 0);
+  assert.equal(shownFor(state({ sat: 24000 })), 24000);
+  assert.equal(shownFor(state({ sat: 170000 })), PATIENCE.shownMs);
+  assert.ok(shownFor(state({ sat: 24000, limit: 15000, agreed: 1 })) < 15000);
+  assert.equal(shownFor(state({ limit: 15000, agreed: 1, borrowed: 1 })), 0, "what others do says nothing of it");
+  assert.equal(shownFor(state({ sat: 24000, quick: 1 })), 0);
+  assert.equal(shownFor(state({ sat: 24000, low: 1 })), 0);
 });
 
 test("an answer worth waiting for is held as long as allowed, until the bot shows how long it stays", () => {

@@ -757,6 +757,13 @@ export function labyrinth(request, options = {}) {
   return serve(request, url, decoy, options, { steps, via: via || (shownUs ? lures.marked(shownUs, planting.who) : null), planting, unknown: as === "word" });
 }
 
+// The names of a made-up company with an API whose answers wait for a bot as its files do. Bots ask for dozens of files, and each
+// takes as long as the bot has shown that it waits. On these names they mostly ask for one or two things, which went out at once
+// or nearly so: the first page, a list, a no, or the way to somewhere else.
+const WAITING_NAMES = new Set(["api", "backup", "ci"]);
+// "quick" for what would go out at once, "lead" for a page that leads on, else "". Being over the limit of the day stays quick.
+const followsOn = (decoy, { part, api, wild }, status) => (!(wild === true && api && world.story && WAITING_NAMES.has(part)) || status === 304 || status === 429 || decoy.plain ? "" : decoy.quick ? "quick" : decoy.leads === undefined ? "" : "lead");
+
 // Send a decoy, whoever made it: ask whether it may go out, settle how long it
 // takes, report it, and trickle it. What a request that sent something gets
 // (sent.js) comes through here too. Such a decoy can have headers of its own,
@@ -858,7 +865,7 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
     try {
       // A page that leads on to others says how far in it is (a number), or
       // that it counts from what this bot has been given (true).
-      const chosen = pace({ kind: kind === "index" ? "door" : decoy.leads === undefined ? "file" : "lead", steps: decoy.leads === undefined ? steps : decoy.leads, tool, path: pathname, via, slow: Boolean(decoy.slow), long: Boolean(decoy.long), ...(first && { about: valueOf("front", "wait", first.choice.wait) }) });
+      const chosen = pace({ kind: kind === "index" ? "door" : decoy.leads === undefined ? "file" : "lead", steps: decoy.leads === undefined ? steps : decoy.leads, tool, path: pathname, via, slow: Boolean(decoy.slow), long: Boolean(decoy.long), follows: followsOn(decoy, options, status), ...(first && { about: valueOf("front", "wait", first.choice.wait) }) });
       if (chosen && Number(chosen.delayMs) > 0) {
         delayMs = Number(chosen.delayMs);
         paced = chosen;
@@ -875,6 +882,14 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
   if (decoy.quick) {
     delayMs = Math.min(delayMs, QUICK_MS);
     if (paced) paced = { ...paced, tag: "" };
+  }
+  // Nothing is sent before it is over where it would have been quick: many go by the status alone and hang up once they have that.
+  // What is learned of the bot goes by what it would have taken, so that no page elsewhere gets longer by it.
+  if (paced && paced.shown > delayMs) {
+    const late = Boolean(decoy.quick);
+    paced = { ...paced, meant: paced.meant || delayMs, most: paced.shownMost, ...(late && { tag: "step:a" }) };
+    delayMs = paced.shown;
+    if (late) decoy = { ...decoy, quick: false, late: true };
   }
   // What was meant is what is learned from. What it takes is another matter.
   let meantMs = decoy.late ? Math.min(delayMs, LATE_MS) : delayMs;

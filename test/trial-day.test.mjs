@@ -11,7 +11,7 @@ import { PARTS, PLACES, SLOTS } from "../src/places.js";
 import { KEYS } from "../src/store.js";
 import { SCORES, WORK, linesOf, noteTrials, sliceSql } from "../src/trial-day.js";
 import { COLUMNS, askTables, changeMaze, planLine, pressLines, putTables, takeOut } from "../src/trial-tables.js";
-import { TRIALS, choose, codeOf, groupOf, namer, normalizeBoard, normalizePlan } from "../src/trials.js";
+import { TRIALS, choose, codeOf, groupOf, judge, namer, normalizeBoard, normalizePlan } from "../src/trials.js";
 import { TRAP_VERSION } from "../src/version.js";
 
 const HOUR = 3600;
@@ -928,6 +928,40 @@ test("a plan and a board from before there were first pages take them in, and no
   // Whoever saw one keeps it.
   const later = (now.from || 0) + 1000;
   for (const [ip, choice] of seen) assert.equal(choose(now, "front", { ip, now: Math.max(later, its.now * 1000) }).choice.wait, choice, ip);
+});
+
+test("where more things are tried than may, all but the three busiest are paused, and nothing they counted is lost", async () => {
+  const counted = { "files.beside": 60, "sent.wait": 40, "old.wait": 30, "old.names": 20, "old.lead": 10 };
+  const places = Object.fromEntries(Object.entries(counted).map(([place, visitors]) => {
+    const { entry } = judge(null, { place, day: "2026-12-27", next: "2026-12-28", count: PLACES[place].choices.length, sums: [], perDay: 20 });
+    return [place, { ...entry, visitors }];
+  }));
+  const its = await settled(NIGHT, "2027-01-03", [PLAN], { [KEYS.trials]: { v: 1, salt: SALT, at: 1, day: "2027-01-02", sums: "2027-01-02", places } });
+  const come = (day, from) => {
+    for (const [part, many] of [["files", 20], ["sent", 15], ["old", 12]]) for (let i = 0; i < many; i++) visit(its, { ip: netIp(from + 100 * part.length + i), part, t: at(`${day}T09:00:00Z`) + i });
+  };
+  for (const [i, day] of ["2027-01-03", "2027-01-04", "2027-01-05"].entries()) come(day, 1000 * (i + 1));
+  await its.until((said) => said.startsWith("new plan"));
+  const states = () => Object.fromEntries(Object.keys(counted).map((key) => [key, its.board().places[key].state]));
+  assert.deepEqual(states(), { "files.beside": "running", "sent.wait": "running", "old.wait": "running", "old.names": "paused", "old.lead": "paused" });
+  assert.equal(its.board().tiles.running, 3);
+  const plan = its.plan();
+  for (const [key, state] of Object.entries(states())) assert.equal(Object.hasOwn(plan.now, key), state === "running", key);
+  // Who comes now gets those as they were, in the research group too, and is not counted for them.
+  const now = plan.from + 1000;
+  for (let i = 0; i < 300; i++) {
+    const { choice, on } = choose(plan, "old", { ip: netIp(9000 + i), now });
+    assert.deepEqual([choice.names, choice.lead, on.names, on.lead, on.wait], [0, 0, false, false, true]);
+  }
+  assert.deepEqual(its.rows("SELECT part, place FROM experiment_log WHERE what = 'paused' ORDER BY place"), [{ part: "old", place: "lead" }, { part: "old", place: "names" }]);
+  assert.match(its.rows("SELECT note FROM experiment_log WHERE what = 'paused'")[0].note, /^3 places are tried at a time/);
+  // A day later nothing has changed but that the days do not count.
+  const { since } = its.board().places["old.names"];
+  its.now = Math.max(its.now, at("2027-01-07T05:10:00Z"));
+  await its.until((said) => said.startsWith("added up to 2027-01-06"));
+  const after = its.board().places["old.names"];
+  assert.deepEqual([after.state, after.since, after.held], ["paused", since, 1]);
+  assert.ok(after.visitors > 0);
 });
 
 test("a handful of visitors on the first day of first pages does not start them", async () => {

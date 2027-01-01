@@ -21,6 +21,12 @@ answer showed.
 
 With one account, only the button is new. For a vault in another account, `wrangler.vault.toml` has the steps, and `tools/vault-keys.mjs` takes `--check` with the key that Settings, Accounts shows.
 
+## Maze 0.55.0 (trap-v0.55.0) and Dashboard 0.110.0 (dashboard-v0.110.0)
+
+- **Experiments: three at a time.** The maze tries three places at once, those with the most visitors. The others say **Paused**: everybody gets them as they were, what they counted is kept, and the next one goes on when there is room.
+- On the names of the API, the backups and the builds of a made-up company, the first page, lists, a no and being sent on now take as long as a bot has already waited for a file, up to a minute. They went out at once or nearly so before. A bot that has not shown that it waits gets them as before, and so does the tenth of networks that is always left as it was. In the records the new waits of answers that were quick have `step:a` as their pacing.
+- Claude looks up the name of a bot once bots on three networks go by it. What a single one calls itself is mostly its own invention, and nothing was found about it. The browsers of phones are no names to ask about any more.
+
 ## Maze 0.54.0 (trap-v0.54.0) and Dashboard 0.109.0 (dashboard-v0.109.0)
 
 - **An account of its own learns by itself.** One that traps for some of your sites learns from its own records: how long to hold which kind of bot, clear new traps, clear names for tools, and networks that come back. It keeps that in its own store, asks nobody outside and never Claude, and changes nothing on your other sites. A pause on the **Learning** page holds in every account.

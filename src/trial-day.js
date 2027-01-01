@@ -24,7 +24,7 @@ import { grouped } from "./shell.js";
 import { sha256, utf8 } from "./hmac.js";
 import { ARRIVED, happened, readSole, KEYS, canQuery, datasetOf, readDoc, readDocForChange, sql as ask, withoutIgnored, writeDoc } from "./store.js";
 import { askTables, changeMaze, entryOf, logLine, planLine, pressLines, pressedLately, putTables } from "./trial-tables.js";
-import { TRIALS, beliefsOf, chanceOf, chancesAt, crowdOf, gainOf, groupOf, judge, keptFor, kindOf, listsFor, namer, normalizeBoard, normalizePlan, printOf, readCode, tileOf } from "./trials.js";
+import { TRIALS, beliefsOf, chanceOf, chancesAt, crowdOf, gainOf, groupOf, judge, keptFor, kindOf, listsFor, namer, normalizeBoard, normalizePlan, printOf, readCode, tileOf, turnsOf } from "./trials.js";
 import { TRAP_VERSION } from "./version.js";
 import { PORTAL_SQL, ROOMS, companiesIn, hostsSql, roomFor } from "./way.js";
 
@@ -481,6 +481,8 @@ async function scores({ env, now, at, last, plan, board }, { start, cut }) {
   const lines = [];
   // A line about a place: the day, what and where it is about make it the only one of its kind.
   const tell = ({ part, id = "", what, choice = null, kind = "", note, numbers = {} }) => lines.push({ key: `${last}|${what}|${part}.${id}|${choice ?? ""}|${kind}`, at, part, place: id, what, choice, kind, note, numbers });
+  const newAt = Object.fromEntries(WAYS.map((place) => [place.key, perDayOf(place, { before: Object.hasOwn(had, place.key) ? had[place.key] : null, crowd, did: each.filter((r) => r.part === place.part && r.place === place.id), last, start })]));
+  const turns = turnsOf(had, Object.fromEntries(Object.entries(newAt).map(([key, { perDay }]) => [key, perDay])), last);
   for (const place of WAYS) {
     const { key, part, id } = place;
     const mine = (r) => r.part === part && r.pos === place.at + 1;
@@ -490,8 +492,8 @@ async function scores({ env, now, at, last, plan, board }, { start, cut }) {
     const byChoice = (list) => Array.from({ length: count }, (_, c) => list.find((r) => r.choice === c) || ZERO);
     const sums = byChoice(all.filter(mine));
     const did = byChoice(each.filter((r) => r.part === part && r.place === id));
-    const { perDay, least } = perDayOf(place, { before, crowd, did, last, start });
-    const { entry, events } = judge(before, { place: key, day: last, next, count, sums, perDay, passed, others: places, pinned: held });
+    const { perDay, least } = newAt[key];
+    const { entry, events } = judge(before, { place: key, day: last, next, count, sums, perDay, passed, others: places, pinned: held, turn: turns.has(key) });
     const running = entry.state === "running";
     // The kinds with the most visitors first, as there is only room for so many.
     const kindsOf = running && place.row ? [...new Set(kinds.filter(mine).map((r) => r.kind))] : [];
@@ -508,7 +510,7 @@ async function scores({ env, now, at, last, plan, board }, { start, cut }) {
     const [n, one, time] = entry.state === "won" ? ["n", "f1", "fx"] : ["gn", "g1", "gx"];
     entry.visitors = sum(sums.map((s) => s[n]));
     entry.choices = sums.map((s, c) => ({
-      n: s[n], whole: s[one] ? Math.round(s[time] / s[one]) : 0, each: did[c].requests ? Math.round(did[c].ms / did[c].requests) : 0, onward: did[c].networks ? did[c].onward / did[c].networks : 0, share: entry.next["*"][c],
+      n: s[n], whole: s[one] ? Math.round(s[time] / s[one]) : 0, each: did[c].requests ? Math.round(did[c].ms / did[c].requests) : 0, onward: did[c].networks ? did[c].onward / did[c].networks : 0, share: entry.next ? entry.next["*"][c] : c ? 0 : 1,
     }));
     places[key] = entry;
 
@@ -585,6 +587,8 @@ export function whyOf({ what, numbers = {} }, entry, least = false) {
     dropped: "Almost surely not the best, at two looks in a row. Only the research group still gets it.",
     ended: numbers.ending === "fewer" ? `${goneOn(numbers)}. That is fewer with ${sure} certainty, after ${visitors}. So it stays as it was.` : numbers.ending === "same" ? `After ${TRIALS.endDays} days all ways hold bots about equally long. So it stays as it was.` : `After ${TRIALS.endDays} days nobody can tell which way is better. So it stays as it was.`,
     taken: `Too few visitors come here to learn from. It won at another place: ${placeOf(numbers.from) ? placeInWords(numbers.from) : "one like it"}.`,
+    paused: `${TRIALS.atOnce} places are tried at a time, and more visitors come to others. ${grouped(num(numbers.visitors))} visitors were counted here, and they stay counted.`,
+    resumed: `There is room for it again. It goes on with the ${visitors} it had.`,
     uneven: "The research group did not get the ways evenly. That points to a fault, so nothing is decided here for now.",
   }[what] || "";
 }
@@ -610,7 +614,9 @@ const pageEdge = (page, pages) => (page === pages ? "g" : Math.ceil((4096 * page
 // of today, and the new lists.
 async function makePlan(its) {
   const { env, now, at, today, marks, plan, board } = its;
-  const lists = Object.fromEntries(WAYS.map(({ key }) => [key, (Object.hasOwn(board.places, key) && board.places[key].next) || plan.now[key]]).filter(([, one]) => one));
+  // A paused place is in no plan.
+  const isPaused = (key) => Object.hasOwn(board.places, key) && board.places[key].state === "paused";
+  const lists = Object.fromEntries(WAYS.map(({ key }) => [key, (Object.hasOwn(board.places, key) && board.places[key].next) || plan.now[key]]).filter(([key]) => !isPaused(key)).filter(([, one]) => one));
   const { on, research } = plan.want;
   const over = Object.keys(plan.pins).filter((key) => plan.pins[key] <= at);
   // What everybody got until now. After an "Off", and at the very first, that is choice 0.

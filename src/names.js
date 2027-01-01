@@ -14,7 +14,7 @@
 // ("Says: Example"), without asking anybody, until Claude finds out more.
 //
 // Names are free to make up, so there is an end to it: the random-looking are
-// passed over, and the owner's two limits in dollars (spend.js)
+// passed over, one that fewer than three networks use waits until more do, and the owner's two limits in dollars (spend.js)
 // that all research shares.
 import { sql, canQuery, readDocForChange, writeDoc, withoutIgnored, datasetOf, KEYS } from "./store.js";
 import { clientFor, declared, VAGUE } from "./classify.js";
@@ -88,9 +88,23 @@ async function newNames(env, doc, rules, now) {
     if (!named || (once(seen.get(named.key)) && !doc.names[named.key]) || found.has(named.key) || !open(doc.names[named.key], now) || knownBot(r.ua)) continue;
     const family = clientFor(null, r.ua, rules, r.sig, r.stack);
     if (!(VAGUE.has(family) || SAID.test(family)) || family === "Generic script") continue;
-    found.set(named.key, { ...named, id: named.key, kind: "name", ua: r.ua, sig: /^[0-9a-f]{8,32}$/.test(r.sig) ? r.sig : "", headers: r.headers, transport: r.transport, probes: count(r.n), ips: count(r.ips), paths: [] });
+    found.set(named.key, { ...named, id: named.key, kind: "name", again: Boolean(doc.names[named.key]), ua: r.ua, sig: /^[0-9a-f]{8,32}$/.test(r.sig) ? r.sig : "", headers: r.headers, transport: r.transport, probes: count(r.n), ips: count(r.ips), paths: [] });
   }
-  return [...found.values()];
+  return spread(env, [...found.values()]);
+}
+// Those of them that bots on several networks go by. What a single one calls itself is mostly its own invention: nobody has
+// written about it, so Claude finds nothing and is paid all the same. One whose question failed has been through here.
+async function spread(env, names) {
+  const asked = names.filter(({ key, again }) => !again && /^[a-z0-9._-]+$/.test(key)).slice(0, 40);
+  const networks = new Map(asked.map(({ key }) => [key, new Set()]));
+  if (asked.length) {
+    const rows = await sql(env, `SELECT blob4 AS ua, index1 AS ip, count() AS n ${seenBy(env)} AND (${asked.map(({ key }) => `lower(blob4) LIKE '%${key}%'`).join(" OR ")}) GROUP BY ua, ip ORDER BY n DESC LIMIT 2000`);
+    for (const r of rows) {
+      const own = networks.get((nameIn(r.ua) || {}).key);
+      if (own) own.add(networkOf(String(r.ip)));
+    }
+  }
+  return names.filter(({ key, again }) => again || (networks.has(key) && networks.get(key).size >= NAME_LIMITS.networks));
 }
 const SAID = /^Says: /;
 const documents = (env) => Promise.all([KEYS.names, KEYS.inbox, KEYS.rules, KEYS.decisions, KEYS.outside].map((key) => readDocForChange(env, key)));

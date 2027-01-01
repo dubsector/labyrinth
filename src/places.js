@@ -10,7 +10,7 @@
 //   PARTS[part]: { no, name, busy, row, places }
 //     no      its number in the recorded rows (trials.js, codeOf), 1 to 31, never used twice
 //     name    as the owner reads it
-//     busy    all of its places are tried at once; otherwise one after the other, in this order
+//     busy    its places can be tried side by side; otherwise one after the other, in this order. How many run in all: turnsOf() in trials.js
 //     row     a visitor's choices are kept in its row in the database (memory.js). A part without
 //             one has a single place besides its slot, and its lists have no kinds of bots of their own
 //   a place: { id, name, needs, like?, door?, slot?, choices }, four at the most in a part

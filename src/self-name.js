@@ -5,6 +5,7 @@
 const COMMON = new Set(
   ("mozilla applewebkit khtml gecko chrome chromium crios safari version mobile edg edge edga edgios firefox fxios opr opera presto trident msie iemobile seamonkey " +
     "windows macintosh linux android iphone ipad ipod cros x11 wayland win64 wow64 win32 compatible intel ppc arm mac cpu tablet touch unknown khtml, " +
+    "ucbrowser ubrowser samsungbrowser miuibrowser yabrowser vivaldi brave duckduckgo huaweibrowser heytapbrowser vivobrowser qqbrowser mqqbrowser micromessenger epiphany konqueror palemoon waterfox puffin silk " +
     "ubuntu kubuntu xubuntu lubuntu debian fedora centos redhat rhel suse opensuse gentoo manjaro arch mint raspbian freebsd openbsd netbsd sunos " +
     "build profile configuration midp cldc bot bots crawler spider scanner scan client test tests http https browser agent user-agent useragent script tool app web null none undefined").split(" ")
 );

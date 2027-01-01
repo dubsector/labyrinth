@@ -44,6 +44,8 @@ export const PATIENCE = {
   climb1: 1.33,
   // The longest the first page of a name takes where the experiments make it longer.
   firstMs: 3000,
+  // The longest that a page or a no of some names takes for a bot that has waited as long for something else (shownFor).
+  shownMs: 60000,
   // How many such pages at the limit before one goes past it: later when the
   // limit was seen twice, since a bot with a fixed one loses a page each time.
   rest: [2, 2, 8],
@@ -129,6 +131,14 @@ export function firstFor(state, about, ms) {
   const { limit } = state;
   const delayMs = limit ? Math.min(about, Math.round(Math.min(PATIENCE.under * limit, limit - PATIENCE.marginMs))) : about;
   return delayMs > ms ? { delayMs, most: Math.min(PATIENCE.firstMs, roomFor(state, ms).most) } : null;
+}
+
+// How long this bot has shown that it waits, for an answer that it would otherwise get at once or nearly so: a page that leads on, a
+// no, or being sent on. Files find out how far a bot goes, as it asks for the next one whatever becomes of this one. Those
+// answers only ever follow, or a bot that gives up on one would never see what is behind it. 0 where nothing is known.
+export function shownFor(state) {
+  if (!state || state.quick || state.low) return 0;
+  return Math.round(Math.min(PATIENCE.shownMs, state.sat, state.limit ? underLimit(state.limit) : Infinity));
 }
 
 // One answer is over: planned for `plannedMs`, where `meantMs` was meant (manner.js), held for `heldMs`, read to the
