@@ -11,6 +11,16 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
+## Maze 0.54.0 (trap-v0.54.0) and Dashboard 0.109.0 (dashboard-v0.109.0)
+
+- **An account of its own learns by itself.** One that traps for some of your sites learns from its own records: how long to hold which kind of bot, clear new traps, clear names for tools, and networks that come back. It keeps that in its own store, asks nobody outside and never Claude, and changes nothing on your other sites. A pause on the **Learning** page holds in every account.
+- **A site that moves keeps what it taught.** Your dashboard hands the account the sums behind what was learned, from the records of the account's own sites alone, for as long as they would count.
+- **Settings, Accounts** says how many traps, names and networks an account has learned.
+- New messages in **Settings, Alerts**, both off until you turn them on: another account has gone quiet, or a marked password was used there. There are at most two a day for one account and six for all.
+- A dashboard takes up to 8 accounts now. It was 10.
+
+Only the Workers of other accounts need the new Maze. With one account, nothing changes.
+
 ## Dashboard 0.108.1 (dashboard-v0.108.1)
 
 - It carries Maze 0.53.0, so sites have nothing to do.
