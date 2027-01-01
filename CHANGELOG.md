@@ -11,6 +11,13 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
+## Dashboard 0.111.1 (dashboard-v0.111.1)
+
+- It carries Maze 0.56.0, so sites have nothing to do.
+- **Settings, Health** no longer takes a quiet day on a small site for a fault. It goes by how many different
+  addresses usually come, not by how much they ask for: a busy site is looked at after one day without
+  any, a small one after some days.
+
 ## Maze 0.56.0 (trap-v0.56.0) and Dashboard 0.111.0 (dashboard-v0.111.0)
 
 - **The Payloads page shows what bots sent to the sites of your other accounts too.** Each is a row like any other, with its account, how often it came and from whom. At the top you choose one account or all of them.
