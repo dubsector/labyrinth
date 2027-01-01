@@ -13,7 +13,7 @@ import { nodeScheduled } from "../src/node.js";
 import { COPIES, putCopy } from "../src/copies.js";
 import { cleanCopy } from "../src/copy.js";
 import { KEYS, ofAccount } from "../src/store.js";
-import { doorsOf, dropOldPayloads, groupPayloads, mostSince, payloads, readNewer, readPayloads } from "../src/payloads.js";
+import { doorsOf, drawDoors, dropOldPayloads, groupPayloads, mostSince, payloads, readNewer, readPayloads } from "../src/payloads.js";
 import { asksAgain, saidOf } from "../src/people.js";
 import { makeTicketPair, readTicket, signTicket } from "../src/tickets.js";
 import { putRow, vaultOf } from "../src/vault.js";
@@ -256,6 +256,10 @@ test("the door to a vault is there without a locked row too", () => {
   assert.deepEqual(doorsOf(rows, both).map((d) => d.id), [2, 3]);
   assert.deepEqual(doorsOf(rows.slice(0, 1), both).map((d) => d.id), [1]);
   assert.deepEqual(doorsOf([], both), []);
+  // Two of them can't be taken for each other, and one alone is called what it always was.
+  const named = (places) => [...drawDoors(places, { here: "/payloads", token: "t" }).matchAll(/>([^<>]+)<\/button>/g)].map((m) => m[1]);
+  assert.deepEqual(named(doorsOf(rows, both)), ["Vault of Second", "Main vault"]);
+  assert.deepEqual(named(doorsOf(rows, both.slice(0, 1))), ["Go to the vault"]);
 });
 
 test("the window lets in tickets of its own account only, and goes from one to the next", async () => {

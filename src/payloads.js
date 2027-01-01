@@ -421,9 +421,12 @@ const guessOf = (unknown, one) => one.account ? undefined : unknown[one.skeleton
 // account, name } with the payload the ticket is for.
 export function drawDoors(places, { here, token }) {
   if (!places.length) return "";
+  // With a second one, the main one is hardly needed, as its rows are read on the page, so it
+  // comes last.
+  const more = places.some((p) => p.account);
   const door = ({ id, account, name }) =>
-    `<form method="post" action="${here}" target="_blank"><input type="hidden" name="token" value="${esc(token)}"><input type="hidden" name="do" value="open"><input type="hidden" name="id" value="${id}">${account ? `<input type="hidden" name="account" value="${account}">` : ""}<button type="submit" class="btn">${account ? `Vault of ${esc(name)}` : "Go to the vault"}</button></form>`;
-  return `<div class="doors"><span>Your passkeys are made and used in the vault itself.</span>${places.map(door).join("")}</div>`;
+    `<form method="post" action="${here}" target="_blank"><input type="hidden" name="token" value="${esc(token)}"><input type="hidden" name="do" value="open"><input type="hidden" name="id" value="${id}">${account ? `<input type="hidden" name="account" value="${account}">` : ""}<button type="submit" class="btn">${account ? `Vault of ${esc(name)}` : more ? "Main vault" : "Go to the vault"}</button></form>`;
+  return `<div class="doors"><span>${more ? "Each vault has passkeys of its own. The main one is for what came to this account." : "Your passkeys are made and used in the vault itself."}</span>${[...places].sort((a, b) => Number(!a.account) - Number(!b.account)).map(door).join("")}</div>`;
 }
 // For each vault one that it can show: the newest that is only there, or else the newest.
 export function doorsOf(rows, accounts) {
