@@ -11,6 +11,10 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
+## Dashboard 0.116.1 (dashboard-v0.116.1)
+
+**The page of a bot opens again.** Since Dashboard 0.110.0 it said "The records could not be read just now" for every address, because Cloudflare refused one of its queries. The preview when you rest on an address, shared pages and the threat scores on **Most wanted** and **Known bots** use the same query, and work again too. A test now looks for this mistake in every query.
+
 ## Maze 0.60.0 (trap-v0.60.0) and Dashboard 0.116.0 (dashboard-v0.116.0)
 
 **The Live page can show each bot the moment it comes and goes.** Until now it was a minute and a half behind. This is optional, and off until you add it.
