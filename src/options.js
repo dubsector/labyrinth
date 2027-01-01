@@ -35,7 +35,7 @@ export function normalizeOptions(doc) {
     ready: had.ready === true,
     font: Object.hasOwn(FONTS, had.font || "") ? had.font : "follow",
     theme: Object.hasOwn(THEMES, had.theme || "") ? had.theme : had.theme === "light" ? "paper" : "system",
-    ntfy: { on: ntfy.on === true && Boolean(server && topic), server, topic },
+    ntfy: { on: ntfy.on === true && Boolean(server && topic), server, topic, ...(ntfy.quiet === true ? { quiet: true } : {}), ...(ntfy.used === true ? { used: true } : {}) },
     feed: { on: Boolean(had.feed && had.feed.on === true) },
     // What Claude may cost, once the owner has said so (spend.js). texts and note are the limits of their own that the lines for the
     // maze and the weekly note have, each null until it was said: whoever saved limits before there were those has only two.
@@ -62,6 +62,9 @@ export async function setOption(env, what, value) {
   } else if (what === "ntfy") {
     if (value && !(now.ntfy.server && now.ntfy.topic)) return "Fill in the server and the topic first.";
     now.ntfy.on = Boolean(value);
+  } else if (what === "quiet" || what === "used") {
+    // Messages about other accounts (account-alerts.js).
+    now.ntfy[what] = Boolean(value);
   } else if (what === "server") {
     const server = serverOf(value.server);
     const topic = topicOf(value.topic);

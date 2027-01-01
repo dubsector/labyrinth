@@ -35,8 +35,8 @@ function d1() {
 }
 function kvOf(docs = {}) {
   const kv = new Map(Object.entries(docs).map(([k, v]) => [k, JSON.stringify(v)]));
-  const seen = { puts: 0 };
-  return { kv, seen, get: async (key, how) => (kv.has(key) ? ((how && (how.type || how)) === "json" ? JSON.parse(kv.get(key)) : kv.get(key)) : null), put: async (key, text) => void (seen.puts++, kv.set(key, text)), delete: async (key) => void kv.delete(key) };
+  const seen = { puts: 0, keys: [] };
+  return { kv, seen, get: async (key, how) => (kv.has(key) ? ((how && (how.type || how)) === "json" ? JSON.parse(kv.get(key)) : kv.get(key)) : null), put: async (key, text) => void (seen.puts++, seen.keys.push(key), kv.set(key, text)), delete: async (key) => void kv.delete(key) };
 }
 const dataset = () => ({ rows: [], writeDataPoint(p) { this.rows.push(p); } });
 const SITES = { v: 1, sites: [{ host: "shop.test", name: "The real shop", at: 5, key: "a".repeat(64), keyAt: 5 }, { host: "madeup.test", name: "Made up", at: 6, minotaur: true, api: true }], gone: ["former.test"] };
@@ -168,7 +168,8 @@ test("only what belongs to the account is handed down", async () => {
   for (const key of [KEYS.rules, KEYS.decisions, KEYS.mine, KEYS.returning, KEYS.pacing, KEYS.usage]) await env.LABYRINTH_KV.put(key, JSON.stringify({ v: 1, secret: "learned-on-shop" }));
   await env.LABYRINTH_KV.put(KEYS.maze, JSON.stringify({ v: 1, day: 3, flagged: { "madeup.test": 5, "shop.test": 6 }, trials: null }));
   const docs = await cutFor(env, ["madeup.test"]);
-  assert.deepEqual(Object.keys(docs), [KEYS.sites]);
+  assert.deepEqual(Object.keys(docs), [KEYS.sites, KEYS.rules]);
+  assert.deepEqual(JSON.parse(docs[KEYS.rules]), { v: 1, paused: { pacing: false, learning: false, deciding: false } });
   assert.deepEqual(JSON.parse(docs[KEYS.sites]), { v: 1, sites: [{ host: "madeup.test", minotaur: true, api: true }] });
   assert.doesNotMatch(JSON.stringify(docs), /shop|former|learned|aaaa|Made up/);
   await env.LABYRINTH_KV.put(KEYS.sites, JSON.stringify({ ...SITES, sites: SITES.sites.map((s) => (s.host === "madeup.test" ? { ...s, daedalus: 9 } : s)) }));
@@ -244,7 +245,7 @@ test("both ends together: settings come down, records go up, each once", async (
   assert.ok(Math.floor(late.doubles[16] / 1024) >= 3 * 3600 && late.doubles[16] % 1024 === 3);
   const [account] = await readAccounts(env, Date.now());
   assert.equal(account.version, TRAP_VERSION);
-  assert.equal(node.LABYRINTH_KV.seen.puts, 1, "stored only when something changed");
+  assert.deepEqual(node.LABYRINTH_KV.seen.keys.filter((key) => key !== KEYS.job), [KEYS.sites, KEYS.rules], "stored only when something changed");
 });
 
 test("rows are cut between two seconds", () => {

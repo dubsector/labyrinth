@@ -1,7 +1,8 @@
 // @ts-check
 // The line between the dashboard and a Labyrinth in another Cloudflare account.
-// The other account always calls, and only two doors answer it: "push" takes the
-// records it made, and "config" gives it what it needs to know. This file holds what
+// The other account always calls, and only these doors answer it: "now" and "push" take the
+// records it made, "config" gives it what it needs to know, and "learned" what was learned
+// on its sites before they moved. This file holds what
 // both ends share: the signature and the shape of a record.
 //
 // The owner makes a pair of keys (tools/account-key.mjs). The private half goes into the
@@ -10,7 +11,9 @@
 // signed over the door, the key, the time, a number that only ever rises, and the body.
 import { PARTS } from "./sites-list.js";
 
-export const DOORS = ["now", "push", "config"];
+export const DOORS = ["now", "push", "config", "learned"];
+// What the last of them gives, one at a time (learned.js).
+export const LEARNED = ["paths", "pacing", "networks"];
 export const LINK = {
   // How far the time of a call may be off, in seconds.
   old: 300,

@@ -662,6 +662,7 @@ export const JOBS = [
       ["health", async () => (await import("./health.js")).noteHealth(env, { now })],
       ["store", async () => (await import("./usage.js")).noteStore(env, { now })],
       ["alerts", async () => (await import("./alerts.js")).noteAlerts(env, { now })],
+      ...((env.LABYRINTH_ACCOUNTS || []).some((a) => !a.gone) ? [["alerts, other accounts", async () => (await import("./account-alerts.js")).noteAccountAlerts(env, { now })]] : []),
       ["newer version", async () => (await import("./update.js")).checkRelease(env, { now })],
     ]) said.push(`${name}: ${await step(name, work).catch((err) => `failed: ${String(err && err.message)}`)}`);
     return said.join("; ");
