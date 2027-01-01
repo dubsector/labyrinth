@@ -11,6 +11,11 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
+## Dashboard 0.108.1 (dashboard-v0.108.1)
+
+- It carries Maze 0.53.0, so sites have nothing to do.
+- **Show all** on the Sites page is called **Argus** now, after the giant with a hundred eyes. Only the name is new: where it was on, it stays on.
+
 ## Maze 0.53.0 (trap-v0.53.0) and Dashboard 0.108.0 (dashboard-v0.108.0)
 
 - **What a bot sent is on the Payloads page itself.** Press a row, and an owner reads it as it came, passwords included, as plain text. Nobody else gets it: no Viewer or Analyst, no shared page, no alert, not the feed and not Claude. The dashboard asks the vault for one at a time, at most 300 an hour, and keeps none of it. Until now it had no way to ask, so whoever gets in as an owner can now read these without the passkey of the vault.

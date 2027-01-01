@@ -88,7 +88,7 @@ function madeUpOf(env) {
   return said && companyHosts(said).size === said.split(",").length ? said : null;
 }
 
-// The hosts of which the owner wants to read everything, as with "Show all" on the Sites page.
+// The hosts of which the owner wants to read everything, as with Argus mode on the Sites page.
 const shownAll = (env) => companyHosts(String(env.LABYRINTH_VAULT_SHOW_ALL || ""));
 
 // Old ones of such a host that were moved while it was not on that list are locked for their

@@ -67,8 +67,8 @@ const MESSAGES = {
   wild: "Minotaur mode is on for that site. It takes up to five minutes to start.",
   calm: "Minotaur mode is off for that site. It takes up to five minutes to stop.",
   companyremoved: "Removed. Its pages and its story are deleted, and what it recorded is kept. Delete the domain's route and records at Cloudflare too.",
-  showsall: "Shown in full from now on. It takes up to five minutes to start. What was locked before stays locked.",
-  locks: "From now on, what a real person might have sent is locked for you alone. It takes up to five minutes to start. What was kept before stays as it is.",
+  showsall: "Argus mode is on. What is sent is shown in full from now on. It takes up to five minutes to start. What was locked before stays locked.",
+  locks: "Argus mode is off. From now on, what a real person might have sent is locked for you alone. It takes up to five minutes to start. What was kept before stays as it is.",
   api: "The fake API is on for that site. It takes up to five minutes to start.",
   noapi: "The fake API is off for that site. It takes up to five minutes to stop.",
   named: "Added. From now on it counts as part of its site.",
@@ -161,7 +161,7 @@ export async function sites(request, env, ctx) {
             (s.minotaur ? chip(API_MARK, "API", "The fake API", s, s.api, s.api ? "noapi" : "api") : "") +
             (s.daedalus ? `<a class="btn chip${s.minotaur ? " lit" : ""}" href="${companies}?host=${encodeURIComponent(s.host)}" title="Daedalus mode is ${s.minotaur ? "on" : "off"}. Opens its six steps" aria-label="Daedalus mode is ${s.minotaur ? "on" : "off"} for ${esc(s.host)}. Open its six steps">${lamp(QUILL, s.minotaur)}Daedalus</a>` : "") +
             // What is sent to a made-up company is always shown.
-            (vaulted && !s.daedalus ? chip(EYE_MARK, "Show all", "Showing everything that is sent", s, s.showAll, s.showAll ? "lock" : "showall") : "") +
+            (vaulted && !s.daedalus ? chip(EYE_MARK, "Argus", "Argus mode", s, s.showAll, s.showAll ? "lock" : "showall") : "") +
             "</div>",
           sort: s.minotaur ? "On" : "Off",
         },
@@ -194,7 +194,7 @@ export async function sites(request, env, ctx) {
             (checking ? note(flagNote(flags, Boolean(env.LABYRINTH_SAFE_BROWSING_KEY))) : "") +
             `<div class="beware"><b>Minotaur mode</b> adds the traps that could get a site flagged as dangerous. Now: fake logins that seem to work, a zip that no password opens, and the intranet of a company that does not exist. Browsers and security companies look for fakes like these, and one that gets noticed can put a warning in front of the whole site. Leave it off for any site you cannot risk.</div>` +
             (added.some((s) => s.minotaur) ? `<div class="beware"><b>Fake API</b> gives a site in Minotaur mode a made-up API with documentation, customers and orders, and made-up notes for its developers that lead an AI bot through 22 documents. Only turn it on for a site that has no API of its own: an old copy of a real app could take the made-up records for real ones.</div>` : "") +
-            (vaulted ? `<div class="beware"><b>Show all</b> shows you in full what is sent to a site's traps, on Payloads. Without it, what a real person might have sent is locked, and only your own key opens it, in the vault. The switch counts for what comes in from then on. What was locked before stays locked, and what was shown stays shown.</div>` : "")
+            (vaulted ? `<div class="beware"><b>Argus mode</b> is named after the giant with a hundred eyes: it shows you in full what is sent to a site's traps, on Payloads. Without it, what a real person might have sent is locked, and only your own key opens it, in the vault. It counts for what comes in from then on. What was locked before stays locked, and what was shown stays shown. A made-up company needs no switch: what is sent to it is always shown.</div>` : "")
           : `<p class="empty">None yet. Add the first one below.</p>`),
       "full"
     ) +
@@ -262,8 +262,8 @@ const COMPANY_ONLY = new Set(["mail", "backup", "ci", "old", "portal"]);
 function askAll(s, { here, hidden }) {
   if (!s || s.showAll) return "";
   return (
-    `<section class="card ask" id="sure"><h2>Show everything that is sent to ${esc(s.host)}?</h2><p>Now and then a real person ends up at a trap, by an old link for example. What they sent is then on your Payloads page too, such as an address or a password. Only owners see it.</p>` +
-    `<div class="line"><form method="post" action="${here}">${hidden({ do: "showall", host: s.host, sure: "1" })}<button type="submit">Show everything</button></form><a class="btn" href="${here}">Leave it as it is</a></div></section>`
+    `<section class="card ask" id="sure"><h2>Turn on Argus mode for ${esc(s.host)}?</h2><p>It shows you everything that is sent to its traps.</p><p>Now and then a real person ends up at a trap, by an old link for example. What they sent is then on your Payloads page too, such as an address or a password. Only owners see it.</p>` +
+    `<div class="line"><form method="post" action="${here}">${hidden({ do: "showall", host: s.host, sure: "1" })}<button type="submit">Turn it on</button></form><a class="btn" href="${here}">Leave it as it is</a></div></section>`
   );
 }
 // Minotaur mode matters too much for one wrong click, so it asks first.

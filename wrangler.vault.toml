@@ -39,7 +39,7 @@ LABYRINTH_VAULT_OWNER = "you@example.com"
 # alone, and that cannot be done over, so nothing is moved while this is empty.
 LABYRINTH_VAULT_MADE_UP = ""
 # Only for those old payloads: other hosts of which you want to read everything on the
-# dashboard, with commas between them. For what comes in from now on, the switch "Show all"
+# dashboard, with commas between them. For what comes in from now on, Argus mode
 # on the Sites page says it.
 LABYRINTH_VAULT_SHOW_ALL = ""
 

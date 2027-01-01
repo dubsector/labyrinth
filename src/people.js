@@ -79,7 +79,7 @@ const ASKS = {
     remove: (f) => `Remove the site ${host(f)}`,
     // The first press only shows the warning.
     minotaur: (f) => (f.get("sure") === "1" ? `Turn Minotaur mode on for ${host(f)}` : ""),
-    showall: (f) => (f.get("sure") === "1" ? `Show everything that is sent to ${host(f)}` : ""),
+    showall: (f) => (f.get("sure") === "1" ? `Turn Argus mode on for ${host(f)}` : ""),
   },
   daedalus: {
     live: (f) => `Put the company on ${host(f)}`,
