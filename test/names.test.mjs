@@ -18,7 +18,7 @@ const EVIL = '"><img src=x>';
 const row = (ua, more = {}) => ({ ua, sig: "0011223344556677", stack: "8899aabb", headers: "host", transport: "HTTP/1.1", n: 3, ips: 2, last: NOW / 1000, ...more });
 const good = { label: "Frobnik (port scanner)", evidence: `A scanner. ${EVIL}`, repo: "https://github.com/a/frobnik", sources: [], confidence: "high" };
 
-function world({ uas = ["frobnik/1.2"], docs = {}, answer = () => good, result = {}, env = {} } = {}) {
+function world({ uas = ["frobnik/1.2"], docs = {}, answer = () => good, result = {}, env = {}, ips = ["192.0.2.1", "198.51.100.1", "203.0.113.1"] } = {}) {
   const store = new Map(Object.entries(docs).map(([k, v]) => [k, JSON.stringify(v)]));
   const w = { store, calls: [], queries: [] };
   w.env = { CF_ACCOUNT_ID: "a", LABYRINTH_AE_TOKEN: "t", LABYRINTH_CLAUDE_KEY: "SECRET", LABYRINTH_KV: { get: async (k, how) => (store.has(k) ? (how ? JSON.parse(store.get(k)) : store.get(k)) : null), put: async (k, v) => void store.set(k, v) }, ...env };
@@ -27,6 +27,7 @@ function world({ uas = ["frobnik/1.2"], docs = {}, answer = () => good, result =
     const real = globalThis.fetch;
     globalThis.fetch = async (url, init) => {
       w.queries.push(init.body);
+      if (init.body.includes("index1 AS ip")) return Response.json({ data: uas.flatMap((u) => ips.map((ip) => ({ ua: typeof u === "string" ? u : u.ua, ip, n: 1 }))) });
       return Response.json({ data: init.body.includes("AS path") ? [{ sig: "0011223344556677", path: "/.env", n: 2 }] : uas.map((u) => (typeof u === "string" ? row(u) : u)) });
     };
     try {
@@ -265,6 +266,22 @@ test("a system that was once taken for a bot's name is dropped again", async () 
     globalThis.fetch = real;
   }
   assert.deepEqual(w.doc(KEYS.decisions).labels.map((l) => l.name), ["Says: Silent", "Ubuntu scanner"]);
+});
+
+test("a name that fewer than three networks use waits until more do, but one whose question failed does not", async () => {
+  const few = ["192.0.2.1", "192.0.2.2", "192.0.2.3", "198.51.100.1"];
+  const w = world({ ips: few });
+  assert.deepEqual([(await w.go()).note, w.calls.length, w.doc(KEYS.names)], ["no new names", 0, null], "nothing is asked, paid or written");
+  const more = world({ ips: [...few, "203.0.113.9"] });
+  await more.go();
+  assert.equal(more.calls.length, 1);
+  const again = world({ ips: few, docs: { [KEYS.names]: { v: 1, names: { frobnik: { at: NOW - 3600000, state: "failed", tries: 1 } } } } });
+  await again.go();
+  assert.equal(again.calls.length, 1);
+});
+
+test("the browsers of phones and the small ones are no names to ask about", () => {
+  for (const ua of ["Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/21.0 Chrome/110.0 Safari/537.36", "UCBrowser/12.0 Mobile", "Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/110.0 Safari/537.36 Vivaldi/6.0"]) assert.equal(nameIn(ua), null, ua);
 });
 
 test("one address that came by once is no question, and words of an ordinary browser are no names", async () => {

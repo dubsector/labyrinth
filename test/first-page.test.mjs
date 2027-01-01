@@ -238,6 +238,35 @@ test("the pages that come after a first page are paced as they would have been",
   assert.deepEqual(now.slice(1), was.slice(1));
 });
 
+test("on the names of the API, the backups and the builds an answer takes as long as the bot has waited for a file", async () => {
+  const PATHS = ["api/", "backup/", "ci/", "ci/builds/150", "backup/nothing-2026-12-01.sql.gz"];
+  let day = 40;
+  const visit = async (paths, { files = 0, ...more } = {}) => {
+    const open = bot(planOf(0), { day: (day += 2), ...more });
+    let sat = 0;
+    for (let i = 0; i < files; i++) sat = Math.max(sat, (await open("https://firm.test/config.json")).ms);
+    const got = [];
+    for (const path of paths) got.push(await open(path));
+    return { sat, got };
+  };
+  for (const path of PATHS) {
+    const [unknown, known] = [await visit([path]), await visit([path], { files: 4 })];
+    const [was, now] = [unknown.got[0], known.got[0]];
+    assert.ok(was.ms <= MOST, `${path}: ${was.ms} for one that nobody knows`);
+    assert.ok(known.sat > 10000, String(known.sat));
+    assert.ok(now.ms > 2 * was.ms && now.ms <= 66000 && now.ms <= known.sat * 1.4, `${path}: ${now.ms} after ${known.sat}, and ${was.ms} before`);
+    assert.equal(now.status, was.status, path);
+    assert.ok(now.whole, path);
+    if (was.status !== 200) assert.equal(now.tag, "step:a", path);
+  }
+  // Nothing else gets longer by it: not another name, and not the page after one that took long.
+  const [alone, after] = [await visit(["docs/"], { files: 4 }), await visit(["api/", "docs/"], { files: 4 })];
+  assert.ok(alone.got[0].ms <= MOST && after.got[1].ms <= 1.5 * MOST, `${alone.got[0].ms} and ${after.got[1].ms}`);
+  // One network in ten is left as it was, to compare with.
+  const left = await visit(["ci/builds/150"], { files: 4, ip: inGroup(1) });
+  assert.ok(left.got[0].ms <= MOST && left.got[0].tag === "", JSON.stringify(left.got[0].ms));
+});
+
 test("the place is one of the catalogue, with a choice that came with 0.50.0", () => {
   assert.deepEqual(PLACES["front.wait"].choices.map(({ value, since }) => [value, since]), [[0, "0.50.0"], [2500, "0.50.0"]]);
 });
