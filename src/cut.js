@@ -1,5 +1,5 @@
-// What a bot sent, taken apart: wholeOf() is all of it, as it goes into the box
-// (box.js). payloadOf() is a cleaned copy, for whatever leaves the account:
+// What a bot sent, taken apart: wholeOf() is all of it, as it goes into the vault
+// (vault.js). payloadOf() is a cleaned copy, for whatever leaves the account:
 // attacks stay as they came.
 // Passwords, keys, cookies, prompts, mail addresses and the like are cut out here,
 // in memory, before anything is stored, and only their kind and length stay. What
@@ -7,6 +7,7 @@
 import { actionKind, isFactoryName, isFactoryPair, kindIn, opened } from "./attacks.js";
 import { addressIn, placeOf } from "./fetch-box.js";
 import { tokenless } from "./lures.js";
+import { maskPath } from "./mask.js";
 import { homeOf } from "./sites-list.js";
 
 const MOST_TEXT = 4000;
@@ -317,22 +318,33 @@ const OUTWARD = /\/dev\/(?:tcp|udp)\/|:\/\/|\b\d{1,3}(?:\.\d{1,3}){3}\b|\b(?:soc
 
 const passedIn = (request) => [...request.headers].filter(([name, value]) => value.length > 5 && !ADDED.test(name) && PASSED.test(value.slice(0, 2000))).slice(0, 4);
 // Whether a request carried anything. A plain visit is in the log already.
-export const carries = (request, url, { sent = null, attack = "" } = {}) =>
-  Boolean((sent && sent.bytes && sent.bytes.length) || attack || url.search || /[%$\\;`]/.test(url.pathname) || request.headers.get("authorization") || passedIn(request).length);
+//
+// On a host that is not all made up the records have only the length of whatever in a path
+// may be somebody's own, such as a long key (mask.js). So that counts as something too, or
+// it would be nowhere. Not where a file is asked for by a number made of its contents, as in
+// a code folder or a registry: whoever copies one of those asks for hundreds.
+const BY_CONTENT = /\/objects\/[0-9a-f]{2}\/(?:[0-9a-f]{38}|[0-9a-f]{62})(?=\/|$)|\bsha256:[0-9a-f]{64}(?![0-9a-f])/gi;
+const holdsKey = (url, made) => {
+  if (made) return false;
+  const path = tokenless(url.pathname).replace(BY_CONTENT, "");
+  return maskPath(path) !== path;
+};
+export const carries = (request, url, { sent = null, attack = "", made = false } = {}) =>
+  Boolean((sent && sent.bytes && sent.bytes.length) || attack || url.search || /[%$\\;`]/.test(url.pathname) || request.headers.get("authorization") || passedIn(request).length || holdsKey(url, made));
 
 // The same request with nothing cut out, or null when it carried nothing: a plain visit
 // is in the log already. { kind, head, body, meta, same, trick }: head is the request
 // line and the headers, body the bytes that came after (as many as were read), and meta
 // { start, odd, passed, pair, file, fetches, inner, length }, what was found in them. same and
 // trick are texts: two payloads with the same one are the same, or the same trick. They
-// hold what was sent, so whoever keeps them makes a number of them with a key (box.js).
-export async function wholeOf(request, url, { sent = null, family = "", attack = "" } = {}) {
+// hold what was sent, so whoever keeps them makes a number of them with a key (vault.js).
+export async function wholeOf(request, url, { sent = null, family = "", attack = "", made = false } = {}) {
   const host = url.hostname.toLowerCase();
   const bytes = (sent && sent.bytes) || new Uint8Array(0);
   const start = new TextDecoder().decode(bytes.subarray(0, 12000));
   const line = `${url.pathname}${url.search}`;
   const signIn = request.headers.get("authorization") || "";
-  if (!carries(request, url, { sent, attack })) return null;
+  if (!carries(request, url, { sent, attack, made })) return null;
   const special = passedIn(request);
 
   const odd = (start.match(/[\ufffd\x00-\x08\x0e-\x1f]/g) || []).length;
@@ -358,7 +370,7 @@ export async function wholeOf(request, url, { sent = null, family = "", attack =
   if (!kind && family === "shell") kind = "command";
   if (!kind && attack) kind = "hole";
   if (!kind && pair) kind = isFactoryPair(...pair) ? FACTORY : "guess";
-  if (!kind) kind = bytes.length || signIn ? "other" : "";
+  if (!kind) kind = bytes.length || signIn || holdsKey(url, made) ? "other" : "";
   if (!kind) return null;
 
   const heads = [];

@@ -1,5 +1,5 @@
 // @ts-check
-// What may be known of a payload outside the box (box.js): the cleaned copy. It says
+// What may be known of a payload outside the vault (vault.js): the cleaned copy. It says
 // what kind of attack it is, where it was sent, what the fields were called and how
 // long everything was, and holds none of what was sent. All the dashboard has is this.
 //
@@ -135,15 +135,15 @@ function refined(whole) {
   return { kind, said, core: coreOf({ line, odd: [...(action ? [action[0].slice(1, 200)] : []), ...(meta.odd || [])], body: start }) };
 }
 
-// Whether a row may be read in the box's window. Nobody but a bot sends to a host that is all
+// Whether a row may be read in the vault's window. Nobody but a bot sends to a host that is all
 // made up. On a real one it takes a sign that it was a bot: a trap's own address, a known
 // attack, somebody who was caught before, or a password that only a decoy holds.
 export const mayBeRead = ({ made, bait, caught, plant }, kind, attack = false) => Boolean(made || bait || caught || plant || attack || ATTACK.has(kind));
 
 // whole: what wholeOf() in cut.js gave. how: { url, method, headers, json, made, bait, caught,
 // plant: { place, weeks } }. number and markOf make a number and a short mark of a text with a key of
-// the box; without a box there is none, and nothing that comes from the text is made of it.
-// Returns { copy, hot }.
+// the vault; without a vault there is none, and nothing that comes from the text is made of it.
+// Returns { copy, hot }. hot: whether the vault may open the row by itself.
 /** @param {any} whole @param {any} how @param {{ number?: ((text: string) => Promise<number>) | null, markOf?: ((text: string) => Promise<string>) | null }} [keys] */
 export async function copyOf(whole, how, { number = null, markOf = null } = {}) {
   const { url, headers, made = false, plant = null } = how;
@@ -151,6 +151,9 @@ export async function copyOf(whole, how, { number = null, markOf = null } = {}) 
   const { kind, said, core } = refined(whole);
   const hot = mayBeRead(how, kind, Boolean(how.attack));
   const open = Boolean(made);
+  // Its owner wants to read all that is sent to this site. That changes who can open the row,
+  // and nothing of what this copy tells.
+  const read = !hot && Boolean(how.all);
   const left = Math.max(whole.body.length, meta.length);
   const inner = meta.inner ? meta.inner.text : "";
   /** @type {any} */
@@ -190,6 +193,7 @@ export async function copyOf(whole, how, { number = null, markOf = null } = {}) 
   const copy = {
     made: open ? 1 : 0,
     hot: hot ? 1 : 0,
+    ...(read ? { read: 1 } : {}),
     kind, outcome: is.outcome, how: is.how, rule: is.rule, rules: rulesNumber(),
     method: how.method,
     host: url.hostname.toLowerCase().slice(0, 100),
@@ -219,16 +223,17 @@ export async function copyOf(whole, how, { number = null, markOf = null } = {}) 
   const clean = cleanCopy(copy);
   if (number) {
     const sort = `${clean.made}${clean.hot}`;
-    clean.id = await number(`row|${sort}|${whole.same}`);
+    // One that was locked before stays so, and this is a row beside it.
+    clean.id = await number(`row|${sort}${read ? "r" : ""}|${whole.same}`);
     clean.skeleton = await number(`trick|${sort}|${whole.trick}`);
     clean.same = await number(`same|${essence({ core, kind, file: meta.file, inner: meta.inner })}`);
   } else Object.assign(clean, await numbersWithout(clean));
-  return { copy: clean, hot };
+  return { copy: clean, hot: hot || read };
 }
 // The headers whose name may be told: those that attacks come in.
 const HEAD = new Set("user-agent referer accept accept-language accept-encoding content-type x-forwarded-for x-forwarded-host x-api-version x-original-url x-rewrite-url origin if-modified-since from forwarded next-action rsc-action spring.cloud.function.routing-expression x-client-ip true-client-ip x-remote-ip x-wap-profile contact soapaction x-middleware-subrequest".split(" "));
 
-// Without a box there is no key, so the numbers are made of the copy, where nothing private is.
+// Without a vault there is no key, so the numbers are made of the copy, where nothing private is.
 async function numbersWithout(copy) {
   const { size, length, ...rest } = copy;
   const said = JSON.stringify([copy.kind, copy.rule, copy.outcome, copy.how, copy.method, copy.fields, copy.inner, copy.wants, copy.talk, copy.fetches.map((f) => f.role)]);
@@ -246,7 +251,7 @@ const word = (value, most) => control(typeof value === "string" ? value : "").sl
 
 // Every field by what it may be. What is not listed here is dropped. dropped, when it is
 // given, collects the names of those, for a copy that another account sent.
-const FIELDS = new Set("id skeleton same made hot sealed kind outcome how rule rules method host path query heads fields others size length file fetches inner secrets wants talk user ask before first last endless".split(" "));
+const FIELDS = new Set("id skeleton same made hot read sealed kind outcome how rule rules method host path query heads fields others size length file fetches inner secrets wants talk user ask before first last endless".split(" "));
 /** @param {any} value @param {string[] | null} [dropped] */
 export function cleanCopy(value, dropped = null) {
   const c = value && typeof value === "object" && !Array.isArray(value) ? value : {};
@@ -262,6 +267,7 @@ export function cleanCopy(value, dropped = null) {
     ...(int(c.id) ? { id: int(c.id), skeleton: int(c.skeleton), same: int(c.same) } : {}),
     made: made ? 1 : 0,
     hot: hot ? 1 : 0,
+    ...(!hot && c.read === 1 ? { read: 1 } : {}),
     sealed: [1, 2].includes(c.sealed) ? c.sealed : 0,
     kind: Object.hasOwn(KINDS, String(c.kind)) ? c.kind : "other",
     outcome: Object.hasOwn(WOULD, String(c.outcome)) ? c.outcome : "other",

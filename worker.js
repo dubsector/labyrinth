@@ -12,9 +12,9 @@ import { withLabyrinth } from "./src/index.js";
 // For the Workers of the owner's own sites, as a service binding with the entrypoint
 // "lookups" (examples/site-wrangler.toml). It has no address.
 export { lookups } from "./src/outside.js";
-// For the box, as a service binding with the entrypoint "told" (wrangler.box.toml). It can
+// For the vault, as a service binding with the entrypoint "told" (wrangler.vault.toml). It can
 // only say what was opened there. This one has no address either.
-export { told } from "./src/box-link.js";
+export { told } from "./src/vault-link.js";
 
 const text = { "content-type": "text/plain; charset=utf-8", "x-robots-tag": "noindex, nofollow" };
 

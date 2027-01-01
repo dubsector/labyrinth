@@ -274,6 +274,14 @@ test("settings saved under the first spelling still count", async () => {
   assert.deepEqual([env.LABYRINTH_CLAUDE_KEY, env.LABYRINTH_DELAY_MS, env.OTHER], ["old", "9", 1]);
 });
 
+test("a site that still has the vault under its older name goes on using it", async () => {
+  const { settings } = await import("../src/index.js");
+  const [vault, box] = [{ fetch: () => {} }, { fetch: () => {} }];
+  assert.equal(settings({ LABYRINTH_BOX: box }).LABYRINTH_VAULT, box);
+  assert.equal(settings({ LABYRINTH_BOX: box, LABYRINTH_VAULT: vault }).LABYRINTH_VAULT, vault);
+  assert.equal(settings({}).LABYRINTH_VAULT, undefined);
+});
+
 test("older addresses are looked up a few at a time and remembered", async () => {
   const { fillNetworks, normalizeNetworks } = await import("../src/daily.js");
   const store = new Map([["labyrinth/networks", JSON.stringify({ v: 1, ips: { "9.9.9.9": { a: 19281, o: "QUAD9", t: 999999000 }, "192.0.2.99": { a: 1, o: "OLD", t: 5 }, "<bad>": { a: 1 } } })]]);

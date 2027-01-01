@@ -156,7 +156,7 @@ export async function noteAlerts(env, { now = Date.now() } = {}) {
   if (!env.LABYRINTH_KV || !canQuery(env)) return "skipped";
   const { ntfy } = normalizeOptions(await readDoc(env, KEYS.settings));
   if (!ntfy.on) return "off";
-  await import("./box-link.js").then(({ lostTickets }) => lostTickets(env, now)).catch((err) => console.log("labyrinth", "the tickets could not be looked at:", String(err && err.message)));
+  await import("./vault-link.js").then(({ lostTickets }) => lostTickets(env, now)).catch((err) => console.log("labyrinth", "the tickets could not be looked at:", String(err && err.message)));
   await tellSignIns(env, { now }).catch((err) => console.log("labyrinth", "a new sign-in could not be told:", String(err && err.message)));
   const had = normalizeAlerts(await readDocForChange(env, KEYS.alerts), now);
   const seconds = Math.floor(now / 1000);

@@ -79,6 +79,7 @@ const ASKS = {
     remove: (f) => `Remove the site ${host(f)}`,
     // The first press only shows the warning.
     minotaur: (f) => (f.get("sure") === "1" ? `Turn Minotaur mode on for ${host(f)}` : ""),
+    showall: (f) => (f.get("sure") === "1" ? `Show everything that is sent to ${host(f)}` : ""),
   },
   daedalus: {
     live: (f) => `Put the company on ${host(f)}`,
@@ -86,7 +87,7 @@ const ASKS = {
     remove: (f) => `Remove the company on ${host(f)}`,
   },
   bot: { share: () => "Share this bot's page" },
-  payloads: { open: () => "Open a payload in the box" },
+  payloads: { open: () => "Open a payload in the vault" },
 };
 const turnOn = (what) => (what === "share" ? "Turn sharing on" : `Turn on: ${named(what)}`);
 export function asksAgain(page, form) {
@@ -336,7 +337,7 @@ const SAYS = {
     ntfy: (f) => `turned alerts ${onOff(f)}`,
     mine: (f) => `turned leaving out the team's own visits ${onOff(f)}`,
     server: () => "changed where alerts go",
-    old: () => "removed the open payloads from before the box",
+    old: () => "removed the open payloads from before the vault",
     claude: (f) => `set Claude's limits to $${tidy(f.get("month"), 8)} a month and $${tidy(f.get("day"), 8)} a day${f.get("texts") && f.get("note") ? `, of that $${tidy(f.get("texts"), 8)} a month for new versions and $${tidy(f.get("note"), 8)} for the weekly note` : ""}`,
     unshare: () => "turned off a shared link",
     connect: (f) => `connected the account ${tidy(f.get("name"), 40)}, ${tidy(f.get("daily"), 8)} records a day at most`,
@@ -350,6 +351,7 @@ const SAYS = {
   sites: {
     save: (f) => `saved the site ${host(f)}`, remove: (f) => `removed the site ${host(f)}`, key: (f) => `made a new key for ${host(f)}`,
     minotaur: (f) => `turned Minotaur mode on for ${host(f)}`, calm: (f) => `turned Minotaur mode off for ${host(f)}`,
+    showall: (f) => `chose to be shown everything that is sent to ${host(f)}`, lock: (f) => `chose to have locked what a real person might send to ${host(f)}`,
     api: (f) => `turned the fake API on for ${host(f)}`, noapi: (f) => `turned the fake API off for ${host(f)}`,
   },
   learn: {
@@ -365,7 +367,7 @@ const SAYS = {
     takeout: (f) => `took out a line that Claude wrote: ${placeInWords(f.get("place"))}, number ${tidy(f.get("choice"), 3)}`,
   },
   reports: { sent: () => "reported a bot to its hosting company", unsent: () => "took back that a bot was reported" },
-  payloads: { open: (f) => `made a ticket for payload ${Number(f.get("id")) || 0} in the box`, "": (f) => `marked a guess about an attack as ${f.get("word") === "right" ? "right" : "wrong"}` },
+  payloads: { open: (f) => `made a ticket for payload ${Number(f.get("id")) || 0} in the vault`, "": (f) => `marked a guess about an attack as ${f.get("word") === "right" ? "right" : "wrong"}` },
 };
 // What a press did, in words, or "" for one that is not worth a line. One that
 // nobody has put into words yet is still a line.

@@ -1,13 +1,13 @@
 // @ts-check
-// How a payload is locked away in the box (box.js), and opened again.
+// How a payload is locked away in the vault (vault.js), and opened again.
 //
 // Every row has a key of its own, made for it and used once. That key is wrapped
 // in one or two ways:
 //
 //   for the owner   always. To the public half of a pair whose private half is in the
-//                   owner's password manager and in no Worker (tools/box-keys.mjs).
-//   for the box     only for a row that may be read in the box's own window. With a
-//                   secret of the box.
+//                   owner's password manager and in no Worker (tools/vault-keys.mjs).
+//   for the vault     only for a row that may be read in the vault's own window. With a
+//                   secret of the vault.
 //
 // A row without the second can be opened by nobody but the owner, whatever else
 // somebody got hold of.
@@ -52,7 +52,7 @@ const random = (n) => crypto.getRandomValues(new Uint8Array(n));
 
 // ---- the owner's pair --------------------------------------------------------------
 
-// The public half as it is given to a box: "box1." and both keys in one.
+// The public half as it is given to a vault: "box1." and both keys in one.
 const PUBLIC = "box1.";
 const PRIVATE = "open1.";
 /** @type {Map<string, any>} */
@@ -160,7 +160,7 @@ export async function unwrapAsOwner(wrapped, privateKey, about) {
   return new Uint8Array(await subtle.decrypt({ name: "AES-GCM", iv: ONCE }, key, wrapped.slice(1 + SIZES.x + most)));
 }
 
-// ---- a key wrapped for the box, and the row itself --------------------------------------
+// ---- a key wrapped for the vault, and the row itself --------------------------------------
 
 /** @type {Map<string, any>} */
 const secrets = new Map();
@@ -169,7 +169,7 @@ export async function secretFor(secret, purpose, kind = "AES-GCM") {
   const name = `${kind}|${purpose}|${secret}`;
   const had = secrets.get(name);
   if (had) return had;
-  if (String(secret || "").length < 32) throw new Error("a secret of the box is missing or too short");
+  if (String(secret || "").length < 32) throw new Error("a secret of the vault is missing or too short");
   const from = await subtle.importKey("raw", text.encode(secret), "HKDF", false, ["deriveKey"]);
   const how = { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(32), info: text.encode(`labyrinth box|${purpose}`) };
   const key = await (kind === "HMAC"
@@ -190,7 +190,7 @@ export const unlock = async (key, locked, about) =>
 const rowKeyOf = (raw) => subtle.importKey("raw", raw, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
 
 // { sealed, owner, box }: the row's bytes locked, its key for the owner, and, where it is
-// `open`, for the box too, else null. `about` is what the row is known by: a row, or a
+// `open`, for the vault too, else null. `about` is what the row is known by: a row, or a
 // key, put in another one's place does not open.
 export async function sealRow(data, { publicKey, secret, about, open }) {
   const raw = random(SIZES.key);

@@ -633,7 +633,7 @@ export function labyrinth(request, options = {}) {
   // Not from a page of the site itself, which may only look like it.
   const ownPage = /^same-(origin|site)$/i.test(request.headers.get("sec-fetch-site") || "");
   // An address in the import box is no attack to be recognized either. In the portal only
-  // for who is signed in, as nobody else gets to the box.
+  // for who is signed in, as nobody else gets to the vault.
   const boxed = options.maze && options.maze.part === "import" && !options.maze.closed && (isPortal(pathname) ? inPortal(request, options.api, options.home || url.hostname, options.now || Date.now()) : !isOff("api"));
   const attack = via || ownPage || boxed ? "" : exploitOf(request, url);
   if (attack) return serve(request, url, exploitDecoy(attack), options, { planting });

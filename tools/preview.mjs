@@ -478,7 +478,7 @@ const SAID = { "known bots": "15 bots, 102 addresses checked", campaigns: "25 ca
 const runOf = (name) => ({ name, began: now - 1500, ended: now - 1500, good: now - 1500 - (CHECKS[name][2] > 1 ? 3600 : 0), bad: 0, state: "good", note: SAID[name] || "nothing new", error: "" });
 const health = {
   now,
-  box: { box: true, old: 1840, left: 610, open: 0, plain: 0 },
+  vault: { vault: true, old: 1840, left: 610, open: 0, plain: 0 },
   runs: new Map(Object.keys(CHECKS).map((name) => [name, name === "most wanted" ? { ...runOf(name), good: now - 7 * 3600, bad: 2, state: "bad", error: "The numbers could not be read: 422, the question is too long" } : name === "raw copy" ? { ...runOf(name), good: 0, state: "off", note: "skipped" } : name === "dangerous site lists" ? { ...runOf(name), good: now - 5400, bad: 1, state: "bad", error: "No answer within 10 seconds" } : runOf(name)])),
   doc: { at: now, levels: { campaigns: [25, 25, 0], known: [15, 15, 0], wanted: [10, 10, 0] }, sites: [{ host: "example.com", day: 412, week: 2660 }, { host: "shop.example.com", day: 96, week: 742 }], open: [{ id: "empty", title: "13 campaigns show 0 probes", about: "Each was here in the last two weeks, so its count is wrong.", since: now - 9000 }] },
 };

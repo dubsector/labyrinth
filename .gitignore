@@ -2,6 +2,7 @@ node_modules/
 .wrangler/
 .dev.vars
 wrangler.private.toml
+wrangler.vault.private.toml
 wrangler.box.private.toml
 .env
 preview-out/
