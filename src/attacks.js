@@ -38,7 +38,7 @@ export const KINDS = {
   guess: { name: "Password guess", to: "Get in", attck: "T1110", how: "A name and password tried on a login, usually one of a long list." },
   test: { name: "Test for a hole", to: "Find a weak server", attck: "T1595.002", how: "A harmless request that only a weak server answers in a certain way. The attack itself goes to those that do." },
   look: { name: "Look around", to: "See what is there", attck: "T1595", how: "A question that any visitor may ask, about what a server offers. No attack by itself." },
-  other: { name: "Something else", to: "Not clear", attck: "T1595", how: "Sent to a trap, without the marks of an attack that is known here." },
+  other: { name: "Something else", to: "Not clear", attck: "T1595", how: "Sent without the marks of an attack that is known here." },
   hole: { name: "Known weak spot", to: "Get in", attck: "T1190", how: "A request to an address where a certain product is known to have a hole." },
 };
 

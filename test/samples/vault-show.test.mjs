@@ -123,7 +123,7 @@ test("what a real person may have sent never comes to the dashboard, also not on
   assert.doesNotMatch(await no.text(), /jane|Kite/);
   const html = await (await payloads(null, env, ctxFor(""))).text();
   assert.doesNotMatch(html, /class="sent"/);
-  assert.match(html, /takes your own key as well/);
+  assert.match(html, /asks for its passkey, and for your own key as well/);
   // As /keys in the window does it: written down, and then readable there.
   const { lock, secretFor, unwrapAsOwner } = await import("../../src/seal.js");
   const key = await lock(await secretFor(vault.env.LABYRINTH_VAULT_SECRET, "rows"), await unwrapAsOwner(Uint8Array.from(row.owner), vault.own, String(id)), `key|${id}`);

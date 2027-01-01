@@ -9,7 +9,7 @@
 //         const trapped = await labyrinthFetch(request, env, ctx);
 //         if (trapped) return trapped;
 //         const response = await env.ASSETS.fetch(request);   // the site's own answer
-//         if (response.status === 404) labyrinthMiss(request, env);
+//         if (response.status === 404) labyrinthMiss(request, env, ctx);
 //         return response;
 //       },
 //       scheduled: labyrinthScheduled,
@@ -62,9 +62,11 @@ import { sendingSoon } from "./soon.js";
 import { clientOf, recordHit, recordMiss } from "./record.js";
 import { KEYS, readDoc, isIgnored, normalizeMine, isDashboardRole, isNodeRole, dashboardBase, dashboardPages, onDashboardHost, trimSlash } from "./store.js";
 import { createBudget, BUDGET } from "./budget.js";
-import { exploitOf } from "./exploits.js";
+import { exploitOf, SERVER_ACTION } from "./exploits.js";
 import { isCheck, answerCheck, isDoor, answerDoor } from "./check.js";
-import { takeCopy, dropCopy, presented, sentDecoy } from "./sent.js";
+import { MOST_KEPT, takeCopy, takeOther, mayKeep, readSent, dropCopy, fromOwnPage, presented, sentDecoy } from "./sent.js";
+import { carries } from "./cut.js";
+import { isAttack, isLeftAlone, isPlainText } from "./standing.js";
 import { isRelay, relayed } from "./relay.js";
 import { createLures, tokenless } from "./lures.js";
 import { isPart } from "./reading.js";
@@ -87,7 +89,7 @@ import { mannerOf } from "./manner.js";
 import { isViteHost, viteAt } from "./vite.js";
 import { blogAt, cloudAt, moduleAt, openMaze, trialsOf, forgetMaze } from "./maze.js";
 import { companyAt, answerFor, hidden, forgetCompanies } from "./daedalus.js";
-import { wildSites, apiSites, openSites, oneSite, homeOf, partOf, isAdded, PARTS } from "./sites-list.js";
+import { wildSites, apiSites, openSites, lookedSites, oneSite, homeOf, partOf, isAdded, PARTS } from "./sites-list.js";
 import { worldOf, usableSeed, isCompanyHost, isOffIn, turnFor } from "./world.js";
 import { mayBeExchange, isService, nothingHere, buildFrom } from "./exchange.js";
 import { turnWorld } from "./decoys.js";
@@ -153,7 +155,7 @@ async function refresh(env, kv, fresh, ctx) {
   try {
     const keys = [KEYS.rules, KEYS.pacing, KEYS.decisions, KEYS.returning, KEYS.sites, KEYS.mine];
     const [rules, policy, decisions, returning, sites, mine] = fresh ? await Promise.all(keys.map((key) => kv.get(key, { type: "json" }))) : await near(env, keys, { ctx });
-    held = { at: now, kv, rules: withDecisions(normalizeRules(rules), decisions), policy: normalizePolicy(policy, bounds(env)), stages: stagesOf(returning), limits: limitsOf(returning), groups: groupsOf(returning), wild: wildSites(sites), api: apiSites(sites), open: openSites(sites), mine: normalizeMine(mine) };
+    held = { at: now, kv, rules: withDecisions(normalizeRules(rules), decisions), policy: normalizePolicy(policy, bounds(env)), stages: stagesOf(returning), limits: limitsOf(returning), groups: groupsOf(returning), wild: wildSites(sites), api: apiSites(sites), open: openSites(sites), looked: lookedSites(sites), mine: normalizeMine(mine) };
   } catch (err) {
     console.log("labyrinth", "could not read what was learned:", String(err && err.message));
     if (held.kv !== kv || !held.rules) held = { at: now, kv, rules: emptyRules(), policy: null, stages: new Map(), wild: new Set(), api: new Set() };
@@ -208,7 +210,10 @@ export async function labyrinthFetch(request, rawEnv, ctx) {
   // The site has said already that nothing is there. If it read the body to
   // find that out, the address is all there is to go by.
   const taken = takeCopy(request, url, env);
-  return taken ? trapSent(request, env, url, ctx, taken) : trap(request, env, url, ctx);
+  if (!taken) return trap(request, env, url, ctx);
+  const trapped = await trapSent(request, env, url, ctx, taken);
+  if (!trapped) dropCopy(taken);
+  return trapped;
 }
 
 // What each network may draw before the trap goes quiet for it (budget.js
@@ -314,7 +319,7 @@ async function relay(request, env, url, ctx) {
     const taken = takeCopy(visit, at, env);
     const trapped = await (taken ? trapSent(visit, env, at, ctx, taken) : trap(visit, env, at, ctx));
     if (trapped) return trapped;
-    noteMiss(visit, env, at);
+    noteMiss(visit, env, at, { ctx, taken: taken || takeOther(visit, at, env) });
   } catch (err) {
     console.log("labyrinth", "relay failed:", String(err && err.message));
   }
@@ -391,19 +396,13 @@ async function trap(request, env, url, ctx) {
 }
 
 // The same for a request that sent something: `taken` is what sent.js kept of
-// it before the site was asked.
+// it before the site was asked. Without an answer the copy is still there to be read.
 async function trapSent(request, env, url, ctx, taken) {
   await spotTest(request, env, url.hostname);
   const { rules, policy, wild } = await learned(env, { ctx });
-  if (taken.family.wild && !(wild && isWild(url.hostname))) {
-    dropCopy(taken);
-    return null;
-  }
+  if (taken.family.wild && !(wild && isWild(url.hostname))) return null;
   const secret = apiOf(env, url.hostname);
-  if (taken.family.api && !secret) {
-    dropCopy(taken);
-    return null;
-  }
+  if (taken.family.api && !secret) return null;
   // How the answer sounds is learned along with the pacing, and stays as it
   // was where that is switched off.
   let said = { voice: "wordy", tag: "" };
@@ -559,18 +558,51 @@ function hooks(request, env, ctx, rules, policy, said, sent = null) {
   };
 }
 
-// A request nothing answered. Its path may be tomorrow's bait.
-export function labyrinthMiss(request, rawEnv) {
+// A request nothing answered. Its path may be tomorrow's bait. With `ctx`, what it carried
+// goes into the vault, if there is one: what it sent as well, where the site has not read it.
+export function labyrinthMiss(request, rawEnv, ctx) {
   const env = settings(rawEnv);
-  if (env) noteMiss(request, env);
+  if (!env) return;
+  try {
+    const url = new URL(request.url);
+    noteMiss(request, env, url, { ctx, taken: ctx ? takeOther(request, url, env) : null });
+  } catch {}
 }
 
-function noteMiss(request, env, known) {
-  if (!env.LABYRINTH_MISS_AE || env.LABYRINTH_OFF) return;
+// What a request carried that no trap caught, into the vault (payloads.js). It gives the number
+// of the payload, or 0. The site has its answer by then, and nothing in that says so.
+async function keepMissed(request, env, url, ctx, taken, ip, made) {
   try {
-    const url = known || new URL(request.url);
+    // Which sites are shown in full is only known once the list has been read.
+    await learned(env, { ctx });
+    const sent = taken ? await readSent(taken, request.method) : null;
+    // A server action is what a page of the site itself sends too, for whoever reads it.
+    const what = exploitOf(request, url);
+    const attack = what !== "" && !(what === SERVER_ACTION && fromOwnPage(request, url.hostname));
+    // Whoever sent an attack counts as caught at the traps. Here it does not: other people may
+    // have the same address, and nothing says that a page that is missing was a trap for them.
+    caughtBefore(ip, attack);
+    const { keepPayload } = await import("./payloads.js");
+    return await keepPayload(env, request, { sent, attack, made, missed: true, all: isOpen(url.hostname), plant: plantedIn(env, request, url, sent, { ip }) });
+  } catch (err) {
+    console.log("labyrinth", "payload not kept:", String(err && err.name));
+    return 0;
+  }
+}
+
+// taken: what sent.js has of what was sent, or null. shut: whether the page is there and only
+// does not take what was sent. That is no miss, and is written down only with a payload.
+function noteMiss(request, env, url, { ctx = null, taken = null, shut = false } = {}) {
+  let read = false;
+  try {
+    if (env.LABYRINTH_OFF) return;
     const ip = request.headers.get("cf-connecting-ip");
-    if (neverBait(url.pathname) || isDashboard(env, url) || isOwn(env, request, ip)) return;
+    if (isDashboard(env, url) || isOwn(env, request, ip)) return;
+    const made = isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname);
+    // As in the trap, a HEAD belongs to the request that follows it.
+    const keeps = Boolean(ctx && request.method !== "HEAD" && mayKeep(request, url, env) && (taken || carries(request, url, { attack: exploitOf(request, url), made })));
+    // What every browser asks for by itself says nothing, unless something came with it.
+    if (!keeps && (shut || neverBait(url.pathname))) return;
     // One network asking for thousands of missing pages adds nothing after
     // the first few hundred, and every row is a write.
     if (!budget.miss(ip)) return;
@@ -580,10 +612,49 @@ function noteMiss(request, env, known) {
     // and one that carries a note's token in the wrong place is marked.
     turnWorld(Date.now(), false, siteOf(env, url.hostname));
     const lure = luresOf(env).read(url.pathname, { host: homeOf(url.hostname), ip, now: Date.now() });
-    recordMiss(env, request, client, clientFor(null, client.userAgent, rules, client.sig, client.stack), lure ? { path: lure.path, near: Boolean(lure.near) } : testsTheTrap(url.pathname, url.hostname) ? { tested: true } : null, isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname));
+    const said = shut ? { shut } : lure ? { path: lure.path, near: Boolean(lure.near) } : testsTheTrap(url.pathname, url.hostname) ? { tested: true } : null;
+    const write = (payload = 0) => recordMiss(env, request, client, clientFor(null, client.userAgent, rules, client.sig, client.stack), said, made, payload);
+    read = keeps;
+    if (keeps) ctx.waitUntil(keepMissed(request, env, url, ctx, taken, ip, made).then((payload) => void (shut && !payload ? 0 : write(payload))));
+    else write();
   } catch {
     // Bookkeeping must never break the site's own 404.
+  } finally {
+    if (!read) dropCopy(taken);
   }
+}
+
+// A known attack on a page that is there (standing.js). The visitor has the site's answer by
+// then, and nothing here is waited for. Gives whether it sees to the copy of what was sent.
+function lookAt(request, env, url, ctx, taken) {
+  try {
+    if (!ctx || env.LABYRINTH_OFF || request.method === "HEAD" || request.method === "OPTIONS" || !mayKeep(request, url, env) || isDashboard(env, url)) return false;
+    // A server action by itself is what a page sends that is made that way.
+    const what = exploitOf(request, url);
+    const attack = what !== "" && what !== SERVER_ACTION;
+    const text = taken && taken.copy && taken.length <= MOST_KEPT && isPlainText(request.headers.get("content-type")) ? taken : null;
+    if (!attack && !text) return false;
+    ctx.waitUntil(keepStanding(request, env, url, ctx, text, attack).catch((err) => console.log("labyrinth", "payload not kept:", String(err && err.name))).finally(() => dropCopy(text)));
+    return Boolean(text);
+  } catch {
+    return false;
+  }
+}
+async function keepStanding(request, env, url, ctx, taken, attack) {
+  await learned(env, { ctx });
+  const ip = request.headers.get("cf-connecting-ip") || "";
+  // Nobody real is on a host that is all made up.
+  const made = isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname);
+  const never = made ? [] : held.looked && belongs(held.looked, url.hostname) ? held.looked.get(oneSite(url.hostname.toLowerCase())) : null;
+  if (!never || isLeftAlone(never, url.pathname) || isOwn(env, request, ip)) return;
+  const sent = taken ? await readSent(taken, request.method) : null;
+  if (!attack && !(sent && sent.bytes && isAttack(sent.bytes))) return;
+  if (!budget.miss(ip)) return;
+  const { keepPayload } = await import("./payloads.js");
+  const payload = await keepPayload(env, request, { sent, attack: true, made, missed: true, stands: true, all: isOpen(url.hostname), plant: plantedIn(env, request, url, sent, { ip }) });
+  if (!payload) return;
+  const c = clientOf(request);
+  recordMiss(env, request, c, clientFor(null, c.userAgent, held.rules || emptyRules(), c.sig, c.stack), { there: true }, made, payload);
 }
 
 // What the dashboard's own Worker does by itself. Every piece of it is a run of its own,
@@ -770,22 +841,34 @@ export function withLabyrinth(site, { story = null } = {}) {
 async function inFront(site, request, rawEnv, env, url, ctx) {
   // Nearly always null (sent.js): only a request that sends something, to
   // an address on its short list, is copied before the site is asked.
-  const taken = takeCopy(request, url, env);
+  let taken = null;
+  let other = null;
+  try {
+    taken = takeCopy(request, url, env);
+    other = taken ? null : takeOther(request, url, env);
+  } catch (err) {
+    console.log("labyrinth", "nothing copied:", String(err && err.name));
+  }
   let response;
   try {
     response = await site.fetch(request, rawEnv, ctx);
   } finally {
-    // Unless the site said that nothing is there, the copy goes unread.
-    if (!response || response.status !== 404) dropCopy(taken);
+    // Unless the site said that nothing is there, or that this is not taken there, the copy
+    // goes unread, but where its owner has known attacks looked for.
+    if (!response || (response.status !== 404 && response.status !== 405 && !lookAt(request, env, url, ctx, taken || other))) dropCopy(taken || other);
   }
   if (response && isCheck(url.pathname)) {
     try {
       const answer = await answerCheck(request, env, url, response.status);
-      if (answer) return answer;
+      if (answer) {
+        dropCopy(taken || other);
+        return answer;
+      }
     } catch (err) {
       console.log("labyrinth", "check failed:", String(err && err.message));
     }
   }
+  if (response && response.status === 405) noteMiss(request, env, url, { ctx, taken: taken || other, shut: true });
   if (!response || response.status !== 404) return response;
   let trapped = null;
   try {
@@ -795,7 +878,7 @@ async function inFront(site, request, rawEnv, env, url, ctx) {
     console.log("labyrinth", "skipped:", String(err && err.message));
   }
   if (!trapped) {
-    labyrinthMiss(request, rawEnv);
+    noteMiss(request, env, url, { ctx, taken: taken || other });
     // Which names there are is only known once the list has been read.
     if (/^(?:mail|api)\./i.test(url.hostname) && isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname)) await learned(env, { ctx });
     if (env.LABYRINTH_OFF) return response;
@@ -809,6 +892,7 @@ async function inFront(site, request, rawEnv, env, url, ctx) {
     manner.dress(headers, { is: "api", path: url.pathname });
     return new Response(request.method === "HEAD" ? null : manner.layout('{\n "error": "not found"\n}\n'), { status: 404, headers });
   }
+  dropCopy(other);
   if (response.body) ctx.waitUntil(response.body.cancel().catch(() => {}));
   return trapped;
 }

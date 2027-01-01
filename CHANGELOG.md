@@ -11,6 +11,46 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
+## Maze 0.57.0 (trap-v0.57.0) and Dashboard 0.112.0 (dashboard-v0.112.0)
+
+If you have the vault, two more kinds of what bots send are kept:
+
+- **What is sent where no trap catches it**: to a page that is not there, or to one that does not take what was sent (405). Until now only the path was written down.
+- **Known attacks on pages that are really there.** Off until you switch it on, site by site: **Pages** on the Sites page.
+
+Whoever sent it gets the site's own answer, as before, and the site gets the request as before. All of it happens after the answer.
+
+Where no trap catches it:
+
+- A known attack, a planted password and all that is sent to a made-up company can be read on the Payloads page. Anything else on a real site might be from a real person, so it is locked for your own key, unless **Argus** is on for that site.
+- A long key after the "?" of an address counts as something that was sent, at a trap too. What search engines and mails put on a link does not.
+- The Payloads page says when no trap caught it. The records of missing pages have a new column at the end, with the number of the payload, and the export has it too.
+
+On pages that are really there:
+
+- Only what has the marks of a known attack is kept: in the address, or in text, a form or JSON. Uploads are never read, and nothing is written down of any other visit.
+- It leaves alone where people sign in or pay, and where other services call. You can change that list for each site, and also empty it.
+- A real person may send something that looks like an attack. So these are locked for your own key, unless **Argus** is on for that site.
+
+For both:
+
+- Never read: what is over 64 KB, and what another service signed, such as a payment service.
+- At most 1,000 different ones a day are kept, with a count of their own. When the vault is full, the oldest of these go first, so they never take room from what the traps catch.
+- They send no alerts, and Claude looks none of them up.
+- **With other accounts**: what no trap caught there is on your Payloads page too, as the cleaned copy, and what was really sent stays in the vault of that account. It has a limit of its own, 1,000 a day for one account and 2,000 for all of them, so it never takes the place of what their traps catch. It waits until that has come through.
+
+Also:
+
+- On the names of the backups and the builds of a made-up company, many more settings files are there, with plain made-up values and as slow as any other bait file. Nothing is planted in them. On all other names and sites they stay not found.
+- The top of the Payloads page shows only the vaults of other accounts, as nothing of theirs is read on the page. A payload of this account that is locked has the button to its vault on its own row, and **Settings, Accounts** has a way to each vault, to add or replace a passkey.
+- A vault says which one it is, and on a first visit why it asks for a passkey. `LABYRINTH_VAULT_NAME` in its settings gives it a name.
+- Fixed: the change log said that Minotaur mode or Argus was switched on when only the question about it was opened.
+- Fixed: a payload that you opened with your own key stays out of the dashboard for as long as it is kept, not for 400 days.
+- `tools/vault-from-box.mjs` stops when it cannot see whether the new vault has its keys already.
+
+**Update the vault first**, then the dashboard, then the sites, and last the Workers of other accounts, there again the vault first. Switch **Pages** on only after the vault: an older one would show what this one locks.
+A site that calls the trap by hand has to pass `ctx` on for this: `labyrinthMiss(request, env, ctx)`. With `withLabyrinth()` there is nothing to do.
+
 ## Dashboard 0.111.1 (dashboard-v0.111.1)
 
 - It carries Maze 0.56.0, so sites have nothing to do.

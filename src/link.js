@@ -77,13 +77,14 @@ const NUMBER = /^\d*$/;
 const SENT = /^[A-Za-z0-9_/ ,.():|-]*$/;
 const NAMES = /^[!#$%&'*+.^_`|~0-9a-z,-]*$/i;
 const LAND = /^[A-Z0-9]*$/;
+// before: how many numbers a record had until Maze 0.57.0, where there are more now.
 export const KINDS = {
   probes: {
     host: 8,
     texts: [[200, PATH], [20, WORD], [40], [400], [12, NUMBER], [120], [4, LAND], [80], [100], [80], [20, WORD], [16, HEX], [16, HEX], [400, NAMES], [40, SENT], [20, WORD], [200, /^[A-Z0-9,]*$/], [20, HEX], [20, HEX], [403, SENT]],
     numbers: [1e10, 1e10, 1, 1e10, 1e6, 1000, 15, 7, 65535, 1, 2 ** 32, 65535, 65535, 65535, 65535, 2 ** 42, 1000, 65535, 1e10, 2 ** 48],
   },
-  misses: { host: 7, texts: [[200, PATH], [12, WORD], [80], [400], [12, NUMBER], [120], [4, LAND], [100], [16, HEX], [16, HEX], [1, NUMBER], [20, WORD], [6, WORD]], numbers: [1, 2 ** 32] },
+  misses: { host: 7, texts: [[200, PATH], [12, WORD], [80], [400], [12, NUMBER], [120], [4, LAND], [100], [16, HEX], [16, HEX], [1, NUMBER], [20, WORD], [6, WORD]], numbers: [1, 2 ** 32, 2 ** 48], before: 2 },
 };
 const V4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
 export function isAddress(ip) {
@@ -108,7 +109,7 @@ const HIDDEN = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u20
 export function takeRecord(kind, row, { account, sites, now }) {
   const shape = KINDS[kind];
   if (!row || typeof row !== "object" || !Array.isArray(row.b) || !Array.isArray(row.d) || typeof row.i !== "string") return null;
-  if (row.b.length !== shape.texts.length || row.d.length !== shape.numbers.length || !Number.isInteger(row.t)) return null;
+  if (row.b.length !== shape.texts.length || ![shape.numbers.length, shape.before].includes(row.d.length) || !Number.isInteger(row.t)) return null;
   const late = Math.floor(now / 1000) - row.t;
   if (late < 0 || late > LINK.back) return null;
   if (!row.d.every((n, at) => Number.isInteger(n) && n >= 0 && n <= shape.numbers[at])) return null;

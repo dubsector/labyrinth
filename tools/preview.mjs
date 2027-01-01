@@ -12,6 +12,7 @@
 // tools/screenshots.mjs turns them into pictures.
 import { live, drawnFrom } from "../src/live.js";
 import { accountNav } from "../src/accounts.js";
+import { doorTo, drawDoors } from "../src/payloads.js";
 import { inWords } from "../src/all-accounts.js";
 import { TRAP_VERSION } from "../src/version.js";
 import { spotOf } from "../src/distance.js";
@@ -482,7 +483,7 @@ const health = {
   runs: new Map(Object.keys(CHECKS).map((name) => [name, name === "most wanted" ? { ...runOf(name), good: now - 7 * 3600, bad: 2, state: "bad", error: "The numbers could not be read: 422, the question is too long" } : name === "raw copy" ? { ...runOf(name), good: 0, state: "off", note: "skipped" } : name === "dangerous site lists" ? { ...runOf(name), good: now - 5400, bad: 1, state: "bad", error: "No answer within 10 seconds" } : runOf(name)])),
   doc: { at: now, levels: { campaigns: [25, 25, 0], known: [15, 15, 0], wanted: [10, 10, 0] }, sites: [{ host: "example.com", day: 412, week: 2660 }, { host: "shop.example.com", day: 96, week: 742 }], open: [{ id: "empty", title: "13 campaigns show 0 probes", about: "Each was here in the last two weeks, so its count is wrong.", since: now - 9000 }] },
 };
-const settingsPage = (show, role = "owner", asked = 0, env = teamEnv) => page("Labyrinth: settings", heading({ ...session, role, email: role === "owner" ? session.email : "maya@example.com", name: role === "owner" ? "daedalus" : "maya", wrong: show === "health" ? 2 : 0 }, "/lab", "settings") + drawSettings(env, { ...seen, health, accounts: { all: others, learned: new Map([[1, { traps: 14, names: 3, networks: 6, at: Math.floor(Date.now() / 1000) - 5400 }]]), half: `check1.${"A".repeat(43)}`, vaults: new Map([[1, { address: "https://labyrinth-vault.example.workers.dev", lines: [{ at: Math.floor(Date.now() / 1000) - 620, what: "opened", id: 5, known: true }, { at: Math.floor(Date.now() / 1000) - 640, what: "came", id: 5, known: true }, { at: Math.floor(Date.now() / 1000) - 7000, what: "opened", id: 8, known: false }] }]]) }, where: "lab.example.com/lab", ask: asked, show, role, people: team, changes: changed, called: new Map([[session.email, "daedalus"], ["maya@example.com", "maya"]]), name: role === "owner" ? "daedalus" : "maya", signins: show === "signin" ? cameIn.filter((s) => s.email === (role === "owner" ? session.email : "maya@example.com")) : cameIn, email: role === "owner" ? session.email : "maya@example.com", options: { ...seen.options, theme: session.theme || "system", font: session.font || "follow" } }, { here: pages.settings, token: "preview", pages }), { css: REPORT_CSS + SETTINGS_CSS, script: REPORT_JS, nonce: "preview" });
+const settingsPage = (show, role = "owner", asked = 0, env = teamEnv) => page("Labyrinth: settings", heading({ ...session, role, email: role === "owner" ? session.email : "maya@example.com", name: role === "owner" ? "daedalus" : "maya", wrong: show === "health" ? 2 : 0 }, "/lab", "settings") + drawSettings(env, { ...seen, health, accounts: { all: others, learned: new Map([[1, { traps: 14, names: 3, networks: 6, at: Math.floor(Date.now() / 1000) - 5400 }]]), doors: [doorTo({ id: 1, account: 0, name: "" }, { here: "/lab/payloads", token: "preview", quiet: true }), doorTo({ id: 2, account: 1, name: others[0].name }, { here: "/lab/payloads", token: "preview", quiet: true })].join(" "), half: `check1.${"A".repeat(43)}`, vaults: new Map([[1, { address: "https://labyrinth-vault.example.workers.dev", lines: [{ at: Math.floor(Date.now() / 1000) - 620, what: "opened", id: 5, known: true }, { at: Math.floor(Date.now() / 1000) - 640, what: "came", id: 5, known: true }, { at: Math.floor(Date.now() / 1000) - 7000, what: "opened", id: 8, known: false }] }]]) }, where: "lab.example.com/lab", ask: asked, show, role, people: team, changes: changed, called: new Map([[session.email, "daedalus"], ["maya@example.com", "maya"]]), name: role === "owner" ? "daedalus" : "maya", signins: show === "signin" ? cameIn.filter((s) => s.email === (role === "owner" ? session.email : "maya@example.com")) : cameIn, email: role === "owner" ? session.email : "maya@example.com", options: { ...seen.options, theme: session.theme || "system", font: session.font || "follow" } }, { here: pages.settings, token: "preview", pages }), { css: REPORT_CSS + SETTINGS_CSS, script: REPORT_JS, nonce: "preview" });
 // History: thirty days of it, busier each week.
 const { draw: drawHistory } = await import("../src/history.js");
 const dayAt = (i) => new Date((now - (i + 1) * 86400) * 1000).toISOString().slice(0, 10);
@@ -508,7 +509,7 @@ const historyPageOf = (env) => page(
     ),
   { css: REPORT_CSS, script: REPORT_JS, nonce: "preview" }
 );
-const { drawDoors, drawPayloads, groupPayloads, PAYLOADS_CSS } = await import("../src/payloads.js");
+const { drawPayloads, groupPayloads, PAYLOADS_CSS } = await import("../src/payloads.js");
 const { cleanCopy: payloadCopy } = await import("../src/copy.js");
 const { talkOf } = await import("../src/plain.js");
 const sentRow = (id, first, last, copy) => {

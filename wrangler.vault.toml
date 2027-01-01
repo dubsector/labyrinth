@@ -41,6 +41,8 @@ preview_urls = false
 LABYRINTH_VAULT_OWNER = "you@example.com"
 # Only for a vault in another account than the dashboard's.
 # LABYRINTH_VAULT_ACCOUNT = "1"
+# What its own pages call it: "the vault of Example". Without it they go by the number.
+# LABYRINTH_VAULT_NAME = "Example"
 # Before old payloads are moved in: the hosts that are all made up, as in
 # LABYRINTH_COMPANY_HOSTS, or "none". What was sent to any other host is locked for you
 # alone, and that cannot be done over, so nothing is moved while this is empty.
