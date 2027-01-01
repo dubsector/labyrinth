@@ -437,6 +437,7 @@ const FEATURES = [
   ["shell", "Command line", "On the old server, as if an intruder had left it. This one can get the domain listed as hacked"],
   ["onward", "Redirects", "Two or three names that bots try on every site send them on to another feature"],
   ["blog", "Old blog", "A WordPress some years behind, with a sign-in page where no password ever works. This one can get the domain listed as open to attack"],
+  ["breakin", "Fake break-in", "Needs the old blog. After 8 to 25 wrong passwords the next one seems to work, and opens a fake administration where nothing does anything. This one can get the domain listed as hacked, and your Cloudflare account reported"],
   ["cloud", "Cloud keys", "A forgotten key file, and a storage that it opens. Needs the address of the backups"],
 ];
 // Those that need an address of their own, which the owner adds on the Sites page.

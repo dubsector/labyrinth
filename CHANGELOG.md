@@ -11,6 +11,15 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
+## Not released yet
+
+Only for a company that is all made up (Daedalus mode), and only if you switch it on:
+
+- New: **Fake break-in**, among the features of the company. It needs the old blog. After 8 to 25 wrong passwords, a number of its own for each installation, the next one for a name that is there seems to work.
+- Behind it is a fake administration with posts, plugins, people and settings. Every button says that it is done, and nothing is changed by it. A plugin that somebody sends seems to be installed: where its file should be, its sender finds an empty page, and everybody else nothing.
+- This is the one place where the Maze shows that an attack worked. Nothing that is sent is run, visited, or given to anybody else. You see it on the dashboard (Payloads).
+- **Off until you switch it on**, and then think twice: the domain can get listed as hacked, and somebody may report your Cloudflare account. Use an account where nothing else is.
+
 ## Maze 0.58.0 (trap-v0.58.0) and Dashboard 0.113.0 (dashboard-v0.113.0)
 
 If you have a company that is all made up (Daedalus mode), it can now have an old blog that it forgot: a WordPress some years behind.
