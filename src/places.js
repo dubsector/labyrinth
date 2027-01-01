@@ -32,7 +32,7 @@
 const NEW = "0.47.0";
 const LINES = "0.49.0";
 const FIRST = "0.50.0";
-const BLOG = "0.52.0";
+const BLOG = "0.58.0";
 // [what it is, value], each with the version it came with, and the words it had at first.
 const since = (version, ...list) => list.map(([say, value, first]) => ({ since: version, say, value, ...(first && { first }) }));
 
