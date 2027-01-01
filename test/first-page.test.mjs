@@ -240,7 +240,8 @@ test("the pages that come after a first page are paced as they would have been",
 
 test("on the names of the API, the backups and the builds an answer takes as long as the bot has waited for a file", async () => {
   const PATHS = ["api/", "backup/", "ci/", "ci/builds/150", "backup/nothing-2026-12-01.sql.gz"];
-  let day = 40;
+  // After the days of all other tests here, as what a network gave up at is known for a day.
+  let day = 100;
   const visit = async (paths, { files = 0, ...more } = {}) => {
     const open = bot(planOf(0), { day: (day += 2), ...more });
     let sat = 0;

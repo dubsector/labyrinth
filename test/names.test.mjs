@@ -124,7 +124,9 @@ test("a failed call is tried once more, and a refused key waits for tomorrow", a
 test("no address is sent, and nothing a bot wrote gets into a query", async () => {
   const w = world({ uas: [row(`frobnik/1.0 (from 192.0.2.7 and 2001:db8::7) ' OR 1=1`, { sig: "' OR 1=1" })] });
   await w.go();
-  assert.ok(w.queries.every((q) => !q.includes("OR 1=1") && !q.includes("frobnik")));
+  assert.ok(w.queries.every((q) => !q.includes("OR 1=1")));
+  // Of a name only what has the form of one, with nothing in it that could end the text it stands in.
+  assert.deepEqual([...new Set(w.queries.flatMap((q) => q.match(/LIKE '[^']*'/g) || []))], ["LIKE '%frobnik%'"]);
   const sent = JSON.stringify(buildRequest("m", patternsFrom(w.calls[0])));
   assert.ok(sent.includes("name_in_question") && !sent.includes("192.0.2.7") && !sent.includes("2001:db8"));
 });
@@ -182,7 +184,7 @@ test("the owner can switch it off, and sees how many names wait", async () => {
   const w = world({ uas });
   const waiting = async () => {
     const real = globalThis.fetch;
-    globalThis.fetch = async () => Response.json({ data: uas.map((u) => row(u)) });
+    globalThis.fetch = async (url, init) => Response.json({ data: init.body.includes("index1 AS ip") ? uas.flatMap((ua) => ["192.0.2.1", "198.51.100.1", "203.0.113.1"].map((ip) => ({ ua, ip, n: 1 }))) : uas.map((u) => row(u)) });
     try {
       return await namesWaiting(w.env, NOW);
     } finally {
