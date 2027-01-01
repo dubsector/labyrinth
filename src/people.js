@@ -28,7 +28,7 @@ export const mayBe = (role, least) => (Object.hasOwn(RANK, role || "") ? RANK[ro
 // The least role that may open a page, by its name in dashboardPages(). A page
 // that is not here is an owner's.
 const OPENS = {
-  home: "viewer", live: "viewer", liveNew: "viewer", learn: "viewer", way: "viewer", trials: "viewer", gangs: "viewer", wanted: "viewer", known: "viewer", history: "viewer", bot: "viewer", settings: "viewer", inter: "viewer", mono: "viewer", app: "viewer", icon192: "viewer", icon512: "viewer", maskable: "viewer",
+  home: "viewer", live: "viewer", liveNew: "viewer", liveRoom: "viewer", learn: "viewer", way: "viewer", trials: "viewer", gangs: "viewer", wanted: "viewer", known: "viewer", history: "viewer", bot: "viewer", settings: "viewer", inter: "viewer", mono: "viewer", app: "viewer", icon192: "viewer", icon512: "viewer", maskable: "viewer",
   payloads: "analyst", reports: "analyst", export: "analyst", feed: "analyst", sites: "analyst", daedalus: "analyst",
   setup: "owner",
 };
@@ -64,6 +64,7 @@ const ASKS = {
     old: () => "Remove the older payloads",
     feed: (f) => (f.get("on") === "1" ? "Turn the data feed on" : ""),
     ntfy: (f) => (f.get("on") === "1" ? "" : "Turn alerts off"),
+    room: () => "",
     tell: (f) => (f.get("on") === "1" ? "" : "Turn off a message about other accounts"),
     outside: (f) => (f.get("on") === "1" ? turnOn(f.get("what")) : ""),
     connect: () => "Connect the account",
@@ -338,6 +339,7 @@ const SAYS = {
     outside: (f) => `turned ${named(f.get("what"))} ${onOff(f)}`,
     feed: (f) => `turned the data feed ${onOff(f)}`,
     ntfy: (f) => `turned alerts ${onOff(f)}`,
+    room: (f) => `turned showing bots as they come and go ${onOff(f)}`,
     tell: (f) => `turned the message ${f.get("what") === "used" ? "about marked passwords in other accounts" : "about quiet accounts"} ${onOff(f)}`,
     mine: (f) => `turned leaving out the team's own visits ${onOff(f)}`,
     server: () => "changed where alerts go",

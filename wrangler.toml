@@ -65,6 +65,19 @@ binding = "LABYRINTH_DB"
 database_name = "labyrinth-history"
 database_id = "your-d1-database-id"
 
+# The room behind the Live page: bots are shown there as they come and go, and not a
+# minute and a half later. Optional, and inside the free plan: at 80,000 uses a day it
+# stops until midnight UTC, and the page goes on as without it. Once a version with these
+# lines was deployed, Cloudflare does not roll back to one from before it; the switch in
+# the Settings turns it off instead.
+# [[durable_objects.bindings]]
+# name = "LABYRINTH_ROOM"
+# class_name = "LiveRoom"
+#
+# [exports.LiveRoom]
+# type = "durable-object"
+# storage = "sqlite"
+
 # The raw probes of each day, kept for good. Optional. Keep the bucket private:
 # no public address, no domain. Your own: npx wrangler r2 bucket create NAME
 [[r2_buckets]]

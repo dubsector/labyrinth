@@ -12,6 +12,11 @@
 // seconds. That is one request and one query, or none while the last answer is fresh:
 // 240 requests an hour of the 100,000 a day. The first answer goes back an hour, the ones
 // after it only as far as what is new, so that a burst has room.
+//
+// Where the Worker has a room (room.js), the page is connected to it and hears of each bot
+// as it comes and as it goes, and nothing is late. It still asks for the records, once a
+// minute, for the numbers of the last hour and for whoever the room missed. Without the
+// connection it is as described above. The time on the page then falls back little by little.
 import { accountNav } from "./accounts.js";
 import { sql, canQuery, readDoc, withoutIgnored, datasetOf, KEYS } from "./store.js";
 import { page, htmlResponse, secure, heading, freshNonce, MINOTAUR } from "./shell.js";
@@ -23,7 +28,7 @@ import { readSpot } from "./distance.js";
 import { GATES, LAND } from "./gates.js";
 import { COASTS, BORDERS, OPEN, LANDS, middleOf } from "./lands.js";
 
-export const LIVE = { every: 15, kept: 10, rows: 300, back: 3600, over: 180, behind: 90, away: 210, idle: 1800, arcs: 40, lines: 30, trail: 600, trails: 80 };
+export const LIVE = { slow: 60, renew: 570, every: 15, kept: 10, rows: 300, back: 3600, over: 180, behind: 90, away: 210, idle: 1800, arcs: 40, lines: 30, trail: 600, trails: 80 };
 
 // What they were after, in the words of the Activity page, with the color for the dark and
 // the one for daylight. Whatever is not here has the last one. Green is Labyrinth's own.
@@ -79,6 +84,8 @@ export function drawnFrom(rows, after = afterFor(null)) {
     return {
       id: `${same}|${twins.get(same)}`, t: Number(r.t), ms: Math.max(0, Math.round(Number(r.ms) || 0)), stayed: Number(r.stayed) > 0,
       ip: text(r.ip), city: text(r.city), cc: text(r.country), at: placeFor(spot, r.country, r.asn), gate,
+      // Of another account, and how much later than it was there it is shown (inStep).
+      ...(Number(r.tag) >= 2 ? { account: Math.floor(Number(r.tag) / 2) } : {}), ...(r.away ? { away: r.away } : {}),
       what, kind: kind < 0 ? KINDS.length - 1 : kind, trap: trapName(text(r.kind)), path: text(r.path), takes: TAKEN.has(text(r.kind)),
     };
   });
@@ -103,8 +110,8 @@ async function again(name, seconds, make, now) {
 // many at once: each is shown the same while later, one after another as they were there.
 export function inStep(r) {
   if (!(Number(r.tag) >= 2)) return r;
-  const late = Math.floor(Number(r.late) / 1024);
-  return { ...r, t: Number(r.t) - late + (late > 20 ? LIVE.away : 0) };
+  const late = Math.floor(Number(r.late) / 1024), away = late > 20 ? LIVE.away : 0;
+  return { ...r, t: Number(r.t) - late + away, away };
 }
 
 //   after: the newest probe that the page knows, in seconds, or 0. Some turn up late, so an
@@ -144,6 +151,22 @@ export async function liveNew(request, env) {
   }
 }
 
+// The page's connection to the room. Who asks has been looked at, as for every page. That
+// the address of the page itself is behind it is looked at here: a browser lets any page
+// open such a connection, with the cookies of whoever is signed in.
+export async function liveRoom(request, env, { url, session, token }) {
+  const { hasRoom, joinRoom, personMark } = await import("./beside.js");
+  if (!hasRoom(env)) return json({ error: "There is no room." }, 404);
+  if ((request.headers.get("upgrade") || "").toLowerCase() !== "websocket") return json({ error: "This is for the Live page." }, 426);
+  if (request.headers.get("origin") !== url.origin) return json({ error: "This is for the Live page." }, 403);
+  try {
+    return await joinRoom(env, { headers: { upgrade: "websocket", "x-room-who": await personMark(env, session.email), "x-room-session": token, "x-room-until": String(session.exp * 1000), "x-room-account": env.LABYRINTH_ACCOUNT ? String(env.LABYRINTH_ACCOUNT) : "" } });
+  } catch (err) {
+    console.log("labyrinth", "the room has no answer:", String(err && err.message));
+    return json({ error: "The room has no answer just now." }, 502);
+  }
+}
+
 // ---- the page --------------------------------------------------------------------------------
 
 const LIVE_CSS =
@@ -163,7 +186,7 @@ const LIVE_CSS =
   `@media (max-width:1000px){.live{grid-template-columns:minmax(0,1fr)}.come{max-height:none}.round{width:min(100%,440px)}}` +
   `@media (max-width:640px){.tiles.four{grid-template-columns:repeat(2,minmax(0,1fr))}.tiles.four .tile:last-child{grid-column:1/-1}.come .held{grid-row:3;grid-column:2;text-align:left}.come .held b{display:inline;font-size:14px;margin-right:.4em}.live{gap:.75rem}}`;
 
-const tile = (title, id, says, cls = "") => `<section class="card tile${cls}"><h2>${title}</h2><div class="big" id="${id}">-</div><p class="note">${says}</p></section>`;
+const tile = (title, id, says, cls = "") => `<section class="card tile${cls}"><h2>${title}</h2><div class="big" id="${id}">-</div><p class="note" id="${id}-says">${says}</p></section>`;
 export function drawLive(many = false) {
   return (
     `<p class="lead">Bots as they walk into the Labyrinth. A dot is where a bot's address is registered, which is often a data center and not where a person sits. A green diamond is a gate: the Cloudflare data center that caught it.${many ? " Bots on another account come in the same way. When there are too many at once, some come a few minutes later." : ""}</p>` +
@@ -183,7 +206,7 @@ export function drawLive(many = false) {
 }
 export async function live(request, env, { session, base, pages }) {
   const nonce = freshNonce();
-  const has = { ask: pages.liveNew + (env.LABYRINTH_ACCOUNT ? `?account=${env.LABYRINTH_ACCOUNT}` : ""), bot: pages.bot, home: pages.live, ...LIVE, gates: GATES, land: LAND, coasts: COASTS, borders: BORDERS, open: OPEN, lands: LANDS, names: KINDS.map(([name]) => name), mark: MINOTAUR.flatMap((row, y) => row.map(([a, b]) => [a, y, b - a + 1])) };
+  const has = { room: env.LABYRINTH_ROOM ? pages.liveRoom + (env.LABYRINTH_ACCOUNT ? `?account=${env.LABYRINTH_ACCOUNT}` : "") : "", ask: pages.liveNew + (env.LABYRINTH_ACCOUNT ? `?account=${env.LABYRINTH_ACCOUNT}` : ""), bot: pages.bot, home: pages.live, ...LIVE, gates: GATES, land: LAND, coasts: COASTS, borders: BORDERS, open: OPEN, lands: LANDS, names: KINDS.map(([name]) => name), mark: MINOTAUR.flatMap((row, y) => row.map(([a, b]) => [a, y, b - a + 1])) };
   return htmlResponse(page("Labyrinth: live", heading(session, base, "live") + accountNav(env, pages.live) + drawLive(Boolean(env.LABYRINTH_ACCOUNT)), { app: base, css: REPORT_CSS + LIVE_CSS, script: `const HAS = ${JSON.stringify(has).replace(/</g, "\\u003c")};${LIVE_JS}`, nonce }), 200, [secure(nonce, true)]);
 }
 
@@ -197,8 +220,10 @@ const still = matchMedia("(prefers-reduced-motion: reduce)");
 // ---- the clock: everything is shown a while after it was, by the clock of the dashboard ----
 // It is set by the answers of the dashboard. Where a later one says that it is behind, it goes
 // a tenth faster until it is right, or all that moves would leap once.
-let ahead = 0, right = 0;
-const clock = () => Date.now() + ahead - HAS.behind * 1000;
+// With a connection to the room nothing is late. When that is lost, the time here goes at half
+// its speed until it is as far behind as the records are.
+let ahead = 0, right = 0, live = false, behind = HAS.behind * 1000;
+const clock = () => Date.now() + ahead - behind;
 const mmss = (ms) => { const s = Math.floor(ms / 1000); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
 const long = (ms) => { const s = Math.round(ms / 1000), m = Math.floor(s / 60), h = Math.floor(m / 60); return s < 60 ? s + "s" : m < 60 ? m + "m " + (s % 60) + "s" : h < 24 ? h + "h " + (m % 60) + "m" : Math.floor(h / 24) + "d " + (h % 24) + "h"; };
 
@@ -232,11 +257,18 @@ function lineOf(b) {
 }
 function settle(b, now) {
   const over = now >= b.to;
-  const count = over ? (b.ms < 1000 ? (b.stayed ? "at once" : "under 1s") : long(b.ms)) : mmss(now - b.from);
+  // Still open past its latest end: that it left was never told.
+  if (over && b.open) {
+    [b.open, b.lost] = [false, true];
+    inside.delete(b.id);
+    lost.set(b.id, b);
+    for (const id of lost.keys()) { if (lost.size <= 500) break; lost.delete(id); }
+  }
+  const count = b.lost ? "" : over ? (b.ms < 1000 ? (b.stayed ? "at once" : "under 1s") : long(b.ms)) : mmss(now - b.from);
   if (b.count.textContent !== count) b.count.textContent = count;
   if (over === b.over) return;
   b.over = over;
-  b.said.textContent = !over ? "stuck" : !b.stayed ? "hung up" : b.ms < 1000 ? "answered" : "stayed to the end";
+  b.said.textContent = !over ? "stuck" : b.lost ? "left" : !b.stayed ? "hung up" : b.ms < 1000 ? "answered" : "stayed to the end";
   b.li.className = over ? "" : "stuck";
 }
 // One that begins now: in the list, and on the globe. One that has been gone for a while,
@@ -245,13 +277,19 @@ function begin(b, now, fresh) {
   fresh = fresh && now - b.to < 60000;
   fly(b, now, fresh);
   leave(b, now);
-  list.prepend(lineOf(b));
+  // The newest is at the top. One that is heard of late goes where it belongs.
+  const li = lineOf(b), below = HAS.room ? [...list.children].find((other) => other.at <= b.from) : list.children[0];
+  li.at = b.from;
+  const top = !list.children.length || below === list.children[0];
+  if (top) list.prepend(li);
+  else if (below) list.insertBefore(li, below);
+  else list.append(li);
   settle(b, now);
   if (fresh && !still.matches) b.li.firstChild.classList.add("fresh");
   // The oldest line goes, but not one that is still stuck, nor the one somebody is on.
   while (list.children.length > HAS.lines) {
     const old = [...list.children].reverse();
-    (old.find((li) => li !== b.li && li.className !== "stuck" && li.firstChild !== document.activeElement) || old[0]).remove();
+    (old.find((li) => (li !== b.li || !top) && li.className !== "stuck" && li.firstChild !== document.activeElement) || old[0]).remove();
   }
   bots.push(b);
 }
@@ -267,8 +305,8 @@ function step(now, fresh) {
   for (const [id, a] of arcs) if (now - a.until > FADE) arcs.delete(id);
   for (const a of onGlobe()) n[a.kind]++;
   // Nothing is known before the first answer.
-  say("n-now", first ? "-" : String(stuck.size));
-  say("n-gates", first ? "-" : String(busy.size));
+  say("n-now", first && !live ? "-" : String(stuck.size));
+  say("n-gates", first && !live ? "-" : String(busy.size));
   [...$("key").children].forEach((li, i) => { const b = li.querySelector("b"), said = n[i] ? String(n[i]) : ""; if (b && b.textContent !== said) b.textContent = said; });
 }
 const say = (id, said) => { if ($(id).textContent !== said) $(id).textContent = said; };
@@ -285,7 +323,7 @@ let made = 0;
 function fly(b, now, fresh) {
   const from = Math.max(b.from, fresh ? now : 0), until = Math.max(b.to, from + LEAST) + STAY, key = b.ip + " " + b.gate;
   if (until <= now || !(b.at || b.gate)) return;
-  const mine = [...arcs.values()].filter((a) => a.key === key), ask = { from, to: b.to, until, what: b.what, kind: b.kind, takes: b.takes };
+  const mine = [...arcs.values()].filter((a) => a.key === key), ask = (b.ask = { from, to: b.to, until, what: b.what, kind: b.kind, takes: b.takes });
   // The dots of one bot share the way into the maze, so each further arc sets off a little later.
   const arcOf = ({ what, kind }) => {
     let a = mine.find((a) => a.kind === kind);
@@ -315,12 +353,27 @@ function fly(b, now, fresh) {
   a.asked.set(b.what, n);
   if (n > (a.asked.get(a.what) || 0) + 2 && !mine.some((other) => other.kind === b.kind)) [a.what, a.kind] = [b.what, b.kind];
   for (const one of mine) {
-    if (!one.asks.length) continue;
+    // All it had belongs to others now, so nobody is left to end it later.
+    if (!one.asks.length) { if (!HAS.room) continue; one.until = Math.min(one.until, now); one.held = Math.min(one.held, now); continue; }
     one.until = Math.max(...one.asks.map((r) => r.until));
     one.held = Math.max(...one.asks.map((r) => r.to));
     // The last one stays, as the arc fades by it.
     one.asks = one.asks.filter((r) => r.until > now || r.until === one.until);
   }
+}
+// One that was there with no end known has left.
+function landed(b, now) {
+  const ask = b.ask;
+  if (ask) {
+    ask.to = b.to;
+    ask.until = Math.max(b.to, ask.from + LEAST) + STAY;
+    for (const a of arcs.values()) if (a.asks.includes(ask)) {
+      a.until = Math.max(...a.asks.map((r) => r.until));
+      a.held = Math.max(...a.asks.map((r) => r.to));
+    }
+  }
+  leave(b, now);
+  settle(b, now);
 }
 // Whether something is being taken: by those that wait for an answer now, or by the last one that did.
 function takesNow(a, now) {
@@ -332,14 +385,15 @@ function takesNow(a, now) {
 // It gets thinner and fainter all the time, until nothing is left.
 const trails = new Map();
 function leave(b, now) {
-  if (!(b.at || b.gate) || b.to < now - HAS.trail * 1000) return;
+  const gone = b.open ? now : b.to;
+  if (!(b.at || b.gate) || gone < now - HAS.trail * 1000) return;
   const key = b.ip + " " + b.gate, id = key + " " + b.kind;
   let t = trails.get(id);
   if (!t) {
     const n = [...trails.values()].filter((other) => other.key === key).length;
     t = { key, ip: b.ip, gate: b.gate, p: b.at && xyz(b.at[0], b.at[1]), kind: b.kind, last: 0, glow: 0, beside: LANE * 0.7 * Math.ceil(n / 2) * (n % 2 ? 1 : -1) };
   }
-  t.last = Math.max(t.last, b.to);
+  t.last = Math.max(t.last, gone);
   // The one that was there last comes last, and the first ones go when there are too many.
   trails.delete(id);
   trails.set(id, t);
@@ -966,12 +1020,15 @@ function tell() {
   const button = $("pause");
   button.textContent = running() || document.hidden ? "Pause" : "Go on";
   button.hidden = Boolean(over);
-  $("state").className = running() && !wrong ? "on" : "";
-  say("state", over || (paused ? "Paused. Nothing is asked for." : idle() ? "Stopped after " + HAS.idle / 60 + " minutes without a click." : wrong || BEHIND));
+  $("state").className = running() && (live || !wrong) ? "on" : "";
+  say("n-now-says", live ? "Addresses waiting for an answer right now." : NOW);
+  say("state", over || (paused ? "Paused. Nothing is asked for." : idle() ? "Stopped after " + HAS.idle / 60 + " minutes without a click." : live ? "Live, as it happens" + (wrong ? ". The numbers of the last hour are not there just now." : "") : wrong || BEHIND));
 }
+const NOW = $("n-now-says").textContent;
 let newest = 0;
 async function ask() {
   clearTimeout(timer);
+  if (!running()) hush();
   if (busy || !running()) return tell();
   busy = true;
   asked = Date.now();
@@ -985,22 +1042,161 @@ async function ask() {
   }
   busy = false;
   tell();
-  if (!over) timer = setTimeout(ask, HAS.every * 1000);
+  if (over) hush();
+  else timer = setTimeout(ask, every());
 }
+// The quickest answer says best what time it is there, and the clock never runs backwards.
+// A larger step is a computer whose own clock was set.
+let timed = false;
+// sure: not for word from the room, which can have been held up on the way for long.
+function timeIs(now, sure = true) {
+  const by = Number(now) - Date.now();
+  right = Math.max(right, by);
+  if (!timed || by - ahead > 30000 || (sure && ahead - by > 30000)) ahead = right = by;
+  timed = true;
+}
+
+// ---- the room: who comes and goes, as it happens ----
+let room = null, next = null, tries = 0, retry = 0;
+// Those that left without a word: their record says how long they were there.
+const inside = new Map(), heard = new Map(), lost = new Map();
+const every = () => (live && !wrong ? HAS.slow : HAS.every) * 1000;
+const sameAs = (b) => [b.account || 0, b.ip, b.path, b.trap].join("|");
+function connect() {
+  clearTimeout(retry);
+  if (!HAS.room || next || !running()) return;
+  let ws;
+  try { ws = new WebSocket(location.origin.replace(/^http/, "ws") + HAS.room); } catch { return; }
+  next = ws;
+  ws.onmessage = (e) => {
+    if (ws !== room && ws !== next) return;
+    let got;
+    try { got = JSON.parse(e.data); } catch { return; }
+    if (got.list && ws === next) {
+      const old = room;
+      [room, next, tries, live, behind] = [ws, null, 0, true, 0];
+      waiting.forEach(onTime);
+      if (old) old.close();
+      // A connection is good for ten minutes, and the next one is there before it ends.
+      retry = setTimeout(connect, HAS.renew * 1000);
+    }
+    hear(got);
+    tell();
+  };
+  ws.onclose = () => {
+    if (ws === next) next = null;
+    else if (ws === room) [room, live] = [null, false];
+    else return;
+    if (room || !running()) return;
+    clearTimeout(retry);
+    retry = setTimeout(connect, [2, 5, 15, 60][Math.min(tries++, 3)] * 1000);
+    // The records take over at once. Whoever may not look any more is told so by them.
+    if (Date.now() - asked > 5000) ask();
+    tell();
+  };
+}
+function hush() {
+  clearTimeout(retry);
+  const both = [room, next];
+  [room, next, live] = [null, null, false];
+  for (const ws of both) if (ws) ws.close();
+}
+function hear(got) {
+  timeIs(got.now, Boolean(got.list));
+  const now = clock();
+  step(now, true);
+  if (got.list) {
+    const there = new Set(got.list.map((b) => b.id));
+    // Whoever left while nobody listened: the record says how long they were there.
+    for (const b of inside.values()) if (!there.has(b.id)) { b.to = Math.min(b.to, now); landed(b, now); }
+    for (const b of got.list.sort((a, b) => a.from - b.from)) enter(b, now, false);
+  }
+  for (const b of got.enter || []) enter(b, now, true);
+  for (const b of got.leave || []) left(b, now);
+  $("none").hidden = list.children.length > 0 || waiting.length > 0;
+  step(clock(), true);
+}
+function remember(b) {
+  known.add(b.id);
+  if (!gates.has(b.gate)) b.gate = "";
+}
+function enter(b, now, fresh) {
+  if (known.has(b.id) || inside.has(b.id)) return;
+  remember(b);
+  b.open = true;
+  b.to = Math.max(b.until, now + 1000);
+  // The clock there and the one here may be a moment apart.
+  b.from = Math.min(b.from, now);
+  inside.set(b.id, b);
+  begin(b, now, fresh);
+}
+function left(b, now) {
+  // The record of it comes later, and is then not shown once more.
+  const same = sameAs(b) + "|" + b.ms, at = b.from + b.ms;
+  heard.set(same, [...(heard.get(same) || []), at]);
+  for (const one of heard.keys()) { if (heard.size <= 2000) break; heard.delete(one); }
+  const had = inside.get(b.id);
+  if (had) end(had, b.ms, b.stayed, now);
+  else if (lost.has(b.id)) found(lost.get(b.id), b);
+  else if (!known.has(b.id)) {
+    remember(b);
+    b.from = Math.min(b.from, now - b.ms);
+    b.to = b.from + b.ms;
+    begin(b, now, true);
+  }
+}
+function end(b, ms, stayed, now) {
+  inside.delete(b.id);
+  Object.assign(b, { ms, stayed, open: false, to: Math.min(now, b.from + ms) });
+  landed(b, now);
+}
+// How long one was there that had left without a word.
+function found(b, { ms, stayed }) {
+  lost.delete(b.id);
+  Object.assign(b, { ms, stayed, lost: false, over: null, to: Math.min(clock(), b.from + ms) });
+  settle(b, clock());
+}
+// Whether a record is of a visit that the room has told of already.
+function wasHeard(b) {
+  const same = sameAs(b), at = (b.t - (b.away || 0)) * 1000, times = heard.get(same + "|" + b.ms) || [];
+  const i = times.findIndex((t) => Math.abs(t - at) < 12000);
+  if (i >= 0) {
+    times.splice(i, 1);
+    if (!times.length) heard.delete(same + "|" + b.ms);
+    return true;
+  }
+  // Or of one that is still open here, since its end got lost.
+  const its = (one) => sameAs(one) === same && Math.abs(one.from - (at - b.ms)) < 4000;
+  const open = [...inside.values()].find(its), gone = !open && [...lost.values()].find(its);
+  if (open) end(open, b.ms, b.stayed, clock());
+  if (gone) found(gone, b);
+  return Boolean(open || gone);
+}
+// Where bots are shown as they come, one that was held back goes to when it was there.
+function onTime(b) {
+  if (!b.away) return;
+  b.from -= b.away * 1000;
+  b.to -= b.away * 1000;
+  b.shown = b.from;
+  b.away = 0;
+}
+
 function take(got) {
   wrong = "";
-  // The quickest answer says best what time it is there, and the clock never runs backwards.
-  // A larger step is a computer whose own clock was set.
-  const by = Number(got.now) - Date.now();
-  right = Math.max(right, by);
-  if (first || Math.abs(by - ahead) > 30000) ahead = right = by;
-  const fresh = got.bots.filter((b) => !known.has(b.id)).reverse();
+  timeIs(got.now);
+  const fresh = got.bots.filter((b) => !known.has(b.id)).reverse().filter((b) => {
+    if (!wasHeard(b)) return true;
+    known.add(b.id);
+    newest = Math.max(newest, b.t);
+    return false;
+  });
   for (const b of fresh) {
     known.add(b.id);
     newest = Math.max(newest, b.t);
     b.to = b.t * 1000;
     b.from = b.to - b.ms;
     b.shown = b.from;
+    if (live) onTime(b);
     if (!gates.has(b.gate)) b.gate = "";
     // How late a record is, for whoever wants to know: at most this long.
     if (!first) late.push(Math.round((Number(got.now) - b.to) / 1000));
@@ -1025,14 +1221,15 @@ function goOn() {
   touched = Date.now();
   const since = Math.abs(Date.now() - asked);
   clearTimeout(timer);
-  if (since >= HAS.every * 1000) ask();
-  else timer = setTimeout(ask, HAS.every * 1000 - since);
+  if (since >= every()) ask();
+  else timer = setTimeout(ask, every() - since);
+  if (!room) connect();
   tell();
 }
-$("pause").addEventListener("click", () => { paused = running(); paused ? (clearTimeout(timer), tell()) : goOn(); });
+$("pause").addEventListener("click", () => { paused = running(); paused ? (clearTimeout(timer), hush(), tell()) : goOn(); });
 for (const what of ["pointerdown", "keydown"]) addEventListener(what, (e) => { if (e.target === $("pause")) return; const was = idle(); touched = Date.now(); if (was) goOn(); });
 // Coming back to the tab counts as a click.
-document.addEventListener("visibilitychange", () => { if (document.hidden) clearTimeout(timer); else if (!paused && !over) goOn(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) (clearTimeout(timer), hush()); else if (!paused && !over) goOn(); });
 
 let last = 0;
 function frame(t) {
@@ -1044,6 +1241,7 @@ function frame(t) {
   if (!fingers.size) spin += (past * 0.00006 * within((t - since - REST) / 3000)) / zoom;
   if (!still.matches) whirl = (whirl + Math.min(1000, t - last) / ROUND) % 1;
   ahead = Math.min(right, ahead + (t - last) / 10);
+  if (!live && running() && behind < HAS.behind * 1000) behind = Math.min(HAS.behind * 1000, behind + (t - last) / 2);
   last = t;
   // Where nothing is asked for any more, the bots stay as they were and only the globe turns.
   if (!running()) return draw(drawn || clock(), past);
@@ -1058,4 +1256,5 @@ for (const media of [matchMedia("(prefers-color-scheme: light)"), still]) media.
 addEventListener("resize", again);
 requestAnimationFrame(frame);
 ask();
+connect();
 `;

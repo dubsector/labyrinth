@@ -59,7 +59,8 @@ import { normalizeRules, emptyRules, learnedBait, neverBait } from "./rules.js";
 import { withDecisions } from "./decide.js";
 import { clientFor, firmTool, isCrawler } from "./classify.js";
 import { sendingSoon } from "./soon.js";
-import { clientOf, recordHit, recordMiss } from "./record.js";
+import { besideVisit, freshNumber, hasRoom } from "./beside.js";
+import { clientOf, pointOf, recordHit, recordMiss } from "./record.js";
 import { KEYS, readDoc, isIgnored, normalizeMine, isDashboardRole, isNodeRole, dashboardBase, dashboardPages, onDashboardHost, trimSlash } from "./store.js";
 import { createBudget, BUDGET } from "./budget.js";
 import { exploitOf, SERVER_ACTION } from "./exploits.js";
@@ -552,9 +553,22 @@ function hooks(request, env, ctx, rules, policy, said, sent = null) {
       // Who else knows this one, if the owner has that switched on. Not only the
       // dashboard's Worker: a site with one of its own binds the same database.
       if (env.LABYRINTH_DB && !isNodeRole(env)) ctx.waitUntil(import("./arrive.js").then(({ arrived }) => arrived(env, hit.ip, { ua: c.userAgent, org: (request.cf && request.cf.asOrganization) || "" })).catch((err) => console.log("labyrinth", "not looked up on arrival:", String(err && err.message).slice(0, 120))));
-      // What it sent goes into the vault, whole, each different one once (payloads.js).
       const url = new URL(request.url);
       const made = isCompanyHost(env.LABYRINTH_COMPANY_HOSTS, url.hostname);
+      // The Live page hears of it now, and again when it is over (beside.js). Never the bot.
+      const node = isNodeRole(env), number = node ? freshNumber() : 0;
+      if (!head && ctx && typeof ctx.waitUntil === "function" && (node || hasRoom(env))) {
+        const told = () => {
+          const point = pointOf({ ...hit, made, heldMs: undefined }, request, c), most = Math.max(0, Number(hit.delayMs) || 0);
+          return node ? import("./soon.js").then(({ startSoon }) => startSoon(env, number, point, most, stay)) : besideVisit(env, point, most, stay);
+        };
+        try {
+          ctx.waitUntil(told().catch((err) => console.log("labyrinth", "the Live page was not told:", String(err && err.message))));
+        } catch {
+          // As with a record: never at the cost of the answer.
+        }
+      }
+      // What it sent goes into the vault, whole, each different one once (payloads.js).
       const attack = hit.kind === "exploit";
       const via = hit.lures && hit.lures.via;
       const bait = Boolean(via) || isBait(url.pathname, undefined, url.hostname) || settledBait(rules, url.pathname, url.hostname);
@@ -568,7 +582,7 @@ function hooks(request, env, ctx, rules, policy, said, sent = null) {
             const kept = patienceOf().note(known, { plannedMs: hit.delayMs, meantMs: hit.pace.meant || hit.meantMs, ...how, lead: hit.pace.tag.startsWith("lead:") }, longest);
             if (kept) ctx.waitUntil(kept);
           }
-          return recordHit(isNodeRole(env) ? sendingSoon(env, ctx) : env, { ...hit, ...how, readMs, made, payload: id }, request, c);
+          return recordHit(isNodeRole(env) ? sendingSoon(env, ctx, number) : env, { ...hit, ...how, readMs, made, payload: id }, request, c);
         })
       );
     },

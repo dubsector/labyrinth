@@ -16,6 +16,9 @@ export { lookups } from "./src/outside.js";
 // only say what was opened there. This one has no address either.
 export { told } from "./src/vault-link.js";
 
+// The room behind the Live page. It is there once wrangler.toml binds it.
+export { LiveRoom } from "./src/room.js";
+
 const text = { "content-type": "text/plain; charset=utf-8", "x-robots-tag": "noindex, nofollow" };
 
 // The one host that is this Worker's own. Everything else it is only standing

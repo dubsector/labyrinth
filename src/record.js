@@ -148,6 +148,15 @@ const pathFor = (path, made) => (made ? path : maskPath(path));
 
 export function recordHit(env, hit, request, client) {
   if (!env || !env.LABYRINTH_AE) return;
+  try {
+    env.LABYRINTH_AE.writeDataPoint(pointOf(hit, request, client));
+  } catch {
+    // Metrics must never take a response down with them.
+  }
+}
+
+// The record itself.
+export function pointOf(hit, request, client) {
   const cf = (request && request.cf) || {};
   const c = client || {};
   const pace = hit.pace || {};
@@ -157,55 +166,51 @@ export function recordHit(env, hit, request, client) {
   // column holds a number or an id from it and never text from a request.
   const lures = hit.lures && typeof hit.lures === "object" ? hit.lures : {};
   const via = lures.via && typeof lures.via === "object" && lureNumber(lures.via.n) ? lures.via : null;
-  try {
-    env.LABYRINTH_AE.writeDataPoint({
-      blobs: [
-        text(pathFor(tokenless(text(hit.path, 512)), hit.made), 200),
-        text(hit.kind, 20),
-        text(hit.tool, 40),
-        text(hit.userAgent, 400),
-        text(cf.asn, 12),
-        text(cf.asOrganization, 120),
-        text(cf.country, 4),
-        text(cf.city, 80),
-        text(hit.site, 100).toLowerCase(),
-        text(pace.type, 80),
-        text(pace.tag, 20),
-        text(c.sig, 16),
-        text(c.stack, 16),
-        text(c.headerNames, 400),
-        text(c.transport, 40),
-        TRAP_VERSION,
-        lureIds(lures.shown).join(","),
-        token(lures.note),
-        via ? token(via.token) : "",
-        sentAs(hit.sent, hit.kind),
-      ],
-      doubles: [
-        spotOf(cf),
-        // At least 1 when measured, so 0 means "not timed".
-        hit.heldMs === undefined ? 0 : Math.max(1, Math.round(hit.heldMs)),
-        hit.completed ? 1 : 0,
-        Math.round(Number(hit.delayMs) || 0),
-        Number(hit.steps) || 0,
-        via ? lureNumber(via.n) : 0,
-        via ? (via.sameClient ? 1 : 0) + (via.reader ? 2 : 0) + (via.reader && via.second ? 4 : 0) + (request && byHand(request) ? 8 : 0) : 0,
-        via ? small(via.hop, 7) : 0,
-        via ? small(via.ageEpochs, 65535) : 0,
-        hit.unknown === true ? 1 : 0,
-        Number(c.values) || 0,
-        ...[keys.place, keys.tag, used.place, used.tag].map((n) => small(n, 65535)),
-        small(hit.tests, 3) + 4 * small(hit.trial, 2 ** 39),
-        small(hit.readMs, 1000),
-        small(hit.ways, 65535),
-        farOf(cf),
-        small(hit.payload, 2 ** 48),
-      ],
-      indexes: [text(hit.ip || "unknown", 96)],
-    });
-  } catch {
-    // Metrics must never take a response down with them.
-  }
+  return {
+    blobs: [
+      text(pathFor(tokenless(text(hit.path, 512)), hit.made), 200),
+      text(hit.kind, 20),
+      text(hit.tool, 40),
+      text(hit.userAgent, 400),
+      text(cf.asn, 12),
+      text(cf.asOrganization, 120),
+      text(cf.country, 4),
+      text(cf.city, 80),
+      text(hit.site, 100).toLowerCase(),
+      text(pace.type, 80),
+      text(pace.tag, 20),
+      text(c.sig, 16),
+      text(c.stack, 16),
+      text(c.headerNames, 400),
+      text(c.transport, 40),
+      TRAP_VERSION,
+      lureIds(lures.shown).join(","),
+      token(lures.note),
+      via ? token(via.token) : "",
+      sentAs(hit.sent, hit.kind),
+    ],
+    doubles: [
+      spotOf(cf),
+      // At least 1 when measured, so 0 means "not timed".
+      hit.heldMs === undefined ? 0 : Math.max(1, Math.round(hit.heldMs)),
+      hit.completed ? 1 : 0,
+      Math.round(Number(hit.delayMs) || 0),
+      Number(hit.steps) || 0,
+      via ? lureNumber(via.n) : 0,
+      via ? (via.sameClient ? 1 : 0) + (via.reader ? 2 : 0) + (via.reader && via.second ? 4 : 0) + (request && byHand(request) ? 8 : 0) : 0,
+      via ? small(via.hop, 7) : 0,
+      via ? small(via.ageEpochs, 65535) : 0,
+      hit.unknown === true ? 1 : 0,
+      Number(c.values) || 0,
+      ...[keys.place, keys.tag, used.place, used.tag].map((n) => small(n, 65535)),
+      small(hit.tests, 3) + 4 * small(hit.trial, 2 ** 39),
+      small(hit.readMs, 1000),
+      small(hit.ways, 65535),
+      farOf(cf),
+      small(hit.payload, 2 ** 48),
+    ],
+    indexes: [text(hit.ip || "unknown", 96)],
+  };
 }
 
 // `lure` is what the lures made of the path, when it has the shape of a

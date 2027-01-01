@@ -28,6 +28,13 @@ dataset = "<the dashboard's dataset for misses>"
 binding = "LABYRINTH_KV"
 id = "<the dashboard's KV namespace id>"
 
+# Optional: tells the Live page at once who comes and goes (the dashboard's wrangler.toml
+# has the room). The word goes out beside the answer, which never waits for it.
+# [[durable_objects.bindings]]
+# name = "LABYRINTH_ROOM"
+# class_name = "LiveRoom"
+# script_name = "<the name of the dashboard's Worker>"
+
 # Optional: who else reported a bot (AbuseIPDB), looked up as it arrives. The key
 # stays with the dashboard's Worker, which does the asking. It takes the
 # LABYRINTH_DB binding of the dashboard as well.
