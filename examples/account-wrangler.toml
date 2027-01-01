@@ -11,6 +11,16 @@
 #   LABYRINTH_SEED       random text of its own, at least 32 characters
 #   LABYRINTH_AE_TOKEN   an API token that may only read this account's analytics
 #   LABYRINTH_KEY        other random text, at least 32 characters
+#
+# To read what bots sent there, this account gets a vault of its own (wrangler.vault.toml,
+# with LABYRINTH_VAULT_ACCOUNT), and its address goes into Settings, Accounts. Its Worker
+# tells this one what was opened, so main has to hand on the entrypoint for that:
+#   export { told } from "@dubsector/labyrinth/worker";
+# And this Worker gets a binding to it:
+#   [[services]]
+#   binding = "LABYRINTH_VAULT"
+#   service = "labyrinth-vault"
+#   entrypoint = "add"
 name = "labyrinth"
 main = "front-worker.js"
 compatibility_date = "2026-11-17"

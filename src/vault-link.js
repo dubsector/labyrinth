@@ -75,6 +75,8 @@ export const told = {
     if (request.method !== "POST" || !env.LABYRINTH_DB) return new Response(null, { status: 400 });
     const said = await request.json().catch(() => null);
     if (!Array.isArray(said)) return new Response(null, { status: 400 });
+    // In an account of its own they wait to be sent on (node-payloads.js).
+    if (env.LABYRINTH_ROLE === "node") return Response.json({ done: await (await import("./node-payloads.js")).keepLines(env, said) });
     const { noteChange } = await import("./people.js");
     const db = await tablesOf(env);
     // Those that were one step in the vault are one here. Only a few in a call, which may ask

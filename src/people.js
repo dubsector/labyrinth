@@ -69,6 +69,7 @@ const ASKS = {
     connect: () => "Connect the account",
     accountsave: () => "Change the account",
     newkey: () => "Give the account a new key",
+    window: () => "Change where the vault of the account is",
     withdraw: () => "Withdraw the account",
     claude: (f) => `Set Claude's limits to $${tidy(f.get("month"), 8)} a month and $${tidy(f.get("day"), 8)} a day`,
     mine: (f) => (f.get("on") === "1" ? "Leave out the team's own visits" : "Count the team's own visits"),
@@ -344,6 +345,7 @@ const SAYS = {
     unshare: () => "turned off a shared link",
     connect: (f) => `connected the account ${tidy(f.get("name"), 40)}, ${tidy(f.get("daily"), 8)} records a day at most`,
     accountsave: (f) => `changed the account ${tidy(f.get("name"), 40)}: ${tidy(f.get("daily"), 8)} records a day at most, sites ${tidy(f.get("sites"))}`,
+    window: (f) => `${f.get("window") ? `said that the vault of account number ${tidy(f.get("id"), 4)} is at ${tidy(f.get("window"), 120)}` : `removed the address of the vault of account number ${tidy(f.get("id"), 4)}`}`,
     newkey: (f) => `gave account number ${tidy(f.get("id"), 4)} a new key`,
     withdraw: (f) => `withdrew account number ${tidy(f.get("id"), 4)}`,
     add: (f) => `added ${emailOf(f.get("email"))} as ${roleOf(f)}`,
@@ -369,7 +371,7 @@ const SAYS = {
     takeout: (f) => `took out a line that Claude wrote: ${placeInWords(f.get("place"))}, number ${tidy(f.get("choice"), 3)}`,
   },
   reports: { sent: () => "reported a bot to its hosting company", unsent: () => "took back that a bot was reported" },
-  payloads: { open: (f) => `made a ticket for payload ${Number(f.get("id")) || 0} in the vault`, "": (f) => `marked a guess about an attack as ${f.get("word") === "right" ? "right" : "wrong"}` },
+  payloads: { open: (f) => `made a ticket for payload ${Number(f.get("id")) || 0} in the vault${Number(f.get("account")) ? ` of account number ${Number(f.get("account"))}` : ""}`, "": (f) => `marked a guess about an attack as ${f.get("word") === "right" ? "right" : "wrong"}` },
 };
 // What a press did, in words, or "" for one that is not worth a line. One that
 // nobody has put into words yet is still a line.

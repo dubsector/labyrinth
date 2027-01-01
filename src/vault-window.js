@@ -17,7 +17,9 @@ import { PASSKEY_JS, addPasskey, askFor, passkeysOf, proved, readSetup, setupLef
 import { TICKET, readTicket } from "./tickets.js";
 
 // visit: how long a ticket that was let in may be used, and the passkey with it.
-export const WINDOW = { visit: 600, perHour: 30, form: 200000, late: 5 };
+// apart: of a vault in another account than the dashboard's, where everything is read here
+// (account-payloads.js).
+export const WINDOW = { visit: 600, perHour: 30, apart: 300, form: 200000, late: 5 };
 const text = new TextEncoder();
 const HOUR = 3600;
 
@@ -64,13 +66,14 @@ const asText = (body, status = 200, more = {}) =>
   new Response(body, { status, headers: { ...SHUT, "referrer-policy": "no-referrer", "content-type": "text/plain; charset=utf-8", "content-security-policy": "default-src 'none'; sandbox; frame-ancestors 'none'", ...more } });
 const esc = (said) => String(said).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const CSS =
+  "iframe{display:block;box-sizing:border-box;width:min(70rem,calc(100vw - 2.4rem));margin-left:50%;transform:translateX(-50%);height:72vh;border:1px solid #2b3a32;border-radius:4px;background:#fff}.nav{display:flex;gap:1.5rem}.nav .off{opacity:.4}" +
   "body{margin:0;background:#0b0f0d;color:#d6e2da;font:16px/1.5 ui-monospace,Menlo,Consolas,monospace}main{max-width:40rem;margin:12vh auto;padding:0 1.2rem}h1{font-size:1.3rem;color:#5fd38d;margin:0 0 1rem}p{margin:0 0 1rem}" +
   "input,textarea,button{font:inherit;color:inherit;background:#111815;border:1px solid #2b3a32;border-radius:4px;padding:.55rem .7rem;box-sizing:border-box}input{width:100%}a{color:#5fd38d}button:disabled{opacity:.5}textarea{width:100%;height:7rem;font-size:13px}button{color:#5fd38d;border-color:#5fd38d;cursor:pointer}:focus-visible{outline:2px solid #5fd38d;outline-offset:2px}label{display:block;margin:0 0 .4rem}form{margin:0 0 1.6rem}.bad{color:#f0a35e}";
 // Pages of ours, for the passkey and for keys. Nothing that a bot sent is ever on one.
-const asPage = (body, status = 200, script = "", nonce = "") =>
+const asPage = (body, status = 200, script = "", nonce = "", frames = false) =>
   new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>The vault</title><style>${CSS}</style></head><body><main><h1>The vault</h1>${body}</main>${script ? `<script nonce="${nonce}">${script}</script>` : ""}</body></html>`, {
     status,
-    headers: { ...SHUT, "content-type": "text/html; charset=utf-8", "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; ${script ? `script-src 'nonce-${nonce}'; ` : ""}form-action 'self'; base-uri 'none'; frame-ancestors 'none'` },
+    headers: { ...SHUT, "content-type": "text/html; charset=utf-8", "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; ${script ? `script-src 'nonce-${nonce}'; ` : ""}${frames ? "frame-src 'self'; " : ""}form-action 'self'; base-uri 'none'; frame-ancestors 'none'` },
   });
 const go = (to, cookies = []) => {
   const headers = new Headers({ ...SHUT, location: to });
@@ -78,6 +81,11 @@ const go = (to, cookies = []) => {
   return new Response(null, { status: 303, headers });
 };
 const NO = "This needs a fresh ticket. Go back to the Payloads page of the dashboard and press the button again.";
+
+// Which account's vault this is, as the dashboard numbers them. 0 is the dashboard's own.
+const accountOf = (env) => Math.floor(Number(env.LABYRINTH_VAULT_ACCOUNT)) || 0;
+// What a page of ours may have in a frame: the plain text of one payload, in a sandbox.
+const FRAMED = { "x-frame-options": "SAMEORIGIN", "content-security-policy": "default-src 'none'; sandbox; frame-ancestors 'self'" };
 
 // What a cookie holds is locked, and says until when it counts.
 const cookie = async (env, name, said, seconds, now) => `__Host-${name}=${toBase64(await lock(await secretFor(env.LABYRINTH_VAULT_SECRET, "cookies"), text.encode(JSON.stringify({ ...said, ends: now + seconds })), name))}; Path=/; Max-Age=${seconds}; Secure; HttpOnly; SameSite=Lax`;
@@ -199,11 +207,21 @@ const setupPage = (visit, bad = "", status = 200) =>
     status
   );
 
+// Several that may be read, one after the other. The text itself is in a frame that can do
+// nothing, and this page knows no more of it than its number.
+function listPage(visit, at) {
+  const to = (n, word) => (n >= 0 && n < visit.ids.length ? `<a href="/list?at=${n}">${word}</a>` : `<span class="off">${word}</span>`);
+  return asPage(
+    `<p class="nav">${to(at - 1, "Newer")} <span>${at + 1} of ${visit.ids.length}</span> ${to(at + 1, "Older")}</p><iframe src="/open?at=${at}" sandbox="" title="What was sent"></iframe>`,
+    200, "", "", true
+  );
+}
+
 export async function vaultWindow(request, env, ctx, now = Date.now()) {
   const url = new URL(request.url);
   const seconds = Math.floor(now / 1000);
   const way = `${request.method} ${url.pathname}`;
-  if (!["POST /ticket", "GET /open", "POST /passkey", "GET /setup", "POST /setup", "GET /passkey/new", "POST /passkey/new", "POST /keys"].includes(way)) return asText("Nothing here.\n", 404);
+  if (!["POST /ticket", "GET /open", "GET /list", "POST /passkey", "GET /setup", "POST /setup", "GET /passkey/new", "POST /passkey/new", "POST /keys"].includes(way)) return asText("Nothing here.\n", 404);
   const tell = () => ctx.waitUntil(tellAgain(env, { now: true }).catch(() => console.log("the vault", "the dashboard could not be told")));
 
   if (way === "POST /ticket") {
@@ -212,7 +230,7 @@ export async function vaultWindow(request, env, ctx, now = Date.now()) {
     // Not one of the dashboard's. Nothing is written down, or anybody could fill the vault.
     if (!ticket) return asText(`${NO}\n`, 403);
     const db = await vaultOf(env);
-    const good = ticket.to === url.origin && ownersOf(env).includes(ticket.who) && seconds <= ticket.ends && ticket.ends - seconds <= TICKET.seconds + WINDOW.late;
+    const good = ticket.to === url.origin && ticket.account === accountOf(env) && ownersOf(env).includes(ticket.who) && seconds <= ticket.ends && ticket.ends - seconds <= TICKET.seconds + WINDOW.late;
     // Used up in any case, and by whoever comes first.
     const first = await db.prepare("INSERT INTO once VALUES (?1, ?2) ON CONFLICT (n) DO NOTHING").bind(ticket.n, Math.max(ticket.ends, seconds)).run();
     if (!good || !first.meta.changes) {
@@ -222,11 +240,13 @@ export async function vaultWindow(request, env, ctx, now = Date.now()) {
     }
     await note(env, db, { what: "came", id: ticket.ids[0], who: ticket.who, ticket: ticket.n }, seconds);
     tell();
-    return go("/open", [await cookie(env, "visit", { ids: ticket.ids, who: ticket.who, n: ticket.n }, WINDOW.visit, seconds)]);
+    return go("/open", [await cookie(env, "visit", { ids: ticket.ids, who: ticket.who, n: ticket.n, ...(ticket.list ? { list: 1 } : {}) }, WINDOW.visit, seconds)]);
   }
 
+  // In the frame of the list, an answer without a passkey is a line of text as well.
+  const framed = url.searchParams.has("at") && way === "GET /open";
   const visit = await readCookie(env, request, "visit", seconds);
-  if (!visit) return asText(`${NO}\n`, 403);
+  if (!visit) return asText(`${NO}\n`, 403, framed ? FRAMED : {});
   const db = await vaultOf(env);
   // The number of the ticket is in no address and on no other page, so a form that has it is ours.
   const form = request.method === "POST" ? await formOf(request) : null;
@@ -258,9 +278,14 @@ export async function vaultWindow(request, env, ctx, now = Date.now()) {
   }
 
   const proof = await readCookie(env, request, "proof", seconds);
-  if (!proof || proof.who !== visit.who || proof.n !== visit.n) return passkeyPage(env, db, visit, seconds);
+  if (!proof || proof.who !== visit.who || proof.n !== visit.n) return framed ? asText(`${NO}\n`, 403, FRAMED) : passkeyPage(env, db, visit, seconds);
+  const at = Math.min(Math.max(Math.floor(Number(url.searchParams.get("at"))) || 0, 0), visit.ids.length - 1);
+  if (way === "GET /list") return visit.list ? listPage(visit, at) : go("/open");
+  if (way === "GET /open" && Boolean(visit.list) !== framed) return go(visit.list ? "/list" : "/open");
   const many = await db.prepare("SELECT count(DISTINCT CASE what WHEN 'key' THEN ticket || at ELSE n END) AS n FROM opened WHERE at > ? AND what IN ('opened', 'key')").bind(seconds - HOUR).first();
-  if (Number(many.n) >= WINDOW.perHour) return asText(`${WINDOW.perHour} were opened in the last hour. That is the most. Try again later.\n`, 429);
+  const most = accountOf(env) ? WINDOW.apart : WINDOW.perHour;
+  const more = visit.list ? FRAMED : {};
+  if (Number(many.n) >= most) return asText(`${most} were opened in the last hour. That is the most. Try again later.\n`, 429, more);
 
   if (way === "POST /keys") {
     let done = 0;
@@ -292,8 +317,9 @@ export async function vaultWindow(request, env, ctx, now = Date.now()) {
     return done ? go("/open") : keysPage(env, visit, visit.n, await coldRows(db, visit.ids), "That did not fit. Copy the whole text, from the start to the end.");
   }
 
-  const row = await db.prepare("SELECT id, first, last, sealed, box FROM rows WHERE id = ?").bind(visit.ids[0]).first();
-  if (!row) return asText("That one is not in the vault, or not any more.\n", 404);
+  const row = await db.prepare("SELECT id, first, last, sealed, box FROM rows WHERE id = ?").bind(visit.ids[visit.list ? at : 0]).first();
+  if (!row) return asText("That one is not in the vault, or not any more.\n", 404, more);
+  if (!row.box && visit.list) return asText("This one is locked for its owner alone. Open it by itself, from the Payloads page of the dashboard.\n", 403, more);
   if (!row.box) {
     const cold = await coldRows(db, visit.ids);
     await noteAll(db, { what: "key", ids: cold.map(([id]) => id), who: visit.who, ticket: visit.n }, seconds);
@@ -303,8 +329,8 @@ export async function vaultWindow(request, env, ctx, now = Date.now()) {
   await note(env, db, { what: "opened", id: row.id, who: visit.who, ticket: visit.n }, seconds);
   tell();
   try {
-    return asText(shownRaw(row, unframed(await openRow({ sealed: Uint8Array.from(row.sealed), box: Uint8Array.from(row.box) }, { secret: env.LABYRINTH_VAULT_SECRET, about: String(row.id) }))));
+    return asText(shownRaw(row, unframed(await openRow({ sealed: Uint8Array.from(row.sealed), box: Uint8Array.from(row.box) }, { secret: env.LABYRINTH_VAULT_SECRET, about: String(row.id) }))), 200, more);
   } catch {
-    return asText("That one could not be opened with the secret this vault has now.\n", 500);
+    return asText("That one could not be opened with the secret this vault has now.\n", 500, more);
   }
 }

@@ -24,12 +24,14 @@ export async function makeTicketPair() {
 }
 
 // ids: the one to read first, then the others of the same trick, whose keys may be asked for.
-export async function signTicket(key, { ids, who, to }, now = Date.now()) {
+// account: whose vault it is for, 0 is the dashboard's own. list: whether the others are to be
+// gone through one after the other.
+export async function signTicket(key, { ids, who, to, account = 0, list = false }, now = Date.now()) {
   const [, d, x] = /^sign1\.([\w-]{43})\.([\w-]{43})$/.exec(String(key || "").trim()) || [];
   if (!d) throw new Error("the key for tickets is missing");
   const sign = await subtle.importKey("jwk", { kty: "OKP", crv: "Ed25519", d, x }, { name: "Ed25519" }, false, ["sign"]);
   const at = Math.floor(now / 1000);
-  const ticket = { v: 1, n: toBase64(crypto.getRandomValues(new Uint8Array(16))), ids: ids.slice(0, TICKET.ids), who, to, at, ends: at + TICKET.seconds };
+  const ticket = { v: 1, n: toBase64(crypto.getRandomValues(new Uint8Array(16))), ids: ids.slice(0, TICKET.ids), who, to, at, ends: at + TICKET.seconds, ...(account ? { account } : {}), ...(list ? { list: 1 } : {}) };
   const said = toBase64(text.encode(JSON.stringify(ticket)));
   return { n: ticket.n, ticket: `${said}.${toBase64(new Uint8Array(await subtle.sign("Ed25519", sign, text.encode(ABOUT + said))))}` };
 }
@@ -46,7 +48,7 @@ export async function readTicket(key, value) {
     const t = JSON.parse(new TextDecoder().decode(fromBase64(said)));
     const ids = Array.isArray(t.ids) ? t.ids.filter((id) => Number.isSafeInteger(id) && id > 0).slice(0, TICKET.ids) : [];
     if (t.v !== 1 || !/^[\w-]{22}$/.test(t.n) || !ids.length || typeof t.who !== "string" || typeof t.to !== "string") return null;
-    return { n: t.n, ids, who: t.who.toLowerCase(), to: t.to, at: Number(t.at) || 0, ends: Number(t.ends) || 0 };
+    return { n: t.n, ids, who: t.who.toLowerCase(), to: t.to, at: Number(t.at) || 0, ends: Number(t.ends) || 0, account: Number(t.account) || 0, list: t.list === 1 };
   } catch {
     return null;
   }

@@ -111,7 +111,7 @@ test("a record is marked by the dashboard, and says how late it came", () => {
   const taken = takeRecord("probes", probe(sec(NOON) - 90, { d: { 9: 1 } }), its);
   assert.equal(taken.doubles[9], 7);
   assert.equal(taken.doubles[16], 3 + 1024 * 90);
-  assert.equal(taken.doubles[19], 0, "no number of something that is not here");
+  assert.equal(taken.doubles[19], 77, "which payload of that account it was");
   const miss = { t: sec(NOON) - 90, i: "2001:db8::1", b: ["/old-page", "GET", "", "", "", "", "", "madeup.test", "", "", "", TRAP_VERSION, ""], d: [1, 5] };
   assert.deepEqual(takeRecord("misses", miss, its).doubles, [1, 5, 0, 0, 0, 0, 0, 0, 0, 6]);
 });
