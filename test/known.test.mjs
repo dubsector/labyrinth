@@ -146,3 +146,13 @@ test("every service that has a name of its own is a known bot with a domain to c
     assert.ok(bot.at.length && bot.at.every((d) => d.includes(".")), name);
   }
 });
+
+// Analytics Engine refuses the whole query then (SQL 422), and nothing here would notice.
+test("no query has a column on one side of an if() and a plain number on the other", async () => {
+  const { readFileSync, readdirSync } = await import("node:fs");
+  const mixed = /\bif\([^`"]*?, (double\d+, \d+|\d+, double\d+)\)/;
+  assert.match("if(double10 < 2, double20, 0) AS payload", mixed);
+  assert.doesNotMatch("if(double10 < 2, double20, double20 * 0) AS payload", mixed);
+  const src = new URL("../src/", import.meta.url);
+  for (const file of readdirSync(src).filter((name) => name.endsWith(".js"))) assert.doesNotMatch(readFileSync(new URL(file, src), "utf8"), mixed, file);
+});
