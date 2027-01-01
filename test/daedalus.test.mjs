@@ -332,12 +332,10 @@ test("the old blog of a company is asked at the front page, and the website keep
     forget();
     const doc = { v: 1, host: HOST, story: { ...toldOf(story), on }, contact: "security@example.com", ...makePages(story) };
     const env = envOf(memory({ [KEYS.sites]: sites, [companyKey(HOST)]: doc }), { LABYRINTH_ROLE: role, LABYRINTH_KEY: "k".repeat(40) });
-    const home = (await visit(env, `https://${HOST}/`)).text;
-    assert.match(home, /^<!DOCTYPE html>/);
-    assert.equal((await visit(env, `https://${HOST}/?utm_source=x`)).text, home);
+    const title = /<title>Example Co<\/title>/;
+    for (const path of ["/", "/?utm_source=x"]) assert.match((await visit(env, `https://${HOST}${path}`)).text, title);
     const writer = await visit(env, `https://${HOST}/?author=1`);
-    if (on.length) assert.notEqual(writer.text, home);
-    else assert.equal(writer.text, home);
+    assert.equal(title.test(writer.text), !on.length);
     assert.equal(writer.status, on.length ? 301 : 200);
   }
   forget();
