@@ -140,6 +140,7 @@ function settings(text) {
   return {
     LABYRINTH_ROLE: "dashboard", OIDC_ISSUER: "https://id.test", OIDC_CLIENT_ID: "c", OIDC_CLIENT_SECRET: "s", LABYRINTH_COOKIE_SECRET: SECRET, CF_ACCOUNT_ID: "a", LABYRINTH_AE_TOKEN: "t", LABYRINTH_CLAUDE_KEY: "k",
     LABYRINTH_KV: { get, put: async () => {} },
+    LABYRINTH_VAULT: {}, LABYRINTH_VAULT_SHOW: { fetch: async () => new Response(text) },
     LABYRINTH_DB: { prepare: (query) => statement(query), batch: async (all) => all.map(({ query }) => ({ results: rowsFor(query) || [sent(5)] })) },
   };
 }
@@ -220,7 +221,7 @@ const ASKED = [
   // Its words all come from lists, so only its top has the text.
   ["reports", 52, ""],
   ["history", 1600, "", "?account=home", "?account=1"],
-  ["sites", 850, "", "?done=TEXT", "?add=TEXT", "?sure=a.test", "?sure=TEXT"],
+  ["sites", 850, "", "?done=TEXT", "?add=TEXT", "?sure=a.test", "?sure=TEXT", "?all=a.test", "?all=TEXT"],
   ["daedalus", 220, "", "?host=a.test", "?host=company.test", "?host=TEXT", "?host=company.test&do=TEXT"],
   ["gangs", 1080, "", "?done=TEXT", "?account=home"],
   ["payloads", 1850, "", "?campaign=1", "?campaign=TEXT"],
@@ -237,6 +238,7 @@ const ASKED = [
 const FILES = [
   ["liveNew", "application/json", "", `?after=${NOW - 60}`],
   ["known", "application/json", "?scores=1"],
+  ["payloads", "text/plain", "?sent=5"],
   // Says true, false or null.
   ["sites", "application/json", "?arrived=0123456789abcdef"],
   ["export", "application/x-ndjson", "?what=addresses", "?what=columns", "?what=probes&range=7d", "?what=misses&range=7d&site=a.test"],

@@ -15,7 +15,7 @@ import { normalizeRules } from "./rules.js";
 const only = (from, names) => Object.fromEntries(names.filter((name) => from[name] !== undefined).map((name) => [name, from[name]]));
 export function cutSites(doc, hosts) {
   const { sites } = normalizeSites(doc);
-  return { v: 1, sites: sites.filter((s) => hosts.includes(s.host)).map((s) => only(s, ["host", "www", "minotaur", "api", "names", "daedalus"])) };
+  return { v: 1, sites: sites.filter((s) => hosts.includes(s.host)).map((s) => only(s, ["host", "www", "minotaur", "api", "showAll", "names", "daedalus"])) };
 }
 // Which visitors keep an earlier choice is in the plan by a number that hides the
 // address, but whoever has the plan can try addresses out. So that goes along only where

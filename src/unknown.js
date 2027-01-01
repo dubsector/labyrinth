@@ -164,7 +164,7 @@ export function whyOpen(g, one, on) {
 }
 
 const explained = (g) => told(g).goes !== "";
-// Guesses from before there was a box go by the number it had then.
+// Guesses from before there was a vault go by the number it had then.
 const hadOne = (doc, g) => doc.seen[g.skeleton] || (g.before && doc.seen[g.before]) || null;
 // Hourly run in index.js.
 export async function noteUnknown(env, { now = Date.now(), send } = {}) {

@@ -1,11 +1,11 @@
 // @ts-check
 // The cleaned copies (copy.js) of what bots sent, as the dashboard's database keeps
-// them. What was really sent is in the box (box.js), which this database knows nothing of.
+// them. What was really sent is in the vault (vault.js), which this database knows nothing of.
 //
 // A row belongs to the account that caught it. 0 is the dashboard's own.
-//   was      the number the payload had before there was a box, 0 for none: older visits
+//   was      the number the payload had before there was a vault, 0 for none: older visits
 //            were recorded with that one
-//   sealed   how the row in the box is locked (seal.js), 0 when it is in no box
+//   sealed   how the row in the vault is locked (seal.js), 0 when it is in no vault
 import { cleanCopy } from "./copy.js";
 
 export const COPIES = [

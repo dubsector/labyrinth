@@ -12,7 +12,7 @@ import { normalizeGangs } from "./gangs.js";
 import { normalizeKnown } from "./known.js";
 import { normalizeWanted } from "./wanted.js";
 import { cleanHost, normalizeSites, oneSite } from "./sites-list.js";
-import { boxNow, sickBox } from "./moved.js";
+import { vaultNow, sickVault } from "./moved.js";
 import { CHECKS, askRuns } from "./runs.js";
 
 const HOUR = 3600;
@@ -124,18 +124,18 @@ const withoutMoved = (env, rows, listed) => rows && rows.filter((r) => !((env &&
 export async function noteHealth(env, { now = Date.now() } = {}) {
   if (!env.LABYRINTH_KV || !env.LABYRINTH_DB) return "no database, skipped";
   const at = Math.floor(now / 1000);
-  const [stored, gangs, known, wanted, sitesDoc, runs, rows, box] = await Promise.all([
+  const [stored, gangs, known, wanted, sitesDoc, runs, rows, vault] = await Promise.all([
     ...[KEYS.health, KEYS.gangs, KEYS.known, KEYS.wanted, KEYS.sites].map((key) => readDoc(env, key)),
     readRuns(env),
     canQuery(env) ? sql(env, `SELECT blob9 AS site, sum(if(toUnixTimestamp(timestamp) > ${at - DAY}, 1, 0) * _sample_interval) AS day, sum(if(toUnixTimestamp(timestamp) > ${at - DAY}, 0, 1) * _sample_interval) AS week FROM ${datasetOf(env)} WHERE toUnixTimestamp(timestamp) > ${at - 8 * DAY}${withoutIgnored(env)} GROUP BY site ORDER BY week DESC LIMIT 200`).catch(() => null) : null,
-    boxNow(env, at).catch(() => null),
+    vaultNow(env, at).catch(() => null),
   ]);
   const shape = (doc) => JSON.stringify([doc.open.map((p) => p.id), doc.levels, doc.sites.map((s) => s.host)]);
   const before = normalizeHealth(stored), was = shape(before);
   // What moved to another account runs out here in the weeks after, and that is no fault.
   if ((env.LABYRINTH_ACCOUNTS || []).some((a) => !a.gone && at - a.added < 35 * DAY)) before.levels = {};
   const { levels, sites, sick } = lookAt({ gangs, known, wanted, rows: withoutMoved(env, rows, normalizeSites(sitesDoc).sites.map((s) => s.host)), gone: normalizeSites(sitesDoc).gone, before }, at);
-  const open = [...sickRuns(runs, at), ...sickBox(box), ...sick];
+  const open = [...sickRuns(runs, at), ...sickVault(vault), ...sick];
   const next = normalizeHealth({ at, levels, sites, open });
   if (!stored || was !== shape(next) || at - before.at >= DAY / 4) await writeDoc(env, KEYS.health, next);
   return open.length ? `${open.length} wrong: ${open.map((p) => p.title).join(", ")}` : `all well, ${runs.size} looked at`;

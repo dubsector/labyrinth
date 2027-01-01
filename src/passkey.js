@@ -1,15 +1,15 @@
 // @ts-check
-// The passkeys of the box (box-window.js), the second proof beside a ticket. They are
-// made for the address of the box and for nothing else, so no other page can ask for one,
-// a page that only looks like the box gets nothing, and there is nothing to type that
+// The passkeys of the vault (vault-window.js), the second proof beside a ticket. They are
+// made for the address of the vault and for nothing else, so no other page can ask for one,
+// a page that only looks like the vault gets nothing, and there is nothing to type that
 // somebody could steal.
 //
 //   using one    The browser signs a question. It is made of the ticket and of the payload
-//                that is asked for, counts for five minutes and once, and the box
+//                that is asked for, counts for five minutes and once, and the vault
 //                checks the signature, where it was asked, and that a person was
 //                recognized by a finger, a face or a PIN.
-//   making one   takes a ticket and a setup key from tools/box-keys.mjs, which only
-//                whoever is signed in to the Cloudflare account can get. The box knows
+//   making one   takes a ticket and a setup key from tools/vault-keys.mjs, which only
+//                whoever is signed in to the Cloudflare account can get. The vault knows
 //                only its fingerprint and when it was made. It is good for two passkeys, and for an
 //                hour, whether it was used or not.
 //
@@ -46,7 +46,7 @@ const readKey = (alg, key) => subtle.importKey("spki", fromBase64(key), /** @typ
 
 // about: what the answer counts for, as [purpose, ticket, payload]. The question is worked
 // out again when the answer comes, so an answer for one thing never fits another.
-const questionFor = (env, { nonce, ends }, about) => macOf(env.LABYRINTH_BOX_SECRET, "questions", JSON.stringify([nonce, ends, ...about]));
+const questionFor = (env, { nonce, ends }, about) => macOf(env.LABYRINTH_VAULT_SECRET, "questions", JSON.stringify([nonce, ends, ...about]));
 export async function askFor(env, about, seconds) {
   const ask = { nonce: toBase64(crypto.getRandomValues(new Uint8Array(16))), ends: seconds + PASSKEY.asks };
   return { ask: `${ask.nonce}.${ask.ends}`, question: toBase64(await questionFor(env, ask, about)) };
@@ -110,12 +110,12 @@ export async function proved(env, db, { form, who, about, url }, seconds) {
 
 // ---- making one -------------------------------------------------------------------------------
 
-// The fingerprint of a setup key, as the box has it: "add." for one more passkey, "new."
+// The fingerprint of a setup key, as the vault has it: "add." for one more passkey, "new."
 // for one that takes the place of all others, then the second it was made in.
 export async function setupMark(key, fresh, seconds) {
   const said = String(key).toUpperCase().replace(/[^A-Z2-7]/g, "");
   const start = `${fresh ? "new" : "add"}.${seconds}`;
-  return said.length < 32 ? "" : `${start}.${toBase64(await sha256(text.encode(`labyrinth box setup|${start}|${said}`)))}`;
+  return said.length < 32 ? "" : `${start}.${toBase64(await sha256(text.encode(`labyrinth vault setup|${start}|${said}`)))}`;
 }
 // When a setup key was made, by its fingerprint, or 0 for one that is too old by now.
 function madeAt(set, seconds) {
@@ -124,7 +124,7 @@ function madeAt(set, seconds) {
 }
 // Which setup key it is, while it is good, or "".
 export async function readSetup(env, db, key, seconds) {
-  const set = String(env.LABYRINTH_BOX_SETUP || "").trim();
+  const set = String(env.LABYRINTH_VAULT_SETUP || "").trim();
   const at = madeAt(set, seconds);
   if (!at) return "";
   const mark = await setupMark(key, set.startsWith("new."), at);
@@ -137,10 +137,10 @@ export async function setupLeft(db, set, seconds) {
   return PASSKEY.perSetup - Number(n);
 }
 
-// Keeps a new one. set: the setup key it is made with, which the box has looked at.
+// Keeps a new one. set: the setup key it is made with, which the vault has looked at.
 export async function addPasskey(env, db, { form, who, about, url, set }, seconds) {
   try {
-    if (set !== String(env.LABYRINTH_BOX_SETUP || "").trim() || !madeAt(set, seconds)) return false;
+    if (set !== String(env.LABYRINTH_VAULT_SETUP || "").trim() || !madeAt(set, seconds)) return false;
     const [client, auth] = ["client", "auth"].map((name) => fromBase64(String(form.get(name) || "")));
     const [id, alg, key] = [String(form.get("id")), Number(form.get("alg")), String(form.get("key"))];
     if (!/^[\w-]{16,1400}$/.test(id) || !KINDS.has(alg)) return false;
@@ -165,7 +165,7 @@ export async function addPasskey(env, db, { form, who, about, url, set }, second
 
 // ---- in the browser ---------------------------------------------------------------------------------
 
-// The only script the box has. It is on the pages where a passkey is asked for, and
+// The only script the vault has. It is on the pages where a passkey is asked for, and
 // nothing that a bot sent is ever on one of them. It fills in the form and sends it.
 export const PASSKEY_JS = `(() => {
 const form = document.getElementById("passkey"), said = document.getElementById("said"), press = form.querySelector("button");
@@ -179,7 +179,7 @@ async function go() {
   try {
     if (!window.PublicKeyCredential) throw new Error("none");
     if (ask.user) {
-      const made = await navigator.credentials.create({ publicKey: { challenge: from(ask.question), rp: { id: location.hostname, name: "The box" }, user: { id: from(ask.user), name: ask.who, displayName: "The box" }, pubKeyCredParams: [-7, -8, -257].map((alg) => ({ type: "public-key", alg })), authenticatorSelection: { residentKey: "preferred", userVerification: "required" }, excludeCredentials: ids, attestation: "none", timeout: 240000 } });
+      const made = await navigator.credentials.create({ publicKey: { challenge: from(ask.question), rp: { id: location.hostname, name: "The vault" }, user: { id: from(ask.user), name: ask.who, displayName: "The vault" }, pubKeyCredParams: [-7, -8, -257].map((alg) => ({ type: "public-key", alg })), authenticatorSelection: { residentKey: "preferred", userVerification: "required" }, excludeCredentials: ids, attestation: "none", timeout: 240000 } });
       const r = made.response;
       put({ id: to(made.rawId), alg: r.getPublicKeyAlgorithm(), key: to(r.getPublicKey()), auth: to(r.getAuthenticatorData()), client: to(r.clientDataJSON) });
     } else {
@@ -189,7 +189,7 @@ async function go() {
     }
   } catch (err) {
     press.disabled = false;
-    said.textContent = err.message === "none" ? "This browser has no passkeys." : err.name === "InvalidStateError" ? "This device has a passkey for the box already. Use another device." : "That did not work. Press the button to try again.";
+    said.textContent = err.message === "none" ? "This browser has no passkeys." : err.name === "InvalidStateError" ? "This device has a passkey for the vault already. Use another device." : "That did not work. Press the button to try again.";
   }
 }
 form.addEventListener("submit", (e) => { e.preventDefault(); go(); });
