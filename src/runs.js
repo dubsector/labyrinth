@@ -42,6 +42,45 @@ export const CHECKS = {
   alerts: ["Alerts", "Sends the messages to your phone", 1],
   "newer version": ["Newer version", "Whether there is a newer Labyrinth", 1, true],
 };
+
+// The pages that are opened once after an update (page-check.js): [its name, the page in
+// dashboard.js, what is asked for]. Those with the most queries first.
+export const VIEWS = {
+  "page:bot": ["The page of a bot", "bot"],
+  "page:peek": ["The preview of a bot", "bot", "peek=1&"],
+  "page:home": ["The Activity page", "home"],
+  "page:who": ["Who came, on the Activity page", "home", "piece=who"],
+  "page:latest": ["The latest, on the Activity page", "home", "piece=latest"],
+  "page:busiest": ["The busiest, on the Activity page", "home", "piece=busiest"],
+  "page:live": ["The Live page", "live"],
+  "page:live-new": ["The list of bots for the Live page", "liveNew"],
+  "page:campaigns": ["The Campaigns page", "gangs"],
+  "page:wanted": ["The Most wanted page", "wanted"],
+  "page:reports": ["The Reports page", "reports"],
+  "page:known": ["The Known bots page", "known"],
+  "page:payloads": ["The Payloads page", "payloads"],
+  "page:history": ["The History page", "history"],
+  "page:learn": ["The Learning page", "learn"],
+  "page:maze": ["The Maze page", "way"],
+  "page:experiments": ["The Experiments page", "trials"],
+  "page:sites": ["The Sites page", "sites"],
+  "page:daedalus": ["The Daedalus page", "daedalus"],
+  "page:settings": ["The Settings page", "settings"],
+  "page:health": ["Health in the Settings", "settings", "show=health"],
+  "page:accounts": ["Accounts in the Settings", "settings", "show=accounts"],
+  "page:users": ["Users in the Settings", "settings", "show=users"],
+  "page:signins": ["The sign-in history", "settings", "show=signins"],
+  "page:changes": ["The change log", "settings", "show=changes"],
+  "page:setup": ["The Setup page", "setup"],
+  "page:events": ["The data feed", "feed", "what=events"],
+  "page:block": ["The block list", "feed", "what=block"],
+  "page:probes": ["The download of every probe", "export", "what=probes&range=24h"],
+  "page:misses": ["The download of every miss", "export", "what=misses&range=24h"],
+};
+export const isView = (name) => Object.hasOwn(VIEWS, name);
+// They have no hour of their own, so none is ever late.
+for (const [name, [title]] of Object.entries(VIEWS)) CHECKS[name] = [title, "Opened once after each update", Infinity, true];
+
 const TABLE =
   "CREATE TABLE IF NOT EXISTS runs (name TEXT PRIMARY KEY, began INTEGER NOT NULL, ended INTEGER NOT NULL, good INTEGER NOT NULL, bad INTEGER NOT NULL, state TEXT NOT NULL, note TEXT NOT NULL, error TEXT NOT NULL) STRICT, WITHOUT ROWID";
 export async function askRuns(env, text, ...values) {

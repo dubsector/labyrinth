@@ -11,6 +11,19 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
+## Dashboard 0.119.0 (dashboard-v0.119.0)
+
+**After an update the dashboard opens each of its pages once by itself, and tells you which one is broken.** Dashboard 0.110.0 broke the page of every bot, and nothing noticed: the tests have a stand-in for Cloudflare's databases, and that took a query which Cloudflare refuses.
+
+- It takes about half an hour, one page a minute, with the real queries and your real records. What a page shows is thrown away at once, nothing is saved, and nobody outside is asked.
+- A page that fails twice is broken. **Settings, Health** names it with what Cloudflare said, the line at the top of every page counts it, and your phone is told with the next hourly message. It is tried again every hour, so it also goes away by itself.
+- A query that is refused counts even where the page goes on without it.
+- The check has no address, so there is no new way in. It takes nothing from the hourly jobs, and uses 1,440 of the 100,000 free requests a day.
+
+**To switch it on**, add a second clock to your Worker's settings when you update: `crons = ["*/3 * * * *", "* * * * *"]`. Without it nothing changes. Take it out again before you go back to an older dashboard, which would run all its jobs every minute.
+
+Sites: nothing to do.
+
 ## Maze 0.61.0 (trap-v0.61.0) and Dashboard 0.118.0 (dashboard-v0.118.0)
 
 **A code at the sign-in of a made-up company that is only described in words, to tell an AI from a script and from a person.** It has a switch of its own, "Code in words", and is off until the owner turns it on. On a real site nothing changes.

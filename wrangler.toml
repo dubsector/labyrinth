@@ -86,8 +86,10 @@ bucket_name = "labyrinth-archive"
 
 # What the dashboard does by itself, one short run every three minutes, each with a
 # task of its own: the free plan allows a run 10 ms of CPU and 50 outside requests.
+# The second clock opens each page once after an update, and the Settings say under Health
+# if one is broken. Take it out before you go back to a dashboard older than 0.119.0.
 [triggers]
-crons = ["*/3 * * * *"]
+crons = ["*/3 * * * *", "* * * * *"]
 
 # Keeps recent logs, with the CPU time of every run.
 [observability]

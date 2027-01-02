@@ -791,13 +791,17 @@ export const JOBS = [
   }],
 ];
 export const OFTEN = "*/3 * * * *";
+// Another clock, for opening each page once after an update (page-check.js). It takes nothing from the jobs.
+export const EVERY_MINUTE = "* * * * *";
 
 export async function labyrinthScheduled(controller, rawEnv, ctx) {
   const plain = settings(rawEnv) || {};
   if (isNodeRole(plain)) return (await import("./node.js")).nodeScheduled(plain, (controller && controller.scheduledTime) || Date.now());
   if (!isDashboardRole(plain) || !plain.LABYRINTH_KV) return;
-  const env = await (await import("./accounts.js")).withAccounts(await (await import("./mine.js")).loadMine((await import("./fresh.js")).withFresh(plain)));
+  const whole = async () => (await import("./accounts.js")).withAccounts(await (await import("./mine.js")).loadMine((await import("./fresh.js")).withFresh(plain)));
   const now = (controller && controller.scheduledTime) || Date.now();
+  if (controller && controller.cron === EVERY_MINUTE) return (await import("./page-check.js")).checkPages(plain, now, whole);
+  const env = await whole();
   // An installation that still calls once an hour gets all of it in one go.
   const jobs = controller && controller.cron === OFTEN ? JOBS.slice(Math.floor(new Date(now).getUTCMinutes() / 3), Math.floor(new Date(now).getUTCMinutes() / 3) + 1) : JOBS;
   const { watched } = await import("./runs.js");
