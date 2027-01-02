@@ -3,13 +3,22 @@
 import { esc } from "./shell.js";
 import { readDoc, KEYS } from "./store.js";
 import { card, cell, fmt, longCell, note, numCell, table, when } from "./report.js";
-import { CHECKS } from "./runs.js";
+import { CHECKS, isView } from "./runs.js";
+import { DASHBOARD_VERSION } from "./version.js";
 import { normalizeHealth, readRuns, sickRuns, stateOf } from "./health.js";
 import { vaultNow } from "./moved.js";
 import { allowance } from "./usage.js";
 
 const SAYS = { good: "Works", quiet: "Works", off: "Off", new: "Waits for its turn", once: "Failed once", bad: "Fails", late: "Did not run" };
 const FIRST = ["bad", "late", "once", "good", "off", "new"];
+
+// The pages that were opened after the last update, in one line: those that are well have none of their own.
+function pagesRow(runs, row) {
+  const all = [...runs.values()].filter((run) => isView(run.name));
+  if (!all.length) return "";
+  const well = all.filter((run) => !run.bad && run.ended >= run.began && run.note === DASHBOARD_VERSION).length;
+  return row("Pages after the update", well === all.length ? `All ${fmt(well)} work in ${DASHBOARD_VERSION}.` : `${fmt(well)} of ${fmt(all.length)} work in ${DASHBOARD_VERSION} so far.`, "");
+}
 
 export async function healthNow(env, now = Math.floor(Date.now() / 1000)) {
   if (!env.LABYRINTH_DB) return null;
@@ -42,7 +51,7 @@ export function drawHealth(env, health, { row, titled, phone = false, alerts = "
   if (!runs.size) return card("Health", "<p>Nothing yet. It fills within the hour.</p>");
   // The runs as they are now, and of the numbers what the last look found.
   const wrong = [...sickRuns(runs, now), ...doc.open.filter((p) => !/^(run:|all$)/.test(p.id))];
-  const list = Object.keys(CHECKS).filter((name) => runs.has(name)).map((name) => ({ name, run: runs.get(name), state: stateOf(name, runs.get(name), now) })).sort((a, b) => FIRST.indexOf(a.state) - FIRST.indexOf(b.state));
+  const list = Object.keys(CHECKS).filter((name) => runs.has(name) && !(isView(name) && !runs.get(name).bad)).map((name) => ({ name, run: runs.get(name), state: stateOf(name, runs.get(name), now) })).sort((a, b) => FIRST.indexOf(a.state) - FIRST.indexOf(b.state));
   const used = /^(\d+) of \d+ requests today$/.exec((runs.get("allowance") || {}).note || "");
   const limit = allowance(env);
   const share = used && limit ? Number(used[1]) / limit : 0;
@@ -60,6 +69,7 @@ export function drawHealth(env, health, { row, titled, phone = false, alerts = "
             : row("Bots as they come and go", "The room behind the Live page has no answer just now, so that page is a minute and a half behind.", "")
           : "") +
         vaultRows(vault, wrong, { row, press }) +
+        pagesRow(runs, row) +
         (levels.length ? row("Counted now", `${levels.join(", ")}.`, "") : "") +
         (used && limit ? row("Free Cloudflare requests", `${fmt(Number(used[1]))} of ${fmt(limit)} used today, ${Math.round(share * 100)}%.`, "") : ""),
       "",

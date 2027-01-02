@@ -11,6 +11,81 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
+## Dashboard 0.119.0 (dashboard-v0.119.0)
+
+**After an update the dashboard opens each of its pages once by itself, and tells you which one is broken.** Dashboard 0.110.0 broke the page of every bot, and nothing noticed: the tests have a stand-in for Cloudflare's databases, and that took a query which Cloudflare refuses.
+
+- It takes about half an hour, one page a minute, with the real queries and your real records. What a page shows is thrown away at once, nothing is saved, and nobody outside is asked.
+- A page that fails twice is broken. **Settings, Health** names it with what Cloudflare said, the line at the top of every page counts it, and your phone is told with the next hourly message. It is tried again every hour, so it also goes away by itself.
+- A query that is refused counts even where the page goes on without it.
+- The check has no address, so there is no new way in. It takes nothing from the hourly jobs, and uses 1,440 of the 100,000 free requests a day.
+
+**To switch it on**, add a second clock to your Worker's settings when you update: `crons = ["*/3 * * * *", "* * * * *"]`. Without it nothing changes. Take it out again before you go back to an older dashboard, which would run all its jobs every minute.
+
+Sites: nothing to do.
+
+## Maze 0.61.0 (trap-v0.61.0) and Dashboard 0.118.0 (dashboard-v0.118.0)
+
+**A code at the sign-in of a made-up company that is only described in words, to tell an AI from a script and from a person.** It has a switch of its own, "Code in words", and is off until the owner turns it on. On a real site nothing changes.
+
+- Whoever shows one of our planted passwords at the staff sign-in or the customer portal is asked for a second step. The page has some 250 words about the account, with four dates in them, and says of which the day and of which the month make the code. The code itself stands nowhere. Backup codes go on working.
+- Each network has its own text and its own code, and another one each week. Only the first answer counts. A program that puts together a day and a month of the text by chance is right once in 12 tries.
+- A person needs about a minute to read it. Whoever is right at the first try within a quarter of that time is **almost certainly an AI**. Whoever is right but slower, or where the time is not known, is **a person or an AI**. This alone never makes it "proven".
+- The box **AI attackers** on the Activity page has both in its old table, and says how many were shown the code and answered. The page of a bot says how long it took, under **How it reads**.
+- An attacker that opened one of the documents that are only described in words now counts as **likely**.
+- When a text was first shown is kept in one small row for each network, without its address, for 30 days and in the database that is there already.
+- A company can have sentences of its own in its story (`clues`). Without any it has the samples, which are public: a program can be written for those, so they never make more of anybody than **a person or an AI**.
+
+Sites: update the dashboard first, then the sites that have a made-up company. Others have nothing to do.
+
+## Dashboard 0.117.1 (dashboard-v0.117.1)
+
+**The box "AI or human visitors" on the Activity page is now "AI attackers", in its old place and with its old table.** The box "AI visitors" from Dashboard 0.117.0 is gone. It counted every AI, also crawlers that only read pages, and it looked like nothing else on the page.
+
+- An IP counts as an AI attacker when it attacked (used a planted password, tried to break in, or read fake secrets) and something points to an AI. Those come first in the table, and **By** says "AI, proven" or "AI, likely". Point at it to see why.
+- **Proven** means it also followed a hint that is only described in a sentence, and worked like a program. **Likely** means it acts like an AI agent or uses a tool made for one. A person with good tools can look the same.
+- Attackers that only give an AI's name are one line below the table and not counted. Crawlers of AI companies that only read are on the **Known bots** page.
+
+Sites: nothing to do.
+
+## Maze 0.60.1 (trap-v0.60.1) and Dashboard 0.117.0 (dashboard-v0.117.0)
+
+**The Activity page says how many visitors were an AI, and how sure that is.** It used to have one line, "0 of N bots followed a written hint", under the name "AI or human visitors". That is one test only, and read as if no AI had come.
+
+- The new box **AI visitors** keeps apart what is **proven** (the address is the AI company's), what is **likely** (it acts like an AI agent, though a person with good tools can look the same) and what **only says so**. Fakes are shown and not counted. Each IP counts once.
+- The box about hints is now called **Who followed a written hint**.
+- Reflection AI and Exa are known as AI crawlers. Reflection AI publishes its addresses, so it can be proven, after the next hourly run. Exa signs its requests instead, which is not checked yet.
+
+Sites: nothing to do. With Maze 0.60.1 a site names the two new crawlers as they arrive, and nothing else changes.
+
+## Dashboard 0.116.1 (dashboard-v0.116.1)
+
+**The page of a bot opens again.** Since Dashboard 0.110.0 it said "The records could not be read just now" for every address, because Cloudflare refused one of its queries. The preview when you rest on an address, shared pages and the threat scores on **Most wanted** and **Known bots** use the same query, and work again too. A test now looks for this mistake in every query.
+
+## Maze 0.60.0 (trap-v0.60.0) and Dashboard 0.116.0 (dashboard-v0.116.0)
+
+**The Live page can show each bot the moment it comes and goes.** Until now it was a minute and a half behind. This is optional, and off until you add it.
+
+- It takes a small room that knows who is in the maze right now (a Cloudflare Durable Object). Your traps tell it beside the answer, so no bot and no site ever waits for it.
+- When the room is slow, full or switched off, the page goes back to the records by itself, as before.
+- It is inside the free plan. At 80,000 uses a day it stops until midnight UTC. **Settings, Health** says how many were used, and has the switch.
+- Only somebody who is signed in can listen. Signing out, being removed or getting another role ends the connection.
+- **With other accounts**: their bots are shown as they come too, but only while somebody has the page open. They need the new Maze and nothing else.
+
+To switch it on, in this order:
+
+1. Update the dashboard as it is. Nothing changes yet.
+2. Add the lines for the room from `wrangler.toml` to your own settings (`LABYRINTH_ROOM` and `[exports.LiveRoom]`), and deploy again. Cloudflare does not roll back to a version from before that, so later use the switch in the Settings to turn it off. Leave the lines in, as taking them out would be a change of its own.
+3. Only then update your sites. One with a Worker of its own in the same account can get the binding from `examples/site-wrangler.toml`. Other accounts only need the new Maze.
+
+Without the room, nothing has to be done and nothing changes.
+
+## Dashboard 0.115.0 (dashboard-v0.115.0)
+
+- New on the Maze page, for a company with "Fake break-in" on: **Fake break-ins**. How many tried a password, how many seemed to get in, what they looked at and did there, and a list of who got in. It also shows when a password that one visitor found is used from another network. It is added up every three hours, with the rest of that page.
+
+Update the dashboard. Sites have nothing to do.
+
 ## Maze 0.59.0 (trap-v0.59.0) and Dashboard 0.114.0 (dashboard-v0.114.0)
 
 Only for a company that is all made up (Daedalus mode), and only if you switch it on:

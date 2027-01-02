@@ -88,6 +88,8 @@ import { mapAt } from "./portal-map.js";
 import { askAt } from "./ask.js";
 import { mannerOf } from "./manner.js";
 import { isViteHost, viteAt } from "./vite.js";
+import { clueSaid } from "./clues.js";
+import { noteClue } from "./memory.js";
 import { blogAt, cloudAt, moduleAt, openMaze, trialsOf, forgetMaze } from "./maze.js";
 import { companyAt, answerFor, hidden, forgetCompanies } from "./daedalus.js";
 import { wildSites, apiSites, openSites, lookedSites, oneSite, homeOf, partOf, isAdded, PARTS } from "./sites-list.js";
@@ -457,6 +459,19 @@ function plantedIn(env, request, url, sent, hit) {
   return via ? { place: via.place, weeks: via.ageEpochs, value } : used && used.place ? { place: used.place, weeks: 0, value: "" } : null;
 }
 
+// A code that is only described in words (clues.js): when the text arrived, or what the answer to it
+// was. Nobody waits for it. Gives what the record says of an answer, and "" for a text.
+async function clueNoted(env, { clue, sent }, stay) {
+  const at = Date.now();
+  if (clue.right === undefined) {
+    const { completed } = await stay;
+    // Whoever hung up before has not seen it.
+    if (completed) await noteClue(env, clue, Date.now());
+    return "";
+  }
+  return `${sent.action}, ${clueSaid(clue.right, await noteClue(env, clue, at), clue.sample)}`;
+}
+
 // What every decoy goes through on its way out: the budget, the pacing and
 // the record.
 function hooks(request, env, ctx, rules, policy, said, sent = null) {
@@ -544,6 +559,8 @@ function hooks(request, env, ctx, rules, policy, said, sent = null) {
     onHit: (hit, stay) => {
       // Nothing of the request itself is ever logged.
       const own = isOwn(env, request, hit.ip);
+      const clue = hit.clue ? clueNoted(env, hit, stay) : null;
+      if (clue) ctx.waitUntil(clue);
       console.log("labyrinth", JSON.stringify({ kind: hit.kind, tool: hit.tool, site: hit.site, delayMs: hit.delayMs }));
       const c = who();
       // Without pacing the kind of bot is still worth recording.
@@ -576,13 +593,13 @@ function hooks(request, env, ctx, rules, policy, said, sent = null) {
       const payload = env.LABYRINTH_DB && !head ? import("./payloads.js").then(({ keepPayload }) => keepPayload(env, request, { sent, family: ["shell", "import"].includes(hit.kind) ? hit.kind : (hit.sent && hit.sent.family) || "", attack, made, bait, caught: before, all: isOpen(url.hostname), plant: plantedIn(env, request, url, sent, hit) })).catch((err) => (console.log("labyrinth", "payload not kept:", String(err && err.name)), 0)) : 0;
       // Stored once the scanner has left, so the row says how long it stayed.
       ctx.waitUntil(
-        Promise.all([stay, payload]).then(([how, id]) => {
+        Promise.all([stay, payload, clue]).then(([how, id, said]) => {
           // An answer that was not paced says nothing about patience.
           if (known && !head && hit.pace.tag && !hit.pace.tag.startsWith("maze:")) {
             const kept = patienceOf().note(known, { plannedMs: hit.delayMs, meantMs: hit.pace.meant || hit.meantMs, ...how, lead: hit.pace.tag.startsWith("lead:") }, longest);
             if (kept) ctx.waitUntil(kept);
           }
-          return recordHit(isNodeRole(env) ? sendingSoon(env, ctx, number) : env, { ...hit, ...how, readMs, made, payload: id }, request, c);
+          return recordHit(isNodeRole(env) ? sendingSoon(env, ctx, number) : env, { ...hit, ...(said && { sent: { ...hit.sent, action: said } }), ...how, readMs, made, payload: id }, request, c);
         })
       );
     },
@@ -774,13 +791,17 @@ export const JOBS = [
   }],
 ];
 export const OFTEN = "*/3 * * * *";
+// Another clock, for opening each page once after an update (page-check.js). It takes nothing from the jobs.
+export const EVERY_MINUTE = "* * * * *";
 
 export async function labyrinthScheduled(controller, rawEnv, ctx) {
   const plain = settings(rawEnv) || {};
   if (isNodeRole(plain)) return (await import("./node.js")).nodeScheduled(plain, (controller && controller.scheduledTime) || Date.now());
   if (!isDashboardRole(plain) || !plain.LABYRINTH_KV) return;
-  const env = await (await import("./accounts.js")).withAccounts(await (await import("./mine.js")).loadMine((await import("./fresh.js")).withFresh(plain)));
+  const whole = async () => (await import("./accounts.js")).withAccounts(await (await import("./mine.js")).loadMine((await import("./fresh.js")).withFresh(plain)));
   const now = (controller && controller.scheduledTime) || Date.now();
+  if (controller && controller.cron === EVERY_MINUTE) return (await import("./page-check.js")).checkPages(plain, now, whole);
+  const env = await whole();
   // An installation that still calls once an hour gets all of it in one go.
   const jobs = controller && controller.cron === OFTEN ? JOBS.slice(Math.floor(new Date(now).getUTCMinutes() / 3), Math.floor(new Date(now).getUTCMinutes() / 3) + 1) : JOBS;
   const { watched } = await import("./runs.js");

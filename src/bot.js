@@ -32,7 +32,8 @@ import { normalizeOutside, switchesOf, askingOf, lookUp } from "./outside.js";
 import { findIn, onIpsum } from "./ipsum.js";
 
 // The number of what was sent, of this account only: in another one it means something else.
-const PAYLOAD = "if(double10 < 2, double20, 0) AS payload";
+// Both sides of an if() have to be the same kind of number for Analytics Engine, and a plain 0 is not.
+const PAYLOAD = "if(double10 < 2, double20, double20 * 0) AS payload";
 
 const ADDRESS = /^[0-9a-f:.]{3,45}$/;
 const TOKEN = /^[0-9a-f]{20}$/;

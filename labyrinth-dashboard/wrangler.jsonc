@@ -70,7 +70,9 @@
 
   // What the dashboard does by itself, one short run every three minutes, each with
   // a task of its own: the free plan allows a run 10 ms of CPU and 50 outside requests.
-  "triggers": { "crons": ["*/3 * * * *"] },
+  // The second clock opens each page once after an update, and the Settings say under Health
+  // if one is broken. Take it out before you go back to a dashboard older than 0.119.0.
+  "triggers": { "crons": ["*/3 * * * *", "* * * * *"] },
 
   // Keeps recent logs. Cloudflare's own line about each call is left out: it has the
   // whole address in it, and with it what a bot wrote there.

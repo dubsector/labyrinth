@@ -14,7 +14,7 @@ import { FRAME_MARK, has, numbers, world } from "./world.js";
 import { PORTAL_BOX, addressIn, boxDecoy, inBox } from "./fetch-box.js";
 import { inLine, lineDecoy } from "./line.js";
 import { PORTAL_SCRIPT } from "./portal-map.js";
-import { HTML_ANSWER, fieldsOf, lockedOut, pass, readPass, sortOf, staffPage, wasWrong } from "./signin.js";
+import { CUSTOMER, HTML_ANSWER, fieldsOf, firstStep, lockedOut, pass, readPass, secondStep, sortOf, staffPage, wasWrong } from "./signin.js";
 import { waitOf } from "./waits.js";
 
 const DOOR = /^\/portal\/?$/;
@@ -28,10 +28,9 @@ export const PORTAL_SENDS = DOOR;
 export const isPortal = (pathname) => DOOR.test(pathname) || ROOM.test(pathname) || LINE.test(pathname) || PORTAL_BOX.test(pathname) || ASSIST.test(pathname);
 
 const COOKIE = "portal_session";
-const LOGIN = (host) => ({ family: "customer login", host, size: 8 });
 // For the settings file (trap.js), marked like every planted key.
-export const customerLogin = (secret, host, tag, now) => ({ test_customer: String(busiest(now).customer.id), test_password: `cust-${plant(secret, { ...LOGIN(host), place: placeNumber("json"), tag })}` });
-const readLogin = (secret, host, { username = "", password = "" }, id) => (username.trim() === String(id) && /^cust-/.test(password) ? dig(secret, LOGIN(host), password.slice(5)) : null);
+export const customerLogin = (secret, host, tag, now) => ({ test_customer: String(busiest(now).customer.id), test_password: `cust-${plant(secret, { ...CUSTOMER(host), place: placeNumber("json"), tag })}` });
+const readLogin = (secret, host, { username = "", password = "" }, id) => (username.trim() === String(id) && /^cust-/.test(password) ? dig(secret, CUSTOMER(host), password.slice(5)) : null);
 
 // Whether somebody is signed in.
 export const inPortal = (request, secret, home, now) => Boolean(readPass(secret, home.toLowerCase().replace(/^www\./, ""), "portal", (new RegExp(`(?:^|;\\s*)${COOKIE}=([^;\\s]{1,80})`).exec(request.headers.get("cookie") || "") || [])[1], Math.floor(now / 1000)));
@@ -185,9 +184,15 @@ export function portalReply(sent, ctx) {
   const locked = lockedOut(who, seconds);
   if (locked) return answer(door(locked.line), { form: true, status: 429, quick: true, action: "too many tries", headers: locked.headers });
   const typed = fieldsOf(sent);
+  // The code that is described in words (signin.js).
+  const step = { to: "/portal", who, draw: (form) => answer(drawn("Second step", `<div class="card">\n${form}\n</div>`), { form: true }) };
+  const second = typed.ticket ? secondStep(ctx, host, typed, step) : null;
+  if (second) return second;
   const used = readLogin(secret, host, typed, busiest(seconds * 1000).customer.id);
   const stays = waitOf("customer");
   if (used) return { ...goTo(303, "/portal/home", "signed in as a customer", { "set-cookie": `${COOKIE}=${pass(secret, host, "portal", seconds + stays, 0, 0)}; Path=/portal; Max-Age=${stays}; HttpOnly; Secure; SameSite=Lax` }), used };
+  const clued = firstStep(ctx, host, typed, step);
+  if (clued) return clued;
   wasWrong(who, seconds);
   return answer(door("Sign-in failed."), { form: true, status: 401, slow: true, action: `sign-in failed: ${ctx.via ? "a marked password from elsewhere" : sortOf(typed)}` });
 }

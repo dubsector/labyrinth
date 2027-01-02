@@ -56,6 +56,10 @@ export const BOTS = [
     crawler: { about: "Reads pages for Mistral's AI", lists: ["https://mistral.ai/mistralai-index-ips.json"], names: ["MistralAI-Index", "MistralAI-Training"] },
     asked: { about: "Fetches a page for somebody who uses Mistral's AI", lists: ["https://mistral.ai/mistralai-user-ips.json"], names: ["MistralAI-User"] },
   }),
+  { name: "Reflection AI", kind: AI, re: /reflectionbot/i, about: "Reads pages for Reflection AI's models", at: ["reflection.ai"], lists: ["https://reflection.ai/bot/ips.json"] },
+  // It publishes no addresses, and signs what it asks for instead.
+  { name: "Exa", kind: AI, re: /exasearchbot/i, about: "Reads pages for a search engine that AIs use", at: ["exa.ai"] },
+  ...roles("Exa", { at: ["exa.ai"] }, { asked: { about: "Fetches a page for somebody who uses Exa", names: ["ExaUser"] } }),
   { name: "Common Crawl", kind: AI, re: /ccbot/i, about: "Copies the web for research and AI training", at: ["commoncrawl.org"], lists: ["https://index.commoncrawl.org/ccbot.json"] },
   { name: "Amazon", kind: AI, re: /amazonbot/i, about: "Reads pages for Alexa and Amazon's AI", at: ["amazonbot.amazon"] },
   { name: "ByteDance", kind: AI, re: /bytespider/i, about: "Reads pages for the makers of TikTok", at: ["bytedance.com"] },
@@ -82,6 +86,15 @@ export const makerIn = keptFor(function (userAgent) {
   }
   return null;
 });
+// The bot of a company that makes AI that a user agent says it is, or null. Google and
+// Meta send the same bots for search and for links that people share, so theirs are none.
+const MAKES_AI = new Set(["OpenAI", "Anthropic", "Perplexity", "Mistral", "Exa"]);
+export function aiBot(userAgent) {
+  const bot = userAgent && makerIn(userAgent);
+  return bot && (bot.kind === AI || MAKES_AI.has(bot.maker) || bot.names?.includes("Google-Agent")) ? bot : null;
+}
+// The names those bots give, to look for them in the records.
+export const AI_NAMES = ["CCBot", "Amazonbot", "Bytespider", "Reflectionbot", "ExaSearchBot", "Google-Agent", ...BOTS.filter((b) => MAKES_AI.has(b.maker)).flatMap((b) => b.names || [])];
 // Whose site a link leads to, if it is one of theirs.
 export const makerAt = (host) => (BOTS.find((b) => b.maker && b.at.some((d) => host === d || host.endsWith(`.${d}`))) || { maker: "" }).maker;
 // Whose own network this is. More than its crawlers may come from there: what

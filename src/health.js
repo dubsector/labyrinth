@@ -13,7 +13,7 @@ import { normalizeKnown } from "./known.js";
 import { normalizeWanted } from "./wanted.js";
 import { cleanHost, normalizeSites, oneSite } from "./sites-list.js";
 import { vaultNow, sickVault } from "./moved.js";
-import { CHECKS, askRuns } from "./runs.js";
+import { CHECKS, askRuns, isView } from "./runs.js";
 
 const HOUR = 3600;
 const DAY = 86400;
@@ -61,7 +61,7 @@ export function sickRuns(runs, now) {
   const all = Object.keys(CHECKS).filter((name) => runs.has(name));
   const late = all.filter((name) => stateOf(name, runs.get(name), now) === "late");
   // All of them at once is one thing: nothing is started any more.
-  if (late.length && late.length === all.length) return [{ id: "all", title: "Nothing runs any more", about: "Cloudflare no longer starts what Labyrinth does by itself. Look at the Worker's Cron Triggers.", since: Math.max(...all.map((name) => runs.get(name).began)) }];
+  if (late.length && late.length === all.filter((name) => !isView(name)).length) return [{ id: "all", title: "Nothing runs any more", about: "Cloudflare no longer starts what Labyrinth does by itself. Look at the Worker's Cron Triggers.", since: Math.max(...all.map((name) => runs.get(name).began)) }];
   // The experiments run inside the maze's own piece. Stopped together, it was them that took too long.
   const cut = (name) => runs.has(name) && runs.get(name).ended < runs.get(name).began;
   const inside = cut("maze") && cut("experiments") && Math.abs(runs.get("maze").began - runs.get("experiments").began) < HEALTH.late;
@@ -70,7 +70,7 @@ export function sickRuns(runs, now) {
     const state = stateOf(name, run, now);
     if (state === "late") return [{ id: `run:${name}`, title: `${CHECKS[name][0]} did not run`, about: "", since: run.began }];
     if (state !== "bad") return [];
-    return [{ id: `run:${name}`, title: / are gone\. /.test(run.error) ? `${CHECKS[name][0]} is nearly used up` : `${CHECKS[name][0]} fails`, about: run.ended < run.began ? "It was stopped partway" : run.error, since: run.good || run.began }];
+    return [{ id: `run:${name}`, title: / are gone\. /.test(run.error) ? `${CHECKS[name][0]} is nearly used up` : `${CHECKS[name][0]} ${isView(name) ? "is broken" : "fails"}`, about: run.ended < run.began ? "It was stopped partway" : run.error, since: run.good || run.began }];
   });
 }
 

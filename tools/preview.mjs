@@ -25,7 +25,7 @@ import { drawWay, WAY_CSS } from "../src/way.js";
 import { drawTrials, TRIALS_CSS } from "../src/experiments.js";
 import { PLACES } from "../src/places.js";
 import { decisionOf, drawWanted, WANTED_CSS, WANTED_JS } from "../src/wanted.js";
-import { drawKnown, KNOWN_CSS, SCORES_JS as KNOWN_JS } from "../src/known.js";
+import { drawKnown, verdictsOf, KNOWN_CSS, SCORES_JS as KNOWN_JS } from "../src/known.js";
 import { drawBot, factsToShare, BOT_CSS } from "../src/bot.js";
 import { normalizeRules } from "../src/rules.js";
 import { forOwner } from "../src/suggest.js";
@@ -242,8 +242,24 @@ const range = "7d";
 // Which addresses have a badge.
 const marks = new Map([["192.0.2.14", 1], ["198.51.100.77", 2], ["203.0.113.9", 3], ["192.0.2.1", 1], ["203.0.113.2", 2], ["198.51.100.41", 1], ["203.0.113.50", 2]]);
 const results = answers(world({ now, days: RANGES[range].days, probes: 420 }), { bucket: RANGES[range].bucket, earlier: world({ now: now - RANGES[range].days * 86400, days: RANGES[range].days, probes: 300, seed: 9 }) });
-// QUIET=1: nobody followed a hint, as on most sites on most days.
-if (process.env.QUIET) results.followed = { rows: [] };
+// QUIET=1: nobody followed a written hint, as on most sites on most days.
+if (process.env.QUIET) results.followed = { rows: results.followed.rows.filter((r) => !(Number(r.flags) & 2)) };
+// Made-up attackers: some that work like an AI, and some that only gave the name of one.
+const aiSigns = {
+  "192.0.2.14": { tool: "agent-like", why: ["agent"], act: "routes", programs: ["a real browser"], prints: 23 },
+  "198.51.100.77": { tool: "agent-like", why: ["agent"], act: "password", programs: ["curl", "python-requests"] },
+};
+const aiRow = (ip, org, n, more) => ({ ip, asn: "64500", org, n, last: now - n * 9, tool: "", ua: "Mozilla/5.0 (X11; Linux x86_64) Chrome/144.0.0.0 Safari/537.36", found: 1, tried: 0, password: 0, hint: 0, ...more });
+results.ais = { rows: [
+  aiRow("192.0.2.14", "Example Hosting Ltd", 1204, { password: 1, tried: 1 }),
+  aiRow("198.51.100.77", "Sample Cloud LLC", 318, { password: 1 }),
+  aiRow("203.0.113.47", "Example Broadband", 212, { password: 1, clue: 1, answered: 1, fast: 1 }),
+  aiRow("203.0.113.58", "Sample Cloud LLC", 40, { password: 1, clue: 1, answered: 1, slow: 1 }),
+  ...[61, 62, 63].map((n) => aiRow(`203.0.113.${n}`, "Example Hosting Ltd", 30, { password: 1, clue: 1 })),
+  ...(process.env.QUIET ? [] : [aiRow("2001:db8:7::21", "Example Broadband", 96, { hint: 1 })]),
+  ...Array.from({ length: 5 }, (_, i) => aiRow(`2001:db8:5::${i + 1}`, "Sample Cloud LLC", 4, { ua: "ChatGPT-User/1.0" })),
+] };
+const aiDoc = { v: 2, at: now, bots: [{ name: "Says it's ChatGPT-User", kind: "Sent by a person", role: "", ips: Object.fromEntries([1, 2, 3, 4, 5].map((i) => [`2001:db8:5::${i}`, ["fake", now, "", "OpenAI, asked by a person"]])) }] };
 // Two more accounts, made up: one that reports, and one that went quiet on an old version.
 const others = [
   { id: 1, name: "Second account", sites: ["shop.example.net", "example.net"], daily: 15000, taken: 1284, dropped: 0, gone: 0, heard: Math.floor(Date.now() / 1000) - 40, version: TRAP_VERSION },
@@ -254,7 +270,7 @@ const drawActivity = (choice = "") => page(
   "Labyrinth",
   heading(session, "/lab", "home", { learn: waitingCount }) +
     choice +
-    render({ key: range, range: RANGES[range], site: "", results }, { base: "/lab", botPage: "/lab/bot", marks, exportBase: "/lab/export", rules, hiding: false, now }),
+    render({ key: range, range: RANGES[range], site: "", results }, { base: "/lab", botPage: "/lab/bot", marks, verdicts: verdictsOf(aiDoc), signs: aiSigns, exportBase: "/lab/export", rules, hiding: false, now }),
   { css: REPORT_CSS, script: REPORT_JS, nonce: "preview" }
 );
 
@@ -418,6 +434,8 @@ const steps = [
   step(5, "/backup/site-backup.tar", "big", 118000, { stayed: 0 }),
   step(8, "/backup/site-backup.tar", "big", 117000, { stayed: 0 }),
   step(12, "/wp-login.php", "login", 16000, { sent: "POST|login|login refused|login", lure: 20, flags: 0, token: marked }),
+  step(14, "/login", "login", 900, { sent: "POST|signin|a planted password from elsewhere, clue 1 shown|login" }),
+  step(14.1, "/sso/verify", "login", 800, { sent: "POST|signin|both steps done with a planted password from elsewhere, clue 1 right in time, 6 s of 15|login" }),
   step(24, "/vault-{t}/", "index", 12000, { lure: 10, flags: 11, token: marked }),
 ].reverse();
 const total = steps.reduce((sum, s) => sum + s.ms, 0);
@@ -474,9 +492,10 @@ const changed = [
   [30, session.email, "added sam@example.com as Viewer"], [31, session.email, "added maya@example.com as Analyst"], [50, session.email, "turned Shodan on"],
 ].map(([h, who, what]) => ({ at: now - h * 3600, who, what }));
 // Health: one that keeps failing, one number that fell to nothing, and the rest well.
-const { CHECKS } = await import("../src/runs.js");
+const { CHECKS, isView } = await import("../src/runs.js");
+const { DASHBOARD_VERSION } = await import("../src/version.js");
 const SAID = { "known bots": "15 bots, 102 addresses checked", campaigns: "25 campaigns, 212 addresses", "most wanted": "10 of 212 addresses ranked", allowance: "16204 of 100000 requests today", store: "today 21040 of 100000 reads, 212 of 1000 writes; before: 30112 and 341, 28754 and 302, 26980 and 288", cisa: "1867 holes on the list, 48 of them known here", ipsum: "168204 addresses", "outside lookups": "12 looked up, 4 waiting", "the key": "works", maze: "nothing new", "newer version": "this is the newest", history: "saved 2026-12-26: 4579 probes", "hourly run": "bait: 12 paths worth trapping" };
-const runOf = (name) => ({ name, began: now - 1500, ended: now - 1500, good: now - 1500 - (CHECKS[name][2] > 1 ? 3600 : 0), bad: 0, state: "good", note: SAID[name] || "nothing new", error: "" });
+const runOf = (name) => ({ name, began: now - 1500, ended: now - 1500, good: now - 1500 - (CHECKS[name][2] > 1 ? 3600 : 0), bad: 0, state: "good", note: isView(name) ? DASHBOARD_VERSION : SAID[name] || "nothing new", error: "" });
 const health = {
   now,
   vault: { vault: true, old: 1840, left: 610, open: 0, plain: 0 },

@@ -156,6 +156,7 @@ export function answers(probes, { bucket = 6 * HOUR, recent = 300, earlier = [] 
     paths: { rows: counted((p) => `${p.path}\n${p.kind}`, (p) => ({ k: p.path, kind: p.kind, n: 0, ms: 0 })) },
     traps: { rows: k("kind").sort((a, b) => b.ms - a.ms) },
     clients: { rows: counted((p) => `${p.ip}\n${p.tool}\n${p.ua}\n${p.sig}`, (p) => ({ ip: p.ip, worn: p.worn || 0, bare: p.bare || 0, mute: p.mute || 0, tool: p.tool, ua: p.ua, sig: p.sig, stack: p.stack, n: 0, ms: 0 })) },
+    ais: { rows: [] },
     asks: { rows: counted((p) => `${p.ip}\n${p.path}\n${p.kind}`, (p) => ({ ip: p.ip, path: p.path, kind: p.kind, n: 0, ms: 0 })) },
     reach: {
       rows: grouped(
@@ -200,6 +201,7 @@ export function answers(probes, { bucket = 6 * HOUR, recent = 300, earlier = [] 
 // text and answers from the above. For the timing script, which goes through
 // report() exactly as a real request does.
 const TELLS = [
+  ["blob4 LIKE '%CCBot%'", "ais"],
   ["AS before, max(toUnix", "seen"],
   ["SELECT blob5 AS asn, blob6 AS org, SUM", "networks"],
   ["AS began", "was"],

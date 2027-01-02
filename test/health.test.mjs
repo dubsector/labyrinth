@@ -217,7 +217,8 @@ test("every piece of a day's runs that is to be looked at is written down", asyn
   }
   const seen = [...(await readRuns(env)).keys()];
   // These wait for the day's own steps, and those for the numbers. What is worked out for
-  // all accounts runs only where another one is connected (all-accounts.test.mjs).
-  assert.deepEqual(Object.keys(CHECKS).filter((name) => !seen.includes(name) && !["history", "raw copy"].includes(name) && !name.endsWith(", all accounts")), []);
+  // all accounts runs only where another one is connected (all-accounts.test.mjs). The pages have
+  // a clock of their own (page-check.test.mjs).
+  assert.deepEqual(Object.keys(CHECKS).filter((name) => !seen.includes(name) && !["history", "raw copy"].includes(name) && !name.endsWith(", all accounts") && !name.startsWith("page:")), []);
   assert.ok(!seen.some((name) => name.endsWith(", all accounts")));
 });

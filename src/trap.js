@@ -770,7 +770,7 @@ const WAITING_NAMES = new Set(["api", "backup", "ci"]);
 // Those of them where settings files of all kinds are there (settingsDecoy() in more-names.js).
 const FILED = new Set(["backup", "ci"]);
 // "quick" for what would go out at once, "lead" for a page that leads on, else "". Being over the limit of the day stays quick.
-const followsOn = (decoy, { part, api, wild }, status) => (!(wild === true && api && world.story && WAITING_NAMES.has(part)) || status === 304 || status === 429 || decoy.plain ? "" : decoy.quick ? "quick" : decoy.leads === undefined ? "" : "lead");
+const followsOn = (decoy, { part, api, wild }, status) => (!(wild === true && api && world.story && WAITING_NAMES.has(part)) || status === 304 || status === 429 || decoy.plain || decoy.clue ? "" : decoy.quick ? "quick" : decoy.leads === undefined ? "" : "lead");
 
 // Send a decoy, whoever made it: ask whether it may go out, settle how long it
 // takes, report it, and trickle it. What a request that sent something gets
@@ -949,6 +949,7 @@ export function serve(request, url, made, options = {}, { steps = 0, via = null,
           pace: paced,
           unknown,
           ...(action ? { sent: { method, family: big ? "download" : decoy.family || "", action } } : {}),
+          ...(decoy.clue ? { clue: decoy.clue } : {}),
           tests: decoy.tests || 0,
           trial: trial ? codeOf(trial.part, counted(trial.given), lead ? trial.shows : trial.shows.filter((id) => id !== "lead"), first) : first ? codeOf("front", counted(first), ["wait"]) : 0,
           ways,

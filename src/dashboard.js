@@ -629,6 +629,23 @@ const PAGES = {
   export: { refuse: true, logs: (asked) => `downloaded ${Object.hasOwn(FILES, asked.get("what") || "") ? FILES[asked.get("what")] : "raw data"}${asked.has("all") && asked.get("what") === "experiment-texts" ? ", with those in use" : ""}`, show: async (request, env, context) => (await import("./export.js")).exportPage(request, env, context) },
 };
 
+// Draws a page for the check after an update (page-check.js) and gives back its status and
+// nothing else. No address leads here: only the Worker's own clock asks for it.
+export async function drawn(env, name, query) {
+  const base = dashboardBase(env);
+  const pages = dashboardPages(base);
+  const url = new URL(`https://${String(env.LABYRINTH_DASHBOARD_HOST || "").trim() || "localhost"}${pages[name]}?${query}`);
+  let shown = env;
+  if (env.LABYRINTH_ACCOUNT) {
+    const { SHOWN, chosenAccount } = await import("./accounts.js");
+    if (SHOWN.includes(name)) shown = ofAccount(env, chosenAccount(env, ""));
+  }
+  const session = { email: "", role: "owner", name: "" };
+  const answer = await PAGES[name].show(new Request(url), shown, { url, session, token: "", base, home: pages.home, pages, form: null });
+  if (answer.body) await answer.body.cancel();
+  return answer.status;
+}
+
 const FILES = {
   probes: "every probe", misses: "every miss", addresses: "the list of addresses", columns: "the list of columns",
   "experiment-visitors": "research data: visitors", "experiment-days": "research data: sums of each day", "experiment-plans": "research data: who got what", "experiment-log": "research data: what was changed", "experiment-choices": "research data: all ways", "experiment-texts": "research data: lines that Claude wrote", "experiment-notes": "research data: the weekly notes", "experiment-note": "a weekly note", "experiment-columns": "the meanings of the research data",
