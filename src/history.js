@@ -211,11 +211,13 @@ export function draw([[total], days, sites, bots, providers, countries, decoys, 
     card("The last week", `<ul>${recap(days, week).map((line) => `<li>${line}</li>`).join("")}</ul>`, "full") +
     (best.length ? card("Highlights of the last seven days", `<ul>${best.map((line) => `<li>${line}</li>`).join("")}</ul>`, "full") : "") +
     card(`Probes per ${weekly ? "week" : "day"}`, timeline([...sums].map(([t, n]) => ({ t, n })), { days: Math.max(span, 1), bucket, per: weekly ? "week" : "day" }, stamp(newest)), "full") +
+    `<div class="grid full pack">` +
     card("Kinds of bot", bars(labelled(bots, (k) => kindLabel(k || "(none)")))) +
     card("Providers", bars(labelled(providers))) +
     card("Countries", bars(labelled(countries))) +
     card("Time wasted by trap", bars(labelled(decoys, trapName), duration)) +
     (sites.length > 1 ? card("Sites", bars(labelled(asSites(sites), (k) => nameOf(names, k)))) : "") +
+    "</div>" +
     card(
       "Day by day",
       table(

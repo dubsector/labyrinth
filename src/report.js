@@ -957,7 +957,7 @@ export function render({ key, range, site, results, picked = null }, { base, bot
         return timeline(rows, wastedPer, now, WASTED, marks) + (marks.size ? note("A line marks when a new version of the maze went live. Point at it to see which.") : "");
       })
     ) +
-    "</div>" +
+    `</div><div class="grid full pack">` +
     card(
       "Time wasted by trap",
       guarded(results.traps, (rows) =>
@@ -972,6 +972,7 @@ export function render({ key, range, site, results, picked = null }, { base, bot
     card("Countries", guarded(results.countries, () => bars(linked("country", topRows(countries.slice(0, 12)))) || empty)) +
     (range.days < 90 ? later("latest", "back", "New and returning (IPs)", cameBack) : "") +
     later("who", "paths", "Top paths", topPaths) +
+    "</div>" +
     later("who", "visitors", "", visited, "full") +
     later("latest", "latest", "Latest probes", latest, "full") +
     later("busiest", "busiest", "Busiest IPs", busiest, "full") +
@@ -1012,6 +1013,8 @@ async function remembered(run, options) {
 
 export const REPORT_CSS =
   `.card[data-piece]{min-height:20rem}.card[data-piece][hidden]{display:none}` +
+  // Boxes of different heights, laid without gaps (lay in the script).
+  `.pack.laid{grid-auto-rows:1px;row-gap:0;margin-bottom:-1.25rem}.pack.laid>.card{margin-bottom:1.25rem}` +
   `.tiles,.grid{transition:opacity .12s}[aria-busy=true] .tiles,[aria-busy=true] .grid{opacity:.4;pointer-events:none}` +
   `.filters{display:flex;flex-wrap:wrap;gap:.75rem 1.5rem;margin:0 0 1.25rem}` +
   SEG_CSS +
@@ -1062,10 +1065,87 @@ export const REPORT_CSS =
 // page only ever goes back in through textContent, so nothing a scanner sent
 // can turn into markup here either.
 //
+// The script that lays boxes of different heights without gaps, at any width and with
+// lists of any length. Without it they stand in ordinary rows.
+export const LAY_JS = `
+// Which box goes to which column: the shortest one so far, and then whatever makes
+// the tallest column shorter.
+function share(tall, count) {
+  const sums = Array(count).fill(0);
+  const at = tall.map((h) => { const c = sums.indexOf(Math.min(...sums)); sums[c] += h; return c; });
+  for (let again = true, left = 60; again && left; left--) {
+    again = false;
+    const top = Math.max(...sums), from = sums.indexOf(top);
+    let best = top, todo = null;
+    for (let i = 0; i < tall.length; i++) if (at[i] === from) for (let c = 0; c < count; c++) if (c !== from) {
+      for (let j = -1; j < tall.length; j++) if (j < 0 || at[j] === c) {
+        const less = tall[i] - (j < 0 ? 0 : tall[j]);
+        const now = Math.max(top - less, sums[c] + less);
+        if (now < best) { best = now; todo = [i, j, c, less]; }
+      }
+    }
+    if (todo) {
+      const [i, j, c, less] = todo;
+      at[i] = c;
+      if (j >= 0) at[j] = from;
+      sums[from] -= less;
+      sums[c] += less;
+      again = true;
+    }
+  }
+  const end = Math.max(...sums);
+  const order = [...new Set(at)];
+  return { end, waste: 1 - sums.reduce((all, one) => all + one, 0) / (end * count), has: order.map((c) => tall.map((h, i) => i).filter((i) => at[i] === c)) };
+}
+function lay(pack) {
+  pack.classList.remove("laid");
+  pack.style.gridTemplateColumns = "";
+  const boxes = [...pack.children].filter((el) => !el.hidden);
+  for (const el of boxes) el.style.gridArea = "";
+  const style = getComputedStyle(pack);
+  const fit = style.gridTemplateColumns.split(" ").filter((w) => parseFloat(w) > 0).length;
+  const gap = parseFloat(style.columnGap) || 0;
+  if (fit < 2 || boxes.length < 3) return;
+  const most = Math.min(boxes.length, Math.max(fit, Math.floor((pack.clientWidth + gap) / (340 + gap))));
+  // As many columns as usual, or one that leaves clearly less room empty.
+  let best = null;
+  pack.style.alignItems = "start";
+  for (const count of [fit, ...Array.from({ length: most - fit }, (_, i) => fit + 1 + i), ...(fit > 2 ? [fit - 1] : [])]) {
+    const columns = "repeat(" + count + ",minmax(0,1fr))";
+    pack.style.gridTemplateColumns = columns;
+    const tall = boxes.map((el) => Math.ceil(el.getBoundingClientRect().height + gap));
+    const one = { ...share(tall, count), tall, columns };
+    if (!best || one.waste < best.waste - 0.08) best = one;
+  }
+  pack.style.alignItems = "";
+  pack.style.gridTemplateColumns = best.columns;
+  // What is left at the end of a column is shared by its boxes, so that all end together.
+  best.has.forEach((has, c) => {
+    const left = Math.floor((best.end - has.reduce((all, i) => all + best.tall[i], 0)) / has.length);
+    let row = 1;
+    has.forEach((i, k) => {
+      const next = k === has.length - 1 ? best.end + 1 : row + best.tall[i] + left;
+      boxes[i].style.gridArea = row + " / " + (c + 1) + " / " + next + " / " + (c + 2);
+      row = next;
+    });
+  });
+  pack.classList.add("laid");
+}
+function layAll() {
+  for (const pack of document.querySelectorAll(".pack")) {
+    let wide = pack.clientWidth;
+    lay(pack);
+    new ResizeObserver(() => { if (pack.clientWidth !== wide) { wide = pack.clientWidth; lay(pack); } }).observe(pack);
+    document.fonts.ready.then(() => lay(pack));
+  }
+}
+`;
+
 // Everything that ties the script to what is on the page is in wire(), because
 // the page can be swapped for another range or site without being loaded anew.
 export const REPORT_JS =
   EXPORT_LIB +
+  LAY_JS +
   "\nfunction wire() {\n" +
   TABLE_JS +
   `
@@ -1078,6 +1158,8 @@ for (const el of document.querySelectorAll("time[data-t]")) {
   el.title = el.textContent + " UTC";
   el.textContent = show(Number(el.dataset.t), el.dataset.style);
 }
+
+layAll();
 
 // A phone shows the first six bars of a long list, and the rest when asked.
 for (const rows of document.querySelectorAll(".rows:not(.many)")) {
