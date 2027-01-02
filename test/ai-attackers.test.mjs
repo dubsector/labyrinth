@@ -1,7 +1,7 @@
 // Which attackers were probably an AI, and how sure that is.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { aiAttackers, drawAi, suspectsSql } from "../src/ai-attackers.js";
+import { aiAttackers, suspectsSql } from "../src/ai-attackers.js";
 import { AI_NAMES, aiBot, makerIn } from "../src/makers.js";
 import { knownBot, verdictsOf } from "../src/known.js";
 import { render, RANGES } from "../src/report.js";
@@ -39,8 +39,8 @@ test("only who attacked and shows a sign of AI counts", () => {
   ] });
   assert.deepEqual(ips(what, true), [at(10)]);
   assert.deepEqual(ips(what, false), [at(6), at(2), at(8), at(5)], "the worst first");
-  assert.deepEqual(what.named, { fake: 1, open: 1 });
-  assert.match(what.found.find((a) => a.ip === at(6)).why[0], /47 different programs/);
+  assert.equal(what.named, 2);
+  assert.match(what.found.find((a) => a.ip === at(6)).why[0], /47 programs/);
   assert.match(what.found.find((a) => a.ip === at(2)).why[0], /really is OpenAI crawler/);
 });
 
@@ -51,29 +51,33 @@ test("several programs from one address are one attacker", () => {
 
 test("the question names only addresses, and stays short enough", () => {
   const signs = Object.fromEntries([["1') OR ('1'='1", agent], ...Array.from({ length: 300 }, (_, i) => [`2001:db8:1111:2222:3333:4444:5555:${(i + 4096).toString(16)}`, agent])]);
-  const sql = suspectsSql({ from: "FROM labyrinth WHERE timestamp > NOW() - INTERVAL '7' DAY", signs, verdicts });
+  const sql = suspectsSql({ time: "toUnixTimestamp(timestamp)", from: "FROM labyrinth WHERE timestamp > NOW() - INTERVAL '7' DAY", signs, verdicts });
   assert.ok(!sql.includes("'1'='1"));
   assert.ok(!/double\d+ IN/.test(sql), "Analytics Engine refuses whole numbers in a list for a double");
   assert.ok(sql.length < 9000, String(sql.length));
-  assert.ok(suspectsSql({ from: "FROM x WHERE 1", verdicts }).includes(`index1 IN ('${at(5)}')`));
+  assert.ok(suspectsSql({ time: "t", from: "FROM x WHERE 1", verdicts }).includes(`index1 IN ('${at(5)}')`));
 });
 
-test("the box says why, links each address, and escapes what came from outside", () => {
-  const what = aiAttackers({ verdicts, signs: { [at(6)]: agent }, rows: [row(6, { org: "<b>x", password: 1, n: 1719 }), row(3, { ua: ASKED, found: 1 }), row(4, { ua: EXA, found: 1 })] });
-  const html = drawAi(what, (ip) => `<a href="/bot?ip=${ip}">${ip}</a>`);
+const followed = (n, more = {}) => ({ ip: at(n), tool: "", ua: BROWSER, sig: "", stack: "", asn: "64500", org: "Example Net", lure: 20, flags: 1, token: "", n: 1, last: 1799990000, ...more });
+const page = (rows, ais) => render({ key: "7d", range: RANGES["7d"], site: "", results: { ...answers(world({ now: 1800000000, probes: 60 })), followed: { rows }, ais } }, { base: "/lab", botPage: "/lab/bot", verdicts, signs: { [at(6)]: agent, [at(7)]: agent }, now: 1800000000 });
+const box = (rows, ais) => (/<section data-card="visitors"[\s\S]*?<\/section>/.exec(page(rows, ais)) || [""])[0];
+
+test("the box keeps its table, with the AI attackers first in it", () => {
+  const html = box([followed(9), followed(6), followed(6, { lure: 4 })], { rows: [row(6, { password: 1, n: 1719 }), row(7, { found: 1, org: "<b>x", last: 5 }), row(3, { ua: ASKED, found: 1 })] });
+  assert.match(html, /<h2>AI attackers<\/h2><p class="lead"><b>0<\/b> proven and <b>2<\/b> likely\. 0 of \d+ bots followed a written hint\.<\/p>/);
+  const rows = html.split("<tr>").slice(2).map((r) => [/bot\?ip=([\d.]+)/.exec(r)[1], /AI, likely/.test(r)]);
+  assert.deepEqual(rows, [[at(6), true], [at(6), true], [at(7), true], [at(9), false]]);
+  assert.match(html, /title="Looked like 47 programs in an hour, read about the API, then used it\."/);
+  assert.match(html, /Read fake secrets</);
   assert.ok(html.includes("&lt;b&gt;x") && !html.includes("<b>x"));
-  assert.match(html, /<a href="\/bot\?ip=192\.0\.2\.6">/);
-  assert.match(html, /Used a planted password\. Looked like 47 different programs within an hour, and read the description/);
-  assert.match(html, /1,719 requests/);
-  assert.match(html, /Not counted: 2 attackers only gave the name of an AI bot\./);
-  assert.ok(!drawAi({ found: [], named: { fake: 0, open: 0 } }, String).includes("Not counted"));
+  assert.match(html, /1 more attacker only gave an AI's name/);
 });
 
-test("the page shows it, and says so when the question failed", () => {
-  const results = answers(world({ now: 1800000000, probes: 60 }));
-  const page = (ais) => render({ key: "7d", range: RANGES["7d"], site: "", results: { ...results, ais } }, { base: "/lab", botPage: "/lab/bot", signs: { [at(6)]: agent }, now: 1800000000 });
-  assert.match(page({ rows: [row(6, { found: 1 })] }), /<h2>AI attackers<\/h2>.*href="\/lab\/bot\?ip=192\.0\.2\.6"/s);
-  assert.match(page({ rows: [], error: "no" }), /<h2>AI attackers<\/h2><p class="empty">Query failed/);
+test("with nobody to list it is a line in the box before, as it was", () => {
+  const html = page([], { rows: [] });
+  assert.ok(!box([], { rows: [] }));
+  assert.match(html, /<h2 class="next">AI attackers<\/h2><p class="lead"><b>0<\/b> proven and <b>0<\/b> likely/);
+  assert.match(box([followed(9)], { rows: [], error: "no" }), /could not be looked up just now/);
 });
 
 test("search engines and link previews are no AI, the company crawlers are", () => {

@@ -242,14 +242,14 @@ const range = "7d";
 // Which addresses have a badge.
 const marks = new Map([["192.0.2.14", 1], ["198.51.100.77", 2], ["203.0.113.9", 3], ["192.0.2.1", 1], ["203.0.113.2", 2], ["198.51.100.41", 1], ["203.0.113.50", 2]]);
 const results = answers(world({ now, days: RANGES[range].days, probes: 420 }), { bucket: RANGES[range].bucket, earlier: world({ now: now - RANGES[range].days * 86400, days: RANGES[range].days, probes: 300, seed: 9 }) });
-// QUIET=1: nobody followed a hint, as on most sites on most days.
-if (process.env.QUIET) results.followed = { rows: [] };
+// QUIET=1: nobody followed a written hint, as on most sites on most days.
+if (process.env.QUIET) results.followed = { rows: results.followed.rows.filter((r) => !(Number(r.flags) & 2)) };
 // Made-up attackers: some that work like an AI, and some that only gave the name of one.
 const aiSigns = {
   "192.0.2.14": { tool: "agent-like", why: ["agent"], act: "routes", programs: ["a real browser"], prints: 23 },
   "198.51.100.77": { tool: "agent-like", why: ["agent"], act: "password", programs: ["curl", "python-requests"] },
 };
-const aiRow = (ip, org, n, more) => ({ ip, org, n, tool: "", ua: "", found: 1, tried: 0, password: 0, hint: 0, ...more });
+const aiRow = (ip, org, n, more) => ({ ip, asn: "64500", org, n, last: now - n * 9, tool: "", ua: "Mozilla/5.0 (X11; Linux x86_64) Chrome/144.0.0.0 Safari/537.36", found: 1, tried: 0, password: 0, hint: 0, ...more });
 results.ais = { rows: [
   aiRow("192.0.2.14", "Example Hosting Ltd", 1204, { password: 1, tried: 1 }),
   aiRow("198.51.100.77", "Sample Cloud LLC", 318, { password: 1 }),
