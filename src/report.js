@@ -19,8 +19,7 @@
 import { ARRIVED } from "./store.js";
 import { placeName } from "./planted.js";
 import { esc, grouped, SEG_CSS } from "./shell.js";
-import { aiVisitors, drawAi, AI_CSS } from "./ai-visitors.js";
-import { AI_NAMES } from "./makers.js";
+import { aiAttackers, suspectsSql } from "./ai-attackers.js";
 import { EXPORT_LIB, TABLE_JS, tableTools } from "./tables.js";
 import { providerFor } from "./providers.js";
 import { findPicked, pickOf, pickValue, PICK_LIMIT } from "./picked.js";
@@ -124,7 +123,7 @@ const fromOf = (dataset, range, site, except) => `FROM ${dataset} WHERE timestam
 
 // except is a ready-made piece of WHERE clause from the caller (the owner's
 // own addresses to leave out), or nothing.
-function queries(dataset, range, site, except, only = null, busiest = FOLD_LIMIT, now = 0, time = ARRIVED) {
+function queries(dataset, range, site, except, only = null, busiest = FOLD_LIMIT, now = 0, time = ARRIVED, who = {}) {
   const these = only ? ` AND index1 IN (${only.map((ip) => `'${ip}'`).join(", ")})` : "";
   const recent = fromOf(dataset, range, "", except + these);
   const here = hereOf(site);
@@ -161,9 +160,8 @@ function queries(dataset, range, site, except, only = null, busiest = FOLD_LIMIT
     clients:
       `SELECT index1 AS ip, blob3 AS tool, blob4 AS ua, blob12 AS sig, blob13 AS stack, ${DRESS_SQL}, ${n} ${from} ` +
       `GROUP BY ip, tool, ua, sig, stack ORDER BY n DESC LIMIT ${EACH_LIMIT}`,
-    // Every bot that gives the name of an AI company's. Most ask for very little, so the
-    // list above, which begins with the busiest, can end before them.
-    ais: `SELECT index1 AS ip, blob4 AS ua, ${n} ${from} AND (${AI_NAMES.map((name) => `blob4 LIKE '%${name}%'`).join(" OR ")}) GROUP BY ip, ua ORDER BY n DESC LIMIT ${EACH_LIMIT}`,
+    // Whoever could be an AI that attacks (ai-attackers.js).
+    ais: suspectsSql({ from, time, signs: who.signs, verdicts: who.verdicts }),
     // What each of those that only claim to be a browser asked for, and how far
     // every address got (aims.js).
     asks: `SELECT index1 AS ip, blob1 AS path, blob2 AS kind, ${n} ${from} AND blob3 = '' AND blob10 = '${BROWSER}' GROUP BY ip, path, kind ORDER BY n DESC LIMIT ${EACH_LIMIT}`,
@@ -471,13 +469,19 @@ const has = (r, bit) => (Number(r.flags) & bit) > 0;
 export const lureText = (r) =>
   Number(r.lure) === 20 ? (has(r, 1) ? "Used a marked password" : "Used a marked password shown to someone else") : has(r, 4) ? "Followed two hints in a row" : has(r, 2) ? (has(r, 1) ? "Followed a hint" : "Used a hint shown to someone else") : has(r, 1) ? "Followed a planted link" : "Used a link shown to someone else";
 
-const VISITORS = "Who followed a written hint";
-function luresCard(noted, followed, issued, keys, rules, file, bot, marks, verdicts) {
+const VISITORS = "AI attackers";
+const upper = (words) => words.replace(/^./, (c) => c.toUpperCase());
+// ais is the answer about who could be an AI that attacks (ai-attackers.js). Those come
+// first, and one that followed no lure has a row of its own.
+function luresCard(noted, followed, issued, keys, ais, signs, rules, file, bot, marks, verdicts) {
   if (noted.error || followed.error) return `<p class="empty">Query failed: ${esc(noted.error || followed.error)}</p>`;
   const shown = Number((noted.rows[0] || {}).ips) || 0;
   const rows = followed.rows;
   const used = ((keys && keys.rows) || []).filter((r) => placeName(r.place));
-  if (!shown && !rows.length && !used.length) return `<p class="empty">No bot has been shown a hint yet.</p>`;
+  const { found, named } = aiAttackers({ rows: ais ? ais.rows : [], verdicts, signs });
+  const is = new Map(found.map((a) => [a.ip, a]));
+  const proven = found.filter((a) => a.proven).length;
+  if (!shown && !rows.length && !used.length && !found.length) return `<p class="empty">No bot has been shown a hint yet.</p>`;
   const from = new Map();
   for (const r of (issued && issued.rows) || []) if (!from.has(r.issued) || Number(r.first) < Number(from.get(r.issued).first)) from.set(r.issued, r);
   const people = new Set(rows.filter((r) => has(r, 8)).map((r) => r.ip)).size;
@@ -492,21 +496,22 @@ function luresCard(noted, followed, issued, keys, rules, file, bot, marks, verdi
   };
   const readers = new Set(rows.filter((r) => has(r, 2)).map((r) => r.ip)).size;
   return (
-    `<p class="lead"><b>${fmt(readers)}</b> of ${fmt(shown)} ${shown === 1 ? "bot" : "bots"} followed a written hint.${readers ? "" : " This is one test. 0 does not mean that no AI came."}</p>` +
+    `<p class="lead">${ais && ais.error ? "Who of them was an AI could not be looked up just now." : `<b>${fmt(proven)}</b> proven and <b>${fmt(found.length - proven)}</b> likely.`} ${fmt(readers)} of ${fmt(shown)} ${shown === 1 ? "bot" : "bots"} followed a written hint.</p>` +
     (used.length ? `<p class="lead">Planted keys that were used, by where they lay: ${used.map((r) => `${esc(placeName(r.place))} <b>${fmt(r.ips)}</b>`).join(", ")}.</p>` : "") +
     (people ? `<p class="lead"><b>A person probably looked.</b> ${fmt(people)} ${people === 1 ? "address" : "addresses"} opened a planted address in what looks like an ordinary browser.</p>` : "") +
-    (rows.length
+    (rows.length || found.length
       ? table(
           "lures",
           `lures-${file}`,
-          [{ name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true, sorted: true }, { name: "What it did" }, { name: "By", spare: 3 }, { name: "IP", wide: "clip" }, { name: "Tool", wide: "clip" }, { name: "Provider", wide: "clip", spare: 2 }, { name: "First shown to", wide: "clip" }, { name: "Times", num: true }, { name: "User agent", wide: "line", spare: 1 }],
-          rows.map((r) => {
+          [{ name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true, sorted: !found.length }, { name: "What it did" }, { name: "By", ...(found.length ? {} : { spare: 3 }) }, { name: "IP", wide: "clip" }, { name: "Tool", wide: "clip" }, { name: "Provider", wide: "clip", spare: found.length ? 3 : 2 }, { name: "First shown to", wide: "clip", ...(found.length ? { spare: 2 } : {}) }, { name: "Times", num: true }, { name: "User agent", wide: "line", spare: 1 }],
+          [...found.flatMap((a) => (rows.some((r) => text(r.ip) === a.ip) ? rows.filter((r) => text(r.ip) === a.ip) : [{ ...a, did: upper(a.did[0]) }])), ...rows.filter((r) => !is.has(text(r.ip)))].map((r) => {
             const provider = providerFor(r.asn, r.org);
-            return [{ html: when(r.last), sort: Number(r.last) }, cell(lureText(r)), cell(has(r, 8) ? "Probably a person" : "A program"), addressCell(r.ip, bot, marks), whoCell(shownAs(r.tool, r.ua, rules, text(r.sig), text(r.stack)), verdicts && verdicts.get(text(r.ip))), cell(provider ? provider.name : ""), origin(r), numCell(r.n), longCell(r.ua)];
+            const ai = is.get(text(r.ip));
+            return [{ html: when(r.last), sort: Number(r.last) }, cell(r.did || lureText(r)), ai ? { ...cell(ai.proven ? "AI, proven" : "AI, likely"), title: esc(`${upper(ai.why.join(", "))}.`) } : cell(has(r, 8) ? "Probably a person" : "A program"), addressCell(r.ip, bot, marks), whoCell(shownAs(r.tool, r.ua, rules, text(r.sig), text(r.stack)), verdicts && verdicts.get(text(r.ip))), cell(provider ? provider.name : ""), r.did ? cell("") : origin(r), r.did ? { html: "", sort: 0 } : numCell(r.n), longCell(r.ua)];
           })
         )
       : "") +
-    note(`Some fake files hold a sentence that says where to look next. A simple script can't understand it, so whoever goes there is probably an AI or a person.${people ? " An ordinary browser is taken for a person, though a program can drive one too." : ""}`)
+    note(`${found.length ? "Point at \"AI\" to see why. A person with good tools can look the same." : "A written hint is a sentence in a fake file that says where to look next. A simple script can't understand it."}${named ? ` ${fmt(named)} more ${named === 1 ? "attacker" : "attackers"} only gave an AI's name.` : ""}`)
   );
 }
 
@@ -668,7 +673,7 @@ export async function collect(run, { dataset, range: wanted, site: wantedSite, e
     picked = { ...pick, ...(await (remember ? foundOnce(JSON.stringify([from, pick.of, pick.name]), look) : look())) };
     except += picked.where;
   }
-  const all = queries(dataset, range, site, except, null, piece === "busiest" ? SOURCE_LIMIT + 1 : FOLD_LIMIT, now, time);
+  const all = queries(dataset, range, site, except, null, piece === "busiest" ? SOURCE_LIMIT + 1 : FOLD_LIMIT, now, time, { signs, verdicts });
   await Promise.all(answer(all, part ? part.ask : Object.keys(all)));
   if (part && part.then) {
     const ips = [...new Set(results[part.by].rows.map((r) => text(r.ip)).filter((ip) => ADDRESS.test(ip)))];
@@ -785,9 +790,9 @@ export function render({ key, range, site, results, picked = null }, { base, bot
   const stepAt = new Map(reach ? results.reach.rows.map((r) => [text(r.ip), stepOf({ ...r, pages: pages.get(text(r.ip)) })]) : []);
   const triedIn = new Set(reach ? results.reach.rows.filter((r) => Number(r.tried)).map((r) => text(r.ip)) : []);
   const ofBusiest = (rows, what) => (rows.length >= FOLD_LIMIT ? ` Covers the ${fmt(FOLD_LIMIT)} busiest ${what}.` : "");
-  // A line below the AI visitors, until there is somebody to list.
-  const visitors = draws("who") && results.noted && results.followed ? luresCard(results.noted, results.followed, results.issued, results.keys, rules, file, botPage, marks, verdicts) : "";
-  const quiet = visitors && !results.followed.rows.length;
+  // One line in the box about behavior, until there is somebody to list.
+  const visitors = draws("who") && results.noted && results.followed ? luresCard(results.noted, results.followed, results.issued, results.keys, results.ais, signs, rules, file, botPage, marks, verdicts) : "";
+  const quiet = visitors && !visitors.includes("<table");
 
   // The address of this page with something about it changed, and rows that lead to the
   // page for the bots behind their name.
@@ -825,14 +830,7 @@ export function render({ key, range, site, results, picked = null }, { base, bot
           bars(linked("far", steps)) + note("Each IP counts once, at the furthest step it reached.") +
           (triedIn.size ? '<h2 class="next">At any step</h2>' + bars(linked("far", [{ label, about, n: triedIn.size }]), fmt, Math.max(...steps.map((r) => r.n))) + note("These IPs are in the steps above too.") : "")
         );
-      }) + newsPart(news)
-    );
-  // Who was an AI, and below it the test with the written hints, until there is somebody to list.
-  const ai = () =>
-    named(
-      "ai",
-      "AI visitors",
-      guarded(results.ais && results.ais.error ? results.ais : results.clients, (rows) => drawAi(aiVisitors({ clients: results.ais ? [...results.ais.rows, ...rows] : rows, verdicts, signs, followed: results.followed ? results.followed.rows : [] }), { hiding, cut: rows.length >= EACH_LIMIT })) + (visitors && quiet ? `<h2 class="next">${VISITORS}</h2>${visitors}` : "")
+      }) + newsPart(news) + (visitors && quiet ? `<h2 class="next">${VISITORS}</h2>${visitors}` : "")
     );
   // Whether they had been here before. The longest range has nothing before it.
   const cameBack = () => {
@@ -868,7 +866,7 @@ export function render({ key, range, site, results, picked = null }, { base, bot
       ),
       "full"
     );
-  if (piece === "who") return whatFor() + tools() + howFar() + ai() + topPaths() + visited();
+  if (piece === "who") return whatFor() + tools() + howFar() + topPaths() + visited();
   if (piece === "busiest") return busiest();
 
   const choice = (href, label, current) => `<a href="${href}"${current ? ` aria-current="true"` : ""}>${label}</a>`;
@@ -967,7 +965,6 @@ export function render({ key, range, site, results, picked = null }, { base, bot
     later("who", "after", "What they were after", whatFor) +
     later("who", "tools", "Tools", tools) +
     later("who", "far", "How far they got (IPs)", howFar) +
-    later("who", "ai", "AI visitors", ai) +
     // Two short ones above each other, in the room of one.
     '<div class="grid">' +
     card("Countries", guarded(results.countries, () => bars(linked("country", topRows(countries.slice(0, 12)))) || empty)) +
@@ -1013,7 +1010,6 @@ async function remembered(run, options) {
 }
 
 export const REPORT_CSS =
-  AI_CSS +
   `.card[data-piece]{min-height:20rem}.card[data-piece][hidden]{display:none}` +
   `.tiles,.grid{transition:opacity .12s}[aria-busy=true] .tiles,[aria-busy=true] .grid{opacity:.4;pointer-events:none}` +
   `.filters{display:flex;flex-wrap:wrap;gap:.75rem 1.5rem;margin:0 0 1.25rem}` +

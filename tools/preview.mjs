@@ -242,24 +242,21 @@ const range = "7d";
 // Which addresses have a badge.
 const marks = new Map([["192.0.2.14", 1], ["198.51.100.77", 2], ["203.0.113.9", 3], ["192.0.2.1", 1], ["203.0.113.2", 2], ["198.51.100.41", 1], ["203.0.113.50", 2]]);
 const results = answers(world({ now, days: RANGES[range].days, probes: 420 }), { bucket: RANGES[range].bucket, earlier: world({ now: now - RANGES[range].days * 86400, days: RANGES[range].days, probes: 300, seed: 9 }) });
-// QUIET=1: nobody followed a hint, as on most sites on most days.
-if (process.env.QUIET) results.followed = { rows: [] };
-// Made-up visitors that are an AI, look like one, or only say so.
-const aiDoc = { v: 2, at: now, bots: [] };
-const aiSigns = {};
-for (const [name, ua, verdict, role, count] of [
-  ["OpenAI crawler", "GPTBot/1.4", "real", "crawler", 7],
-  ["Anthropic crawler", "ClaudeBot/1.0", "real", "crawler", 3],
-  ["Reflection AI", "Reflectionbot/1.0", "real", "crawler", 2],
-  ["Exa", "ExaSearchBot/1.0", "open", "crawler", 5],
-  ["OpenAI, asked by a person", "ChatGPT-User/1.0", "fake", "", 9],
-  ["", "Mozilla/5.0 (X11; Linux x86_64) Chrome/130.0.0.0", "", "", 2],
-]) {
-  const ips = Array.from({ length: count }, (_, i) => `2001:db8:${(results.clients.rows.length + 1).toString(16)}::${i + 1}`);
-  results.clients.rows.push(...ips.map((ip) => ({ ip, tool: "", ua, sig: "", stack: "", worn: 0, bare: 0, mute: 0, n: 1 })));
-  if (verdict) aiDoc.bots.push({ name: verdict === "real" ? name : `Says it's ${name}`, kind: "AI crawler", role, ips: Object.fromEntries(ips.map((ip) => [ip, [verdict, now, "", name]])) });
-  else for (const ip of ips) aiSigns[ip] = { tool: "agent-like" };
-}
+// QUIET=1: nobody followed a written hint, as on most sites on most days.
+if (process.env.QUIET) results.followed = { rows: results.followed.rows.filter((r) => !(Number(r.flags) & 2)) };
+// Made-up attackers: some that work like an AI, and some that only gave the name of one.
+const aiSigns = {
+  "192.0.2.14": { tool: "agent-like", why: ["agent"], act: "routes", programs: ["a real browser"], prints: 23 },
+  "198.51.100.77": { tool: "agent-like", why: ["agent"], act: "password", programs: ["curl", "python-requests"] },
+};
+const aiRow = (ip, org, n, more) => ({ ip, asn: "64500", org, n, last: now - n * 9, tool: "", ua: "Mozilla/5.0 (X11; Linux x86_64) Chrome/144.0.0.0 Safari/537.36", found: 1, tried: 0, password: 0, hint: 0, ...more });
+results.ais = { rows: [
+  aiRow("192.0.2.14", "Example Hosting Ltd", 1204, { password: 1, tried: 1 }),
+  aiRow("198.51.100.77", "Sample Cloud LLC", 318, { password: 1 }),
+  ...(process.env.QUIET ? [] : [aiRow("2001:db8:7::21", "Example Broadband", 96, { hint: 1 })]),
+  ...Array.from({ length: 5 }, (_, i) => aiRow(`2001:db8:5::${i + 1}`, "Sample Cloud LLC", 4, { ua: "ChatGPT-User/1.0" })),
+] };
+const aiDoc = { v: 2, at: now, bots: [{ name: "Says it's ChatGPT-User", kind: "Sent by a person", role: "", ips: Object.fromEntries([1, 2, 3, 4, 5].map((i) => [`2001:db8:5::${i}`, ["fake", now, "", "OpenAI, asked by a person"]])) }] };
 // Two more accounts, made up: one that reports, and one that went quiet on an old version.
 const others = [
   { id: 1, name: "Second account", sites: ["shop.example.net", "example.net"], daily: 15000, taken: 1284, dropped: 0, gone: 0, heard: Math.floor(Date.now() / 1000) - 40, version: TRAP_VERSION },

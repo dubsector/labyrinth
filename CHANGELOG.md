@@ -11,6 +11,16 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
+## Dashboard 0.117.1 (dashboard-v0.117.1)
+
+**The box "AI or human visitors" on the Activity page is now "AI attackers", in its old place and with its old table.** The box "AI visitors" from Dashboard 0.117.0 is gone. It counted every AI, also crawlers that only read pages, and it looked like nothing else on the page.
+
+- An IP counts as an AI attacker when it attacked (used a planted password, tried to break in, or read fake secrets) and something points to an AI. Those come first in the table, and **By** says "AI, proven" or "AI, likely". Point at it to see why.
+- **Proven** means it also followed a hint that is only described in a sentence, and worked like a program. **Likely** means it acts like an AI agent or uses a tool made for one. A person with good tools can look the same.
+- Attackers that only give an AI's name are one line below the table and not counted. Crawlers of AI companies that only read are on the **Known bots** page.
+
+Sites: nothing to do.
+
 ## Maze 0.60.1 (trap-v0.60.1) and Dashboard 0.117.0 (dashboard-v0.117.0)
 
 **The Activity page says how many visitors were an AI, and how sure that is.** It used to have one line, "0 of N bots followed a written hint", under the name "AI or human visitors". That is one test only, and read as if no AI had come.
