@@ -11,6 +11,16 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
+## Maze 0.60.1 (trap-v0.60.1) and Dashboard 0.117.0 (dashboard-v0.117.0)
+
+**The Activity page says how many visitors were an AI, and how sure that is.** It used to have one line, "0 of N bots followed a written hint", under the name "AI or human visitors". That is one test only, and read as if no AI had come.
+
+- The new box **AI visitors** keeps apart what is **proven** (the address is the AI company's), what is **likely** (it acts like an AI agent, though a person with good tools can look the same) and what **only says so**. Fakes are shown and not counted. Each IP counts once.
+- The box about hints is now called **Who followed a written hint**.
+- Reflection AI and Exa are known as AI crawlers. Reflection AI publishes its addresses, so it can be proven, after the next hourly run. Exa signs its requests instead, which is not checked yet.
+
+Sites: nothing to do. With Maze 0.60.1 a site names the two new crawlers as they arrive, and nothing else changes.
+
 ## Dashboard 0.116.1 (dashboard-v0.116.1)
 
 **The page of a bot opens again.** Since Dashboard 0.110.0 it said "The records could not be read just now" for every address, because Cloudflare refused one of its queries. The preview when you rest on an address, shared pages and the threat scores on **Most wanted** and **Known bots** use the same query, and work again too. A test now looks for this mistake in every query.

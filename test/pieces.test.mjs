@@ -21,12 +21,12 @@ test("the pieces together are the whole page", async () => {
   const whole = cards(await report(counting([]), options));
   const top = await report(counting([]), { ...options, piece: "first" });
   const waiting = [...top.matchAll(/data-piece="([a-z]+)" data-card="([a-z]+)"/g)].map((m) => [m[1], m[2]]);
-  assert.deepEqual(waiting.map(([, id]) => id), ["after", "tools", "far", "back", "paths", "visitors", "latest", "busiest"], "in the order they stand in");
+  assert.deepEqual(waiting.map(([, id]) => id), ["after", "tools", "far", "ai", "back", "paths", "visitors", "latest", "busiest"], "in the order they stand in");
   assert.ok(waiting.every(([piece]) => isPiece(piece)));
   const came = new Map();
   for (const piece of new Set(waiting.map(([p]) => p))) for (const [id, html] of cards(await report(counting([]), { ...options, piece }))) came.set(id, html);
   assert.deepEqual([...came.keys()].sort(), [...whole.keys()].sort());
-  for (const id of ["after", "tools", "far", "back", "paths", "visitors", "latest"]) assert.equal(came.get(id), whole.get(id), id);
+  for (const id of ["after", "tools", "far", "ai", "back", "paths", "visitors", "latest"]) assert.equal(came.get(id), whole.get(id), id);
   assert.ok(came.get("busiest").includes("<table"));
 });
 

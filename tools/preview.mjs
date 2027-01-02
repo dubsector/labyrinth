@@ -25,7 +25,7 @@ import { drawWay, WAY_CSS } from "../src/way.js";
 import { drawTrials, TRIALS_CSS } from "../src/experiments.js";
 import { PLACES } from "../src/places.js";
 import { decisionOf, drawWanted, WANTED_CSS, WANTED_JS } from "../src/wanted.js";
-import { drawKnown, KNOWN_CSS, SCORES_JS as KNOWN_JS } from "../src/known.js";
+import { drawKnown, verdictsOf, KNOWN_CSS, SCORES_JS as KNOWN_JS } from "../src/known.js";
 import { drawBot, factsToShare, BOT_CSS } from "../src/bot.js";
 import { normalizeRules } from "../src/rules.js";
 import { forOwner } from "../src/suggest.js";
@@ -244,6 +244,22 @@ const marks = new Map([["192.0.2.14", 1], ["198.51.100.77", 2], ["203.0.113.9", 
 const results = answers(world({ now, days: RANGES[range].days, probes: 420 }), { bucket: RANGES[range].bucket, earlier: world({ now: now - RANGES[range].days * 86400, days: RANGES[range].days, probes: 300, seed: 9 }) });
 // QUIET=1: nobody followed a hint, as on most sites on most days.
 if (process.env.QUIET) results.followed = { rows: [] };
+// Made-up visitors that are an AI, look like one, or only say so.
+const aiDoc = { v: 2, at: now, bots: [] };
+const aiSigns = {};
+for (const [name, ua, verdict, role, count] of [
+  ["OpenAI crawler", "GPTBot/1.4", "real", "crawler", 7],
+  ["Anthropic crawler", "ClaudeBot/1.0", "real", "crawler", 3],
+  ["Reflection AI", "Reflectionbot/1.0", "real", "crawler", 2],
+  ["Exa", "ExaSearchBot/1.0", "open", "crawler", 5],
+  ["OpenAI, asked by a person", "ChatGPT-User/1.0", "fake", "", 9],
+  ["", "Mozilla/5.0 (X11; Linux x86_64) Chrome/130.0.0.0", "", "", 2],
+]) {
+  const ips = Array.from({ length: count }, (_, i) => `2001:db8:${(results.clients.rows.length + 1).toString(16)}::${i + 1}`);
+  results.clients.rows.push(...ips.map((ip) => ({ ip, tool: "", ua, sig: "", stack: "", worn: 0, bare: 0, mute: 0, n: 1 })));
+  if (verdict) aiDoc.bots.push({ name: verdict === "real" ? name : `Says it's ${name}`, kind: "AI crawler", role, ips: Object.fromEntries(ips.map((ip) => [ip, [verdict, now, "", name]])) });
+  else for (const ip of ips) aiSigns[ip] = { tool: "agent-like" };
+}
 // Two more accounts, made up: one that reports, and one that went quiet on an old version.
 const others = [
   { id: 1, name: "Second account", sites: ["shop.example.net", "example.net"], daily: 15000, taken: 1284, dropped: 0, gone: 0, heard: Math.floor(Date.now() / 1000) - 40, version: TRAP_VERSION },
@@ -254,7 +270,7 @@ const drawActivity = (choice = "") => page(
   "Labyrinth",
   heading(session, "/lab", "home", { learn: waitingCount }) +
     choice +
-    render({ key: range, range: RANGES[range], site: "", results }, { base: "/lab", botPage: "/lab/bot", marks, exportBase: "/lab/export", rules, hiding: false, now }),
+    render({ key: range, range: RANGES[range], site: "", results }, { base: "/lab", botPage: "/lab/bot", marks, verdicts: verdictsOf(aiDoc), signs: aiSigns, exportBase: "/lab/export", rules, hiding: false, now }),
   { css: REPORT_CSS, script: REPORT_JS, nonce: "preview" }
 );
 
