@@ -579,7 +579,7 @@ export const BOT_CSS =
   `.look{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem .75rem;margin:0;font-size:.95rem;color:var(--dim)}.look button.again{min-height:32px;padding:0;border:0;background:none;color:var(--link);text-decoration:underline;text-underline-offset:.2em;font:inherit;cursor:pointer}` +
   `.visit{border-top:1px solid var(--line)}.visit:first-of-type{border-top:0}.visit summary{display:list-item;padding:.5rem 0}` +
   // On a phone each fact is under its name, and how bad it is comes first.
-  `@media (max-width:640px){.facts{grid-template-columns:minmax(0,1fr);gap:0}.facts dd{margin:0 0 .6rem}.sum+.two>.card:last-child{order:-1}}`;
+  `@media (max-width:640px){.facts{grid-template-columns:minmax(0,1fr);gap:0}.facts dd{margin:0 0 .6rem}.sum~.two>.card:last-child{order:-1}}`;
 
 // The services that are switched on, and the lists that are compared here.
 // What was answered when it arrived, unless something newer is kept.
