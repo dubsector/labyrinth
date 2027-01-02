@@ -152,7 +152,7 @@ test("the page with nothing, while the days are written down, and with a full bo
   assert.equal((html.match(/class="way"/g) || []).length, WAYS.reduce((sum, place) => sum + place.choices.length, 0));
   for (const text of [html, writing, draw({})]) assert.doesNotMatch(textOf(text), /\b(variant|arm|sample|undefined|null|NaN)s?\b/i);
   // What the numbers cannot carry is not said.
-  const tiles = (mix) => textOf(draw({ board: { ...board, tiles: { ...board.tiles, mix, was: null } }, plan })).match(/Learning against an even mix (.*?) Experiments running/)[1];
+  const tiles = (mix) => textOf(draw({ board: { ...board, tiles: { ...board.tiles, mix, was: null } }, plan })).match(/What the learning gains (.*?) Experiments running/)[1];
   assert.match(tiles(null), /^Too early .*Fewer than 300 visitors/);
   assert.match(tiles({ n: 400, from: -0.1, to: 0.3 }), /^No clear gain yet .*10% shorter to 30% longer/);
   assert.match(textOf(draw({ board, plan: { ...plan, want: { on: true, research: 0 } } })), /With 0 nothing measures the gain\. Nor is a winner checked again with new visitors\..*Now it is 2 in 10/);

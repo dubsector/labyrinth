@@ -149,7 +149,7 @@ test("without a database nothing runs, and the page says what to do", async () =
   assert.match(await page({ LABYRINTH_DB: db }), /Nothing saved yet/, "no tables yet either");
   for (let i = 0; i < 3; i++) await withSql(answer, () => keepOneDay(envWith(db), { now: NOW }));
   const html = await page({ LABYRINTH_DB: db });
-  assert.match(html, /Every day since 2026-12-22/);
+  assert.match(html, /Every day since Dec 22, 2026/);
   assert.match(html, /<div class="big">21<\/div>/);
   assert.ok(html.includes("&lt;script&gt;") && !html.includes("--<script>") && !html.includes("; --  <script>"));
   assert.match(html, /DigitalOcean/);
