@@ -57,15 +57,14 @@ test("the button says how many it checked, trapped and left", async () => {
   const pressed = await visit("", { do: "run" });
   assert.equal(pressed.status, 303);
   const to = new URL(pressed.headers.get("location"), "https://s.test");
-  assert.equal(to.search, "?done=ran&looked=68&trapped=5&named=0&left=60");
+  assert.equal(to.search, "?done=ran&looked=68&trapped=5&named=0&left=0");
   const html = await (await visit(to.search)).text();
-  assert.ok(html.includes("Checked 68 paths. Trapped 5 of them by itself. 60 are left for you."));
-  assert.ok(html.includes("3 more wait behind these: the list holds 60 paths at a time."));
-  assert.ok(html.includes("Show the other 45"), "all of them are on the page");
+  assert.ok(html.includes("Checked 68 paths. Trapped 5 of them by itself. Nothing is left for you."));
+  assert.ok(html.includes("<details><summary>60 suggestions</summary>"), "what is watched is folded away");
   assert.equal(JSON.parse(store.get(KEYS.inbox)).more, 3);
   // Pressed again, there is nothing new to trap, and it says so.
   const again = new URL((await visit("", { do: "run" })).headers.get("location"), "https://s.test");
-  assert.match(await (await visit(again.search)).text(), /None was clear enough to trap by itself\. 60 are left for you/);
+  assert.match(await (await visit(again.search)).text(), /None was clear enough to trap by itself\. Nothing is left for you/);
 });
 
 test("only numbers are taken from the address", async () => {

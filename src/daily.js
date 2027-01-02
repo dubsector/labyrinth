@@ -179,7 +179,7 @@ const steps = {
     if (rotating.length) {
       details.agents = await sql(
         env,
-        `SELECT blob13 AS stack, blob4 AS ua, sum(_sample_interval) AS n ${unnamed} AND blob13 IN (${hexList(rotating)}) GROUP BY stack, ua ORDER BY n DESC LIMIT 100`
+        `SELECT blob13 AS stack, blob4 AS ua, sum(_sample_interval) AS n ${unnamed} AND blob13 IN (${hexList(rotating)}) GROUP BY stack, ua ORDER BY n DESC LIMIT 2000`
       );
     }
     const inbox = normalizeInbox(previous);

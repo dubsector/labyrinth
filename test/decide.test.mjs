@@ -85,8 +85,14 @@ test("names: a claim is marked as one, and doubt is left to the owner", () => {
   assert.equal(judgeLabel(plain, { now: NOW + 3 * 86400000, research: true }).clear, true, "but not forever");
   assert.equal(judgeLabel(plain, { now: NOW, research: true, looked: new Set([plain.id]) }).clear, true);
   assert.equal(judgeLabel({ ...plain, research: { label: "Tool", confidence: "high", suspect: true } }).clear, false);
-  const stack = judgeLabel({ id: "stack:1", kind: "stack", ips: 50 });
-  assert.deepEqual([stack.clear, stack.later], [false, undefined]);
+  // One piece of software under many names is asked about only when research matched it to a tool.
+  const stack = { id: "stack:1", kind: "stack", ips: 50, samples: ["Mozilla/5.0 (X11; Linux x86_64) Firefox/134.0", "odd/1"] };
+  const held = (more, options) => judgeLabel({ ...stack, ...more }, { now: NOW, ...options });
+  for (const verdict of [held(), held({}, { research: true }), held({ research: { label: "", confidence: "none" } }), held({ research: { label: "Tool", confidence: "medium" } }), held({ research: { label: "Tool", confidence: "high", suspect: true } })]) assert.deepEqual([verdict.clear, verdict.later], [false, true]);
+  assert.match(held({}, { research: true }).why, /Waiting for research/);
+  assert.match(held({ samples: [stack.samples[0], ""] }, { research: true }).why, /no known tool/, "plain browser names are nothing to look up");
+  const matched = held({ research: { label: "Tool", confidence: "high" } });
+  assert.deepEqual([matched.clear, matched.later], [false, undefined]);
   const { doc, made } = decide({ bait: [], labels: [says, { ...plain, research: { label: "Env Sweeper", confidence: "high" } }] }, null, emptyRules(), { now: NOW });
   assert.equal(made.labels, 2);
   assert.deepEqual(doc.labels.map((l) => l.name).sort(), ["Env Sweeper", "scan.example (own claim)"]);
@@ -141,12 +147,19 @@ test("a damaged or hostile document decides nothing", () => {
   }
 });
 
-test("the owner is only asked about what is doubtful", () => {
+test("the owner is only asked where there is something to go by", () => {
   const inbox = { v: 1, labels: [], bait: [path("/info.php"), path("/about"), path("/server"), path("/x.axd", { sure: 2 })] };
-  const out = forOwner(inbox, emptyRules(), { now: NOW });
-  assert.deepEqual(out.bait.map((s) => s.path), ["/about", "/server"]);
-  assert.ok(out.bait.every((s) => /ordinary page/.test(s.held)));
-  assert.deepEqual([out.total, out.handled.map((h) => [h.what, h.clear])], [2, [["/info.php", true], ["/x.axd", false]]]);
+  inbox.bait.push(path("/frob/one", { caught: 1 }), path("/frob/two"), path("/app.js"));
+  const found = { state: "found", goes: "Frob", who: "scanners", sure: "medium", sources: ["https://docs.example.org/a"] };
+  const ask = (more) => forOwner(inbox, emptyRules(), { now: NOW, paths: { v: 1, paths: Object.fromEntries(["/about", "/frob/two", "/app.js"].map((p) => [p, { ...found, ...more }])) } });
+  const out = ask({});
+  assert.deepEqual([out.total, out.bait.map((s) => s.path)], [1, ["/frob/two"]]);
+  assert.match(out.bait[0].held, /Nothing in the name/);
+  assert.deepEqual(out.handled.map((h) => [h.what, h.clear, Boolean(h.alone)]), [["/info.php", true, false], ["/about", false, true], ["/server", false, true], ["/x.axd", false, false], ["/frob/one", false, false], ["/app.js", false, false]]);
+  assert.match(out.handled[4].why, /1 of 6 asking for it were caught in other traps, and it takes 3\.$/);
+  for (const less of [{ who: "both" }, { sure: "low" }, { sources: [] }, { state: "nothing" }]) assert.equal(ask(less).total, 0);
+  // Research is asked only where its answer could settle something.
+  assert.deepEqual(out.unsure.map((s) => s.path), ["/frob/one", "/frob/two"]);
   const off = applyAction(emptyRules(), { do: "pause", what: "deciding", on: "1" }).rules;
   assert.equal(forOwner(inbox, off, { now: NOW }).total, waiting(inbox, off).total);
 });
@@ -190,8 +203,9 @@ test("the page lists what was decided with a way back, and asks only about the r
   const { learn } = await import("../src/learn.js");
   const evil = '/a"><img src=x>.php';
   const store = new Map([
-    [KEYS.inbox, JSON.stringify({ v: 1, labels: [], bait: [path("/about"), path("/info.php"), path(evil, { sure: 1 })] })],
+    [KEYS.inbox, JSON.stringify({ v: 1, labels: [], bait: [path("/about"), path("/frob/two"), path("/info.php"), path(evil, { sure: 1 })] })],
     [KEYS.decisions, JSON.stringify({ v: 1, bait: [{ path: "/trace.axd", at: NOW, why: "<b>why</b>" }] })],
+    [KEYS.looked, JSON.stringify({ v: 1, paths: { "/frob/two": { at: NOW, state: "found", goes: "Frob", what: "A page", who: "scanners", sure: "medium", sources: ["https://docs.example.org/a"] } } })],
   ]);
   const kv = { get: async (k, o) => (store.has(k) ? (o && o.type === "json" ? JSON.parse(store.get(k)) : store.get(k)) : null), put: async (k, v) => void store.set(k, v) };
   const ctx = { base: "", home: "/", url: new URL("https://s.test/learn"), session: { email: "o@s.test", exp: 9e9 }, token: "tok" };
@@ -199,7 +213,8 @@ test("the page lists what was decided with a way back, and asks only about the r
   const show = async (form) => await learn(new Request("https://s.test/learn"), env, { ...ctx, form });
   const html = await (await show()).text();
   assert.match(html, /1 suggestion needs you/);
-  assert.match(html, /Left to you: This could be the name of an ordinary page/);
+  assert.match(html, /Left to you: Nothing in the name says/);
+  assert.match(html, /Left alone<\/td><td><code>\/about</);
   assert.ok(html.includes(`value="${baitId("/trace.axd")}"`));
   assert.ok(!html.includes("<img src=x>") && !html.includes("<b>why</b>"));
   // How much each new bait caught, matched up here and never put in a query.

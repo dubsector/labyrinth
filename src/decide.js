@@ -13,7 +13,7 @@
 // that one and never the owner's, so it cannot save over what the owner did a
 // moment earlier; and undoing a decision is an ordinary "dismiss", which also
 // keeps it from being made again.
-import { targetFor } from "./classify.js";
+import { clientFor, targetFor } from "./classify.js";
 import { madeUpPath, SERVER_FILE } from "./made-up.js";
 import { cleanBait, cleanName, learnedBait, labelFor, baitId, labelId, saysId, sortId, TARGETS, LIMITS as KEPT } from "./rules.js";
 
@@ -126,9 +126,19 @@ export function judgeBait(s) {
   return yes(`${ips} addresses asked for it, and only a scanner would.`);
 }
 
+// Whether a path that is not clear is worth the owner's time: only when research found, with a
+// source, that scanners alone ask for it, and was not quite certain. Any other waits until who
+// asks for it settles it, and what a real page may be called or load is simply left alone.
+export function worthAsking(s) {
+  const reading = pathReading(s.path);
+  const { state, who, sure, sources } = s.found || {};
+  return !reading.never && !reading.page && state === "found" && who === "scanners" && sure === "medium" && Array.isArray(sources) && sources.length > 0;
+}
+
 // Clients there is nothing to look up about: one that looks like a plain browser is no known
 // tool by anything it sends, and one with a link of its own is called by that.
-export const nothingToLookUp = (s) => s.kind === "says" || s.family === "Claims to be a browser";
+const BROWSER = "Claims to be a browser";
+export const nothingToLookUp = (s) => s.kind === "says" || s.family === BROWSER || (s.kind === "stack" && (Array.isArray(s.samples) ? s.samples : []).every((ua) => !ua || clientFor(null, ua) === BROWSER));
 
 // A name decides how a bot is listed and that it is paced as a kind of its
 // own. It never decides what is trapped.
@@ -136,7 +146,12 @@ export const nothingToLookUp = (s) => s.kind === "says" || s.family === "Claims 
 // first, for a couple of days at most.
 export function judgeLabel(s, { now = 0, research = false, looked = new Set() } = {}) {
   if (!s || typeof s !== "object") return no("");
-  if (s.kind === "stack") return no("This would name everything built on the same software, which may be more than one bot.");
+  const unread = research && !s.research && !nothingToLookUp(s) && !looked.has(s.id);
+  if (s.kind === "stack") {
+    const { label, confidence, suspect } = s.research || {};
+    if (label && confidence === "high" && !suspect) return no("This would name everything built on the same software, which may be more than one bot.");
+    return later(unread ? "Waiting for research to look at it first." : "It changes its user agent, and no known tool was matched to it, so there is no name to give.");
+  }
   const ips = count(s.ips);
   if (s.kind === "says") {
     if (ips < SURE.saysIps) return later(`Fewer than ${SURE.saysIps} addresses have used it so far.`);
@@ -146,7 +161,7 @@ export function judgeLabel(s, { now = 0, research = false, looked = new Set() } 
   const found = s.research && typeof s.research === "object" ? s.research : null;
   if (found && found.suspect) return no("Its traffic held text that read like instructions, so a person should look.");
   if (found && found.label && found.confidence === "high") return yes(`${ips} addresses used it, and research matched it to a public tool.`);
-  if (research && !found && !nothingToLookUp(s) && !looked.has(s.id) && now - count(s.since) < SURE.researchDays * DAY_MS) return later("Waiting for research to look at it first.");
+  if (unread && now - count(s.since) < SURE.researchDays * DAY_MS) return later("Waiting for research to look at it first.");
   return yes(`${ips} addresses used this exact client. The name only tells it apart.`);
 }
 

@@ -172,7 +172,7 @@ function decidedSection(ctx, decided, handled, rules, bound, caught, kits = []) 
     .map((i) => `<tr><td data-v="${Math.floor(Number(i.at) / 1000)}">${date(i.at)}</td><td>${i.did}</td><td>${i.what}</td><td>${esc(i.why)}</td><td class="num" data-v="${i.n === null || i.n === undefined ? "" : i.n}">${i.n === null || i.n === undefined ? "" : i.n.toLocaleString("en-US")}</td>${owner ? `<td>${undo(i.id)}</td>` : ""}</tr>`)
     .join("");
   const next = handled
-    .map((h) => `<tr><td>${h.clear ? "Next run" : "Watching"}</td><td>${h.bait ? `<code>${esc(h.what)}</code>` : esc(h.what)}</td><td>${esc(h.why)}</td>${owner ? `<td>${form(ctx, { do: "dismiss", id: h.id }, button("Dismiss", "quiet"))}</td>` : ""}</tr>`)
+    .map((h) => `<tr><td>${h.clear ? "Next run" : h.alone ? "Left alone" : "Watching"}</td><td>${h.bait ? `<code>${esc(h.what)}</code>` : esc(h.what)}</td><td>${esc(h.why)}</td>${owner ? `<td>${form(ctx, { do: "dismiss", id: h.id }, button("Dismiss", "quiet"))}</td>` : ""}</tr>`)
     .join("");
   const table = (id, file, head, body, n) =>
     tableTools(id, n, { filter: false }) +
@@ -182,7 +182,7 @@ function decidedSection(ctx, decided, handled, rules, bound, caught, kits = []) 
     `<p>Labyrinth acts on the clear suggestions by itself, up to ${DECIDE.baitPerDay} paths and ${DECIDE.labelsPerDay} names a day, and more in its first weeks. It only traps paths your site has answered with "not found".${owner ? " Undo takes one back for good." : ""}</p>` +
     (rules.paused.deciding ? `<p class="warn">This is switched off: every suggestion waits for ${owner ? "you" : "an owner"}. What was decided before still stands.</p>` : "") +
     (rows ? table("decided", "labyrinth-decided", `<th data-x="t" data-key="When (UTC)">When</th><th>Did</th><th>What</th><th>Why</th><th class="num" data-x="n" data-key="Caught in 30 days">Caught</th>`, rows, items.length) : `<p class="empty">Nothing yet.</p>`) +
-    (next ? `<h3>Being handled</h3>${table("handled", "labyrinth-being-handled", "<th>State</th><th>What</th><th>Why</th>", next, handled.length)}` : "") +
+    (next ? `<h3>Being handled</h3><p>Nothing to do here. What is watched is settled by who asks for it, and a path that is left alone is never trapped by itself.${owner ? " To trap a path yourself, add it under Added bait." : ""}</p><details${handled.length > SHOWN ? "" : " open"}><summary>${plural(handled.length, "suggestion")}</summary>${table("handled", "labyrinth-being-handled", "<th>State</th><th>What</th><th>Why</th>", next, handled.length)}</details>` : "") +
     `<div class="actions">${form(ctx, { do: "pause", what: "deciding", on: rules.paused.deciding ? "0" : "1" }, button(rules.paused.deciding ? "Let it decide again" : "Stop deciding by itself", "quiet"))}</div>` +
     `</section>`
   );
@@ -412,7 +412,7 @@ export async function learn(request, env, ctx) {
     flash +
     (unread.length ? `<p class="flash bad">What is saved could not be read just now, so this page may be missing things. Nothing will be changed until it can be read again.</p>` : "") +
     (setup.length ? `<section class="card lead"><h2>Still to set up</h2><ul>${setup.map((s) => `<li>${s}</li>`).join("")}</ul></section>` : "") +
-    `<p class="lead">${total ? `${plural(total, "suggestion")} ${total === 1 ? "needs" : "need"} ${owner ? "you" : "an owner"}. ${rules.paused.deciding ? "Nothing takes effect until you approve it." : "Labyrinth settles the clear ones by itself; these it was not sure about."}${inbox.more ? ` ${inbox.more} more ${inbox.more === 1 ? "waits" : "wait"} behind these: the list holds ${LIMITS.bait} paths at a time.` : ""}` : "Nothing needs you. Labyrinth settles the clear suggestions by itself and leaves only the doubtful ones here."}</p>` +
+    `<p class="lead">${total ? `${plural(total, "suggestion")} ${total === 1 ? "needs" : "need"} ${owner ? "you" : "an owner"}. ${rules.paused.deciding ? "Nothing takes effect until you approve it." : "Labyrinth settles the clear ones by itself; these it was not sure about."}${inbox.more && rules.paused.deciding ? ` ${inbox.more} more ${inbox.more === 1 ? "waits" : "wait"} behind these: the list holds ${LIMITS.bait} paths at a time.` : ""}` : "Nothing needs you. Labyrinth settles what is clear by itself and keeps watching the rest."}</p>` +
     `<div class="actions lead">${form(ctx, { do: "run" }, button("Check for new patterns now", "", "Checking. This takes a few seconds..."))}</div>` +
     `<div class="grid">${labels.map((s) => labelCard(ctx, s)).join("")}${bait.slice(0, SHOWN).map((s) => baitCard(ctx, s, looked, asking)).join("")}` +
     (bait.length > SHOWN ? `<details class="full"><summary>Show the other ${bait.length - SHOWN}</summary><div class="grid">${bait.slice(SHOWN).map((s) => baitCard(ctx, s, looked, asking)).join("")}</div></details>` : "") +

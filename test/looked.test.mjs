@@ -86,23 +86,21 @@ test("it has a number of its own a day, whatever else was trapped", () => {
   assert.equal(decide({ labels: [], bait: many }, doc, emptyRules(), { now: NOW + 24 * HOUR }).made.bait, 3);
 });
 
-test("less than that, or a name the site may use itself, is left to the owner", async () => {
+test("less than that does not trap it, and a name the site may use itself is not looked up", async () => {
   for (const [path, answer, docs] of [
     [NEW, {}],
     [NEW, { confidence: "high", asked_by: "both" }],
     [NEW, { confidence: "high", asked_by: "unclear" }],
     [NEW, { confidence: "high", source_urls: ["https://made-up.example/x"] }],
     [NEW, { confidence: "high", injection_suspected: true }],
-    ["/shop/checkout", { confidence: "high" }],
-    ["/assets/index-ab12.js", { confidence: "high" }],
-    ["/frob-config.json", { confidence: "high" }],
-    ["/old/offer.html", { confidence: "high" }],
     [NEW, { confidence: "high" }, { [KEYS.rules]: { v: 1, paused: { deciding: true } } }],
   ]) {
     const w = world({ paths: [path], answer, docs });
     assert.match(await w.go(), /^done: asked about 1/);
     assert.ok(!w.store.has(KEYS.decisions), `${path} ${JSON.stringify(answer)}`);
   }
+  const own = world({ paths: ["/shop/checkout", "/assets/index-ab12.js", "/frob-config.json", "/old/offer.html"], answer: { confidence: "high" } });
+  assert.equal(await own.go(), "nothing left to look up");
   // Undone while the answer was on its way.
   const w = world({ paths: [NEW], answer: { confidence: "high" } });
   const put = w.env.LABYRINTH_KV.put;
@@ -116,7 +114,8 @@ test("what was found before counts at the next look, and needs three addresses",
   for (const path of [NEW, "/node_modules/vite/bin/vite.js"]) {
     const s = { ...bait(path, 1), browsers: 1 };
     const inbox = { v: 1, labels: [], bait: [s] };
-    assert.deepEqual([forOwner(inbox, emptyRules()).total, forOwner(inbox, emptyRules(), { paths: { v: 1, paths: { [path]: found } } }).total], [1, 0], path);
+    const state = (paths) => forOwner(inbox, emptyRules(), { paths }).handled.map((h) => h.clear);
+    assert.deepEqual([state(null), state({ v: 1, paths: { [path]: found } })], [[false], [true]], path);
     assert.equal(judgeBait({ ...s, ips: 2, sure: 2, found }).clear, false);
   }
   assert.equal(judgeBait({ ...bait("/node_modules/vite/index.cjs", 1), found }).clear, false, "an ordinary page name");
@@ -156,7 +155,7 @@ test("damaged documents are read as nothing", () => {
 
 const pageOf = async (env) => (await learn(new Request("https://lab.example/learn"), env, { base: "", home: "/", url: new URL("https://lab.example/learn"), session: { email: "owner@example.com" }, token: "t0ken" })).text();
 test("the Learning page shows what was found, as text, with links to known places only", async () => {
-  const w = world({ paths: ["/one/setup.html", "/two/setup", "/three/setup", "/four/setup"] });
+  const w = world({ paths: ["/one/setup.html", "/two/setup", "/three/setup", "/four/setup"], docs: { [KEYS.rules]: { v: 1, paused: { deciding: true } } } });
   const real = globalThis.fetch;
   globalThis.fetch = async () => Response.json({ data: [] });
   try {
