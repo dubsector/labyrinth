@@ -469,7 +469,7 @@ async function clueNoted(env, { clue, sent }, stay) {
     if (completed) await noteClue(env, clue, Date.now());
     return "";
   }
-  return `${sent.action}, ${clueSaid(clue.right, await noteClue(env, clue, at))}`;
+  return `${sent.action}, ${clueSaid(clue.right, await noteClue(env, clue, at), clue.sample)}`;
 }
 
 // What every decoy goes through on its way out: the budget, the pacing and

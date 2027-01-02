@@ -18,7 +18,7 @@
 import { hmac } from "./hmac.js";
 
 const DAY = 86400;
-export const MEMORY = { perDay: 150, rows: 20000, keepDays: 30, waitMs: 2000, gap: 600, local: 500, words: 200, found: 40, foundEach: 3, clues: 5000, cluesDay: 500 };
+export const MEMORY = { perDay: 150, rows: 20000, keepDays: 30, waitMs: 2000, gap: 600, local: 500, words: 200, found: 40, foundEach: 3, clues: 5000, cluesDay: 500, clueTries: 10 };
 const TABLES = [
   "CREATE TABLE IF NOT EXISTS maze_visits (who TEXT NOT NULL, part TEXT NOT NULL, bot TEXT NOT NULL, variant INTEGER NOT NULL, at INTEGER NOT NULL, n INTEGER NOT NULL, ms INTEGER NOT NULL, day INTEGER NOT NULL, today INTEGER NOT NULL, state TEXT NOT NULL, PRIMARY KEY (who, part)) STRICT, WITHOUT ROWID",
   "CREATE TABLE IF NOT EXISTS maze_networks (net TEXT NOT NULL, part TEXT NOT NULL, variant INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (net, part)) STRICT, WITHOUT ROWID",
@@ -213,7 +213,8 @@ export async function noteFound(env, blog, { seal, net }, now) {
 // what its first answer was. `net` is a number for the network in that week, and no address. The
 // first time stays the first time, also when two requests come at once, as the database settles both.
 // No more than 500 new rows a day: past that, and while the database does not answer, there is no
-// clock, and nobody is taken for an AI by one.
+// clock, and nobody is taken for an AI by one. After 10 answers the row is only read, so that
+// whoever tries all the codes costs no more writes.
 //   at: in milliseconds. right: null where it was only shown, and else whether the answer was right
 // Gives { seen, words, right, took } for an answer, which say what the first one was, or null.
 export async function noteClue(env, { net, clue, week, words, right = null }, at) {
@@ -226,10 +227,11 @@ export async function noteClue(env, { net, clue, week, words, right = null }, at
     right === null
       ? `${columns} ?5, ?6, 0, 0, 0 WHERE ${room} ON CONFLICT DO NOTHING`
       : `${columns} 0, ?6, 1, ?8, 0 WHERE ${room} OR EXISTS (SELECT 1 FROM maze_clues WHERE net = ?1 AND clue = ?2 AND week = ?3) ` +
-        "ON CONFLICT (net, clue, week) DO UPDATE SET tries = tries + 1, good = CASE WHEN tries = 0 THEN excluded.good ELSE good END, took = CASE WHEN tries = 0 THEN max(0, ?5 - seen) ELSE took END RETURNING seen, words, good, took";
+        "ON CONFLICT (net, clue, week) DO UPDATE SET tries = tries + 1, good = CASE WHEN tries = 0 THEN excluded.good ELSE good END, took = CASE WHEN tries = 0 THEN max(0, ?5 - seen) ELSE took END WHERE tries < ?9 RETURNING seen, words, good, took";
   try {
-    const { results = [] } = await asked(db, () => db.prepare(query).bind(net, clue, week, Math.floor(at / 1000), at, words, MEMORY.cluesDay, ...(right === null ? [] : [right ? 1 : 0])).all(), CLUES);
-    const [r] = results;
+    const { results = [] } = await asked(db, () => db.prepare(query).bind(net, clue, week, Math.floor(at / 1000), at, words, MEMORY.cluesDay, ...(right === null ? [] : [right ? 1 : 0, MEMORY.clueTries])).all(), CLUES);
+    let [r] = results;
+    if (!r && right !== null) [r] = (await soon(db.prepare("SELECT seen, words, good, took FROM maze_clues WHERE net = ?1 AND clue = ?2 AND week = ?3").bind(net, clue, week).all())).results || [];
     return r ? { seen: count(r.seen), words: count(r.words), right: Number(r.good) === 1, took: count(r.took) } : null;
   } catch (err) {
     failed("could not note a clue", err);

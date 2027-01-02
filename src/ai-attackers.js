@@ -10,7 +10,8 @@
 //   likely  it works like an AI agent (signs.js), uses a tool made for one, or comes from
 //           where a company's AI works, or opened a document that is only described in words,
 //           whose address is the same for everybody
-//   open    it worked that code out, but a person could have as well
+//   open    it worked that code out, but a person could have as well, or a program
+//           where the sentences were the public samples
 // An attacker that only gives the name of an AI bot is counted apart. Anybody can do that.
 import { REACH_SQL } from "./aims.js";
 import { grouped } from "./shell.js";
@@ -30,7 +31,7 @@ const LIMIT = 500;
 const HINT = "double6 > 0 AND (double7 = 2 OR double7 = 3 OR double7 = 6 OR double7 = 7)";
 
 // What the record says of the code in words (clues.js).
-const CODE = { clue: "clue 1 ", answered: "clue 1 right%' OR blob20 LIKE '%clue 1 wrong", fast: "clue 1 right in time", slow: "clue 1 right late%' OR blob20 LIKE '%clue 1 right, no clock" };
+const CODE = { clue: "clue 1 ", answered: "clue 1 right%' OR blob20 LIKE '%clue 1 wrong", fast: "clue 1 right in time", slow: "clue 1 right late%' OR blob20 LIKE '%clue 1 right, no clock", sample: "clue 1 right on a sample" };
 const DOCUMENT = "followed a hint in the text";
 const said = (/** @type {string} */ words) => `blob20 LIKE '%${words}%'`;
 
@@ -69,13 +70,13 @@ export function aiAttackers({ rows = [], verdicts = null, signs = {} }) {
   const by = new Map();
   for (const r of rows) {
     const ip = text(r.ip);
-    const had = by.get(ip) || by.set(ip, { ip, tool: text(r.tool), ua: text(r.ua), asn: text(r.asn), org: text(r.org), n: 0, last: 0, read: false, tried: false, password: false, hint: false, clue: false, answered: false, fast: false, slow: false, document: false, tools: new Set(), bots: new Map() }).get(ip);
+    const had = by.get(ip) || by.set(ip, { ip, tool: text(r.tool), ua: text(r.ua), asn: text(r.asn), org: text(r.org), n: 0, last: 0, read: false, tried: false, password: false, hint: false, clue: false, answered: false, fast: false, slow: false, sample: false, document: false, tools: new Set(), bots: new Map() }).get(ip);
     had.n += num(r.n);
     had.last = Math.max(had.last, num(r.last));
     had.read ||= num(r.found) > 0;
     had.tried ||= num(r.tried) > 0;
     had.password ||= num(r.password) > 0;
-    for (const id of ["hint", "clue", "answered", "fast", "slow", "document"]) had[id] ||= num(r[id]) > 0;
+    for (const id of ["hint", "clue", "answered", "fast", "slow", "sample", "document"]) had[id] ||= num(r[id]) > 0;
     had.tools.add(text(r.tool));
     const bot = aiBot(text(r.ua));
     if (bot) had.bots.set(bot.name, bot);
@@ -104,6 +105,7 @@ export function aiAttackers({ rows = [], verdicts = null, signs = {} }) {
     const level = a.hint ? "proven" : a.fast ? "certain" : why.length ? "likely" : "open";
     if (a.fast) why.unshift("worked out a code described in words, faster than a person can read the text");
     else if (a.slow) why.push("worked out a code described in words, in a time a person could do it in");
+    else if (a.sample) why.push("worked out a code described in words, in sentences that are public");
     if (!why.length) {
       if (a.bots.size && !real) named++;
       continue;

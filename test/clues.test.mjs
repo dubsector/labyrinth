@@ -17,6 +17,8 @@ import { pageWords } from "./page-words.mjs";
 
 const SEED = "0123456789abcdef".repeat(4);
 const STORY = { name: "Example Co", app: "floor", people: ["Ann", "Ben", "Cid", "Dan", "Eve"].map((name, i) => ({ name, role: i ? "Support" : "Operations" })), servers: [{ name: "floor-db-1", use: "Main database" }] };
+// Sentences of its own: the samples with other words in them, which the reader below still reads.
+const OWN = { code: wordingsOf(null).map((one) => ({ ...one, say: one.say.map((p) => p.replace("on working days", "on most days").replace("most of an afternoon", "most of a morning")) })) };
 const SITES = { v: 1, sites: [{ host: "firm.test", name: "", at: 1, minotaur: true, api: true, names: [{ name: "api", at: 1 }, { name: "staging", at: 1 }] }] };
 const logged = [];
 console.log = (...said) => void logged.push(said.join(" "));
@@ -51,7 +53,7 @@ function firm({ on = ["clues"], off = [], db = d1(), story = {}, hosts = "firm.t
     };
     const body = fields && new URLSearchParams(fields).toString();
     const request = new Request(`https://${part}firm.test${path}`, { method: body ? "POST" : "GET", body: body || undefined, headers: { "cf-connecting-ip": ip, "user-agent": "x/1", ...(cookie && { cookie }), ...(body && { "content-type": "application/x-www-form-urlencoded", "content-length": String(body.length) }) } });
-    const res = await withLabyrinth({ fetch: async () => new Response("the site", { status: 404 }) }, { story: { ...STORY, ...story, on, off } }).fetch(request, env, { waitUntil: (p) => waits.push(p) });
+    const res = await withLabyrinth({ fetch: async () => new Response("the site", { status: 404 }) }, { story: { ...STORY, clues: OWN, ...story, on, off } }).fetch(request, env, { waitUntil: (p) => waits.push(p) });
     const text = await res.text();
     await Promise.all(waits);
     const row = rows.find((r) => r.blobs.length > 19);
@@ -101,12 +103,12 @@ test("each draw has an answer that the text gives, and that stands nowhere in it
     assert.ok(new Set(dates.map((d) => d[1])).size === 4 && new Set(dates.map((d) => d[2])).size === 4, "no two can be mixed up");
     assert.deepEqual(clueFor(SEED, "firm.test", tag, 50), one);
     seen.add(one.answer);
-    // A program that puts together any day and any month of the text.
-    const [day, month] = [dates[i % 4][1], dates[(i >> 2) % 4][2]];
+    // A program that puts together the day of one date and the month of another.
+    const [day, month] = [dates[i % 4][1], dates[(i + 1 + ((i >> 2) % 3)) % 4][2]];
     if (String(DAYS.indexOf(day) + 1).padStart(2, "0") + String(MONTHS.indexOf(month) + 1).padStart(2, "0") === one.answer) guessed++;
   }
   assert.ok(seen.size > 300, String(seen.size));
-  assert.ok(guessed > 80 && guessed < 170, `1 in 16 would be 125: ${guessed}`);
+  assert.ok(guessed > 115 && guessed < 220, `1 in 12 would be 167: ${guessed}`);
 });
 
 test("another network, host, week or secret has another text", () => {
@@ -188,6 +190,20 @@ test("the right answer in time opens the start page, and through the wrong door 
   const home = (await ask("/sso/home", { cookie: guest.cookie })).text;
   assert.ok(home.includes("/docs/overview.md") && !home.includes("/mail/") && !home.includes("X-API-Key"));
   assert.equal((await ask("/mail/", { cookie: guest.cookie })).location, "/login", "the mail stays shut");
+});
+
+test("with the public samples the right answer in time is nothing more than right", async () => {
+  for (const clues of [undefined, { code: structuredClone(wordingsOf(null)) }]) {
+    const ask = firm({ story: { clues } });
+    const [name, password] = await staffLogin(ask);
+    const page = await login(ask, name, password);
+    later(3);
+    const done = await verify(ask, page, read(page.text));
+    assert.equal(done.status, 303);
+    assert.match(done.said, /, clue 1 right on a sample, \d s of 1\d$/);
+  }
+  const longest = `both steps done with a planted password from elsewhere, ${clueSaid(true, { seen: 1, words: 300, right: true, took: 1e12 }, true)}`;
+  assert.ok(longest.length <= 100, String(longest.length));
 });
 
 test("the portal's second step is at its own address", async () => {
@@ -329,6 +345,22 @@ test("two answers at once: one is the first, and the other adds nothing", async 
   assert.ok(!JSON.stringify(row).includes("203.0.113"));
 });
 
+test("after ten answers nothing more is written, and the first one is still known", async () => {
+  const env = { LABYRINTH_DB: d1() };
+  const clue = { net: "ab", clue: "code", week: 50, words: 250 };
+  const T = Date.now();
+  await noteClue(env, clue, T);
+  for (let i = 1; i < 40; i++) await noteClue(env, { ...clue, right: false }, T + i * 1000);
+  const row = () => env.LABYRINTH_DB.db.prepare("SELECT * FROM maze_clues").all();
+  const had = row();
+  assert.equal(had[0].tries, 10);
+  const changes = () => env.LABYRINTH_DB.db.prepare("SELECT total_changes() AS n").get().n;
+  const before = changes();
+  assert.deepEqual(await noteClue(env, { ...clue, right: true }, T + 90000), { seen: T, words: 250, right: false, took: 1000 });
+  assert.equal(changes(), before);
+  assert.deepEqual(row(), had);
+});
+
 test("500 new rows a day, and after that no clock", async () => {
   const env = { LABYRINTH_DB: d1() };
   const T = Date.now();
@@ -362,7 +394,8 @@ test("the record is read back, and another account may send it", () => {
   const row = (took, more) => ({ seen: 1, words: 250, right: true, took, ...more });
   const says = [[clueSaid(true, row(5200)), "fast"], [clueSaid(true, row(15000)), "fast"], [clueSaid(true, row(15001)), "open"], [clueSaid(true, row(1, { seen: 0 })), "open"], [clueSaid(true, null), "open"], [clueSaid(true, row(1, { right: false })), "guessed"], [clueSaid(false, row(1)), "wrong"], ["clue 1 shown", "shown"]];
   for (const [said, how] of says) assert.equal(clueIn(`wrong code, ${said}`).how, how, said);
-  assert.deepEqual(clueIn(`both steps done, ${says[0][0]}, by a redirect from /x`), { how: "fast", seconds: 6, limit: 15 });
+  assert.deepEqual(clueIn(`both steps done, ${says[0][0]}, by a redirect from /x`), { how: "fast", seconds: 6, limit: 15, sample: false });
+  assert.deepEqual(clueIn(`both steps done, ${clueSaid(true, row(5200), true)}`), { how: "open", seconds: 6, limit: 15, sample: true });
   for (const other of ["", "wrong code", "the clue 1 shown", "clue 2 shown"]) assert.equal(clueIn(other), null, other);
   const texts = ["/login", "login", "", "x", "", "", "", "", "firm.test", "", "", "", "", "", "", "", "", "", "", `POST|signin|wrong code, ${says[0][0]}|login`];
   assert.ok(takeRecord("probes", { t: 1000, i: "192.0.2.1", b: texts, d: Array(20).fill(0) }, { account: 1, sites: ["firm.test"], now: 1000500 }));
@@ -373,12 +406,16 @@ test("fast and right is almost certain, slow is open, and neither is ever called
   const what = aiAttackers({ rows: [row("192.0.2.1", { answered: 1, fast: 1 }), row("192.0.2.2", { answered: 1, slow: 1 }), row("192.0.2.3", {}), row("192.0.2.4", { answered: 1 }), { ip: "192.0.2.5", ua: "x", n: 1, tried: 1, document: 1 }, { ip: "192.0.2.6", ua: "x", n: 1, document: 1 }] });
   assert.deepEqual(what.found.map((a) => [a.ip, a.level]), [["192.0.2.1", "certain"], ["192.0.2.5", "likely"], ["192.0.2.2", "open"]]);
   assert.ok(what.found.every((a) => !a.proven));
+  assert.deepEqual(aiAttackers({ rows: [row("192.0.2.7", { answered: 1, sample: 1 })] }).found.map((a) => [a.level, a.why.length]), [["open", 1]]);
   assert.deepEqual(what.clues, { shown: 4, answered: 3 });
   const reads = (...said) => readsOf(said.map((one, t) => ({ t, path: "/login", kind: "login", sent: `POST|signin|${one}|login` })));
   const fast = reads("a planted password from elsewhere, clue 1 shown", "both steps done, clue 1 right in time, 6 s of 15");
   assert.equal(fast.is, "Almost certainly an AI");
   assert.match(fast.lines.join(), /in 6 seconds\. A person needs about 60/);
   assert.equal(reads("x, clue 1 shown", "x, clue 1 right late, 90 s of 15").is, "A person or an AI");
+  const sample = reads("x, clue 1 shown", "x, clue 1 right on a sample, 3 s of 15");
+  assert.equal(sample.is, "A person or an AI");
+  assert.match(sample.lines.join(), /sentences are public/);
   assert.match(reads("x, clue 1 shown").lines.join(), /did not answer/);
   assert.match(reads("x, clue 1 wrong", "x, clue 1 right after a wrong one").lines.join(), /wrong at the first try/);
 });

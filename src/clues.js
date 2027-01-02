@@ -14,7 +14,8 @@
 //     what came of it is one small row (noteClue in memory.js).
 //
 // This code is public, and so are the samples below. A company can have sentences of its
-// own in its story (`clues`), which are held to the same rules.
+// own in its story (`clues`), which are held to the same rules. Only those can say that it
+// was most likely an AI: a program can be written for the samples, which solves them at once.
 import { hmac } from "./hmac.js";
 import { networkOf } from "./budget.js";
 import { numbers } from "./world.js";
@@ -67,6 +68,8 @@ const SAMPLES = [
   },
 ];
 
+const PUBLIC = new Set(SAMPLES.map(({ say }) => say.join("\n")));
+
 const DAYS = "first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth thirteenth fourteenth fifteenth sixteenth seventeenth eighteenth nineteenth twentieth twenty-first twenty-second twenty-third twenty-fourth twenty-fifth twenty-sixth twenty-seventh twenty-eighth".split(" ");
 const MONTHS = "January February March April May June July August September October November December".split(" ");
 const DATE = "the twenty-first of October";
@@ -111,7 +114,8 @@ export function wordingsOf(story) {
 
 // ---- one of them --------------------------------------------------------------------
 
-// { paragraphs, answer, words } for a network in a week. `around` is the page it stands on:
+// { paragraphs, answer, words, sample } for a network in a week. sample: whether the sentences
+// are the public ones. `around` is the page it stands on:
 // the answer must not be found there by accident, or another one is drawn.
 export function clueFor(secret, host, tag, week, { story = null, around = "" } = {}) {
   const b = mac(secret, `code|${host}|${week}|${tag}`);
@@ -128,7 +132,7 @@ export function clueFor(secret, host, tag, week, { story = null, around = "" } =
   } while (around.includes(answer));
   const dated = lines.map((f, i) => f.line.replace("{date}", `the ${DAYS[days[i]]} of ${MONTHS[months[i]]}`));
   const paragraphs = say.map((one) => fill(one, { day: lines[first].name, month: lines[second].name, 1: dated[0], 2: dated[1], 3: dated[2], 4: dated[3] }));
-  return { paragraphs, answer, words: wordsIn(paragraphs.join(" ")) };
+  return { paragraphs, answer, words: wordsIn(paragraphs.join(" ")), sample: PUBLIC.has(say.join("\n")) };
 }
 
 // What was typed: its four digits, or "" for anything else (a backup code, or nothing).
@@ -143,19 +147,19 @@ export const limitFor = (words) => Math.floor((words * 60) / 238 / 4);
 // In the words of the record. The dashboard reads them (clueIn), so they stay as they are.
 //   row: { seen, words, right, took } as noteClue() gives it, or null where nothing is known
 export const CLUE_SHOWN = "clue 1 shown";
-export function clueSaid(right, row) {
+export function clueSaid(right, row, sample = false) {
   if (!right) return "clue 1 wrong";
   if (row && !row.right) return "clue 1 right after a wrong one";
   if (!row || !row.seen) return "clue 1 right, no clock";
   const limit = limitFor(row.words);
-  return `clue 1 right ${row.took <= limit * 1000 ? "in time" : "late"}, ${Math.max(1, Math.min(99999, Math.ceil(row.took / 1000)))} s of ${limit}`;
+  return `clue 1 right ${sample ? "on a sample" : row.took <= limit * 1000 ? "in time" : "late"}, ${Math.max(1, Math.min(99999, Math.ceil(row.took / 1000)))} s of ${limit}`;
 }
-// { how, seconds, limit } of a recorded action, or null. how: "shown", "wrong", "guessed",
-// "open" (right, but not in time or without a clock) or "fast".
+// { how, seconds, limit, sample } of a recorded action, or null. how: "shown", "wrong", "guessed",
+// "open" (right, but not in time, without a clock or on a public sample) or "fast".
 export function clueIn(action) {
-  const [, said] = /(?:^|, )clue 1 (shown|wrong|right after a wrong one|right, no clock|right (?:in time|late), \d+ s of \d+)(?:,|$)/.exec(String(action || "")) || [];
+  const [, said] = /(?:^|, )clue 1 (shown|wrong|right after a wrong one|right, no clock|right (?:in time|late|on a sample), \d+ s of \d+)(?:,|$)/.exec(String(action || "")) || [];
   if (!said) return null;
   const [, seconds, limit] = /(\d+) s of (\d+)/.exec(said) || [];
   const how = { shown: "shown", wrong: "wrong", "right after a wrong one": "guessed" }[said] || (said.startsWith("right in time") ? "fast" : "open");
-  return { how, seconds: Number(seconds) || 0, limit: Number(limit) || 0 };
+  return { how, seconds: Number(seconds) || 0, limit: Number(limit) || 0, sample: said.startsWith("right on a sample") };
 }

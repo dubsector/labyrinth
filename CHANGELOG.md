@@ -16,12 +16,12 @@ answer showed.
 **A code at the sign-in of a made-up company that is only described in words, to tell an AI from a script and from a person.** It has a switch of its own, "Code in words", and is off until the owner turns it on. On a real site nothing changes.
 
 - Whoever shows one of our planted passwords at the staff sign-in or the customer portal is asked for a second step. The page has some 250 words about the account, with four dates in them, and says of which the day and of which the month make the code. The code itself stands nowhere. Backup codes go on working.
-- Each network has its own text and its own code, and another one each week. Only the first answer counts.
+- Each network has its own text and its own code, and another one each week. Only the first answer counts. A program that puts together a day and a month of the text by chance is right once in 12 tries.
 - A person needs about a minute to read it. Whoever is right at the first try within a quarter of that time is **almost certainly an AI**. Whoever is right but slower, or where the time is not known, is **a person or an AI**. This alone never makes it "proven".
 - The box **AI attackers** on the Activity page has both in its old table, and says how many were shown the code and answered. The page of a bot says how long it took, under **How it reads**.
 - An attacker that opened one of the documents that are only described in words now counts as **likely**.
 - When a text was first shown is kept in one small row for each network, without its address, for 30 days and in the database that is there already.
-- A company can have sentences of its own in its story (`clues`). Without any it has the samples.
+- A company can have sentences of its own in its story (`clues`). Without any it has the samples, which are public: a program can be written for those, so they never make more of anybody than **a person or an AI**.
 
 Sites: update the dashboard first, then the sites that have a made-up company. Others have nothing to do.
 

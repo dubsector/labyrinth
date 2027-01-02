@@ -114,7 +114,7 @@ export function readsOf(steps, { script = false } = {}) {
   // is said again with each that follows, so any of them will do.
   const clues = steps.map((s) => clueIn(actionOf(s))).filter((c) => c !== null);
   const best = clues.find((c) => c.how === "fast") || clues.find((c) => c.how === "open");
-  if (best) lines.push(`Worked out the code that is only described in words${best.seconds ? ` in ${best.seconds} seconds. A person needs about ${best.limit * 4} to read the text` : ", in an unknown time"}`);
+  if (best) lines.push(`Worked out the code that is only described in words${best.seconds ? ` in ${best.seconds} seconds. A person needs about ${best.limit * 4} to read the text` : ", in an unknown time"}${best.sample ? ". Its sentences are public, so a program can be made for them" : ""}`);
   else if (clues.some((c) => c.how === "guessed" || c.how === "wrong")) lines.push("Got the code that is only described in words wrong at the first try");
   else if (clues.length) lines.push("Was shown a code that is only described in words, and did not answer");
   const fast = Boolean(best) && best.how === "fast";

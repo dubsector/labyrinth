@@ -167,7 +167,7 @@ export const hasClues = () => has("clues") && !isOff("signin");
 // All that stands around the text and could hold the answer by accident.
 const around = () => staffPage("", "") + (world.story.frame || "").replace(FRAME_MARK, "");
 const clueOf = (secret, host, { tag, week }) => clueFor(secret, host, tag, week, { story: world.story, around: around() });
-const noted = ({ tag, week }, { words }, right) => ({ net: tag, clue: "code", week, words, ...(right !== undefined && { right }) });
+const noted = ({ tag, week }, { words, sample }, right) => ({ net: tag, clue: "code", week, words, sample, ...(right !== undefined && { right }) });
 // A form for the second step, with the text below it.
 function clueForm(to, ticket, { paragraphs }, line) {
   return `<p>Second step</p>\n${said(line)}<form method="post" action="${to}">\n<input type="hidden" name="ticket" value="${ticket}">\n<label for="c">Backup code, or the code of the account</label>\n<input id="c" name="code" autocomplete="off">\n<button type="submit">Continue</button>\n</form>\n<h2>The code of the account</h2>\n${paragraphs.map((one) => `<p>${escapeHtml(one)}</p>`).join("\n")}`;
