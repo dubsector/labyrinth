@@ -1,10 +1,11 @@
-// Optional: ask Claude what a path belongs to that Learning left to the owner: which
+// Optional: ask Claude what a path belongs to that Learning could not settle: which
 // software, which known hole, or a file that attackers leave behind. On where the owner's
 // own key is set, with a switch in the Settings.
 //
 // Every hour a few, each path once. What goes out is the path and what the same visitors asked
-// for around it (around.js), without addresses or the owner's site names. What comes back is shown on
-// the suggestion, with its sources and how sure it is. Whether a path is trapped stays with
+// for around it (around.js), without addresses or the owner's site names. What comes back is
+// shown on the suggestion, with its sources and how sure it is, where the owner is asked about
+// it. What an answer could not settle is not asked about. Whether a path is trapped stays with
 // the rules in decide.js and with the owner: there, an answer that is highly certain that
 // only scanners ask for it counts, except for what a site may have a page or file by. That
 // is settled right here, without waiting for the next look at new paths.
@@ -125,7 +126,7 @@ export async function notePaths(env, { now = Date.now(), send } = {}) {
   const doc = normalizeLooked(stored);
   const today = new Date(now).toISOString().slice(0, 10);
   if (doc.held === today) return "held until tomorrow";
-  const open = forOwner(inbox, withDecisions(own, decisions), { now, research: true }).bait.map((s) => String(s.path || "")).filter((path) => path.startsWith("/") && path.length <= 200 && waits(doc.paths[path]) && !knownPath(path, doc.paths));
+  const open = forOwner(inbox, withDecisions(own, decisions), { now, research: true }).unsure.map((s) => String(s.path || "")).filter((path) => path.startsWith("/") && path.length <= 200 && waits(doc.paths[path]) && !knownPath(path, doc.paths));
   if (!open.length) return "nothing left to look up";
   const room = await roomFor(env, "paths", now);
   if (!room.fit) return `${room.full} Skipped`;

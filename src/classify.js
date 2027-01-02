@@ -99,7 +99,7 @@ export function afterFor(rules) {
   };
 }
 
-const MADE_UP = "Nuclei-style fake browser";
+export const MADE_UP = "Nuclei-style fake browser";
 const NAMED = { artex: "Artex", openhack: "OpenHack" };
 // One sign of a tool, which is no proof (signs.js). Any better name goes first.
 const LIKE = { "openhack-like": "Looks like OpenHack", "nuclei-like": "Looks like Nuclei", "agent-like": "Looks like an AI pentest agent" };

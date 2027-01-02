@@ -4,8 +4,8 @@
 // on by decide.js, and the owner approves or dismisses the rest on the
 // dashboard, because all of it is built from what scanners chose to send.
 import { cleanName, cleanBait, labelFor, learnedBait, neverBait, labelId, stackId, saysId, baitId } from "./rules.js";
-import { clientFor, targetFor, declared, VAGUE } from "./classify.js";
-import { judgeBait, judgeLabel } from "./decide.js";
+import { clientFor, targetFor, declared, MADE_UP, VAGUE } from "./classify.js";
+import { judgeBait, judgeLabel, caughtOf, pathReading, worthAsking } from "./decide.js";
 import { reserved } from "./lures.js";
 import { madeUpPath } from "./made-up.js";
 import { isMasked } from "./mask.js";
@@ -23,6 +23,13 @@ export const ENOUGH = { ips: 3, probes: 20, baitIps: 3, userAgents: 5, saysIps: 
 
 // Has this client a name already, from the owner or from decide.js?
 const named = (rules, sig, stack, ua) => labelFor(rules, sig, stack, ua) || (rules.named ? labelFor({ labels: rules.named }, sig, stack, ua) : null);
+
+// Is this the user agent of a bot that has a name? Software that such a bot is
+// built on is not the mark of any single client.
+const knownBot = (ua, rules) => {
+  const name = clientFor(null, ua, rules, "", "");
+  return !VAGUE.has(name) && name !== MADE_UP;
+};
 
 const text = (value, max = 400) => String(value === undefined || value === null ? "" : value).slice(0, max);
 const count = (value) => Math.max(0, Math.round(Number(value) || 0));
@@ -64,29 +71,43 @@ export function waiting(inboxDoc, rules, looked) {
   const inbox = normalizeInbox(inboxDoc);
   const dismissed = new Set(rules.dismissed);
   const known = (looked && looked.paths) || {};
-  const labels = inbox.labels.filter((s) => !dismissed.has(s.id) && !named(rules, s.sig, s.stack, s.kind === "stack" ? "" : s.ua));
+  const labels = inbox.labels.filter((s) => !dismissed.has(s.id) && !(s.kind === "stack" && (Array.isArray(s.samples) ? s.samples : []).some((ua) => knownBot(ua, rules))) && !named(rules, s.sig, s.stack, s.kind === "stack" ? "" : s.ua));
   const bait = inbox.bait.filter((s) => !dismissed.has(s.id) && !learnedBait(rules, s.path) && !isBait(s.path) && cleanBait(s.path)).map((s) => ({ ...s, target: s.target && s.target !== "Other" ? s.target : targetFor(s.path), found: Object.hasOwn(known, s.path) ? known[s.path] : null }));
   return { labels, bait, total: labels.length + bait.length, inbox };
 }
 
+// A path that is not clear goes to the owner only with something to go by. The
+// rest is watched, with how far it is from being settled, or left alone.
+function judgePath(s) {
+  const verdict = judgeBait(s);
+  if (verdict.clear || verdict.later || worthAsking(s)) return verdict;
+  const { caught, ips, needed } = caughtOf(s);
+  return { ...verdict, later: true, alone: !needed, why: needed ? `${verdict.why} ${caught} of ${ips} asking for it were caught in other traps, and it takes ${needed}.` : verdict.why };
+}
+
 // The same, split by who settles them: the ones that need the owner, each with
-// the reason it was held back, and the ones Labyrinth will act on or is still
-// watching (handled). total counts only what needs the owner.
+// the reason it was held back, and the ones Labyrinth will act on, is still
+// watching or leaves alone (handled). total counts only what needs the owner.
+// unsure: the paths that research could still settle (looked.js).
 export function forOwner(inboxDoc, rules, { now = Date.now(), research = false, paths = null } = {}) {
   const open = waiting(inboxDoc, rules, paths);
-  if (rules.paused.deciding) return { ...open, handled: [] };
+  if (rules.paused.deciding) return { ...open, handled: [], unsure: open.bait };
   const looked = new Set(open.inbox.research.seen);
   const handled = [];
   const sort = (list, judge) =>
     list.flatMap((s) => {
       const verdict = judge(s);
       if (!verdict.clear && !verdict.later) return [{ ...s, held: verdict.why }];
-      handled.push({ id: s.id, what: s.path || s.name, bait: Boolean(s.path), clear: verdict.clear, why: verdict.why });
+      handled.push({ id: s.id, what: s.path || s.name, bait: Boolean(s.path), clear: verdict.clear, why: verdict.why, ...(verdict.alone ? { alone: true } : {}) });
       return [];
     });
   const labels = sort(open.labels, (s) => judgeLabel(s, { now, research, looked }));
-  const bait = sort(open.bait, judgeBait);
-  return { labels, bait, handled, total: labels.length + bait.length, inbox: open.inbox };
+  const bait = sort(open.bait, judgePath);
+  const unsure = open.bait.filter((s) => {
+    const [verdict, reading] = [judgeBait(s), pathReading(s.path)];
+    return !verdict.clear && !verdict.later && !reading.never && !reading.page;
+  });
+  return { labels, bait, handled, unsure, total: labels.length + bait.length, inbox: open.inbox };
 }
 
 // A first guess at a name, for the owner to edit: what the bot says it is, or
@@ -216,13 +237,15 @@ export function labelSuggestions({ groups = [], stacks = [], details = {} }, rul
   }
 
   // One piece of software giving many different names: a scanner that changes
-  // its user agent as it goes. Named by what stays the same.
+  // its user agent as it goes. Named by what stays the same, unless a bot that
+  // has a name already is built on it too.
+  const shared = new Set((details.agents || []).filter((a) => knownBot(text(a.ua), rules)).map((a) => a.stack));
   for (const s of stacks) {
     if (out.length >= LIMITS.labels) break;
     const stack = text(s.stack, 32);
     if (!/^[0-9a-f]{8,32}$/.test(stack)) continue;
     const id = stackId(stack);
-    if (dismissed.has(id) || count(s.uas) < ENOUGH.userAgents || count(s.ips) < ENOUGH.ips) continue;
+    if (shared.has(stack) || dismissed.has(id) || count(s.uas) < ENOUGH.userAgents || count(s.ips) < ENOUGH.ips) continue;
     if (rules.labels.some((l) => l.stack === stack)) continue;
     keep({
       id,

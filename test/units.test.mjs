@@ -162,6 +162,13 @@ test("suggestions need enough evidence and respect what the owner decided", () =
   const made = labelSuggestions({ groups, stacks, details }, rules, null, 100);
   assert.deepEqual(made.map((s) => s.id), ["label:aaaaaaaaaaaaaaaa", "stack:3333333333333333"]);
   assert.deepEqual([made[0].paths, made[0].networks, made[0].name], [["/.env"], ["AWS"], "weird-agent client aaaa"]);
+  // Software that a bot with a name is built on too is no single client, now or in an older inbox.
+  const agents = (ua) => [{ stack: "3333333333333333", ua: "Mozilla/5.0 (X11; Linux x86_64) Firefox/134.0", n: 9 }, { stack: "3333333333333333", ua, n: 1 }];
+  const kinds = (ua, its = rules) => labelSuggestions({ stacks, details: { agents: agents(ua) } }, its, null).map((s) => s.kind);
+  assert.deepEqual([kinds("odd/1"), kinds("Mozilla/5.0 (l9scan/2.0; +https://leakix.net)")], [["stack"], []]);
+  assert.deepEqual(kinds("odd/1", normalizeRules({ v: 1, labels: [{ name: "Mine", ua: "odd/1" }] })), []);
+  const older = { v: 1, bait: [], labels: [{ ...made[1], samples: ["Mozilla/5.0 (l9scan/2.0; +https://leakix.net)"] }] };
+  assert.equal(waiting(older, rules).total, 0);
   ({ rules } = applyAction(rules, { do: "dismiss", id: "label:aaaaaaaaaaaaaaaa" }));
   assert.deepEqual(labelSuggestions({ groups, stacks }, rules, null).map((s) => s.kind), ["stack"]);
 

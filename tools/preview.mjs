@@ -142,6 +142,16 @@ const inboxDoc = {
       clients: [{ name: "Claims to be a browser", n: 8 }, { name: "Generic script", n: 3 }],
       careful: true,
     },
+    {
+      id: "bait:5e20",
+      path: "/frob/setup",
+      probes: 14,
+      caught: 1,
+      ips: 5,
+      target: "Other",
+      clients: [{ name: "Generic script", n: 14 }],
+      careful: false,
+    },
   ],
   research: { month: "2026-12", spentUsd: 1.84, runs: 6, day: "2026-12-20", last: { at: nowMs - 5 * HOUR, status: "done", note: "1 of 3 patterns matched a public tool" }, seen: [] },
 };
@@ -222,7 +232,7 @@ const stored = new Map([
   [KEYS.pacing, pacingDoc],
   [KEYS.job, jobDoc],
   [KEYS.decisions, decisionsDoc],
-  [KEYS.looked, { v: 1, paths: { "/old/": { at: nowMs - HOUR, state: "found", goes: "No product, a common folder name", what: "Where people move the last version of a website before they put up a new one. Scanners try it because such a copy is forgotten and never updated.", who: "both", sure: "medium", sources: ["https://owasp.org/www-project-web-security-testing-guide/"] } } }],
+  [KEYS.looked, { v: 1, paths: { "/frob/setup": { at: nowMs - HOUR, state: "found", goes: "Frob Shop, setup page", what: "The page that sets up a new shop. Scanners look for shops where it was left open.", who: "scanners", sure: "medium", sources: ["https://nvd.nist.gov/vuln/detail/CVE-2020-1"] }, "/old/": { at: nowMs - HOUR, state: "found", goes: "No product, a common folder name", what: "Where people move the last version of a website before they put up a new one. Scanners try it because such a copy is forgotten and never updated.", who: "both", sure: "medium", sources: ["https://owasp.org/www-project-web-security-testing-guide/"] } } }],
 ]);
 const env = {
   LABYRINTH_KV: { get: async (key) => (stored.has(key) ? structuredClone(stored.get(key)) : null) },

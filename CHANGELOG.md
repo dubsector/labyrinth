@@ -11,6 +11,19 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
+## Dashboard 0.121.0 (dashboard-v0.121.0)
+
+**The Learning page asks far less.** It asked about things that nobody could answer from what it showed.
+
+- **One client behind many names:** software that a bot with a name is built on too, such as LeakIX, is no longer offered under one name, as that would name other bots wrongly. The rest is asked about only when the research matched a known tool.
+- **Paths:** you are asked only when the research found, with a source, that scanners alone ask for a path, and was not quite certain. Any other is watched until the bots asking for it are caught elsewhere. One that could be an ordinary page is left alone.
+- Both are listed under Being handled, each with the reason. To trap a path yourself, add it under Added bait.
+- The research no longer looks up what its answer could not settle, which costs less.
+
+What is trapped or named by itself stays as it was. With deciding switched off, every suggestion still waits for you.
+
+Sites: nothing to do.
+
 ## Dashboard 0.120.1 (dashboard-v0.120.1)
 
 **The boxes on Activity, History and Sites fill the space by themselves**, at any width of the window and with lists of any length. On a wide screen a single box could stand alone in a row, and short lists were stretched to the height of the longest one.
