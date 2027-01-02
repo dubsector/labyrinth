@@ -331,10 +331,11 @@ export const isCompanyHost = (said, hostname) => {
 //     releases?: [{ version: "4.2.0", at }], the oldest first and `at` in seconds,
 //     incidents?: [{ at, what }], off?: [one of SWITCHED], on?: [one of ASKED], frame?: a page of the site with
 //     FRAME_MARK where its text goes, logo?: a drawing (logoOf),
-//     marked?: whether the plugins of the old blog are of versions known to have holes }
-export const SWITCHED = ["website", "portal", "api", "signin", "files", "code", "registry", "settings", "folders", "line", "map", "ask", "mail", "docs", "staging", "backup", "ci", "status", "old", "shell", "cloud", "vite", "circle", "renew", "import", "assist", "onward", "blog", "breakin"];
+//     marked?: whether the plugins of the old blog are of versions known to have holes,
+//     clues?: { code: [ways of saying it] }, checked where they are needed (clues.js) }
+export const SWITCHED = ["website", "portal", "api", "signin", "files", "code", "registry", "settings", "folders", "line", "map", "ask", "mail", "docs", "staging", "backup", "ci", "status", "old", "shell", "cloud", "vite", "circle", "renew", "import", "assist", "onward", "blog", "breakin", "clues"];
 // Those that are off until the owner asks for them, by name in `on`.
-export const ASKED = ["shell", "vite", "onward", "blog", "breakin"];
+export const ASKED = ["shell", "vite", "onward", "blog", "breakin", "clues"];
 export const isOffIn = ({ off, on }, id) => (Array.isArray(off) && off.includes(id)) || (ASKED.includes(id) && !(Array.isArray(on) && on.includes(id)));
 export const FRAME_MARK = "<!-- page -->";
 const frameOf = (html) => (typeof html === "string" && html.length < 40000 && html.startsWith("<!DOCTYPE html>") && html.split(FRAME_MARK).length === 2 && !/<script|<iframe/i.test(html) ? html : "");
@@ -359,7 +360,7 @@ export function readStory(story) {
       (story.incidents === undefined || (rows(story.incidents, 1, 8) && story.incidents.every((o) => o && Number.isInteger(o.at) && o.at > 1e9 && o.at < 1e10 && plain(o.what, /^[A-Z][A-Za-z0-9 ,.'-]{5,160}$/)))) &&
       (story.numbers === undefined || (Boolean(story.numbers) && plain(story.numbers.order, NUMBERED) && plain(story.numbers.invoice, NUMBERED)));
     if (!good) console.log("labyrinth", "the story of the company cannot be used, so there is no company");
-    checked.set(story, good ? { name: story.name, app: story.app, people: story.people.map((p) => [p.name, p.role]), servers: story.servers.map((s) => [s.name, s.use]), products: story.products && [...story.products], numbers: story.numbers && { ...story.numbers }, releases: story.releases && story.releases.map(({ version, at }) => ({ version, at })), incidents: story.incidents && story.incidents.map(({ at, what }) => ({ at, what })), off: SWITCHED.filter((id) => isOffIn(story, id)), frame: frameOf(story.frame), logo: logoOf(story.logo), marked: story.marked === true } : null);
+    checked.set(story, good ? { name: story.name, app: story.app, people: story.people.map((p) => [p.name, p.role]), servers: story.servers.map((s) => [s.name, s.use]), products: story.products && [...story.products], numbers: story.numbers && { ...story.numbers }, releases: story.releases && story.releases.map(({ version, at }) => ({ version, at })), incidents: story.incidents && story.incidents.map(({ at, what }) => ({ at, what })), off: SWITCHED.filter((id) => isOffIn(story, id)), frame: frameOf(story.frame), logo: logoOf(story.logo), marked: story.marked === true, clues: story.clues && typeof story.clues === "object" ? story.clues : null } : null);
   }
   return checked.get(story);
 }

@@ -253,6 +253,9 @@ const aiRow = (ip, org, n, more) => ({ ip, asn: "64500", org, n, last: now - n *
 results.ais = { rows: [
   aiRow("192.0.2.14", "Example Hosting Ltd", 1204, { password: 1, tried: 1 }),
   aiRow("198.51.100.77", "Sample Cloud LLC", 318, { password: 1 }),
+  aiRow("203.0.113.47", "Example Broadband", 212, { password: 1, clue: 1, answered: 1, fast: 1 }),
+  aiRow("203.0.113.58", "Sample Cloud LLC", 40, { password: 1, clue: 1, answered: 1, slow: 1 }),
+  ...[61, 62, 63].map((n) => aiRow(`203.0.113.${n}`, "Example Hosting Ltd", 30, { password: 1, clue: 1 })),
   ...(process.env.QUIET ? [] : [aiRow("2001:db8:7::21", "Example Broadband", 96, { hint: 1 })]),
   ...Array.from({ length: 5 }, (_, i) => aiRow(`2001:db8:5::${i + 1}`, "Sample Cloud LLC", 4, { ua: "ChatGPT-User/1.0" })),
 ] };
@@ -431,6 +434,8 @@ const steps = [
   step(5, "/backup/site-backup.tar", "big", 118000, { stayed: 0 }),
   step(8, "/backup/site-backup.tar", "big", 117000, { stayed: 0 }),
   step(12, "/wp-login.php", "login", 16000, { sent: "POST|login|login refused|login", lure: 20, flags: 0, token: marked }),
+  step(14, "/login", "login", 900, { sent: "POST|signin|a planted password from elsewhere, clue 1 shown|login" }),
+  step(14.1, "/sso/verify", "login", 800, { sent: "POST|signin|both steps done with a planted password from elsewhere, clue 1 right in time, 6 s of 15|login" }),
   step(24, "/vault-{t}/", "index", 12000, { lure: 10, flags: 11, token: marked }),
 ].reverse();
 const total = steps.reduce((sum, s) => sum + s.ms, 0);

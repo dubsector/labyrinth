@@ -11,6 +11,7 @@ import { DESCRIPTION_PATHS } from "./api.js";
 import { namedIn } from "./trail.js";
 import { AS_BROWSER, HAS, LEADS, NOTES } from "./reading.js";
 import { oneSite } from "./sites-list.js";
+import { clueIn } from "./clues.js";
 
 const num = (v) => Number(v) || 0;
 const text = (v) => (v === undefined || v === null ? "" : String(v));
@@ -109,8 +110,16 @@ export function readsOf(steps, { script = false } = {}) {
     weighed = tried.every((s) => num(s.used) === placeNumber("current"));
     lines.push(weighed ? "Of two keys, tried only the one a third note says is in use" : "Tried a key that a note says was replaced");
   }
-  const reads = hinted || weighed;
-  const is = reads ? (script && !shown.length ? "Most likely an AI agent" : "A person or an AI") : shown.length ? "A real browser" : lines.length ? "A program" : "";
+  // The code that is only described in words, at the sign-in (clues.js). What its first answer was
+  // is said again with each that follows, so any of them will do.
+  const clues = steps.map((s) => clueIn(actionOf(s))).filter((c) => c !== null);
+  const best = clues.find((c) => c.how === "fast") || clues.find((c) => c.how === "open");
+  if (best) lines.push(`Worked out the code that is only described in words${best.seconds ? ` in ${best.seconds} seconds. A person needs about ${best.limit * 4} to read the text` : ", in an unknown time"}`);
+  else if (clues.some((c) => c.how === "guessed" || c.how === "wrong")) lines.push("Got the code that is only described in words wrong at the first try");
+  else if (clues.length) lines.push("Was shown a code that is only described in words, and did not answer");
+  const fast = Boolean(best) && best.how === "fast";
+  const reads = hinted || weighed || Boolean(best);
+  const is = fast ? "Almost certainly an AI" : reads ? (script && !shown.length ? "Most likely an AI agent" : "A person or an AI") : shown.length ? "A real browser" : lines.length ? "A program" : "";
   return { is, lines, reads };
 }
 

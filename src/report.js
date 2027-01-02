@@ -470,6 +470,7 @@ export const lureText = (r) =>
   Number(r.lure) === 20 ? (has(r, 1) ? "Used a marked password" : "Used a marked password shown to someone else") : has(r, 4) ? "Followed two hints in a row" : has(r, 2) ? (has(r, 1) ? "Followed a hint" : "Used a hint shown to someone else") : has(r, 1) ? "Followed a planted link" : "Used a link shown to someone else";
 
 const VISITORS = "AI attackers";
+const SURE = { proven: "AI, proven", certain: "AI, almost certain", likely: "AI, likely", open: "A person or an AI" };
 const upper = (words) => words.replace(/^./, (c) => c.toUpperCase());
 // ais is the answer about who could be an AI that attacks (ai-attackers.js). Those come
 // first, and one that followed no lure has a row of its own.
@@ -478,9 +479,10 @@ function luresCard(noted, followed, issued, keys, ais, signs, rules, file, bot, 
   const shown = Number((noted.rows[0] || {}).ips) || 0;
   const rows = followed.rows;
   const used = ((keys && keys.rows) || []).filter((r) => placeName(r.place));
-  const { found, named } = aiAttackers({ rows: ais ? ais.rows : [], verdicts, signs });
+  const { found, named, clues } = aiAttackers({ rows: ais ? ais.rows : [], verdicts, signs });
   const is = new Map(found.map((a) => [a.ip, a]));
-  const proven = found.filter((a) => a.proven).length;
+  const sure = (level) => found.filter((a) => a.level === level).length;
+  const counts = [[sure("proven"), "proven"], ...(sure("certain") ? [[sure("certain"), "almost certain"]] : []), [sure("likely"), "likely"], ...(sure("open") ? [[sure("open"), "a person or an AI"]] : [])].map(([n, word]) => `<b>${fmt(n)}</b> ${word}`);
   if (!shown && !rows.length && !used.length && !found.length) return `<p class="empty">No bot has been shown a hint yet.</p>`;
   const from = new Map();
   for (const r of (issued && issued.rows) || []) if (!from.has(r.issued) || Number(r.first) < Number(from.get(r.issued).first)) from.set(r.issued, r);
@@ -496,7 +498,7 @@ function luresCard(noted, followed, issued, keys, ais, signs, rules, file, bot, 
   };
   const readers = new Set(rows.filter((r) => has(r, 2)).map((r) => r.ip)).size;
   return (
-    `<p class="lead">${ais && ais.error ? "Who of them was an AI could not be looked up just now." : `<b>${fmt(proven)}</b> proven and <b>${fmt(found.length - proven)}</b> likely.`} ${fmt(readers)} of ${fmt(shown)} ${shown === 1 ? "bot" : "bots"} followed a written hint.</p>` +
+    `<p class="lead">${ais && ais.error ? "Who of them was an AI could not be looked up just now." : `${counts.slice(0, -1).join(", ")} and ${counts.at(-1)}.`} ${fmt(readers)} of ${fmt(shown)} ${shown === 1 ? "bot" : "bots"} followed a written hint.${clues.shown ? ` ${fmt(clues.shown)} ${clues.shown === 1 ? "attacker was" : "attackers were"} shown a code in words, ${fmt(clues.answered)} answered.` : ""}</p>` +
     (used.length ? `<p class="lead">Planted keys that were used, by where they lay: ${used.map((r) => `${esc(placeName(r.place))} <b>${fmt(r.ips)}</b>`).join(", ")}.</p>` : "") +
     (people ? `<p class="lead"><b>A person probably looked.</b> ${fmt(people)} ${people === 1 ? "address" : "addresses"} opened a planted address in what looks like an ordinary browser.</p>` : "") +
     (rows.length || found.length
@@ -507,7 +509,7 @@ function luresCard(noted, followed, issued, keys, ais, signs, rules, file, bot, 
           [...found.flatMap((a) => (rows.some((r) => text(r.ip) === a.ip) ? rows.filter((r) => text(r.ip) === a.ip) : [{ ...a, did: upper(a.did[0]) }])), ...rows.filter((r) => !is.has(text(r.ip)))].map((r) => {
             const provider = providerFor(r.asn, r.org);
             const ai = is.get(text(r.ip));
-            return [{ html: when(r.last), sort: Number(r.last) }, cell(r.did || lureText(r)), ai ? { ...cell(ai.proven ? "AI, proven" : "AI, likely"), title: esc(`${upper(ai.why.join(", "))}.`) } : cell(has(r, 8) ? "Probably a person" : "A program"), addressCell(r.ip, bot, marks), whoCell(shownAs(r.tool, r.ua, rules, text(r.sig), text(r.stack)), verdicts && verdicts.get(text(r.ip))), cell(provider ? provider.name : ""), r.did ? cell("") : origin(r), r.did ? { html: "", sort: 0 } : numCell(r.n), longCell(r.ua)];
+            return [{ html: when(r.last), sort: Number(r.last) }, cell(r.did || lureText(r)), ai ? { ...cell(SURE[ai.level]), title: esc(`${upper(ai.why.join(", "))}.`) } : cell(has(r, 8) ? "Probably a person" : "A program"), addressCell(r.ip, bot, marks), whoCell(shownAs(r.tool, r.ua, rules, text(r.sig), text(r.stack)), verdicts && verdicts.get(text(r.ip))), cell(provider ? provider.name : ""), r.did ? cell("") : origin(r), r.did ? { html: "", sort: 0 } : numCell(r.n), longCell(r.ua)];
           })
         )
       : "") +
