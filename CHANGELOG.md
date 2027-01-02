@@ -11,6 +11,19 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
+## Dashboard 0.120.0 (dashboard-v0.120.0)
+
+**The dashboard is tidied up, most of all on a phone.** Nothing is counted or decided differently.
+
+- **On a phone** the busiest IPs show their numbers again, the page of a bot uses the full width and starts with its threat score, long lists show the first six bars and the rest when asked, and the settings menu takes one row for each group.
+- **On a laptop** fewer columns are cut off. Sites starts with the address and its state.
+- Most wanted shows all ten, and its points can be read.
+- Dates are written one way, such as "Dec 18", and most lists leave out the seconds.
+- Somebody who may only look no longer reads about buttons that are not there.
+- Empty gaps are filled, long texts are shorter, and the addresses under Latest visits look like the links they are.
+
+Sites: nothing to do.
+
 ## Dashboard 0.119.0 (dashboard-v0.119.0)
 
 **After an update the dashboard opens each of its pages once by itself, and tells you which one is broken.** Dashboard 0.110.0 broke the page of every bot, and nothing noticed: the tests have a stand-in for Cloudflare's databases, and that took a query which Cloudflare refuses.
