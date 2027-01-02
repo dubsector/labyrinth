@@ -76,7 +76,12 @@ export async function sql(env, text) {
     // what comes back when it is left out.
     body: `${text} FORMAT JSON`,
   });
-  if (!res.ok) throw new Error(`SQL ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  if (!res.ok) {
+    const err = new Error(`SQL ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    // Somebody listens while the pages are checked after an update (page-check.js).
+    if (env.LABYRINTH_REFUSED) env.LABYRINTH_REFUSED(err);
+    throw err;
+  }
   return (await res.json()).data || [];
 }
 
