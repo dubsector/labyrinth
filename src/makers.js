@@ -93,6 +93,8 @@ export function aiBot(userAgent) {
   const bot = userAgent && makerIn(userAgent);
   return bot && (bot.kind === AI || MAKES_AI.has(bot.maker) || bot.names?.includes("Google-Agent")) ? bot : null;
 }
+// The names those bots give, to look for them in the records.
+export const AI_NAMES = ["CCBot", "Amazonbot", "Bytespider", "Reflectionbot", "ExaSearchBot", "Google-Agent", ...BOTS.filter((b) => MAKES_AI.has(b.maker)).flatMap((b) => b.names || [])];
 // Whose site a link leads to, if it is one of theirs.
 export const makerAt = (host) => (BOTS.find((b) => b.maker && b.at.some((d) => host === d || host.endsWith(`.${d}`))) || { maker: "" }).maker;
 // Whose own network this is. More than its crawlers may come from there: what

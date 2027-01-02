@@ -68,7 +68,7 @@ export function drawAi(found, { hiding = false, cut = false } = {}) {
   };
   return (
     LINES.map(line).join("") +
-    `<p class="note">Counted in IPs, each one once.${hiding ? " Known bots are hidden now, so most of the proven ones are missing here." : ""}${cut ? " Covers the busiest bots only." : ""} ` +
+    `<p class="note">Counted in IPs, each one once.${hiding ? " Known bots are hidden now, so most of the proven ones are missing here." : ""}${cut ? " The likely ones are looked for among the busiest bots only." : ""} ` +
     "An AI that uses ordinary tools and gives no name can't be told from any other bot, so there may be more. Google and Meta are left out, because the same bots of theirs also work for search and link previews.</p>"
   );
 }

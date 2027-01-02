@@ -20,6 +20,7 @@ import { ARRIVED } from "./store.js";
 import { placeName } from "./planted.js";
 import { esc, grouped, SEG_CSS } from "./shell.js";
 import { aiVisitors, drawAi, AI_CSS } from "./ai-visitors.js";
+import { AI_NAMES } from "./makers.js";
 import { EXPORT_LIB, TABLE_JS, tableTools } from "./tables.js";
 import { providerFor } from "./providers.js";
 import { findPicked, pickOf, pickValue, PICK_LIMIT } from "./picked.js";
@@ -160,6 +161,9 @@ function queries(dataset, range, site, except, only = null, busiest = FOLD_LIMIT
     clients:
       `SELECT index1 AS ip, blob3 AS tool, blob4 AS ua, blob12 AS sig, blob13 AS stack, ${DRESS_SQL}, ${n} ${from} ` +
       `GROUP BY ip, tool, ua, sig, stack ORDER BY n DESC LIMIT ${EACH_LIMIT}`,
+    // Every bot that gives the name of an AI company's. Most ask for very little, so the
+    // list above, which begins with the busiest, can end before them.
+    ais: `SELECT index1 AS ip, blob4 AS ua, ${n} ${from} AND (${AI_NAMES.map((name) => `blob4 LIKE '%${name}%'`).join(" OR ")}) GROUP BY ip, ua ORDER BY n DESC LIMIT ${EACH_LIMIT}`,
     // What each of those that only claim to be a browser asked for, and how far
     // every address got (aims.js).
     asks: `SELECT index1 AS ip, blob1 AS path, blob2 AS kind, ${n} ${from} AND blob3 = '' AND blob10 = '${BROWSER}' GROUP BY ip, path, kind ORDER BY n DESC LIMIT ${EACH_LIMIT}`,
@@ -613,7 +617,7 @@ async function backfill(run, dataset, results, lookedUp, lookup, own) {
 // answers to `by`, and nobody else's.
 const PIECES = {
   first: { ask: ["totals", "was", "each", "versions", "blank", "sites", "time", "networks", "countries", "traps"] },
-  who: { ask: ["paths", "clients", "asks", "reach", "took", "noted", "followed", "issued", "keys"] },
+  who: { ask: ["paths", "clients", "asks", "reach", "took", "noted", "followed", "issued", "keys", "ais"] },
   latest: { ask: ["recent", "sites", "seen"], by: "recent", then: ["asks"] },
   busiest: { ask: ["sources"], by: "sources", then: ["clients", "asks", "reach", "took"] },
 };
@@ -828,7 +832,7 @@ export function render({ key, range, site, results, picked = null }, { base, bot
     named(
       "ai",
       "AI visitors",
-      guarded(results.clients, (rows) => drawAi(aiVisitors({ clients: rows, verdicts, signs, followed: results.followed ? results.followed.rows : [] }), { hiding, cut: rows.length >= EACH_LIMIT })) + (visitors && quiet ? `<h2 class="next">${VISITORS}</h2>${visitors}` : "")
+      guarded(results.ais && results.ais.error ? results.ais : results.clients, (rows) => drawAi(aiVisitors({ clients: results.ais ? [...results.ais.rows, ...rows] : rows, verdicts, signs, followed: results.followed ? results.followed.rows : [] }), { hiding, cut: rows.length >= EACH_LIMIT })) + (visitors && quiet ? `<h2 class="next">${VISITORS}</h2>${visitors}` : "")
     );
   // Whether they had been here before. The longest range has nothing before it.
   const cameBack = () => {

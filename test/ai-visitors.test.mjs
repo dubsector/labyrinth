@@ -2,8 +2,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { aiVisitors, drawAi } from "../src/ai-visitors.js";
-import { aiBot, makerIn } from "../src/makers.js";
+import { AI_NAMES, aiBot, makerIn } from "../src/makers.js";
 import { knownBot, verdictsOf } from "../src/known.js";
+import { render, RANGES } from "../src/report.js";
+import { answers, world } from "../tools/fixtures.mjs";
 
 const GPT = "Mozilla/5.0 (compatible; GPTBot/1.4; +https://openai.com/gptbot)";
 const ASKED = "Mozilla/5.0 (compatible; ChatGPT-User/1.0; +https://openai.com/bot)";
@@ -59,4 +61,13 @@ test("the list says how sure each kind is, and escapes names", () => {
   assert.match(html, /Known bots are hidden now/);
   assert.ok(!html.includes("Fakes"), "no line for fakes when there are none");
   assert.match(drawAi({ proven: new Map(), likely: new Map(), says: new Map(), fake: new Map([["Exa", 2]]) }), /Fakes, not counted/);
+});
+
+test("a quiet crawler counts even when the list of bots ends before it", () => {
+  const results = answers(world({ now: 1800000000, probes: 60 }));
+  results.ais = { rows: [{ ip: at(1), ua: GPT, n: 1 }] };
+  const page = (from) => render({ key: "7d", range: RANGES["7d"], site: "", results: from }, { base: "/lab", verdicts: verdictsOf(doc), now: 1800000000 });
+  assert.match(page(results), /OpenAI crawler 1</);
+  assert.match(page({ ...results, ais: { rows: [], error: "no" } }), /data-card="ai"[^>]*><h2>AI visitors<\/h2><p class="empty">Query failed/);
+  for (const ua of [GPT, ASKED, REFLECTION, EXA, "ExaUser/1.0", "ClaudeBot/1.0", "CCBot/2.0"]) assert.ok(AI_NAMES.some((name) => ua.includes(name)), ua);
 });
