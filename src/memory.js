@@ -24,6 +24,9 @@ const TABLES = [
   "CREATE TABLE IF NOT EXISTS maze_networks (net TEXT NOT NULL, part TEXT NOT NULL, variant INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (net, part)) STRICT, WITHOUT ROWID",
   "CREATE TABLE IF NOT EXISTS maze_words (word TEXT PRIMARY KEY, n INTEGER NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL) STRICT, WITHOUT ROWID",
   "CREATE TABLE IF NOT EXISTS maze_found (blog TEXT NOT NULL, seal TEXT NOT NULL, net TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (blog, seal)) STRICT, WITHOUT ROWID",
+];
+// Made when the first clue is noted, as most sites have none.
+const CLUES = [
   "CREATE TABLE IF NOT EXISTS maze_clues (net TEXT NOT NULL, clue TEXT NOT NULL, week INTEGER NOT NULL, at INTEGER NOT NULL, seen INTEGER NOT NULL, words INTEGER NOT NULL, tries INTEGER NOT NULL, good INTEGER NOT NULL, took INTEGER NOT NULL, PRIMARY KEY (net, clue, week)) STRICT, WITHOUT ROWID",
   "CREATE INDEX IF NOT EXISTS maze_clues_at ON maze_clues (at)",
 ];
@@ -47,12 +50,12 @@ async function soon(work) {
     clearTimeout(timer);
   }
 }
-async function asked(db, work) {
+async function asked(db, work, tables = TABLES) {
   try {
     return await soon(work());
   } catch (err) {
     if (!/no such table/i.test(String(err && err.message))) throw err;
-    await soon(db.batch(TABLES.map((one) => db.prepare(one))));
+    await soon(db.batch(tables.map((one) => db.prepare(one))));
     return soon(work());
   }
 }
@@ -225,7 +228,7 @@ export async function noteClue(env, { net, clue, week, words, right = null }, at
       : `${columns} 0, ?6, 1, ?8, 0 WHERE ${room} OR EXISTS (SELECT 1 FROM maze_clues WHERE net = ?1 AND clue = ?2 AND week = ?3) ` +
         "ON CONFLICT (net, clue, week) DO UPDATE SET tries = tries + 1, good = CASE WHEN tries = 0 THEN excluded.good ELSE good END, took = CASE WHEN tries = 0 THEN max(0, ?5 - seen) ELSE took END RETURNING seen, words, good, took";
   try {
-    const { results = [] } = await asked(db, () => db.prepare(query).bind(net, clue, week, Math.floor(at / 1000), at, words, MEMORY.cluesDay, ...(right === null ? [] : [right ? 1 : 0])).all());
+    const { results = [] } = await asked(db, () => db.prepare(query).bind(net, clue, week, Math.floor(at / 1000), at, words, MEMORY.cluesDay, ...(right === null ? [] : [right ? 1 : 0])).all(), CLUES);
     const [r] = results;
     return r ? { seen: count(r.seen), words: count(r.words), right: Number(r.good) === 1, took: count(r.took) } : null;
   } catch (err) {
@@ -257,8 +260,13 @@ export async function clearOld(env, now) {
       db.prepare("DROP TABLE IF EXISTS maze_groups"),
       db.prepare("DELETE FROM maze_words WHERE last < ?1").bind(before),
       db.prepare("DELETE FROM maze_found WHERE at < ?1").bind(before),
-      db.prepare("DELETE FROM maze_clues WHERE at < ?1").bind(before),
-      db.prepare("DELETE FROM maze_clues WHERE at < (SELECT at FROM maze_clues ORDER BY at DESC LIMIT 1 OFFSET ?1)").bind(MEMORY.clues - 1),
     ])
   );
+  // One statement for both limits, as the run on the dashboard is close to the 50 it may have.
+  try {
+    await soon(db.prepare("DELETE FROM maze_clues WHERE at < max(?1, coalesce((SELECT at FROM maze_clues ORDER BY at DESC LIMIT 1 OFFSET ?2), 0))").bind(before, MEMORY.clues - 1).run());
+  } catch (err) {
+    // Without the table there is nothing to clear away.
+    if (!/no such table/i.test(String(err && err.message))) throw err;
+  }
 }

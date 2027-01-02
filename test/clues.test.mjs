@@ -344,6 +344,18 @@ test("500 new rows a day, and after that no clock", async () => {
   assert.equal(count(), 0 + env.LABYRINTH_DB.db.prepare("SELECT count(*) AS n FROM maze_clues WHERE at > ?").get(Math.floor(T / 1000) + 86400).n);
 });
 
+test("no more than 5,000 rows stay, and without the table there is nothing to clear away", async () => {
+  const env = { LABYRINTH_DB: d1() };
+  const now = Math.floor(Date.now() / 1000);
+  await clearOld(env, now);
+  await noteClue(env, { net: "first", clue: "code", week: 1, words: 250 }, (now - 9000) * 1000);
+  const add = env.LABYRINTH_DB.db.prepare("INSERT INTO maze_clues VALUES (?, 'code', 2, ?, 0, 250, 0, 0, 0)");
+  for (let i = 0; i < 5000; i++) add.run(`n${i}`, now - i);
+  await clearOld(env, now);
+  const left = env.LABYRINTH_DB.db.prepare("SELECT count(*) AS n, min(at) AS oldest FROM maze_clues").get();
+  assert.deepEqual([left.n, left.oldest], [5000, now - 4999]);
+});
+
 // ---- what the dashboard makes of it ----------------------------------------------------------
 
 test("the record is read back, and another account may send it", () => {
