@@ -19,8 +19,7 @@
 import { ARRIVED } from "./store.js";
 import { placeName } from "./planted.js";
 import { esc, grouped, SEG_CSS } from "./shell.js";
-import { aiVisitors, drawAi, AI_CSS } from "./ai-visitors.js";
-import { AI_NAMES } from "./makers.js";
+import { aiAttackers, drawAi, suspectsSql, AI_CSS } from "./ai-attackers.js";
 import { EXPORT_LIB, TABLE_JS, tableTools } from "./tables.js";
 import { providerFor } from "./providers.js";
 import { findPicked, pickOf, pickValue, PICK_LIMIT } from "./picked.js";
@@ -124,7 +123,7 @@ const fromOf = (dataset, range, site, except) => `FROM ${dataset} WHERE timestam
 
 // except is a ready-made piece of WHERE clause from the caller (the owner's
 // own addresses to leave out), or nothing.
-function queries(dataset, range, site, except, only = null, busiest = FOLD_LIMIT, now = 0, time = ARRIVED) {
+function queries(dataset, range, site, except, only = null, busiest = FOLD_LIMIT, now = 0, time = ARRIVED, who = {}) {
   const these = only ? ` AND index1 IN (${only.map((ip) => `'${ip}'`).join(", ")})` : "";
   const recent = fromOf(dataset, range, "", except + these);
   const here = hereOf(site);
@@ -161,9 +160,8 @@ function queries(dataset, range, site, except, only = null, busiest = FOLD_LIMIT
     clients:
       `SELECT index1 AS ip, blob3 AS tool, blob4 AS ua, blob12 AS sig, blob13 AS stack, ${DRESS_SQL}, ${n} ${from} ` +
       `GROUP BY ip, tool, ua, sig, stack ORDER BY n DESC LIMIT ${EACH_LIMIT}`,
-    // Every bot that gives the name of an AI company's. Most ask for very little, so the
-    // list above, which begins with the busiest, can end before them.
-    ais: `SELECT index1 AS ip, blob4 AS ua, ${n} ${from} AND (${AI_NAMES.map((name) => `blob4 LIKE '%${name}%'`).join(" OR ")}) GROUP BY ip, ua ORDER BY n DESC LIMIT ${EACH_LIMIT}`,
+    // Whoever could be an AI that attacks (ai-attackers.js).
+    ais: suspectsSql({ from, signs: who.signs, verdicts: who.verdicts }),
     // What each of those that only claim to be a browser asked for, and how far
     // every address got (aims.js).
     asks: `SELECT index1 AS ip, blob1 AS path, blob2 AS kind, ${n} ${from} AND blob3 = '' AND blob10 = '${BROWSER}' GROUP BY ip, path, kind ORDER BY n DESC LIMIT ${EACH_LIMIT}`,
@@ -472,6 +470,7 @@ export const lureText = (r) =>
   Number(r.lure) === 20 ? (has(r, 1) ? "Used a marked password" : "Used a marked password shown to someone else") : has(r, 4) ? "Followed two hints in a row" : has(r, 2) ? (has(r, 1) ? "Followed a hint" : "Used a hint shown to someone else") : has(r, 1) ? "Followed a planted link" : "Used a link shown to someone else";
 
 const VISITORS = "Who followed a written hint";
+const AI_ATTACKERS = "AI attackers";
 function luresCard(noted, followed, issued, keys, rules, file, bot, marks, verdicts) {
   if (noted.error || followed.error) return `<p class="empty">Query failed: ${esc(noted.error || followed.error)}</p>`;
   const shown = Number((noted.rows[0] || {}).ips) || 0;
@@ -668,7 +667,7 @@ export async function collect(run, { dataset, range: wanted, site: wantedSite, e
     picked = { ...pick, ...(await (remember ? foundOnce(JSON.stringify([from, pick.of, pick.name]), look) : look())) };
     except += picked.where;
   }
-  const all = queries(dataset, range, site, except, null, piece === "busiest" ? SOURCE_LIMIT + 1 : FOLD_LIMIT, now, time);
+  const all = queries(dataset, range, site, except, null, piece === "busiest" ? SOURCE_LIMIT + 1 : FOLD_LIMIT, now, time, { signs, verdicts });
   await Promise.all(answer(all, part ? part.ask : Object.keys(all)));
   if (part && part.then) {
     const ips = [...new Set(results[part.by].rows.map((r) => text(r.ip)).filter((ip) => ADDRESS.test(ip)))];
@@ -785,7 +784,7 @@ export function render({ key, range, site, results, picked = null }, { base, bot
   const stepAt = new Map(reach ? results.reach.rows.map((r) => [text(r.ip), stepOf({ ...r, pages: pages.get(text(r.ip)) })]) : []);
   const triedIn = new Set(reach ? results.reach.rows.filter((r) => Number(r.tried)).map((r) => text(r.ip)) : []);
   const ofBusiest = (rows, what) => (rows.length >= FOLD_LIMIT ? ` Covers the ${fmt(FOLD_LIMIT)} busiest ${what}.` : "");
-  // A line below the AI visitors, until there is somebody to list.
+  // A line below the AI attackers, until there is somebody to list.
   const visitors = draws("who") && results.noted && results.followed ? luresCard(results.noted, results.followed, results.issued, results.keys, rules, file, botPage, marks, verdicts) : "";
   const quiet = visitors && !results.followed.rows.length;
 
@@ -827,12 +826,12 @@ export function render({ key, range, site, results, picked = null }, { base, bot
         );
       }) + newsPart(news)
     );
-  // Who was an AI, and below it the test with the written hints, until there is somebody to list.
+  // Which attackers were an AI, and below it the test with the written hints, until there is somebody to list.
   const ai = () =>
     named(
       "ai",
-      "AI visitors",
-      guarded(results.ais && results.ais.error ? results.ais : results.clients, (rows) => drawAi(aiVisitors({ clients: results.ais ? [...results.ais.rows, ...rows] : rows, verdicts, signs, followed: results.followed ? results.followed.rows : [] }), { hiding, cut: rows.length >= EACH_LIMIT })) + (visitors && quiet ? `<h2 class="next">${VISITORS}</h2>${visitors}` : "")
+      AI_ATTACKERS,
+      guarded(results.ais, (rows) => drawAi(aiAttackers({ rows, verdicts, signs }), (ip) => addressCell(ip, botPage, marks).html)) + (visitors && quiet ? `<h2 class="next">${VISITORS}</h2>${visitors}` : "")
     );
   // Whether they had been here before. The longest range has nothing before it.
   const cameBack = () => {
@@ -967,7 +966,7 @@ export function render({ key, range, site, results, picked = null }, { base, bot
     later("who", "after", "What they were after", whatFor) +
     later("who", "tools", "Tools", tools) +
     later("who", "far", "How far they got (IPs)", howFar) +
-    later("who", "ai", "AI visitors", ai) +
+    later("who", "ai", AI_ATTACKERS, ai) +
     // Two short ones above each other, in the room of one.
     '<div class="grid">' +
     card("Countries", guarded(results.countries, () => bars(linked("country", topRows(countries.slice(0, 12)))) || empty)) +
