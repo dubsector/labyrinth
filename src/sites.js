@@ -152,10 +152,19 @@ export async function sites(request, env, ctx) {
       const check = await checkFor(env.LABYRINTH_COOKIE_SECRET, address);
       const quiet = now - s.seen;
       const state = !s.seen ? "Nothing yet" : quiet < 7 * 86400 ? "Active" : "Quiet for over a week";
+      const [name, connection] = [{ html: `<form method="post" action="${here}" class="line">${hidden({ do: "save", host: addressOf(s) })}<input name="name" value="${esc(s.name)}" placeholder="Give it a name" maxlength="${LIMITS.name}" aria-label="Name for ${esc(s.host)}"><button type="submit" class="quiet">Save</button></form>`, sort: s.name },
+        {
+          html:
+            `<div class="line">${accountOf(env, s.host) ? `<span class="quieter">In the account ${esc(accountOf(env, s.host).name)}</span>` : `<button type="button" class="btn" data-check="${esc(`https://${address}${check.path}`)}" data-id="${check.id}">Check connection</button>`}` +
+            (s.daedalus ? "" : `<form method="post" action="${here}">${hidden({ do: "remove", host: s.host })}<button type="submit" class="quiet">Remove</button></form>`) +
+            `</div><p class="result" role="status"></p>`,
+          sort: "",
+        }];
       return [
-        { html: `<form method="post" action="${here}" class="line">${hidden({ do: "save", host: addressOf(s) })}<input name="name" value="${esc(s.name)}" placeholder="Give it a name" maxlength="${LIMITS.name}" aria-label="Name for ${esc(s.host)}"><button type="submit" class="quiet">Save</button></form>`, sort: s.name },
         (s.www || (s.asked || []).includes(`www.${s.host}`)) && !s.daedalus ? { html: `${esc(s.host)}<br><span class="quieter">and www.${esc(s.host)}</span>`, sort: s.host } : s.daedalus ? { html: `${esc(s.host)}<br><span class="quieter">Fake company, with www</span>`, sort: s.host } : cell(s.host),
         s.daedalus ? companyCell(s, flags[s.host], now) : checking ? stateCell(state, flags[s.host]) : cell(state),
+        connection,
+        name,
         s.hit ? { html: when(s.hit), sort: s.hit } : { html: "never", sort: 0 },
         numCell(s.hits),
         {
@@ -168,13 +177,6 @@ export async function sites(request, env, ctx) {
             (vaulted && !s.daedalus ? `<a class="btn chip${s.look ? " lit" : ""}" href="${here}?look=${encodeURIComponent(s.host)}#sure" title="Looking for attacks on its own pages is ${s.look ? "on" : "off"}. Opens the switch" aria-label="Looking for attacks on the pages of ${esc(s.host)} is ${s.look ? "on" : "off"}. Open the switch">${lamp(PAGE_MARK, s.look)}Pages</a>` : "") +
             "</div>",
           sort: s.minotaur ? "On" : "Off",
-        },
-        {
-          html:
-            `<div class="line">${accountOf(env, s.host) ? `<span class="quieter">In the account ${esc(accountOf(env, s.host).name)}</span>` : `<button type="button" class="btn" data-check="${esc(`https://${address}${check.path}`)}" data-id="${check.id}">Check connection</button>`}` +
-            (s.daedalus ? "" : `<form method="post" action="${here}">${hidden({ do: "remove", host: s.host })}<button type="submit" class="quiet">Remove</button></form>`) +
-            `</div><p class="result" role="status"></p>`,
-          sort: "",
         },
       ];
     })
@@ -194,7 +196,7 @@ export async function sites(request, env, ctx) {
       `<p>Every site that sends its probes here. A name is only for you: it is shown instead of the address on the other pages. A domain and its www address count as one site.</p>` +
         (active.error ? `<p class="warn">When each site was last active could not be read: ${esc(active.error)}.</p>` : "") +
         (rows.length
-          ? table("sites", "sites", [{ name: "Name" }, { name: "Address" }, { name: "State" }, { name: "Last hit", key: "Last hit (UTC)", x: "t", desc: true }, { name: "Hits, 90 days", num: true, sorted: true }, { name: "Modes" }, { name: "Connection", x: "skip" }], rows) +
+          ? table("sites", "sites", [{ name: "Address" }, { name: "State" }, { name: "Connection", x: "skip" }, { name: "Name" }, { name: "Last hit", key: "Last hit (UTC)", x: "t", desc: true }, { name: "Hits, 90 days", num: true, sorted: true }, { name: "Modes" }], rows) +
             (checking ? note(flagNote(flags, Boolean(env.LABYRINTH_SAFE_BROWSING_KEY))) : "") +
             `<div class="beware"><b>Minotaur mode</b> adds the traps that could get a site flagged as dangerous. Now: fake logins that seem to work, a zip that no password opens, and the intranet of a company that does not exist. Browsers and security companies look for fakes like these, and one that gets noticed can put a warning in front of the whole site. Leave it off for any site you cannot risk.</div>` +
             (added.some((s) => s.minotaur) ? `<div class="beware"><b>Fake API</b> gives a site in Minotaur mode a made-up API with documentation, customers and orders, and made-up notes for its developers that lead an AI bot through 22 documents. Only turn it on for a site that has no API of its own: an old copy of a real app could take the made-up records for real ones.</div>` : "") +
@@ -213,7 +215,7 @@ export async function sites(request, env, ctx) {
             begun.map((d) => `<p class="on"><a class="btn" href="${companies}?host=${encodeURIComponent(d.host)}">Go on with ${esc(d.host)}</a></p>`).join("")
           : `<form method="post" action="${here}">${hidden({ do: "save" })}<p><label>Address <input name="host" placeholder="example.com" maxlength="200" required></label></p>` +
         `<p><label>Name <input name="name" placeholder="My shop" maxlength="${LIMITS.name}"></label></p><button type="submit">Add</button></form>` +
-            note("This only puts it on the list. To connect it, follow the steps next to this.")),
+            note("This only puts it on the list. To connect it, follow the steps under Connect a site on Cloudflare.")),
       "add"
     ) +
     card(

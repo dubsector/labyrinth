@@ -89,8 +89,8 @@ test("what is made up here is in no other file, and neither would a real line be
 });
 
 test("weeks and states in words, and only what is proved is called better", () => {
-  assert.equal(weekInWords("2026-12-21"), "21 to 27 December");
-  assert.equal(weekInWords("2026-12-28"), "28 December to 3 January");
+  assert.equal(weekInWords("2026-12-21"), "December 21 to 27");
+  assert.equal(weekInWords("2026-12-28"), "December 28 to January 3");
   assert.equal(weekInWords("x"), "that week");
   assert.equal(lineStanding({ state: "in" }).word, "New, gets 1 in 10");
   assert.equal(lineStanding({ state: "lead", proved: "" }).word, "Leads");

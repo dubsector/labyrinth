@@ -369,7 +369,7 @@ export async function dashboard(request, env, ctx = null) {
           code_verifier: stash.verifier,
         }),
       });
-      if (!tok.ok) throw new Error(`token ${tok.status}`);
+      if (!tok.ok) throw new Error(`your login server did not answer as expected (${tok.status})`);
       const claims = await verifyIdToken((await tok.json()).id_token, doc, cfg.clientId, stash.nonce);
       if (!claims) throw new Error("id_token did not verify");
       // Without it nobody can say whose account this is (people.js).

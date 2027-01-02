@@ -178,7 +178,7 @@ export function drawReports(found, { here, token, bot, may = true }) {
       cell(b.host),
       numCell(b.n),
       cell(b.paths.slice(0, 3).join(", ")),
-      { html: when(b.last), sort: b.last },
+      { html: when(b.last, "minute"), sort: b.last },
     ];
     cells.more =
       `<div><pre class="sent">${esc(text)}</pre><p class="note">${esc(about)}</p><div class="line">` +
@@ -203,7 +203,7 @@ export function drawReports(found, { here, token, bot, may = true }) {
       ? card(
           "Sent",
           table("reported", "reported", [{ name: "Bot's address" }, { name: "Hosted at" }, { name: "Sent", key: "Sent (UTC)", x: "t", desc: true, sorted: true }, { name: "Since then" }, { name: "" }],
-            found.sent.map((s) => [{ html: link(s.ip), sort: s.ip }, cell(s.host), { html: when(s.at), sort: s.at }, s.last > s.at + 3600 ? { html: `Seen again ${when(s.last)}`, sort: s.last } : cell("Not seen again"), { html: form("unsent", s.ip, "Not sent") }])),
+            found.sent.map((s) => [{ html: link(s.ip), sort: s.ip }, cell(s.host), { html: when(s.at, "minute"), sort: s.at }, s.last > s.at + 3600 ? { html: `Seen again ${when(s.last, "minute")}`, sort: s.last } : cell("Not seen again"), { html: form("unsent", s.ip, "Undo") }])),
           "full"
         )
       : "") +

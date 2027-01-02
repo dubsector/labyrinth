@@ -2,14 +2,14 @@
 // daily sums keep.js puts in D1. The Activity page shows the probes
 // themselves, for as long as Analytics Engine has them.
 import { kindLabel } from "./classify.js";
-import { page, htmlResponse, secure, heading, freshNonce } from "./shell.js";
+import { esc, page, htmlResponse, secure, heading, freshNonce } from "./shell.js";
 import { readDoc, readShown, KEYS, sql, canQuery, withoutIgnored, datasetOf } from "./store.js";
 import { OTHER_TABLES } from "./keep.js";
 import { normalizeGangs, gangName } from "./gangs.js";
 import { accountNav } from "./accounts.js";
 import { normalizeDecisions } from "./decide.js";
 import { siteNames, nameOf, oneSite } from "./sites-list.js";
-import { bigTile, bars, table, timeline, card, note, cell, longCell, numCell, fmt, duration, trapName, REPORT_CSS, REPORT_JS } from "./report.js";
+import { dayOf, bigTile, bars, table, timeline, card, note, cell, longCell, numCell, fmt, duration, trapName, REPORT_CSS, REPORT_JS } from "./report.js";
 
 const DAY = 86400;
 const top = (column, value = "probes") => `SELECT ${column} AS k, sum(${value}) AS n FROM groups GROUP BY k ORDER BY n DESC LIMIT 12`;
@@ -158,7 +158,7 @@ export function recap(days, week) {
   const now = within(0, 7);
   const before = within(7, 14);
   const probes = add(now, "n");
-  const lines = [`${fmt(probes)} ${probes === 1 ? "probe" : "probes"} and ${duration(add(now, "ms"))} of bot time wasted in the seven days to ${cell(days[0].day).html}.`];
+  const lines = [`${fmt(probes)} ${probes === 1 ? "probe" : "probes"} and ${duration(add(now, "ms"))} of bot time wasted in the seven days to ${dayOf(stamp(days[0].day))}.`];
   // Two whole weeks are needed before one can be held against the other.
   if (before.length < 7) return [...lines, "Comparisons with the week before start once two full weeks are saved."];
   const was = add(before, "n");
@@ -196,13 +196,13 @@ export function draw([[total], days, sites, bots, providers, countries, decoys, 
       id,
       file,
       [{ name: "Path", wide: "line m" }, { name: what, num: true, sorted: true }, { name: "Days", num: true }, { name: "Last (UTC)" }],
-      rows.map((r) => [longCell(r.path), numCell(r.n), numCell(r.days), cell(r.last)]),
+      rows.map((r) => [longCell(r.path), numCell(r.n), numCell(r.days), { html: dayOf(stamp(r.last)), sort: r.last }]),
       rows.length >= 200 ? "Only the 200 most asked for are listed." : ""
     );
   const probes = Number(total.probes);
   return (
-    `<p class="lead">Every day since ${cell(total.first).html}, added up. Today is not in it yet; see Activity for that.</p>` +
-    `<div class="tiles">` +
+    `<p class="lead">Every day since ${dayOf(stamp(total.first))}, ${esc(String(total.first).slice(0, 4))}, added up. Today is not in it yet; see Activity for that.</p>` +
+    `<div class="tiles four">` +
     tile("Bot time wasted", duration(total.ms), `${probes ? Math.round((Number(total.stayed) / probes) * 100) : 0}% stayed to the end.`, " hero") +
     tile("Probes", fmt(probes), "Every trapped request counts as one.") +
     tile("Days", fmt(total.days), "Days saved so far.") +
@@ -222,7 +222,7 @@ export function draw([[total], days, sites, bots, providers, countries, decoys, 
         "days",
         "history-days",
         [{ name: "Day (UTC)", desc: true, sorted: true }, { name: "Probes", num: true }, { name: "Time wasted", key: "Time wasted (ms)", num: true }, { name: "Stayed to the end", num: true }],
-        days.map((d) => [cell(d.day), numCell(d.n), { html: duration(d.ms), sort: Number(d.ms) }, numCell(d.stayed)])
+        days.map((d) => [{ html: dayOf(stamp(d.day)), sort: d.day }, numCell(d.n), { html: duration(d.ms), sort: Number(d.ms) }, numCell(d.stayed)])
       ),
       "full"
     ) +

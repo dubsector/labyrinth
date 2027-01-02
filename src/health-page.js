@@ -89,7 +89,7 @@ export function drawHealth(env, health, { row, titled, phone = false, alerts = "
           { ...cell(CHECKS[name][0]), title: esc(CHECKS[name][1]) },
           { html: `<span class="${state === "bad" || state === "late" ? "wait" : state === "good" ? "good" : "off"}">${SAYS[state]}</span>` },
           run.good ? { html: when(run.good), sort: run.good } : cell("–"),
-          longCell(state === "bad" || state === "once" ? run.error : run.note.replace(/^ok - /, "")),
+          longCell(state === "bad" || state === "once" ? run.error : run.note.replace(/^ok - /, "").replace(/(?<![\w.-])\d{4,}(?![\w.-])/g, (n) => fmt(Number(n)))),
         ])) + note("One that fails once is tried again by itself. After two in a row it counts as wrong, or after one where three hours lie between them.")
     )
   );

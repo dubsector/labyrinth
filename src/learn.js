@@ -7,7 +7,7 @@
 // Almost everything shown here began as text a scanner sent, or as text a
 // model wrote after reading such text, so all of it goes through esc().
 import { kindLabel } from "./classify.js";
-import { esc, escField, page, htmlResponse, secure, heading, freshNonce, views, BUSY_JS, SEG_CSS, VIEWS_CSS } from "./shell.js";
+import { esc, escField, page, htmlResponse, secure, heading, freshNonce, views, BUSY_JS, TIME_JS, SEG_CSS, VIEWS_CSS } from "./shell.js";
 import { EXPORT_LIB, TABLE_JS, tableTools } from "./tables.js";
 import { sql, readDoc, readDocForChange, writeDoc, canQuery, ignoredIps, withoutIgnored, datasetOf, KEYS } from "./store.js";
 import { targetFor } from "./classify.js";
@@ -18,6 +18,7 @@ import { normalizePolicy, DOORS, FILES, VOICES, ANY, wayName } from "./pacing.js
 import { kitId, kitInWords, kitName, kitsIn } from "./kits.js";
 import { normalizeJob, tick, STEPS } from "./daily.js";
 import { bounds, forget } from "./index.js";
+import { when, dayOf } from "./report.js";
 import { mayBe } from "./people.js";
 import { wordsOf } from "./memory.js";
 import { ASKERS, asksPaths, normalizeLooked, PATH_LIMITS } from "./looked.js";
@@ -28,7 +29,9 @@ import { unwanted } from "./wanted.js";
 import { gangName } from "./gangs.js";
 
 const seconds = (ms) => `${(Number(ms) / 1000).toFixed(Number(ms) < 10000 ? 1 : 0)} s`;
-const date = (ms) => (Number(ms) > 0 ? new Date(Number(ms)).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "never");
+const date = (ms) => (Number(ms) > 0 ? when(Math.floor(Number(ms) / 1000), "minute") : "never");
+// Only an owner has the buttons, so only an owner reads about them.
+const isOwner = (ctx) => mayBe(ctx.session.role || "owner", "owner");
 const percent = (share) => `${Math.round(Number(share) * 100)}%`;
 const plural = (n, word) => `${Number(n).toLocaleString("en-US")} ${word}${Number(n) === 1 ? "" : word.endsWith("s") ? "es" : "s"}`;
 
@@ -75,7 +78,7 @@ function researchNote(r) {
 }
 
 // Why Labyrinth left this one to the owner.
-const heldNote = (s) => (s.held ? `<p class="note">Left to you: ${esc(s.held)}</p>` : "");
+const heldNote = (ctx, s) => (s.held ? `<p class="note">Left to ${isOwner(ctx) ? "you" : "an owner"}: ${esc(s.held)}</p>` : "");
 
 function labelCard(ctx, s) {
   const stack = s.kind === "stack";
@@ -102,7 +105,7 @@ function labelCard(ctx, s) {
     : `<label><input type="radio" name="match" value="sig"${says ? "" : " checked"}> exactly this client</label>` +
       `<label><input type="radio" name="match" value="ua"${says ? " checked" : ""}> any client whose user agent contains <input name="ua" value="${escField(says || String(s.ua || "").slice(0, 60))}" maxlength="120"></label>`;
   return (
-    `<article class="card"><h2>${stack ? "One client behind many names" : says ? "A bot that says who it is" : "A client without a name"}</h2><dl>${facts}</dl>${heldNote(s)}${researchNote(s.research)}` +
+    `<article class="card"><h2>${stack ? "One client behind many names" : says ? "A bot that says who it is" : "A client without a name"}</h2><dl>${facts}</dl>${heldNote(ctx, s)}${researchNote(s.research)}` +
     form(ctx, { do: "label", sig: s.sig || "", stack: s.stack || "" }, `<p><label>Call it <input name="name" value="${esc(name)}" maxlength="40" required></label></p><p class="choice">${match}</p>${button("Approve")}`) +
     form(ctx, { do: "dismiss", id: s.id }, button("Dismiss", "quiet")) +
     `</article>`
@@ -139,7 +142,7 @@ function baitCard(ctx, s, looked = {}, asking = false) {
     fact("Caught in other traps", `${caught} of ${ips}${needed ? `, ${needed} needed to trap it by itself` : ""}`) +
     fact("Clients", clients) +
     `</dl>` +
-    heldNote(s) +
+    heldNote(ctx, s) +
     lookedNote(answerFor(s.path, looked), asking) +
     (s.careful ? `<p class="warn">Most of these looked like browsers. Check that no page links here before trapping it.</p>` : "") +
     form(
@@ -157,6 +160,7 @@ function baitCard(ctx, s, looked = {}, asking = false) {
 // what it is about to decide or still watching.
 function decidedSection(ctx, decided, handled, rules, bound, caught, kits = []) {
   if (!bound) return "";
+  const owner = isOwner(ctx);
   const items = [
     ...decided.bait.map((b) => ({ ...b, what: `<code>${esc(b.path)}</code>`, did: "Trapped", n: caught ? caught.get(b.path) || 0 : null })),
     ...decided.labels.map((l) => ({ ...l, what: `${esc(l.name)}${l.url ? ` <a href="${esc(l.url)}" rel="noopener noreferrer" target="_blank">Source</a>` : ""}`, did: "Named" })),
@@ -165,21 +169,21 @@ function decidedSection(ctx, decided, handled, rules, bound, caught, kits = []) 
   ].sort((a, b) => b.at - a.at);
   const undo = (id) => form(ctx, { do: "dismiss", id }, button("Undo", "quiet"));
   const rows = items
-    .map((i) => `<tr><td data-v="${Number(i.at)}">${esc(date(i.at))}</td><td>${i.did}</td><td>${i.what}</td><td>${esc(i.why)}</td><td class="num" data-v="${i.n === null || i.n === undefined ? "" : i.n}">${i.n === null || i.n === undefined ? "" : i.n.toLocaleString("en-US")}</td><td>${undo(i.id)}</td></tr>`)
+    .map((i) => `<tr><td data-v="${Math.floor(Number(i.at) / 1000)}">${date(i.at)}</td><td>${i.did}</td><td>${i.what}</td><td>${esc(i.why)}</td><td class="num" data-v="${i.n === null || i.n === undefined ? "" : i.n}">${i.n === null || i.n === undefined ? "" : i.n.toLocaleString("en-US")}</td>${owner ? `<td>${undo(i.id)}</td>` : ""}</tr>`)
     .join("");
   const next = handled
-    .map((h) => `<tr><td>${h.clear ? "Next run" : "Watching"}</td><td>${h.bait ? `<code>${esc(h.what)}</code>` : esc(h.what)}</td><td>${esc(h.why)}</td><td>${form(ctx, { do: "dismiss", id: h.id }, button("Dismiss", "quiet"))}</td></tr>`)
+    .map((h) => `<tr><td>${h.clear ? "Next run" : "Watching"}</td><td>${h.bait ? `<code>${esc(h.what)}</code>` : esc(h.what)}</td><td>${esc(h.why)}</td>${owner ? `<td>${form(ctx, { do: "dismiss", id: h.id }, button("Dismiss", "quiet"))}</td>` : ""}</tr>`)
     .join("");
   const table = (id, file, head, body, n) =>
     tableTools(id, n, { filter: false }) +
-    `<div class="scroll" tabindex="0" role="group" aria-label="Table, scrolls sideways"><table id="${id}" data-file="${file}"><thead><tr>${head}<th data-x="skip"><span class="sr">Change</span></th></tr></thead><tbody>${body}</tbody></table></div>`;
+    `<div class="scroll" tabindex="0" role="group" aria-label="Table, scrolls sideways"><table id="${id}" data-file="${file}"><thead><tr>${head}${owner ? '<th data-x="skip"><span class="sr">Change</span></th>' : ""}</tr></thead><tbody>${body}</tbody></table></div>`;
   return (
     `<section class="card full"><h2>Decided by itself</h2>` +
-    `<p>Labyrinth acts on the suggestions that are clear: every hour in its first three weeks and then once a day, at most ${DECIDE.baitPerDay} paths and ${DECIDE.labelsPerDay} names a day. In those first weeks it is up to ${DECIDE.youngBait} paths a day, and more in the first two days to clear what had piled up. A path that Claude's research is highly certain only scanners ask for is trapped as soon as that is known, unless your site could have a page or file by that name. It only ever traps requests your site has already answered with "not found". Undo takes one back, and it is not made again.</p>` +
-    (rules.paused.deciding ? `<p class="warn">This is switched off: every suggestion waits for you. What was decided before still stands.</p>` : "") +
-    (rows ? table("decided", "labyrinth-decided", `<th>When</th><th>Did</th><th>What</th><th>Why</th><th class="num" data-x="n" data-key="Caught in 30 days">Caught</th>`, rows, items.length) : `<p class="empty">Nothing yet.</p>`) +
+    `<p>Labyrinth acts on the clear suggestions by itself, up to ${DECIDE.baitPerDay} paths and ${DECIDE.labelsPerDay} names a day, and more in its first weeks. It only traps paths your site has answered with "not found".${owner ? " Undo takes one back for good." : ""}</p>` +
+    (rules.paused.deciding ? `<p class="warn">This is switched off: every suggestion waits for ${owner ? "you" : "an owner"}. What was decided before still stands.</p>` : "") +
+    (rows ? table("decided", "labyrinth-decided", `<th data-x="t" data-key="When (UTC)">When</th><th>Did</th><th>What</th><th>Why</th><th class="num" data-x="n" data-key="Caught in 30 days">Caught</th>`, rows, items.length) : `<p class="empty">Nothing yet.</p>`) +
     (next ? `<h3>Being handled</h3>${table("handled", "labyrinth-being-handled", "<th>State</th><th>What</th><th>Why</th>", next, handled.length)}` : "") +
-    form(ctx, { do: "pause", what: "deciding", on: rules.paused.deciding ? "0" : "1" }, button(rules.paused.deciding ? "Let it decide again" : "Stop deciding by itself", "quiet")) +
+    `<div class="actions">${form(ctx, { do: "pause", what: "deciding", on: rules.paused.deciding ? "0" : "1" }, button(rules.paused.deciding ? "Let it decide again" : "Stop deciding by itself", "quiet"))}</div>` +
     `</section>`
   );
 }
@@ -195,7 +199,7 @@ function pacingSection(ctx, policy, rules, bound) {
       .sort((a, b) => weights[b] - weights[a])
       .map((n) => {
         const s = stats && stats[n];
-        const result = s && s.bots ? `, ${seconds(s.avgMs)} per bot over ${s.bots}` : "";
+        const result = s && s.bots ? `, ${seconds(s.avgMs)} on average, ${plural(s.bots, "bot")}` : "";
         return `<div>${percent(weights[n])} ${esc(wayName(n))}<span class="note-inline">${result}</span></div>`;
       })
       .join("");
@@ -210,7 +214,7 @@ function pacingSection(ctx, policy, rules, bound) {
         `<td class="num" data-v="${Number(e.underMs)}">${seconds(e.underMs)}${e.patience && e.patience.known ? "" : ` <span class="note-inline">(a guess so far)</span>`}</td></tr>`
     )
     .join("");
-  const log = (policy.log || []).slice(0, 8).map((l) => `<li>${esc(date(Number(l.at) * 1000))}: ${esc(String(l.text).replace(/^Generic script(?=:)/, kindLabel))}</li>`).join("");
+  const log = (policy.log || []).slice(0, 8).map((l) => `<li>${date(Number(l.at) * 1000)}: ${esc(String(l.text).replace(/^Generic script(?=:)/, kindLabel))}</li>`).join("");
   return (
     `<section class="card full"><h2>Pacing</h2>` +
     `<p>Each bot is given one way of pacing doors (fake folders), one for files, and one kind of answer to what it sends, and the time it stays is measured. ` +
@@ -225,26 +229,28 @@ function pacingSection(ctx, policy, rules, bound) {
 }
 
 function taughtSection(ctx, rules) {
+  const owner = isOwner(ctx);
+  const last = owner ? '<th data-x="skip"><span class="sr">Remove</span></th>' : "";
   const how = (l) => (l.sig ? "this exact client" : l.stack ? "this software, whatever it calls itself" : `user agent contains "${l.ua}"`);
   const labels = rules.labels
-    .map((l, i) => `<tr><td>${esc(l.name)}</td><td>${esc(how(l))}</td><td>${form(ctx, { do: "unlabel", index: i, name: l.name }, button("Remove", "quiet"))}</td></tr>`)
+    .map((l, i) => `<tr><td>${esc(l.name)}</td><td>${esc(how(l))}</td>${owner ? `<td>${form(ctx, { do: "unlabel", index: i, name: l.name }, button("Remove", "quiet"))}</td>` : ""}</tr>`)
     .join("");
   const bait = rules.bait
-    .map((b, i) => `<tr><td><code>${esc(b.path)}${b.prefix ? "*" : ""}</code></td><td>${esc(b.target === "Other" ? targetFor(b.path) : b.target)}</td><td>${form(ctx, { do: "unbait", index: i, path: b.path }, button("Remove", "quiet"))}</td></tr>`)
+    .map((b, i) => `<tr><td><code>${esc(b.path)}${b.prefix ? "*" : ""}</code></td><td>${esc(b.target === "Other" ? targetFor(b.path) : b.target)}</td>${owner ? `<td>${form(ctx, { do: "unbait", index: i, path: b.path }, button("Remove", "quiet"))}</td>` : ""}</tr>`)
     .join("");
   const options = TARGETS.map((t) => `<option${t === "Other" ? " selected" : ""}>${esc(t)}</option>`).join("");
   return (
-    `<section class="card"><h2>Names you have approved</h2>` +
+    `<section class="card"><h2>Approved names</h2>` +
     (labels
       ? tableTools("names", rules.labels.length, { filter: false }) +
-        `<div class="scroll" tabindex="0" role="group" aria-label="Table, scrolls sideways"><table id="names" data-file="labyrinth-approved-names"><thead><tr><th>Name</th><th>Matches</th><th data-x="skip"><span class="sr">Remove</span></th></tr></thead><tbody>${labels}</tbody></table></div>`
+        `<div class="scroll" tabindex="0" role="group" aria-label="Table, scrolls sideways"><table id="names" data-file="labyrinth-approved-names"><thead><tr><th>Name</th><th>Matches</th>${last}</tr></thead><tbody>${labels}</tbody></table></div>`
       : `<p class="empty">None yet.</p>`) +
-    `</section><section class="card"><h2>Bait you have added</h2>` +
+    `</section><section class="card"><h2>Added bait</h2>` +
     (bait
       ? tableTools("bait", rules.bait.length, { filter: false }) +
-        `<div class="scroll" tabindex="0" role="group" aria-label="Table, scrolls sideways"><table id="bait" data-file="labyrinth-added-bait"><thead><tr><th>Path</th><th>After</th><th data-x="skip"><span class="sr">Remove</span></th></tr></thead><tbody>${bait}</tbody></table></div>`
+        `<div class="scroll" tabindex="0" role="group" aria-label="Table, scrolls sideways"><table id="bait" data-file="labyrinth-added-bait"><thead><tr><th>Path</th><th>After</th>${last}</tr></thead><tbody>${bait}</tbody></table></div>`
       : `<p class="empty">None yet. The built-in bait is always on.</p>`) +
-    form(ctx, { do: "bait" }, `<p class="line"><label>Add <input name="path" placeholder="/some/path or /folder/*" maxlength="200" required></label> <select name="target" aria-label="What it is after">${options}</select> ${button("Add")}</p>`) +
+    form(ctx, { do: "bait" }, `<p class="line"><label>Add <input name="path" placeholder="/path or /folder/*" maxlength="200" required></label> <select name="target" aria-label="What it is after">${options}</select> ${button("Add")}</p>`) +
     `</section>`
   );
 }
@@ -258,7 +264,7 @@ function unwantedSection(ctx, rules, gangs) {
     });
   if (!rows.length) return "";
   return (
-    `<section class="card"><h2>Not wanted</h2><p>You took these off the Most wanted list. After Undo they can be on it again, within three hours.</p>` +
+    `<section class="card"><h2>Not wanted</h2><p>Taken off the Most wanted list.${isOwner(ctx) ? " After Undo they can be on it again, within three hours." : ""}</p>` +
     `<div class="scroll" tabindex="0" role="group" aria-label="Table, scrolls sideways"><table id="unwanted"><thead><tr><th>Who</th><th><span class="sr">Undo</span></th></tr></thead><tbody>${rows.join("")}</tbody></table></div></section>`
   );
 }
@@ -271,20 +277,20 @@ const wordsSection = (words) =>
 
 function jobSection(ctx, env, job, inbox, rules) {
   const r = inbox.research;
-  const lines = job.log.slice(0, 6).map((e) => `<li>${esc(date(e.at))}: ${esc(e.step)} ${e.ok ? "" : "failed: "}${esc(e.note)}</li>`).join("");
+  const lines = job.log.slice(0, 6).map((e) => `<li>${date(e.at)}, ${esc(e.step)}: ${e.ok ? "" : "failed, "}${esc(e.note)}</li>`).join("");
   const research = !env.LABYRINTH_CLAUDE_KEY
     ? `<p>Claude research is off. To turn it on, set the <code>LABYRINTH_CLAUDE_KEY</code> secret to an Anthropic API key.</p>`
-    : `<p>Claude research is on. A new name is looked up within the hour, and clients without one once a day. What it costs, and your limits, are in <a href="${ctx.base}/settings?show=claude">Settings</a>.` +
-      (r.last ? ` Last: ${esc(date(r.last.at))}, ${esc(r.last.status)}${r.last.note ? `, ${esc(r.last.note)}` : ""}` : "") +
+    : `<p>Claude research is on. A new name is looked up within the hour, and clients without one once a day. ${isOwner(ctx) ? `What it costs, and your limits, are in <a href="${ctx.base}/settings?show=claude">Settings</a>.` : ""}` +
+      (r.last ? ` Last: ${date(r.last.at)}, ${esc(r.last.status)}${r.last.note ? `, ${esc(r.last.note)}` : ""}` : "") +
       `</p>` +
       form(ctx, { do: "research" }, `${button("Run the research now", "quiet", "Asking Claude. This takes a minute or two...")} <span class="note-inline">takes a minute or two and counts as today's run</span>`);
   return (
     `<section class="card full"><h2>Daily job</h2>` +
-    `<p>Runs by itself, one step an hour: ${STEPS.map(esc).join(", ")}. Today (${esc(job.day || "not started")}): ${Math.min(job.step, STEPS.length)} of ${STEPS.length} steps done.</p>` +
+    `<p>Runs by itself, one step an hour: ${STEPS.map(esc).join(", ")}. Today (${/^\d{4}-\d\d-\d\d$/.test(job.day || "") ? dayOf(Date.parse(`${job.day}T00:00:00Z`) / 1000) : "not started"}): ${Math.min(job.step, STEPS.length)} of ${STEPS.length} steps done.</p>` +
     (rules.paused.learning ? `<p class="warn">Learning is switched off: nothing new is suggested and pacing stays as it is.</p>` : "") +
     (lines ? `<ul>${lines}</ul>` : "") +
     research +
-    `<p class="note">${ignoredIps(env).length ? `Leaving out ${plural(ignoredIps(env).length, "address")} of your own.` : "To keep your own tests out of the numbers, switch on Your own visits in the Settings."}</p>` +
+    `<p class="note">${ignoredIps(env).length ? `Leaving out ${plural(ignoredIps(env).length, "address")} of your own.` : isOwner(ctx) ? "To keep your own tests out of the numbers, switch on Your own visits in the Settings." : ""}</p>` +
     `<div class="actions">` +
     form(ctx, { do: "pause", what: "learning", on: rules.paused.learning ? "0" : "1" }, button(rules.paused.learning ? "Switch learning back on" : "Switch learning off", "quiet")) +
     `</div></section>`
@@ -311,10 +317,10 @@ const CSS =
   `.warn{color:var(--warn)}.flash{border:1px solid var(--mark);border-left-width:3px;border-radius:4px;background:var(--panel);padding:.6rem .9rem;margin:0 0 1.25rem}` +
   `.flash.bad{border-color:var(--bad)}.research{border-left:3px solid var(--mark);background:var(--raised);border-radius:0 4px 4px 0;padding:.75rem .9rem;margin:.75rem 0}` +
   `.research h3{margin-top:0}.research p{margin:0}.note-inline{color:var(--dim)}` +
-  `td{white-space:normal;overflow-wrap:break-word;vertical-align:middle}#names td:nth-child(2),#bait td:nth-child(2){min-width:8rem}td.mix{min-width:15rem;vertical-align:top}td.mix div{white-space:nowrap}td form{margin:0}#decided td:first-child,#handled td:first-child,#names td:first-child,#bait td:first-child,#pacing td:first-child{white-space:nowrap}td:last-child:has(form){text-align:right;width:1%}` +
+  `td{white-space:normal;overflow-wrap:break-word;vertical-align:top}#decided td:nth-child(4),#handled td:nth-child(3){min-width:14rem}#decided td:nth-child(3),#handled td:nth-child(2){min-width:9rem}form p.line{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}#names td:nth-child(2),#bait td:nth-child(2){min-width:8rem}td.mix{min-width:15rem;vertical-align:top}td.mix div{white-space:nowrap}td form{margin:0}#decided td:first-child,#handled td:first-child,#names td:first-child,#bait td:first-child,#pacing td:first-child{white-space:nowrap}td:last-child:has(form){text-align:right;width:1%}` +
   `.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}` +
   `ul{margin:.25rem 0 .75rem;padding-left:1.2rem}li{margin:.2rem 0}.actions{margin-top:.75rem}` +
-  `@media (min-width:1700px){.grid{grid-template-columns:1fr 1fr}}` +
+  `@media (min-width:900px){.grid{grid-template-columns:1fr 1fr}}` +
   `@media (max-width:640px){dt{flex-basis:6rem}.grid{gap:.75rem}}`;
 
 async function act(env, ctx, form) {
@@ -420,5 +426,5 @@ export async function learn(request, env, ctx) {
   // The page's only script sorts nothing and sends nothing: it saves the
   // tables above as files (tables.js).
   const nonce = freshNonce();
-  return htmlResponse(page("Labyrinth: learning", body, { app: ctx.base, css: CSS, script: EXPORT_LIB + TABLE_JS + BUSY_JS, nonce }), failure ? 400 : 200, [secure(nonce)]);
+  return htmlResponse(page("Labyrinth: learning", body, { app: ctx.base, css: CSS, script: EXPORT_LIB + TABLE_JS + TIME_JS + BUSY_JS, nonce }), failure ? 400 : 200, [secure(nonce)]);
 }

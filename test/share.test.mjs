@@ -242,7 +242,7 @@ test("a shared page is the bot's own page, to the letter, without what is the ow
       .replace(/<form method="post" action="\/bot" class="look">.*?<\/form>/s, "")
       .replace(/<dt>Held longest by<\/dt><dd>.*?<\/dd>/, "")
       .replace(/<dt>How far it got<\/dt><dd>.*?<\/dd>/, "")
-      .replace(/<dt>Goes for<\/dt><dd>.*?<\/dd>/, "")
+      .replace(/<dt>Focus<\/dt><dd>.*?<\/dd>/, "")
       .replace(/(run the same program): .*?<\/dd>/, "$1.</dd>")
       .replace('<th><button type="button">Labyrinth answered</button></th>', "")
       .replace("Tried to log in at a fake login", "Tried to log in where it has no account")
@@ -261,7 +261,10 @@ test("a shared page is the bot's own page, to the letter, without what is the ow
     const own = body(await (await press(env)).text());
     const theirs = body(await (await visit(env, `/share/${links(env)[0].key}`)).text());
     assert.ok(!theirs.includes("fake company"));
-    assert.equal(same(theirs), same(told(own)), JSON.stringify(more));
+    // What only a shared page says, once, right under the summary.
+    const warned = '<p class="lead">This address did this, and whoever owns it may not know: the computer may be hacked, or shared by many. Paths that would give away a trap are not shown.</p>';
+    assert.equal(theirs.split(warned).length, 2);
+    assert.equal(same(theirs.replace(warned, "")), same(told(own)), JSON.stringify(more));
   }
 });
 

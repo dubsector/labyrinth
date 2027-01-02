@@ -458,25 +458,25 @@ export function drawKnown(doc, bot = "", marks = null, accounts = () => "") {
         "known-bots",
         [
           { name: "Who" },
-          { name: "Type" },
-          { name: "Calls itself" },
           { name: "Checked" },
-          { name: "Score", x: "n", desc: true },
+          { name: "Threat score", num: true, desc: true },
+          { name: "Type" },
           { name: "Addresses", num: true },
           { name: "Probes", num: true, sorted: true },
           { name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true },
+          { name: "Calls itself", spare: 1 },
         ],
         bots.map((b, i) => {
           const is = checkedOf(b);
           const cells = [
             { html: `<details><summary>${esc(b.name)}</summary></details>`, sort: b.name },
-            cell(partsOf(b.name).kind),
-            cell(b.given || "-"),
             is.word,
             { html: bot ? `<span data-score="${i}">...</span>` : "–", sort: "" },
+            cell(partsOf(b.name).kind),
             numCell(b.addresses),
             numCell(b.probes),
-            { html: when(b.last), sort: b.last },
+            { html: when(b.last, "minute"), sort: b.last },
+            cell(b.given || "–"),
           ];
           const lines = [
             ["What it does", esc(b.about)],
@@ -490,15 +490,15 @@ export function drawKnown(doc, bot = "", marks = null, accounts = () => "") {
         })
       ) +
         note(
-          `Anybody can call a bot Googlebot. <b>Verified</b> means the address is on the list its maker publishes, or has a host name that only its maker can give it. ` +
-            `<b>Fake</b> means it is neither, for a maker whose own bots always are. The score is the highest among its addresses, each the one on its own page. A verified crawler's is held at 15 or less until it does what no crawler does, such as trying a known attack. Then the score says what it did.${at ? ` Last looked at ${when(at)}.` : ""}`
+          `<b>Verified</b> means the address is on the list its maker publishes, or its host name proves it. ` +
+            `<b>Fake</b> means it uses the name of a maker that can be checked, and failed. The score is the highest among its addresses. A verified crawler stays at 15 or less unless it attacks.${at ? ` Last looked at ${when(at, "minute")}.` : ""}`
         ),
       "full"
     )
   );
 }
 
-export const KNOWN_CSS = `#known td .sub{display:block;margin:0;font-size:14px;white-space:normal;max-width:9.5rem}.real{color:var(--green)}.fake{color:var(--bad);font-weight:600}.open{color:var(--dim)}td details summary{display:list-item;cursor:pointer;color:var(--dim)}`;
+export const KNOWN_CSS = `#known td .sub{display:block;margin:0;font-size:14px;white-space:normal;width:9.5rem}.real{color:var(--green)}.fake{color:var(--bad);font-weight:600}.open{color:var(--dim)}td details summary{display:list-item;cursor:pointer;color:var(--dim)}`;
 
 // Which addresses are scored together: all of them, in the order of the page.
 const scoredIn = (doc) => [...new Set(normalizeKnown(doc).bots.flatMap((b) => Object.keys(b.ips)))];

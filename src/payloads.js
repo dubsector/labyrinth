@@ -394,7 +394,7 @@ export function drawPayloads(groups, { here = "", token = "", unknown = {}, bot 
       numCell(g.n || g.all.length),
       numCell(ips.length || 1),
       { html: back, sort: back === "–" ? "" : again.length },
-      { html: when(g.last), sort: g.last },
+      { html: when(g.last, "minute"), sort: g.last },
     ];
     cells.more = `<div><dl class="facts">${lines.filter(([, html]) => html).map(([name, html]) => `<dt>${name}</dt><dd>${html}</dd>`).join("")}</dl></div>`;
     return cells;
@@ -419,7 +419,7 @@ export function drawPayloads(groups, { here = "", token = "", unknown = {}, bot 
               { name: "Last seen", key: "Last seen (UTC)", x: "t", desc: true },
             ],
             gather(known).map(row)
-          ) + note(`A CVE is the public number of a known hole. It is only shown when the payload matches the exploit for it. How serious a hole is comes from the U.S. National Vulnerability Database or from the maker's own notice, and which are used in real attacks from the U.S. agency CISA. In an address, {24} stands for 24 characters that may be somebody's own, and the same unknown password always has the same sign. Kept for ${PAYLOADS.days} days after it was last sent, the oldest for less once there is no room. Of one request, the first 64 KB are kept. Of what no trap caught, up to ${fmt(PAYLOADS.perDay[2])} different ones a day.`),
+          ) + note(`A CVE is the public number of a known hole, only shown when the payload matches the exploit for it. In an address, {24} stands for 24 characters that may be somebody's own. Kept for ${PAYLOADS.days} days after it was last sent, the oldest for less once there is no room. Of one request, the first 64 KB are kept.`),
           "full"
         )
       : card("Nothing yet", `<p>As soon as a bot sends an attack, it is here. Older visits were recorded without one.</p>`, "full")) +
@@ -468,8 +468,8 @@ export function drawSources(sources, senders) {
       { html: `<code>${esc(whole)}</code>`, wide: true },
       numCell(sent.reduce((n, one) => n + num(one.n), 0) || 1),
       numCell(new Set(sent.map((one) => String(one.ip))).size || 1),
-      { html: when(s.first), sort: s.first },
-      { html: when(last), sort: last },
+      { html: when(s.first, "minute"), sort: s.first },
+      { html: when(last, "minute"), sort: last },
     ];
   });
   return `<div class="grid">${card(

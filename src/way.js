@@ -337,13 +337,13 @@ export function drawWay(doc, { bot = "", board = null } = {}) {
       "maze-modules",
       [
         { name: "Module" }, { name: "Visitors", num: true, sorted: true }, { name: "Went on", num: true }, { name: "Left here", num: true }, { name: "Used its key", num: true, spare: 2 },
-        { name: "Time lost each", key: "Time lost each (ms)", num: true }, { name: "Ahead", wide: "clip", spare: 1 }, { name: "In a word" },
+        { name: "Time lost each", key: "Time lost each (ms)", num: true }, { name: "Ahead", wide: true, spare: 1 }, { name: "In a word" },
       ],
       d.parts.map((p) => {
         const each = p.v ? Math.round(p.ms / p.v) : 0;
         return [
           cell(nameOf(p.id)), numCell(p.v), numCell(p.on), numCell(Math.max(0, p.v - p.on)), p.keys === null ? { html: "–", sort: "" } : numCell(p.keys),
-          { html: duration(each), sort: each }, longCell(aheadIn(trials, p.id) || "–"), cell(verdictOf(p, d.parts, { settled })),
+          { html: duration(each), sort: each }, cell(aheadIn(trials, p.id) || "–"), cell(verdictOf(p, d.parts, { settled })),
         ];
       })
     ) +

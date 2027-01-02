@@ -106,6 +106,7 @@ const putBack = ({ here, token }, key) => `<form method="post" action="${here}">
 
 function switchCard({ plan, ready }, ctx) {
   const waits = !plan.on && plan.want.on;
+  if (!ctx.owner) return `<p class="lead">${plan.on ? "The experiments are on. A few visitors always get the maze as it was, to compare with." : waits ? "The experiments start again with the next daily step." : "The experiments are off. Everybody gets the maze as it was."}</p>`;
   const about = plan.on
     ? ready
       ? "On. A few visitors always get the maze as it was, to compare with."
@@ -113,7 +114,7 @@ function switchCard({ plan, ready }, ctx) {
     : waits
       ? "It starts again with the next daily step. Until then everybody gets the maze as it was."
       : "Off. Everybody gets the maze as it was. It takes up to ten minutes to reach everywhere.";
-  return card("On or off", row("Let the maze try things by itself", about, ctx.owner ? pick(ctx, "switch", "on", [[1, "On"], [0, "Off"]], plan.on || waits ? 1 : 0, "Let the maze try things by itself") : ""), "full");
+  return card("On or off", row("Let the maze try things by itself", about, pick(ctx, "switch", "on", [[1, "On"], [0, "Off"]], plan.on || waits ? 1 : 0, "Let the maze try things by itself")), "full");
 }
 
 function tilesOf({ mix, was, running, won, dropped, visitors }, on) {
@@ -122,7 +123,7 @@ function tilesOf({ mix, was, running, won, dropped, visitors }, on) {
   const sides = mix ? `${isClear(mix) ? "" : ` So far: ${rangeInWords(mix)}.`} In the smaller group: ${plural(mix.n, "visitor")}, last 30 days.` : small;
   return (
     `<div class="tiles">` +
-    bigTile("Learning against an even mix", said(mix), `Time in the whole maze.${sides}<br>Against the maze as it was: <b>${was ? rangeInWords(was) + (isClear(was) ? "" : ", so no clear gain yet") : "too early"}</b>.`, " hero words") +
+    bigTile("What the learning gains", said(mix), `How much longer bots stay than when every way is given out evenly.${sides}<br>Against the maze as it was: <b>${was ? rangeInWords(was) + (isClear(was) ? "" : ", so no clear gain yet") : "too early"}</b>.`, " hero words") +
     (on ? bigTile("Experiments running", fmt(running), "Things the maze tries now.") : bigTile("Experiments running", "None", "Everything is off.")) +
     bigTile("Won this month", fmt(won), "Ways that held bots longer.") +
     bigTile("Dropped", fmt(dropped), "Ways only the research group still gets.") +
@@ -178,7 +179,7 @@ function placesTable({ board, plan }, ctx) {
       "trials",
       "experiments",
       [
-        { name: "Module" }, { name: "What differs" }, { name: "Choices", num: true, spare: 1 }, { name: "Visitors", num: true }, { name: "Ahead", wide: "clip" }, { name: "State" },
+        { name: "Module" }, { name: "What differs" }, { name: "Choices", num: true, spare: 1 }, { name: "Visitors", num: true }, { name: "Ahead", wide: true }, { name: "State" },
         { name: "How sure", key: "How sure (%)", num: true }, { name: "Gain", key: "Gain, at least (%)", num: true }, { name: "Days", num: true, spare: 2 },
       ],
       rows
@@ -218,15 +219,15 @@ function logTable({ log, plan }, ctx) {
       cell(place ? placeInWords(place.key) : Object.hasOwn(PARTS, l.part) ? PARTS[l.part].name : "The whole maze"),
       // The daily work writes "back" too, once the time of a place that was put back is over.
       cell(`${l.what === "back" && l.who === ITSELF ? "Tried again" : Object.hasOwn(WHAT, l.what) ? WHAT[l.what] : "Changed"}${choice && l.what !== "back" ? `: ${choice.say}` : ""}`),
-      cell(`${l.note}${l.who === ITSELF ? "" : `${l.note ? " " : ""}Pressed by an owner.`}`),
-      { html: back },
+      { html: esc(`${l.note}${l.who === ITSELF ? "" : `${l.note ? " " : ""}Pressed by an owner.`}`) + (ctx.owner || !back ? "" : `<br>${back}`) },
+      ...(ctx.owner ? [{ html: back }] : []),
     ];
   });
   return card(
     "What it changed by itself",
     rows.length
-      ? table("changes", "experiments-log", [{ name: "When", key: "When (UTC)", x: "t", desc: true, sorted: true }, { name: "Module" }, { name: "What", wide: true }, { name: "Why", wide: true }, { name: "Put back", x: "skip" }], rows) +
-          note(`Put back gives everybody but the research group the maze as it was, for ${TRIALS.pinDays} days. Only the thing in that line changes.`)
+      ? table("changes", "experiments-log", [{ name: "When", key: "When (UTC)", x: "t", desc: true, sorted: true }, { name: "Module", wide: true }, { name: "What", wide: true }, { name: "Why", wide: true }, ...(ctx.owner ? [{ name: "Put back", x: "skip" }] : [])], rows) +
+          (ctx.owner ? note(`Put back gives everybody but the research group the maze as it was, for ${TRIALS.pinDays} days. Only the thing in that line changes.`) : "")
       : `<p class="empty">Nothing yet.</p>`,
     "full"
   );
@@ -296,7 +297,7 @@ export function drawTrials({ board: boardDoc, plan: planDoc, missing = "", unrea
 }
 
 export const TRIALS_CSS =
-  `.top-card{margin:0 0 1.25rem}.two{margin-top:1.25rem}@media (min-width:900px){.two{grid-template-columns:1fr 1fr}}.lead{margin:0 0 1.25rem}.raw:first-of-type{border-top:0;padding-top:0}.raw:last-child{padding-bottom:0}.does{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem;min-width:0}.does form,td form,.back form{margin:0}` +
+  `.top-card{margin:0 0 1.25rem}.two{margin-top:1.25rem}#trials td.wide{min-width:9rem}@media (min-width:900px){.two{grid-template-columns:1fr 1fr}}.raw:first-of-type{border-top:0;padding-top:0}.raw:last-child{padding-bottom:0}.does{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem;min-width:0}.does form,td form,.back form{margin:0}` +
   `.does label{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;max-width:100%;min-width:0;color:var(--dim)}.does select{color:var(--text);min-width:0;max-width:100%}` +
   `.good{color:var(--green)}.wait{color:var(--warn)}.off{color:var(--dim)}` +
   `.seg.pick{flex:none}.pick button{border:0;background:none;color:var(--dim)}.pick button:hover{color:var(--text)}.pick button[aria-pressed=true]{background:var(--lit,var(--raised));color:var(--green);font-weight:var(--on,inherit);box-shadow:var(--ring,none)}.pick button[name=on][value="0"][aria-pressed=true]{background:var(--raised);color:var(--off,var(--green));box-shadow:var(--rim,none)}` +
