@@ -7,7 +7,7 @@ import { NEVER } from "./standing.js";
 import { EYE_MARK, PAGE_MARK, LOGO, QUILL, API_MARK, esc, page, htmlResponse, secure, heading, freshNonce, TIME_JS, MARK_CSS } from "./shell.js";
 import { sql, readDoc, readDocForChange, writeDoc, canQuery, withoutIgnored, datasetOf, missesOf, CHECK_IP, KEYS, ofAccount } from "./store.js";
 import { accountOf } from "./accounts.js";
-import { table, card, note, numCell, cell, when, fmt, REPORT_CSS } from "./report.js";
+import { table, card, note, numCell, cell, when, fmt, LAY_JS, REPORT_CSS } from "./report.js";
 import { EXPORT_LIB, TABLE_JS } from "./tables.js";
 import { normalizeDrafts } from "./wizard.js";
 import { checkFor } from "./check.js";
@@ -206,6 +206,7 @@ export async function sites(request, env, ctx) {
     ) +
     list.filter((s) => s.minotaur && s.api).map((s) => card(`Subdomains of ${esc(s.host)}`, namesOf(s, { here, hidden, now, worker: s.daedalus ? "the Worker this dashboard runs as" : "the Worker that serves this site" }), "full")).join("") +
     (usage ? card("Cloudflare allowance today", meter(usage, limit), "full") : "") +
+    `<div class="grid full pack">` +
     card(
       "Add a site",
       `<nav class="seg" id="add" aria-label="Kind of site"><a href="${here}#add"${fake ? "" : ' aria-current="true"'}>A site of mine</a><a href="${here}?add=company#add"${fake ? ' aria-current="true"' : ""}>Fake company</a></nav>` +
@@ -233,6 +234,7 @@ export async function sites(request, env, ctx) {
         `<form method="post" action="${here}">${hidden({ do: "key" })}<p><label>Address <input name="host" placeholder="example.com" maxlength="200" required></label></p><button type="submit">Make its key</button></form>` +
         note("The next page shows the lines to paste, with the key in them. Making a key again replaces the old one.")
     ) +
+    "</div>" +
     (keyed.length ? card("Keys", keyTable(keyed, here, hidden), "full") : "") +
     `</div>`;
   const nonce = freshNonce();
@@ -240,7 +242,7 @@ export async function sites(request, env, ctx) {
   // the sites on this list.
   const [name, policy] = secure(nonce, true);
   const connect = ["'self'", ...list.map((s) => `https://${reachedAt(s)}`), ...list.filter((s) => s.minotaur && s.api && nextPart(s)).map((s) => `https://${nextPart(s)}.${s.host}`)].join(" ");
-  return htmlResponse(page("Labyrinth: sites", body, { app: ctx.base, css: REPORT_CSS + CSS, script: EXPORT_LIB + TABLE_JS + TIME_JS + CHECK_JS + NAME_JS, nonce }), failure ? 400 : 200, [[name, policy.replace("connect-src 'self'", `connect-src ${connect}`)]]);
+  return htmlResponse(page("Labyrinth: sites", body, { app: ctx.base, css: REPORT_CSS + CSS, script: EXPORT_LIB + TABLE_JS + TIME_JS + CHECK_JS + NAME_JS + LAY_JS + "layAll();", nonce }), failure ? 400 : 200, [[name, policy.replace("connect-src 'self'", `connect-src ${connect}`)]]);
 }
 
 // The day's requests against what the plan allows (usage.js).

@@ -11,6 +11,15 @@ probe, which was always 1 before Maze 0.43.0. Count probes with
 tests are `double16 % 4`, and what is left says which way of an experiment the
 answer showed.
 
+## Dashboard 0.120.1 (dashboard-v0.120.1)
+
+**The boxes on Activity, History and Sites fill the space by themselves**, at any width of the window and with lists of any length. On a wide screen a single box could stand alone in a row, and short lists were stretched to the height of the longest one.
+
+- Each box now goes to the column with the most room, and all columns end together.
+- On a phone nothing changes.
+
+Sites: nothing to do.
+
 ## Dashboard 0.120.0 (dashboard-v0.120.0)
 
 **The dashboard is tidied up, most of all on a phone.** Nothing is counted or decided differently.
