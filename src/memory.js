@@ -18,12 +18,17 @@
 import { hmac } from "./hmac.js";
 
 const DAY = 86400;
-export const MEMORY = { perDay: 150, rows: 20000, keepDays: 30, waitMs: 2000, gap: 600, local: 500, words: 200, found: 40, foundEach: 3 };
+export const MEMORY = { perDay: 150, rows: 20000, keepDays: 30, waitMs: 2000, gap: 600, local: 500, words: 200, found: 40, foundEach: 3, clues: 5000, cluesDay: 500, clueTries: 10 };
 const TABLES = [
   "CREATE TABLE IF NOT EXISTS maze_visits (who TEXT NOT NULL, part TEXT NOT NULL, bot TEXT NOT NULL, variant INTEGER NOT NULL, at INTEGER NOT NULL, n INTEGER NOT NULL, ms INTEGER NOT NULL, day INTEGER NOT NULL, today INTEGER NOT NULL, state TEXT NOT NULL, PRIMARY KEY (who, part)) STRICT, WITHOUT ROWID",
   "CREATE TABLE IF NOT EXISTS maze_networks (net TEXT NOT NULL, part TEXT NOT NULL, variant INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (net, part)) STRICT, WITHOUT ROWID",
   "CREATE TABLE IF NOT EXISTS maze_words (word TEXT PRIMARY KEY, n INTEGER NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL) STRICT, WITHOUT ROWID",
   "CREATE TABLE IF NOT EXISTS maze_found (blog TEXT NOT NULL, seal TEXT NOT NULL, net TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (blog, seal)) STRICT, WITHOUT ROWID",
+];
+// Made when the first clue is noted, as most sites have none.
+const CLUES = [
+  "CREATE TABLE IF NOT EXISTS maze_clues (net TEXT NOT NULL, clue TEXT NOT NULL, week INTEGER NOT NULL, at INTEGER NOT NULL, seen INTEGER NOT NULL, words INTEGER NOT NULL, tries INTEGER NOT NULL, good INTEGER NOT NULL, took INTEGER NOT NULL, PRIMARY KEY (net, clue, week)) STRICT, WITHOUT ROWID",
+  "CREATE INDEX IF NOT EXISTS maze_clues_at ON maze_clues (at)",
 ];
 const text = new TextEncoder();
 export const dayOf = (seconds) => Math.floor(seconds / DAY);
@@ -45,12 +50,12 @@ async function soon(work) {
     clearTimeout(timer);
   }
 }
-async function asked(db, work) {
+async function asked(db, work, tables = TABLES) {
   try {
     return await soon(work());
   } catch (err) {
     if (!/no such table/i.test(String(err && err.message))) throw err;
-    await soon(db.batch(TABLES.map((one) => db.prepare(one))));
+    await soon(db.batch(tables.map((one) => db.prepare(one))));
     return soon(work());
   }
 }
@@ -203,6 +208,36 @@ export async function noteFound(env, blog, { seal, net }, now) {
     failed("could not note a password that was found", err);
   }
 }
+
+// The clues that are only described in words (clues.js): when one was first shown to a network, and
+// what its first answer was. `net` is a number for the network in that week, and no address. The
+// first time stays the first time, also when two requests come at once, as the database settles both.
+// No more than 500 new rows a day: past that, and while the database does not answer, there is no
+// clock, and nobody is taken for an AI by one. After 10 answers the row is only read, so that
+// whoever tries all the codes costs no more writes.
+//   at: in milliseconds. right: null where it was only shown, and else whether the answer was right
+// Gives { seen, words, right, took } for an answer, which say what the first one was, or null.
+export async function noteClue(env, { net, clue, week, words, right = null }, at) {
+  const db = env.LABYRINTH_DB;
+  if (!db) return null;
+  const room = "(SELECT count(*) FROM (SELECT 1 FROM maze_clues WHERE at > ?4 - 86400 LIMIT ?7)) < ?7";
+  const columns = "INSERT INTO maze_clues (net, clue, week, at, seen, words, tries, good, took) SELECT ?1, ?2, ?3, ?4,";
+  // An answer to something that was never written down leaves a row without a clock.
+  const query =
+    right === null
+      ? `${columns} ?5, ?6, 0, 0, 0 WHERE ${room} ON CONFLICT DO NOTHING`
+      : `${columns} 0, ?6, 1, ?8, 0 WHERE ${room} OR EXISTS (SELECT 1 FROM maze_clues WHERE net = ?1 AND clue = ?2 AND week = ?3) ` +
+        "ON CONFLICT (net, clue, week) DO UPDATE SET tries = tries + 1, good = CASE WHEN tries = 0 THEN excluded.good ELSE good END, took = CASE WHEN tries = 0 THEN max(0, ?5 - seen) ELSE took END WHERE tries < ?9 RETURNING seen, words, good, took";
+  try {
+    const { results = [] } = await asked(db, () => db.prepare(query).bind(net, clue, week, Math.floor(at / 1000), at, words, MEMORY.cluesDay, ...(right === null ? [] : [right ? 1 : 0, MEMORY.clueTries])).all(), CLUES);
+    let [r] = results;
+    if (!r && right !== null) [r] = (await soon(db.prepare("SELECT seen, words, good, took FROM maze_clues WHERE net = ?1 AND clue = ?2 AND week = ?3").bind(net, clue, week).all())).results || [];
+    return r ? { seen: count(r.seen), words: count(r.words), right: Number(r.good) === 1, took: count(r.took) } : null;
+  } catch (err) {
+    failed("could not note a clue", err);
+    return null;
+  }
+}
 export async function wordsOf(env, limit = 30) {
   if (!env.LABYRINTH_DB) return [];
   try {
@@ -229,4 +264,11 @@ export async function clearOld(env, now) {
       db.prepare("DELETE FROM maze_found WHERE at < ?1").bind(before),
     ])
   );
+  // One statement for both limits, as the run on the dashboard is close to the 50 it may have.
+  try {
+    await soon(db.prepare("DELETE FROM maze_clues WHERE at < max(?1, coalesce((SELECT at FROM maze_clues ORDER BY at DESC LIMIT 1 OFFSET ?2), 0))").bind(before, MEMORY.clues - 1).run());
+  } catch (err) {
+    // Without the table there is nothing to clear away.
+    if (!/no such table/i.test(String(err && err.message))) throw err;
+  }
 }

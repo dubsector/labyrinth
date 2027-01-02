@@ -198,12 +198,14 @@ export function givenOf(facts) {
     servers: facts.servers.map(({ name, use }) => ({ name, use })),
     products: facts.products.map(({ name, line }) => ({ name, line })),
     numbers: { order: facts.numbers.order, invoice: facts.numbers.invoice },
+    // Its own sentences for the clues, which are checked where they are needed (clues.js).
+    ...(facts.clues && typeof facts.clues === "object" && { clues: facts.clues }),
   };
 }
 // The part of it that the traps tell (readStory in world.js).
 export const toldOf = (story) => {
-  const { name, app, people, servers, products, numbers: n, off = [], on = [], releases, incidents } = story;
-  return { name, app, people, servers, products: products.map((p) => p.name), numbers: n, off, ...(on.length && { on }), ...(releases && { releases, incidents, ...(!off.includes("website") && { frame: makePages(story).frame }) }) };
+  const { name, app, people, servers, products, numbers: n, off = [], on = [], releases, incidents, clues } = story;
+  return { name, app, people, servers, products: products.map((p) => p.name), numbers: n, off, ...(on.length && { on }), ...(clues && { clues }), ...(releases && { releases, incidents, ...(!off.includes("website") && { frame: makePages(story).frame }) }) };
 };
 export const lookOf = ({ look, site }) => `Layout ${look.layout} of ${site === "full" ? FULL_LAYOUTS : LAYOUTS}, ${PALETTES[look.palette][0]}`;
 
